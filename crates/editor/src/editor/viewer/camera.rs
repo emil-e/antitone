@@ -1,6 +1,6 @@
 //! A cache hit bridges selection and the first drawable working frame.
 //! The native visit protects camera samples independently of that upload.
-use super::{Document, Error, Executor, GpuProxy, NativePhoto, Rect, SourceId, Viewer, Visit};
+use super::{Document, Error, Executor, GpuProxy, NativePhoto, PhotoView, Rect, SourceId, Visit};
 use crate::{
     acquisition::Acquisition,
     application::Task,
@@ -156,11 +156,11 @@ impl Visit {
     }
 }
 
-impl Viewer {
+impl PhotoView {
     pub(in crate::editor) fn drawable_area(&self) -> Option<Rect> {
         let visit = self.0.visit.borrow();
         visit.source.loaded().map(NativePhoto::area).or_else(|| {
-            let hit = visit.camera.current(&self.0.reader, visit.id)?;
+            let hit = visit.camera.current(&self.0.shared.reader, visit.id())?;
             Some(hit.key.development().layout.active_area.into())
         })
     }
@@ -169,7 +169,7 @@ impl Viewer {
         let visit = self.0.visit.borrow();
         visit
             .camera
-            .current(&self.0.reader, visit.id)
+            .current(&self.0.shared.reader, visit.id())
             .map(|hit| hit.proxy.clone())
     }
 
@@ -186,8 +186,8 @@ impl Viewer {
 
     #[cfg(test)]
     pub(in crate::editor) fn restore_cached(&self) -> GpuProxy {
-        let document = self.0.reader.accepted().unwrap();
-        let acquisition = self.0.acquisition.borrow().clone().unwrap();
+        let document = self.0.shared.reader.accepted().unwrap();
+        let acquisition = self.0.shared.acquisition.borrow().clone().unwrap();
         let renderer = self.0.visit.borrow().preview.renderer().unwrap();
         let hit = lookup(&document, self.id().unwrap(), acquisition, renderer)
             .now_or_never()

@@ -93,7 +93,7 @@ fn visible_authored_previews_advance_and_install_without_another_paint() {
                     .unwrap();
                 assert_eq!(texture.size(), [8, 16]);
             }
-            assert!(editor.document.viewer.loaded().is_none());
+            assert!(editor.document.view().loaded().is_none());
             assert!(!editor.document.thumbnails.embedded.pending());
         });
     });
@@ -342,11 +342,11 @@ fn composed_modal_keeps_camera_demand_and_textures_at_normal_and_narrow_sizes() 
             frame(app, next());
             app.read(|editor| {
                 assert!(editor.interaction_blocked() && editor.workspace_input.is_blocked());
-                assert!(editor.document.viewer.id().is_none());
+                assert!(editor.document.view().id().is_none());
                 assert_eq!(editor.document.active_index(), None);
                 assert!(
-                    editor.document.viewer.loaded().is_none()
-                        && editor.document.viewer.pending_proxy().is_none()
+                    editor.document.view().loaded().is_none()
+                        && editor.document.view().pending_proxy().is_none()
                 );
             });
             drop(modal);

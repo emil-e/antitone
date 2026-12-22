@@ -39,13 +39,13 @@ fn complete_private_roll_analyzes_without_review_and_round_trips() {
             |editor, cx| editor.add_raws(paths.clone(), cx),
         );
         assert!(
-            editor.document.viewer.loaded().is_some(),
+            editor.document.view().loaded().is_some(),
             "{}",
             editor.status
         );
 
         let before = editor.document.accepted().project.clone();
-        let first = editor.document.viewer.id();
+        let first = editor.document.view().id();
         let count = before.sources.len();
         assert_eq!(count, paths.len());
         editor = crate::editor::tests::complete_analysis_preparation(
@@ -85,7 +85,7 @@ fn complete_private_roll_analyzes_without_review_and_round_trips() {
                 );
             }
         }
-        assert_eq!(editor.document.viewer.id(), first);
+        assert_eq!(editor.document.view().id(), first);
         // Save materializes acquired orientations even for photos we never visited.
         let accepted = crate::editor::tests::project_for_save(&editor.document.capture());
         assert_eq!(

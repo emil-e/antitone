@@ -35,13 +35,13 @@ fn grading_history_preserves_the_pending_visit_and_its_source_request() {
                 .unwrap()
                 .exposure = 0.75;
             editor.record_edit(before, "Roll exposure", None);
-            editor.document.viewer.viewport_mut().zoom = Some(1.75);
+            editor.document.view().viewport_mut().zoom = Some(1.75);
         });
         let photo = held.wait_in(app, Duration::from_secs(15));
         held.allow_future();
         app.enter(|editor, cx| {
             let view = editor.visit_lifetime();
-            let viewport = editor.document.viewer.viewport();
+            let viewport = editor.document.view().viewport();
             editor.restore_history(Direction::Undo, cx);
             assert_eq!(
                 editor
@@ -53,9 +53,9 @@ fn grading_history_preserves_the_pending_visit_and_its_source_request() {
                     .exposure,
                 0.
             );
-            assert!(view.upgrade().is_some());
-            assert_eq!(editor.document.viewer.viewport(), viewport);
-            assert!(editor.document.viewer.loading());
+            assert!(view.is_live());
+            assert_eq!(editor.document.view().viewport(), viewport);
+            assert!(editor.document.view().loading());
             assert!(!editor.interaction_blocked());
             assert_eq!(editor.history_label(Direction::Redo), Some("Roll exposure"));
             editor.restore_history(Direction::Redo, cx);
@@ -69,20 +69,20 @@ fn grading_history_preserves_the_pending_visit_and_its_source_request() {
                     .exposure,
                 0.75
             );
-            assert!(view.upgrade().is_some());
+            assert!(view.is_live());
         });
         assert!(
             photo.resume(),
             "Undo and Redo must keep the original demand live"
         );
         app.run_until(Duration::from_secs(15), |editor| {
-            !editor.document.viewer.loading()
+            !editor.document.view().loading()
         });
         app.read(|editor| {
             assert!(
                 editor
                     .document
-                    .viewer
+                    .view()
                     .loaded()
                     .unwrap()
                     .key
@@ -121,7 +121,7 @@ fn grading_history_keeps_a_failed_source_visit_without_retrying() {
                 .unwrap()
                 .exposure = 0.75;
             editor.record_edit(before, "Roll exposure", None);
-            editor.document.viewer.viewport_mut().zoom = Some(1.75);
+            editor.document.view().viewport_mut().zoom = Some(1.75);
             (id, editor.visit_lifetime())
         });
         let failed = held.wait_in(app, Duration::from_secs(15));
@@ -129,12 +129,12 @@ fn grading_history_keeps_a_failed_source_visit_without_retrying() {
         let message = error.to_string();
         assert!(failed.complete(Err(error)));
         app.run_until(Duration::from_secs(15), |editor| {
-            !editor.document.viewer.loading()
+            !editor.document.view().loading()
         });
         let viewport = app.read(|editor| {
             assert!(editor.status.get().contains(&message), "{}", editor.status);
-            assert!(editor.document.viewer.loaded().is_none());
-            editor.document.viewer.viewport()
+            assert!(editor.document.view().loaded().is_none());
+            editor.document.view().viewport()
         });
 
         for (direction, exposure) in [(Direction::Undo, 0.), (Direction::Redo, 0.75)] {
@@ -151,14 +151,11 @@ fn grading_history_keeps_a_failed_source_visit_without_retrying() {
                         .exposure,
                     exposure
                 );
-                assert_eq!(editor.document.viewer.id(), Some(id));
-                assert!(
-                    visit.upgrade().is_some(),
-                    "unchanged source keeps its visit"
-                );
-                assert_eq!(editor.document.viewer.viewport(), viewport);
-                assert!(!editor.document.viewer.loading());
-                assert!(editor.document.viewer.loaded().is_none());
+                assert_eq!(editor.document.view().id(), Some(id));
+                assert!(visit.is_live(), "unchanged source keeps its visit");
+                assert_eq!(editor.document.view().viewport(), viewport);
+                assert!(!editor.document.view().loading());
+                assert!(editor.document.view().loaded().is_none());
             });
             assert!(
                 held.take().is_none(),
@@ -187,16 +184,16 @@ fn undoing_the_input_mode_requests_a_different_development_for_the_same_photo() 
         let film = held.wait_in(app, Duration::from_secs(15));
         assert_eq!(film.key.file(), digital.key.file());
         assert_eq!(film.key.development().mode, Unity);
-        assert!(visit.upgrade().is_none());
+        assert!(!visit.is_live());
         assert!(digital.is_retired());
         assert!(film.resume());
         app.run_until(Duration::from_secs(15), |editor| {
-            !editor.document.viewer.loading()
+            !editor.document.view().loading()
         });
         app.read(|editor| {
-            assert_eq!(editor.document.viewer.id(), Some(id));
+            assert_eq!(editor.document.view().id(), Some(id));
             assert!(editor.document.accepted().project.input.is_negative());
-            let ready = editor.document.viewer.loaded().unwrap();
+            let ready = editor.document.view().loaded().unwrap();
             assert_eq!(ready.key.development().mode, Unity);
         });
     });
@@ -226,22 +223,22 @@ fn history_replaces_the_visit_when_the_same_photo_points_to_another_file() {
             editor.visit_lifetime()
         });
         app.run_until(Duration::from_secs(15), |editor| {
-            !editor.document.viewer.loading()
+            !editor.document.view().loading()
         });
-        app.read(|editor| assert_eq!(editor.document.viewer.loaded().unwrap().key.path(), copy));
+        app.read(|editor| assert_eq!(editor.document.view().loaded().unwrap().key.path(), copy));
 
         app.enter(|editor, cx| editor.restore_history(Direction::Undo, cx));
         let restored = held.wait_in(app, Duration::from_secs(15));
         assert_eq!(restored.key.path(), original);
-        assert!(visit.upgrade().is_none());
+        assert!(!visit.is_live());
         assert!(restored.resume());
         app.run_until(Duration::from_secs(15), |editor| {
-            !editor.document.viewer.loading()
+            !editor.document.view().loading()
         });
         app.read(|editor| {
-            assert_eq!(editor.document.viewer.id(), Some(id));
+            assert_eq!(editor.document.view().id(), Some(id));
             assert_eq!(
-                editor.document.viewer.loaded().unwrap().key.path(),
+                editor.document.view().loaded().unwrap().key.path(),
                 original
             );
         });
@@ -283,7 +280,7 @@ fn rapid_history_retires_old_photo_presentation_in_both_source_delivery_orders()
         with_application(editor, |app| {
             app.enter(|editor, cx| {
                 editor.restore_history(Direction::Undo, cx);
-                assert_eq!(editor.document.viewer.id(), Some(ids[1]));
+                assert_eq!(editor.document.view().id(), Some(ids[1]));
                 assert_eq!(
                     editor
                         .document
@@ -300,13 +297,13 @@ fn rapid_history_retires_old_photo_presentation_in_both_source_delivery_orders()
             if complete_first {
                 assert!(photo.take().unwrap().resume());
                 app.run_until(Duration::from_secs(15), |editor| {
-                    !editor.document.viewer.loading()
+                    !editor.document.view().loading()
                 });
                 app.read(|editor| {
                     assert!(
                         editor
                             .document
-                            .viewer
+                            .view()
                             .loaded()
                             .unwrap()
                             .key
@@ -327,17 +324,17 @@ fn rapid_history_retires_old_photo_presentation_in_both_source_delivery_orders()
                     assert!(!editor.interaction_blocked());
                 }
                 assert_eq!(editor.document.accepted().project, original);
-                assert_eq!(editor.document.viewer.id(), Some(ids[0]));
+                assert_eq!(editor.document.view().id(), Some(ids[0]));
                 assert_eq!(editor.document.editing.history().depths(), (0, 2));
             });
             app.run_until(Duration::from_secs(15), |editor| {
-                !editor.document.viewer.loading()
+                !editor.document.view().loading()
             });
             app.read(|editor| {
                 assert!(
                     editor
                         .document
-                        .viewer
+                        .view()
                         .loaded()
                         .unwrap()
                         .key
@@ -358,11 +355,11 @@ fn rapid_history_retires_old_photo_presentation_in_both_source_delivery_orders()
             app.pump();
             app.read(|editor| {
                 assert_eq!(editor.document.accepted().project, original);
-                assert_eq!(editor.document.viewer.id(), Some(ids[0]));
+                assert_eq!(editor.document.view().id(), Some(ids[0]));
                 assert!(
                     editor
                         .document
-                        .viewer
+                        .view()
                         .loaded()
                         .unwrap()
                         .key

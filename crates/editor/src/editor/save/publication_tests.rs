@@ -181,23 +181,23 @@ fn selected_native_acquisition_can_finish_under_a_held_save_without_restarting_t
     with_application(editor, |app| {
         let view = app.enter(|editor, cx| {
             editor.browse_photo(id, cx);
-            assert!(editor.document.viewer.loading());
+            assert!(editor.document.view().loading());
             let view = editor.visit_lifetime();
             editor.save_project(path.clone(), Save::New, None, cx);
             view
         });
         wait_for(app, &starts);
         app.run_until(Duration::from_secs(15), |editor| {
-            !editor.document.viewer.loading()
+            !editor.document.view().loading()
         });
         app.read(|editor| {
             assert!(
-                editor.document.viewer.loaded().is_some(),
+                editor.document.view().loaded().is_some(),
                 "actual native acquisition must complete before releasing the write"
             );
             assert!(editor.document.write.pending() && editor.interaction_blocked());
             assert!(editor.workspace_input.is_blocked());
-            assert!(view.upgrade().is_some());
+            assert!(view.is_live());
         });
         release.now();
         published.recv_timeout(Duration::from_secs(15)).unwrap();
@@ -205,7 +205,7 @@ fn selected_native_acquisition_can_finish_under_a_held_save_without_restarting_t
             !editor.document.write.pending()
         });
         app.read(|editor| {
-            assert!(view.upgrade().is_some());
+            assert!(view.is_live());
             assert!(!editor.document.dirty());
         });
     });

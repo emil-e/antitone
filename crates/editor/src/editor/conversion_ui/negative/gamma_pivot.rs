@@ -80,7 +80,7 @@ impl State {
 impl Editor {
     fn gamma_pivot_available(&self, input: InputInterpretation) -> bool {
         input.is_colour_negative()
-            && self.document.viewer.id().is_some()
+            && self.document.view().id().is_some()
             && input
                 .calibration()
                 .is_some_and(|calibration| calibration.validate().is_ok())
@@ -421,7 +421,7 @@ fn capture_reference(
 fn automatic_reference(editor: &Editor) -> Result<Option<Coverage>, String> {
     let document = editor.document.accepted();
     let project = &document.project;
-    let id = editor.document.viewer.id().ok_or("No selected photo")?;
+    let id = editor.document.view().id().ok_or("No selected photo")?;
     let source = project.source(id).map_err(|error| error.to_string())?;
     if let Some(crop) = source.crop {
         return crop.coverage().map(Some).map_err(|error| error.to_string());

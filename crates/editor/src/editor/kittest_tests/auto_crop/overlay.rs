@@ -2,13 +2,13 @@ use super::{margin::expected_crop, *};
 
 pub(super) fn wait_context(h: &mut Harness<'_, Editor>) {
     wait_for(h, |e| {
-        let working = &e.document.viewer.preview().working;
+        let working = &e.document.view().preview().working;
         if e.document.spatial.preparing() || !e.document.auto_crop.reviewing() {
             return false;
         }
         assert!(e.auto_crop_context());
         assert!(working.error().is_none(), "{:?}", working.error());
-        let Some(ready) = e.document.viewer.loaded() else {
+        let Some(ready) = e.document.view().loaded() else {
             return false;
         };
         !working.updating
@@ -19,7 +19,7 @@ pub(super) fn wait_context(h: &mut Harness<'_, Editor>) {
     });
     let timing = h.read(|editor| {
         Arc::new(SelectionTiming::new(
-            editor.document.viewer.id(),
+            editor.document.view().id(),
             Instant::now(),
         ))
     });
@@ -31,7 +31,7 @@ pub(super) fn wait_context(h: &mut Harness<'_, Editor>) {
         let layout = e.canvas_frame.layout.unwrap().0;
         assert_eq!(
             layout.composition.crop(),
-            Crop::from_region(e.document.viewer.loaded().unwrap().area())
+            Crop::from_region(e.document.view().loaded().unwrap().area())
         );
         let scope_binding = e.scope_request().unwrap();
         let view = scope_binding.view().clone();
@@ -39,7 +39,7 @@ pub(super) fn wait_context(h: &mut Harness<'_, Editor>) {
         assert!(Arc::ptr_eq(
             &view,
             e.document
-                .viewer
+                .view()
                 .preview()
                 .working
                 .displayed
@@ -86,7 +86,7 @@ fn representative_batch_preview_reuses_the_image_browses_freely_and_commits_only
             h.step();
             h.read(|editor| {
                 assert_eq!(
-                    editor.document.viewer.id(),
+                    editor.document.view().id(),
                     Some(ids[0]),
                     "no mandatory browsing or per-photo review"
                 )
@@ -98,18 +98,18 @@ fn representative_batch_preview_reuses_the_image_browses_freely_and_commits_only
             let outline = h.read(|editor| editor.auto_crop_outline(layout).unwrap());
             assert!(outline.iter().all(|p| layout.image.contains(*p)));
             assert!(egui::Rect::from_points(&outline).width() < layout.image.width());
-            let viewport = h.read(|editor| editor.document.viewer.viewport());
+            let viewport = h.read(|editor| editor.document.view().viewport());
             let image = h.read(|editor| {
                 editor
                     .document
-                    .viewer
+                    .view()
                     .preview()
                     .working
                     .displayed
                     .clone()
                     .unwrap()
             });
-            let demand = h.read(|editor| editor.document.viewer.revision());
+            let demand = h.read(|editor| editor.document.view().revision());
             workflow::enter_numeric(&mut h, "Margin", "1.25");
             wait_context(&mut h);
             h.read(|editor| assert_ne!(editor.auto_crop_outline(layout).unwrap(), outline));
@@ -126,17 +126,17 @@ fn representative_batch_preview_reuses_the_image_browses_freely_and_commits_only
             h.read(|editor| assert_eq!(editor.document.accepted().project, before));
             h.read(|editor| assert!(!editor.document.dirty()));
             h.read(|editor| assert_eq!(editor.photo_crop(), None));
-            h.read(|editor| assert_eq!(editor.document.viewer.viewport(), viewport));
+            h.read(|editor| assert_eq!(editor.document.view().viewport(), viewport));
             h.read(|editor| assert_eq!(editor.canvas_frame.layout.unwrap().0.image, layout.image));
             h.read(|editor| {
-                assert!(editor.document.viewer.revision() == demand);
+                assert!(editor.document.view().revision() == demand);
             });
             h.read(|editor| {
                 assert!(Arc::ptr_eq(
                     image.texture(),
                     editor
                         .document
-                        .viewer
+                        .view()
                         .preview()
                         .working
                         .displayed
@@ -201,10 +201,10 @@ fn representative_batch_preview_reuses_the_image_browses_freely_and_commits_only
                 }
                 h.step();
                 wait_for(&mut h, |e| {
-                    !e.interaction_blocked() && e.document.viewer.loaded().is_some()
+                    !e.interaction_blocked() && e.document.view().loaded().is_some()
                 });
                 wait_context(&mut h);
-                h.read(|editor| assert_eq!(editor.document.viewer.id(), Some(ids[index])));
+                h.read(|editor| assert_eq!(editor.document.view().id(), Some(ids[index])));
                 h.read(|editor| assert_eq!(editor.document.accepted().project, before));
                 h.read(|editor| {
                     assert_eq!(
@@ -221,7 +221,7 @@ fn representative_batch_preview_reuses_the_image_browses_freely_and_commits_only
             );
             let request = h.read(|editor| editor.visit_lifetime());
             workflow::enter_numeric(&mut h, "Margin", "2");
-            assert!(request.upgrade().is_some());
+            assert!(request.is_live());
             h.read(|editor| assert!(editor.auto_crop_preview(ids[1]).is_none()));
             h.read(|editor| assert_eq!(editor.document.accepted().project, before));
             let mut expected = before;
@@ -232,10 +232,10 @@ fn representative_batch_preview_reuses_the_image_browses_freely_and_commits_only
             }
             click_action(&mut h, "Apply");
             h.read(|editor| assert_eq!(editor.document.accepted().project, expected));
-            h.read(|editor| assert_eq!(editor.document.viewer.id(), Some(ids[1])));
+            h.read(|editor| assert_eq!(editor.document.view().id(), Some(ids[1])));
             h.read(|editor| assert_eq!(editor.photo_crop(), None));
             let full =
-                h.read(|editor| Crop::from_region(editor.document.viewer.loaded().unwrap().area()));
+                h.read(|editor| Crop::from_region(editor.document.view().loaded().unwrap().area()));
             wait_crop(&mut h, full);
             let persisted =
                 h.read(|editor| crate::editor::tests::project_for_save(&editor.document.capture()));
@@ -246,13 +246,13 @@ fn representative_batch_preview_reuses_the_image_browses_freely_and_commits_only
             h.get_by_label("crop-0.dng").click();
             h.step();
             wait_for(&mut h, |e| {
-                !e.interaction_blocked() && e.document.viewer.loaded().is_some()
+                !e.interaction_blocked() && e.document.view().loaded().is_some()
             });
             let crop = expected.source(ids[0]).unwrap().crop.unwrap();
             wait_crop(&mut h, crop);
             let composition = h.read(|editor| {
                 Composition::with_crop(
-                    editor.document.viewer.loaded().unwrap().area(),
+                    editor.document.view().loaded().unwrap().area(),
                     editor.document.accepted().project.input.scan_orientation(),
                     editor.photo_orientation(),
                     Some(crop),
@@ -325,7 +325,7 @@ fn scan_geometry_wand_applies_an_undoable_photo_turn_only_after_dmin() {
 
         h.update(|editor| {
             editor.set_dmin(None);
-            editor.document.viewer.set_source(true);
+            editor.document.view().set_source(true);
         });
         stage(&mut h, "Conversion");
         scroll_to_control(&mut h, Role::Button, crop);
@@ -353,15 +353,15 @@ fn scan_geometry_wand_applies_an_undoable_photo_turn_only_after_dmin() {
         scroll_to_control(&mut h, Role::Button, orient);
 
         let (before, shown, proposed, expected_composition, expected, reply) = h.update(|editor| {
-            let shown = editor.document.viewer.id().unwrap();
+            let shown = editor.document.view().id().unwrap();
             let mut proposed = editor.photo_orientation();
             proposed.turn_clockwise();
             let reply = editor.program_photo_turns();
             let before = editor.document.accepted().project.clone();
-            let area = editor.document.viewer.loaded().unwrap().area();
+            let area = editor.document.view().loaded().unwrap().area();
             let composition =
                 Composition::new(area, before.input.scan_orientation(), proposed).unwrap();
-            assert_ne!(editor.document.viewer.framing(area).unwrap(), composition);
+            assert_ne!(editor.document.view().framing(area).unwrap(), composition);
             let mut expected = before.clone();
             expected.source_mut(shown).unwrap().orientation = Some(proposed);
             (before, shown, proposed, composition, expected, reply)
@@ -383,7 +383,7 @@ fn scan_geometry_wand_applies_an_undoable_photo_turn_only_after_dmin() {
         reply.send(Ok([(shown, proposed)].into())).unwrap();
         wait_for(&mut h, |editor| {
             editor.document.auto_orient.is_none()
-                && !editor.document.viewer.preview().working.updating
+                && !editor.document.view().preview().working.updating
                 && editor
                     .canvas_frame
                     .displayed
@@ -394,7 +394,7 @@ fn scan_geometry_wand_applies_an_undoable_photo_turn_only_after_dmin() {
         });
         h.read(|editor| {
             assert_eq!(editor.document.accepted().project, expected);
-            assert_eq!(editor.document.viewer.id(), Some(shown));
+            assert_eq!(editor.document.view().id(), Some(shown));
             assert!(!editor.has_hosted_tool());
             assert_eq!(
                 editor.history_label(crate::editor::history::Direction::Undo),
@@ -416,7 +416,7 @@ fn numeric_popup_disabled_and_hidden_artwork_input_cannot_accidentally_accept_or
         click_action(&mut h, "Auto-crop roll");
         wait_context(&mut h);
         let before = h.read(|editor| editor.document.accepted().project.clone());
-        let source = h.read(|editor| editor.document.viewer.id().unwrap());
+        let source = h.read(|editor| editor.document.view().id().unwrap());
         let initial = h.read(|editor| editor.auto_crop_preview(source));
         h.get_by_role_and_label(egui::accesskit::Role::SpinButton, "Margin")
             .click();
@@ -487,7 +487,7 @@ fn numeric_popup_disabled_and_hidden_artwork_input_cannot_accidentally_accept_or
         h.read(|editor| assert_eq!(editor.auto_crop_preview(source), initial));
         h.read(|editor| assert_eq!(editor.document.accepted().project, before));
         let active_photo = h.read(|editor| {
-            let id = editor.document.viewer.id().unwrap();
+            let id = editor.document.view().id().unwrap();
             editor
                 .document
                 .accepted()

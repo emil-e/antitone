@@ -144,8 +144,8 @@ fn crop_canvas_starts_from_the_accepted_crop_then_uses_its_own_draft_and_zoom() 
         flip_horizontal: true,
         ..Default::default()
     };
-    editor.document.viewer.viewport_mut().zoom = Some(1.75);
-    let normal = editor.document.viewer.viewport();
+    editor.document.view().viewport_mut().zoom = Some(1.75);
+    let normal = editor.document.view().viewport();
 
     editor.begin_crop();
     let context = egui::Context::default();
@@ -170,7 +170,7 @@ fn crop_canvas_starts_from_the_accepted_crop_then_uses_its_own_draft_and_zoom() 
         assert_eq!(layout.composition.size(), [28, 42]);
         assert_eq!(layout.composition.handedness(), -1.);
         assert_eq!(layout.scale * density, 2.5);
-        assert_eq!(editor.document.viewer.viewport(), normal);
+        assert_eq!(editor.document.view().viewport(), normal);
         assert_eq!(editor.photo_crop(), Some(Crop::from_region(PATCH)));
     }
 }
@@ -180,8 +180,8 @@ fn crop_can_accept_its_draft_before_painting() {
     let mut editor = Editor::state();
     crate::editor::tests::add_ready_fixture(&mut editor);
 
-    let source = editor.document.viewer.id().unwrap();
-    let area = editor.document.viewer.loaded().unwrap().area();
+    let source = editor.document.view().id().unwrap();
+    let area = editor.document.view().loaded().unwrap().area();
     let draft = Crop {
         size: [area.width / 2, area.height / 2],
         ..Crop::from_region(area)
@@ -210,8 +210,8 @@ fn a_retained_crop_cannot_apply_to_a_later_visit_to_the_same_photo() {
     let crop = editor.document.crop_fixture();
     let draft = editor.document.crop_edit().unwrap().draft;
 
-    editor.replace_photo_scope(editor.document.viewer.id());
-    editor.document.viewer.viewport_mut().zoom = Some(2.);
+    editor.replace_photo_scope(editor.document.view().id());
+    editor.document.view().viewport_mut().zoom = Some(2.);
     editor.begin_crop();
     editor.document.crop_state().unwrap().borrow_mut().draft = draft;
 
@@ -219,7 +219,7 @@ fn a_retained_crop_cannot_apply_to_a_later_visit_to_the_same_photo() {
     let outcome = tool::Tool::action(&mut *crop.borrow_mut(), tool::Action::Primary, &cx);
     assert!(matches!(outcome, tool::Outcome::Stay));
     assert!(editor.status.get().starts_with("Crop rejected:"));
-    assert_eq!(editor.document.viewer.viewport().zoom, Some(2.));
+    assert_eq!(editor.document.view().viewport().zoom, Some(2.));
     assert!(editor.photo_crop().is_none());
     assert_eq!(editor.history_label(history::Direction::Undo), None);
 
@@ -231,15 +231,15 @@ fn a_retained_crop_cannot_apply_to_a_later_visit_to_the_same_photo() {
 #[test]
 fn photo_scope_drop_discards_crop_navigation_without_copying_it_into_the_next_visit() {
     let mut h = Harness::new(Default::default(), Orientation::default(), None);
-    h.editor.document.viewer.viewport_mut().zoom = Some(3.5);
-    let normal = h.editor.document.viewer.viewport();
+    h.editor.document.view().viewport_mut().zoom = Some(3.5);
+    let normal = h.editor.document.view().viewport();
     h.frame(vec![]);
     assert_ne!(h.editor.document.crop_viewport(), normal);
     let project = h.editor.document.accepted().project.clone();
     let status = h.editor.status.get();
-    h.editor.replace_photo_scope(h.editor.document.viewer.id());
+    h.editor.replace_photo_scope(h.editor.document.view().id());
     assert!(h.editor.document.crop_edit().is_none());
-    assert_eq!(h.editor.document.viewer.viewport(), normal);
+    assert_eq!(h.editor.document.view().viewport(), normal);
     assert!(h.editor.photo_crop().is_none());
     assert_eq!(h.editor.document.accepted().project, project);
     assert_eq!(
@@ -772,7 +772,7 @@ impl Harness {
         let mut editor = Editor::state();
         crate::editor::tests::with_registered_photo(&mut editor);
         let photo = editor.document.accepted().project.source_ids().next();
-        editor.document.viewer.set_id(photo);
+        editor.document.view().set_id(photo);
         *editor
             .document
             .fixture()
@@ -1024,7 +1024,7 @@ fn crop_omits_shared_navigation_during_its_drag_and_resumes_it_afterward() {
     let mut editor = Editor::state();
     crate::editor::tests::add_ready_fixture(&mut editor);
     editor.begin_crop();
-    let normal = editor.document.viewer.viewport();
+    let normal = editor.document.view().viewport();
     crate::application::test_support::with_application(editor, |app| {
         let context = egui::Context::default();
         ui::configure_fonts(&context);
@@ -1070,6 +1070,6 @@ fn crop_omits_shared_navigation_during_its_drag_and_resumes_it_afterward() {
         app.update(|editor| editor.document.crop_state().unwrap().borrow_mut().drag = None);
         let released = render(vec![egui::Event::Zoom(1.5)]);
         assert!((released.scale - before.scale * 1.5).abs() < 1e-5);
-        app.read(|editor| assert_eq!(editor.document.viewer.viewport(), normal));
+        app.read(|editor| assert_eq!(editor.document.view().viewport(), normal));
     });
 }

@@ -36,7 +36,7 @@ fn documented_states_render() {
             );
         });
         wait_for_with_timeout(&mut harness, WAIT, |e| {
-            !e.document.viewer.preview().working.updating
+            !e.document.view().preview().working.updating
                 && e.canvas_frame.displayed.as_ref().is_some_and(|painted| {
                     painted.view().capture().is_inspection()
                         && e.canvas_frame.layout.is_some_and(|(layout, _)| {
@@ -176,8 +176,8 @@ fn wait_for_photo(harness: &mut Harness<'_, Editor>) {
     wait_for_with_timeout(harness, WAIT, |e| {
         assert!(!e.dialogs.is_open(), "{}", e.status);
         !e.interaction_blocked()
-            && !e.document.viewer.loading()
-            && e.document.viewer.loaded().is_some()
+            && !e.document.view().loading()
+            && e.document.view().loaded().is_some()
     });
 }
 
@@ -258,7 +258,7 @@ fn analyze(harness: &mut Harness<'_, Editor>, authored_fixture: bool) {
 
 fn settle_inspection(harness: &mut Harness<'_, Editor>) {
     wait_for_with_timeout(harness, WAIT, |editor| {
-        let working = &editor.document.viewer.preview().working;
+        let working = &editor.document.view().preview().working;
         !working.updating
             && working.displayed.as_ref().is_some_and(|image| {
                 editor
@@ -384,7 +384,7 @@ fn frames(harness: &mut Harness<'_, Editor>) {
 /// earlier records the provisional preview instead of the graded view.
 fn settle_view(harness: &mut Harness<'_, Editor>) {
     wait_for_with_timeout(harness, Duration::from_secs(600), |e| {
-        let working = &e.document.viewer.preview().working;
+        let working = &e.document.view().preview().working;
         assert!(working.error().is_none(), "{:?}", working.error());
         if working.revision().is_none() {
             return false;

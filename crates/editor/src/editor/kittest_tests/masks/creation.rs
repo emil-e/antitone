@@ -148,7 +148,7 @@ fn creation_captures_primary_drawing_without_disabling_independent_navigation() 
             click(&mut h, "Zoom in");
             let image = h.read(|editor| editor.canvas_frame.layout.unwrap().0.image);
             let point = image.center();
-            let before_pan = h.read(|editor| editor.document.viewer.viewport());
+            let before_pan = h.read(|editor| editor.document.view().viewport());
             h.hover_at(point);
             h.event(egui::Event::PointerButton {
                 pos: point,
@@ -168,7 +168,7 @@ fn creation_captures_primary_drawing_without_disabling_independent_navigation() 
             h.step();
             h.read(|editor| {
                 assert_ne!(
-                    editor.document.viewer.viewport(),
+                    editor.document.view().viewport(),
                     before_pan,
                     "armed creation retains explicit panning"
                 );
@@ -180,12 +180,12 @@ fn creation_captures_primary_drawing_without_disabling_independent_navigation() 
             let anchor = layout
                 .composition
                 .frame_to_source(layout.frame_point(start));
-            let viewport = h.read(|editor| editor.document.viewer.viewport());
+            let viewport = h.read(|editor| editor.document.view().viewport());
             hold_drag(&mut h, start, end);
             h.read(|editor| {
                 assert!(editor.mask_dragging());
                 assert_eq!(
-                    editor.document.viewer.viewport(),
+                    editor.document.view().viewport(),
                     viewport,
                     "drawing does not also pan"
                 );
@@ -195,7 +195,7 @@ fn creation_captures_primary_drawing_without_disabling_independent_navigation() 
             h.event(egui::Event::Zoom(1.25));
             h.step();
             h.read(|editor| {
-                assert_ne!(editor.document.viewer.viewport(), viewport);
+                assert_ne!(editor.document.view().viewport(), viewport);
                 assert_ne!(editor.canvas_frame.layout.unwrap().0.image, layout.image);
             });
             pointer(&mut h, end, false);
@@ -269,7 +269,7 @@ fn creation_captures_primary_drawing_without_disabling_independent_navigation() 
                 );
             });
             click(&mut h, "Fit");
-            h.read(|editor| assert!(editor.document.viewer.viewport().zoom.is_none()));
+            h.read(|editor| assert!(editor.document.view().viewport().zoom.is_none()));
         }
     });
 }
@@ -323,7 +323,7 @@ fn creation_release_is_one_undoable_layer_and_replacement_does_not_publish_a_hel
                     assert_eq!(mask.coverage(at_press).unwrap(), 1.);
                     assert_eq!(mask.coverage(at_release).unwrap(), 0.);
                 }
-                let source = editor.document.viewer.id().unwrap();
+                let source = editor.document.view().id().unwrap();
                 let previous = before
                     .source(source)
                     .unwrap()

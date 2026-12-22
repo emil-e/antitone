@@ -6,7 +6,7 @@ pub(super) fn scope_sample_count(editor: &Editor, input: &ScopeImage) -> u32 {
     let settings = editor.scopes.settings(input.target());
     assert_eq!(input.status(gpu, settings), Some(Ok(())));
 
-    let working = &editor.document.viewer.preview().working;
+    let working = &editor.document.view().preview().working;
     let device = working.device().unwrap();
     let queue = working.queue().unwrap();
     let size = gpu.totals.size();
@@ -92,8 +92,8 @@ fn scopes_reduce_the_painted_image_in_source_crop_and_navigation_views() {
         wait_opened_photo(&mut harness);
         harness.enter(|editor, cx| {
             editor.set_dmin(Some(DVec3::splat(0.8)));
-            editor.document.viewer.set_source(false);
-            let working = &mut editor.document.viewer.preview_mut().working;
+            editor.document.view().set_source(false);
+            let working = &mut editor.document.view().preview_mut().working;
             working.clear();
             // Keep the real reduced camera view stable across pans; isolate mapping
             // changes from any newly acquired physical image.
@@ -105,7 +105,7 @@ fn scopes_reduce_the_painted_image_in_source_crop_and_navigation_views() {
             (egui::vec2(800., 600.), 270.),
         ] {
             harness.update(|editor| {
-                editor.document.viewer.fit();
+                editor.document.view().fit();
                 editor.scopes.visible = false;
                 editor.preferences.scopes_visible = false;
             });
@@ -140,7 +140,7 @@ fn scopes_reduce_the_painted_image_in_source_crop_and_navigation_views() {
             }), "opening scopes must not resize the viewer");
 
             let reductions = gpu.reduction_count();
-            harness.update(|editor| editor.document.viewer.viewport_mut().zoom = Some(3.));
+            harness.update(|editor| editor.document.view().viewport_mut().zoom = Some(3.));
             let zoom = painted_scope(&mut harness);
             assert_ne!(zoom.mapping(), fit.mapping());
             assert!(Arc::ptr_eq(zoom.view(), fit.view()));
@@ -157,7 +157,7 @@ fn scopes_reduce_the_painted_image_in_source_crop_and_navigation_views() {
                 let (layout, ppp) = editor.canvas_frame.layout.unwrap();
                 editor
                     .document
-                    .viewer
+                    .view()
                     .viewport_mut()
                     .pan(layout, ppp, egui::vec2(100., -60.));
             });
@@ -174,8 +174,8 @@ fn scopes_reduce_the_painted_image_in_source_crop_and_navigation_views() {
 
         set_layout(&mut harness, egui::vec2(1100., 800.), 315.);
         let area = harness.update(|editor| {
-            editor.document.viewer.fit();
-            let area = editor.document.viewer.area().unwrap();
+            editor.document.view().fit();
+            let area = editor.document.view().area().unwrap();
             editor
                 .document
                 .fixture()
@@ -209,7 +209,7 @@ fn scopes_reduce_the_painted_image_in_source_crop_and_navigation_views() {
             )
             .unwrap();
             assert_eq!(positive.frame().composition, expected);
-            let recipe = editor.document.viewer.photograph().unwrap();
+            let recipe = editor.document.view().photograph().unwrap();
             assert_eq!(
                 positive.view().capture().recipe().unwrap().as_ref(),
                 &recipe
@@ -251,8 +251,8 @@ fn scopes_reduce_the_painted_image_in_source_crop_and_navigation_views() {
 
         let before = harness.read(|editor| editor.document.accepted().project.clone());
         harness.update(|editor| {
-            editor.document.viewer.set_source(true);
-            editor.document.viewer.set_source_exposure(2.);
+            editor.document.view().set_source(true);
+            editor.document.view().set_source_exposure(2.);
         });
         let source = painted_scope(&mut harness);
         let settings = harness.read(|editor| {

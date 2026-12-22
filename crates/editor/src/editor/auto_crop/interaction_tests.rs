@@ -142,14 +142,14 @@ fn replacing_the_document_retires_a_preparing_batch_and_its_publication_rights()
 fn captured_loaded_source_keys_accept_locator_aliases_but_reject_foreign_inputs() {
     for foreign in [false, true] {
         let (mut editor, directory) = super::tests::fixture();
-        let id = editor.document.viewer.id().unwrap();
+        let id = editor.document.view().id().unwrap();
         let path = editor.document.accepted().source_path(id).unwrap();
         let alias = directory.path().join("alias");
         std::fs::create_dir(&alias).unwrap();
         let locator = alias.join("..").join(path.file_name().unwrap());
         std::fs::remove_dir(&alias).unwrap();
         {
-            let mut ready = editor.document.viewer.loaded_mut().unwrap();
+            let mut ready = editor.document.view().loaded_mut().unwrap();
             let file = if foreign {
                 thumbnails::FileKey::from_locator(&directory.path().join("foreign.ARW"))
             } else {

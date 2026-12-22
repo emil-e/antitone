@@ -32,7 +32,7 @@ fn reordering_during_review_preserves_batch_crop_proposals() {
                     .collect::<Vec<_>>(),
                 [order[1], order[2], order[0]]
             );
-            assert_eq!(e.document.viewer.id(), Some(order[0]));
+            assert_eq!(e.document.view().id(), Some(order[0]));
             assert_eq!(e.auto_crop_margin(), 1.5);
             for (&id, &expected) in order.iter().zip(&proposals) {
                 assert_eq!(e.auto_crop_preview(id), Some(Some(expected)));

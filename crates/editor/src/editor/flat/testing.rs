@@ -48,7 +48,7 @@ impl Editor {
         let mut reference = canvas::SourceView::new(&self.display);
         reference.ready = ready;
         let tool = FlatTool {
-            viewer: self.document.viewer.handle(),
+            settings: self.document.flat.settings.clone(),
             view: reference,
             region,
             task: None,

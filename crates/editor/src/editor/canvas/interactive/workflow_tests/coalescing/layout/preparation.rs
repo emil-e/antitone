@@ -26,7 +26,7 @@ fn await_production(
 }
 
 fn check_wake(app: &TestApplication<'_, Editor>, action: impl FnOnce()) {
-    let mailbox = app.read(|e| e.document.viewer.preview().working.mailbox.clone());
+    let mailbox = app.read(|e| e.document.view().preview().working.mailbox.clone());
     let mut waiting = Box::pin(mailbox.1.listen());
     let wakes = Arc::new(Wakes::default());
     let waker = Waker::from(wakes.clone());
@@ -80,7 +80,7 @@ fn source_and_visit_replacement_retire_old_publication_without_pinning_the_sourc
             check_wake(app, || {
                 app.enter(|editor, cx| {
                     if replace_visit {
-                        editor.replace_photo_scope(editor.document.viewer.id());
+                        editor.replace_photo_scope(editor.document.view().id());
                     }
                     editor.request_working(next.clone(), cx);
                 })
@@ -88,7 +88,7 @@ fn source_and_visit_replacement_retire_old_publication_without_pinning_the_sourc
             let _ = release.send(());
             app.run_until(Duration::from_secs(15), |e| {
                 old_source.upgrade().is_none()
-                    && e.document.viewer.preview().working.support_ready()
+                    && e.document.view().preview().working.support_ready()
             });
             app.update(|editor| {
                 assert_coherent(editor, &next);
@@ -109,12 +109,12 @@ fn eviction_retires_optional_ownership_without_withdrawing_pending_publication()
         await_production(app, entered);
         preview.evaluation().set_retention_limit(0);
         app.read(|editor| {
-            let working = &editor.document.viewer.preview().working;
+            let working = &editor.document.view().preview().working;
             assert!(!working.support_ready() && working.preparing());
         });
         release.send(()).unwrap();
         app.run_until(Duration::from_secs(15), |e| {
-            e.document.viewer.preview().working.support_ready()
+            e.document.view().preview().working.support_ready()
         });
         assert_eq!(preview.evaluation().retained_bytes(), 0);
         app.update(|editor| {
@@ -136,17 +136,17 @@ fn preparation_survives_view_change(retire_view: bool) {
         await_production(app, entered);
         if retire_view {
             check_wake(app, || {
-                app.update(|e| e.document.viewer.preview_mut().working.clear())
+                app.update(|e| e.document.view().preview_mut().working.clear())
             });
             app.read(|editor| {
-                let working = &editor.document.viewer.preview().working;
+                let working = &editor.document.view().preview().working;
                 assert!(!working.preparing() && !working.needs_preparation());
             });
         }
         app.enter(|editor, cx| editor.request_working(latest.clone(), cx));
         let _ = release.send(());
         app.run_until(Duration::from_secs(15), |e| {
-            e.document.viewer.preview().working.support_ready()
+            e.document.view().preview().working.support_ready()
         });
         app.update(|editor| assert_eq!(assert_coherent(editor, &latest).frame(), latest.frame));
         assert!(preview.evaluation().retained_bytes() <= budget);

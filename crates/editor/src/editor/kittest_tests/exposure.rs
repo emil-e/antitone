@@ -17,7 +17,7 @@ fn shared_exposure_control_keeps_film_photo_and_source_edits_separate() {
         h.read(|editor| {
             assert_eq!(editor.photo_settings().exposure, 5.125);
             assert_eq!(editor.input().film_baseline().exposure, -4.25);
-            assert_eq!(editor.document.viewer.viewing().exposure, 0.);
+            assert_eq!(editor.document.view().viewing().exposure, 0.);
         });
         let accepted = h.read(|editor| editor.document.accepted().project.clone());
 
@@ -32,7 +32,7 @@ fn shared_exposure_control_keeps_film_photo_and_source_edits_separate() {
         h.step();
         workflow::enter_numeric(&mut h, "Exposure", "6.5");
         h.read(|editor| {
-            assert_eq!(editor.document.viewer.viewing().exposure, 6.5);
+            assert_eq!(editor.document.view().viewing().exposure, 6.5);
             assert_eq!(editor.document.accepted().project, accepted);
         });
     });
@@ -61,7 +61,7 @@ fn assert_matched_reference_in_views(film_enabled: bool) {
         h.enter(|editor, cx| editor.add_raws(vec![file.path().to_owned()], cx));
         wait_for(&mut h, |editor| {
             !editor.interaction_blocked()
-                && editor.document.viewer.preview().working.support_ready()
+                && editor.document.view().preview().working.support_ready()
                 && editor
                     .document
                     .thumbnails
@@ -72,7 +72,7 @@ fn assert_matched_reference_in_views(film_enabled: bool) {
         h.step();
         h.render().unwrap();
         let image = h.read(|editor| {
-            assert!(!editor.document.viewer.showing_source());
+            assert!(!editor.document.view().showing_source());
             let painted = editor.canvas_frame.displayed.as_ref().unwrap();
             let recipe = painted.view().capture().recipe().unwrap();
             assert_eq!(recipe.grain.enabled, film_enabled);
@@ -88,7 +88,7 @@ fn assert_matched_reference_in_views(film_enabled: bool) {
                 0.
             );
             assert_eq!(editor.photo_settings().exposure, 0.);
-            let reference = editor.document.viewer.loaded().unwrap().reference.unwrap();
+            let reference = editor.document.view().loaded().unwrap().reference.unwrap();
             assert!(matches!(
                 reference,
                 crate::exposure_reference::ReferenceExposure::Matched(_)
@@ -150,14 +150,14 @@ fn explicit_digital_switch_prepares_reused_negative_pixels_before_ready() {
         h.enter(|editor, cx| editor.add_raws(vec![first.path().to_owned()], cx));
         wait_for(&mut h, |editor| {
             !editor.interaction_blocked()
-                && editor.document.viewer.preview().working.support_ready()
+                && editor.document.view().preview().working.support_ready()
         });
         let (selected, native, development) = h.read(|editor| {
             assert!(editor.document.accepted().project.input.is_negative());
-            let ready = editor.document.viewer.loaded().unwrap();
+            let ready = editor.document.view().loaded().unwrap();
             assert!(ready.reference.is_none());
             (
-                editor.document.viewer.id(),
+                editor.document.view().id(),
                 ready.developed,
                 ready.key.development().clone(),
             )
@@ -165,12 +165,12 @@ fn explicit_digital_switch_prepares_reused_negative_pixels_before_ready() {
         h.enter(|editor, cx| editor.add_raws(vec![second], cx));
         wait_for(&mut h, |editor| {
             !editor.interaction_blocked()
-                && editor.document.viewer.preview().working.support_ready()
+                && editor.document.view().preview().working.support_ready()
         });
         h.read(|editor| {
             assert!(editor.document.accepted().project.input.is_negative());
-            assert_eq!(editor.document.viewer.id(), selected);
-            let ready = editor.document.viewer.loaded().unwrap();
+            assert_eq!(editor.document.view().id(), selected);
+            let ready = editor.document.view().loaded().unwrap();
             assert!(ready.reference.is_none());
             assert!(Arc::ptr_eq(&native, &ready.developed));
         });
@@ -188,8 +188,8 @@ fn explicit_digital_switch_prepares_reused_negative_pixels_before_ready() {
             .click();
         h.step();
         wait_for(&mut h, |editor| {
-            !editor.document.viewer.loading()
-                && editor.document.viewer.preview().working.support_ready()
+            !editor.document.view().loading()
+                && editor.document.view().preview().working.support_ready()
         });
         h.render().unwrap();
         h.read(|editor| {
@@ -197,8 +197,8 @@ fn explicit_digital_switch_prepares_reused_negative_pixels_before_ready() {
                 editor.document.accepted().project.input,
                 crate::processing::InputSettings::Digital {}
             );
-            assert_eq!(editor.document.viewer.id(), selected);
-            let ready = editor.document.viewer.loaded().unwrap();
+            assert_eq!(editor.document.view().id(), selected);
+            let ready = editor.document.view().loaded().unwrap();
             use crate::{source::DevelopmentWhiteBalance, source::SourceKey};
             assert_eq!(development.mode, DevelopmentWhiteBalance::Unity);
             assert_eq!(
@@ -219,7 +219,7 @@ fn explicit_digital_switch_prepares_reused_negative_pixels_before_ready() {
                 .as_ref()
                 .expect("Digital readiness must include preparation");
             assert!((reference.ev() - 1.3).abs() < 0.03, "{reference:?}");
-            assert!(!editor.document.viewer.showing_source());
+            assert!(!editor.document.view().showing_source());
             assert_eq!(
                 editor
                     .document
@@ -284,7 +284,7 @@ fn opening_same_source_with_different_normalization_replaces_navigation_pixels_a
             }
             wait_for(&mut h, |editor| {
                 !editor.interaction_blocked()
-                    && editor.document.viewer.preview().working.support_ready()
+                    && editor.document.view().preview().working.support_ready()
                     && editor
                         .document
                         .thumbnails
@@ -297,7 +297,7 @@ fn opening_same_source_with_different_normalization_replaces_navigation_pixels_a
             let center = h.read(|editor| {
                 if stage > 0 {
                     assert_eq!(
-                        editor.document.viewer.loaded().unwrap().reference,
+                        editor.document.view().loaded().unwrap().reference,
                         Some(ReferenceExposure::Recorded(0.))
                     );
                 }
@@ -365,8 +365,8 @@ fn unusable_recorded_digital_ev_leaves_source_view_and_other_photos_available() 
             })
         });
         h.read(|editor| {
-            assert_eq!(editor.document.viewer.id(), Some(bad));
-            let ready = editor.document.viewer.loaded().unwrap();
+            assert_eq!(editor.document.view().id(), Some(bad));
+            let ready = editor.document.view().loaded().unwrap();
             assert_eq!(ready.reference, Some(ReferenceExposure::Recorded(1000.)));
             assert!(!editor.document.dirty());
         });
@@ -383,8 +383,8 @@ fn unusable_recorded_digital_ev_leaves_source_view_and_other_photos_available() 
         h.get_by_label("roll-1.dng").click();
         h.step();
         wait_opened_photo(&mut h);
-        h.read(|editor| assert_eq!(editor.document.viewer.id(), Some(good)));
-        if h.read(|editor| editor.document.viewer.showing_source()) {
+        h.read(|editor| assert_eq!(editor.document.view().id(), Some(good)));
+        if h.read(|editor| editor.document.view().showing_source()) {
             h.get_by_label("View source").click();
             h.step();
         }
@@ -460,9 +460,9 @@ fn cold_open_preserves_metadata_and_valid_extreme_normalized_layers_render() {
         h.render().unwrap();
         h.read(|editor| {
             assert_eq!(editor.document.accepted().project, accepted.project);
-            assert_eq!(editor.document.viewer.id(), Some(id));
+            assert_eq!(editor.document.view().id(), Some(id));
             assert!(
-                editor.document.viewer.loaded().is_some(),
+                editor.document.view().loaded().is_some(),
                 "{}",
                 editor.status
             );
@@ -474,7 +474,7 @@ fn cold_open_preserves_metadata_and_valid_extreme_normalized_layers_render() {
             .unwrap();
             let displayed = editor.canvas_frame.displayed.as_ref().unwrap();
             assert!(!displayed.view().capture().is_inspection());
-            let recipe = editor.document.viewer.photograph().unwrap();
+            let recipe = editor.document.view().photograph().unwrap();
             assert_eq!(
                 displayed.view().capture().recipe().map(AsRef::as_ref),
                 Some(&recipe)
@@ -501,7 +501,7 @@ fn cold_open_preserves_metadata_and_valid_extreme_normalized_layers_render() {
         wait_opened_photo(&mut h);
         h.read(|editor| {
             assert_eq!(
-                editor.document.viewer.id(),
+                editor.document.view().id(),
                 Some(other_id),
                 "a valid extreme positive must not veto navigation to another photo"
             );

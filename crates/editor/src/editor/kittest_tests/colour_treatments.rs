@@ -36,7 +36,7 @@ fn paint_until(harness: &mut Harness<'_, Editor>, done: impl Fn(&Editor) -> bool
                 Instant::now() < deadline,
                 "look paint timed out: {} {:?}",
                 editor.status,
-                editor.document.viewer.preview().working.error()
+                editor.document.view().preview().working.error()
             )
         });
         std::thread::sleep(Duration::from_millis(5));
@@ -48,13 +48,13 @@ fn positive_ready(editor: &Editor) -> bool {
         && editor.document.lut.pending.is_none()
         && editor
             .document
-            .viewer
+            .view()
             .preview()
             .working
             .displayed
             .as_ref()
             .is_some_and(|view| {
-                let expected = editor.document.viewer.photograph().unwrap();
+                let expected = editor.document.view().photograph().unwrap();
                 view.capture().recipe().map(Arc::as_ref) == Some(&expected)
                     && view.target() == editor.document.target()
                     && !view.in_flight()
@@ -75,7 +75,7 @@ fn selected_reproduction(
 }
 
 fn applied_reproduction(editor: &Editor) -> crate::colour_treatments::LutId {
-    let working = &editor.document.viewer.preview().working;
+    let working = &editor.document.view().preview().working;
     let view = working.displayed.as_ref().unwrap();
     let treatments = &view.capture().recipe().unwrap().treatments;
     assert!(treatments.reproduction.is_some());
@@ -107,11 +107,11 @@ fn fixture_editor_gpu<R>(
             editor.add_raws(vec![fixture("roll-0.dng"), fixture("roll-1.dng")], cx)
         });
         wait_for(&mut harness, |editor| {
-            !editor.interaction_blocked() && editor.document.viewer.loaded().is_some()
+            !editor.interaction_blocked() && editor.document.view().loaded().is_some()
         });
         harness.update(|editor| {
             editor.set_dmin(Some(DVec3::splat(3000. / 4031.)));
-            editor.document.viewer.set_source(false);
+            editor.document.view().set_source(false);
             editor.scopes.visible = true;
         });
         harness.step();
@@ -452,7 +452,7 @@ fn held_lut_preparation_keeps_native_snapshots_history_browsing_and_tools_availa
                     .accepted()
                     .project
                     .source_ids()
-                    .find(|id| Some(*id) != editor.document.viewer.id())
+                    .find(|id| Some(*id) != editor.document.view().id())
                     .unwrap()
             });
             let name = h.read(|editor| {
@@ -469,7 +469,7 @@ fn held_lut_preparation_keeps_native_snapshots_history_browsing_and_tools_availa
             h.get_by_label(&name).click();
             h.step();
             wait_for(&mut h, |editor| {
-                editor.document.viewer.id() == Some(other) && !editor.document.viewer.loading()
+                editor.document.view().id() == Some(other) && !editor.document.view().loading()
             });
             h.get_by_label("Crop & straighten").scroll_to_me();
             h.run_steps(3);
@@ -492,7 +492,7 @@ fn held_lut_preparation_keeps_native_snapshots_history_browsing_and_tools_availa
             wait_for(&mut h, |editor| editor.document.lut.pending.is_none());
             h.read(|editor| {
                 assert!(editor.cropping());
-                assert_eq!(editor.document.viewer.id(), Some(other));
+                assert_eq!(editor.document.view().id(), Some(other));
                 assert_eq!(
                     editor.document.accepted().project.rendering.lut.as_ref(),
                     Some(&selected)
@@ -523,7 +523,7 @@ fn rendering_widgets_share_reproduction_with_views_scopes_and_other_photos() {
         let original = harness.read(|editor| {
             editor
                 .document
-                .viewer
+                .view()
                 .preview()
                 .working
                 .displayed
@@ -569,7 +569,7 @@ fn rendering_widgets_share_reproduction_with_views_scopes_and_other_photos() {
                 )
             });
             harness.read(|editor| {
-                let working = &editor.document.viewer.preview().working;
+                let working = &editor.document.view().preview().working;
                 let view = working.displayed.as_ref().unwrap();
                 assert!(
                     same_detail(editor, view, &original),
@@ -607,10 +607,10 @@ fn rendering_widgets_share_reproduction_with_views_scopes_and_other_photos() {
         harness.get_by_label("View source").click();
         harness.step();
         paint_until(&mut harness, |editor| {
-            editor.document.viewer.showing_source()
+            editor.document.view().showing_source()
                 && editor
                     .document
-                    .viewer
+                    .view()
                     .preview()
                     .working
                     .displayed
@@ -679,8 +679,8 @@ fn constant_scene_lut_changes_view_thumbnails_and_scope_contents_and_none_restor
     }
 
     fixture_editor(|mut harness, capture| {
-        let source = harness.read(|editor| editor.document.viewer.id().unwrap());
-        let area = harness.read(|editor| editor.document.viewer.loaded().unwrap().area());
+        let source = harness.read(|editor| editor.document.view().id().unwrap());
+        let area = harness.read(|editor| editor.document.view().loaded().unwrap().area());
         let repair = harness.update(|editor| {
             editor
                 .document
@@ -729,7 +729,7 @@ fn constant_scene_lut_changes_view_thumbnails_and_scope_contents_and_none_restor
         let graded = harness.read(|editor| {
             editor
                 .document
-                .viewer
+                .view()
                 .preview()
                 .working
                 .displayed
@@ -761,7 +761,7 @@ fn constant_scene_lut_changes_view_thumbnails_and_scope_contents_and_none_restor
         paint_until(&mut harness, ready);
         harness.read(|editor| assert!(evaluated.same_definition(&editor.repair_images()[0])));
         harness.read(|editor| {
-            let working = &editor.document.viewer.preview().working;
+            let working = &editor.document.view().preview().working;
             let view = working.displayed.as_ref().unwrap();
             assert!(same_detail(editor, view, &graded));
             assert!(graded.look_resources().is_empty());
@@ -944,7 +944,7 @@ fn loaded_luts_can_be_compared_after_deleting_files_without_persisting_the_sessi
             reopened.run();
             open_project(&mut reopened, path.clone());
             wait_for(&mut reopened, |editor| {
-                !editor.interaction_blocked() && editor.document.viewer.loaded().is_some()
+                !editor.interaction_blocked() && editor.document.view().loaded().is_some()
             });
             reopened.read(|editor| assert!(!editor.dialogs.is_open()));
             reopened.read(|editor| assert_eq!(editor.treatments.loaded.len(), 1));
@@ -954,7 +954,7 @@ fn loaded_luts_can_be_compared_after_deleting_files_without_persisting_the_sessi
             reopened.read(|editor| assert!(!editor.document.dirty()));
             open_project(&mut harness, path);
             wait_for(&mut harness, |editor| {
-                !editor.interaction_blocked() && editor.document.viewer.loaded().is_some()
+                !editor.interaction_blocked() && editor.document.view().loaded().is_some()
             });
             harness.read(|editor| assert!(!editor.dialogs.is_open()));
             harness.read(|editor| assert_eq!(editor.treatments.loaded.len(), 2));
@@ -1088,7 +1088,7 @@ fn worker_save_reopen_embeds_both_sources_and_export_retains_its_accepted_snapsh
                 harness.read(|editor| assert!(!editor.document.dirty()));
                 open_project(&mut reopened, path);
                 wait_for(&mut reopened, |editor| {
-                    !editor.interaction_blocked() && editor.document.viewer.loaded().is_some()
+                    !editor.interaction_blocked() && editor.document.view().loaded().is_some()
                 });
                 reopened.read(|editor| assert!(!editor.dialogs.is_open()));
                 reopened.read(|editor| {
@@ -1099,7 +1099,7 @@ fn worker_save_reopen_embeds_both_sources_and_export_retains_its_accepted_snapsh
                 });
                 reopened.read(|editor| assert!(editor.document.lut.pending.is_none()));
                 reopened.read(|editor| assert!(!editor.document.dirty()));
-                if reopened.read(|editor| editor.document.viewer.showing_source()) {
+                if reopened.read(|editor| editor.document.view().showing_source()) {
                     reopened.get_by_label("View source").click();
                     reopened.step();
                 }
@@ -1285,7 +1285,7 @@ fn measurement_pickers_keep_the_selected_look_without_reframing_the_photo() {
                     },
                 );
                 paint_until(&mut h, |editor| {
-                    let working = &editor.document.viewer.preview().working;
+                    let working = &editor.document.view().preview().working;
                     working.idle()
                         && positive_ready(editor)
                         && editor
@@ -1309,26 +1309,26 @@ fn measurement_pickers_keep_the_selected_look_without_reframing_the_photo() {
                             .view()
                             .clone(),
                         editor.canvas_frame.layout.unwrap().0.composition,
-                        editor.document.viewer.viewport(),
-                        editor.document.viewer.revision(),
+                        editor.document.view().viewport(),
+                        editor.document.view().revision(),
                     )
                 });
                 picking::open(&mut h, kind);
                 h.render().unwrap();
                 h.read(|editor| {
                     assert_eq!(editor.test_pick(), Some(kind.display()));
-                    assert!(!editor.document.viewer.showing_source());
+                    assert!(!editor.document.view().showing_source());
                     assert_eq!(view.look_resources()[0].id(), id);
                     assert!(Arc::ptr_eq(
                         editor.canvas_frame.displayed.as_ref().unwrap().view(),
                         &view
                     ));
-                    assert_eq!(editor.document.viewer.revision(), revision);
+                    assert_eq!(editor.document.view().revision(), revision);
                     assert_eq!(
                         editor.canvas_frame.layout.unwrap().0.composition,
                         composition
                     );
-                    assert_eq!(editor.document.viewer.viewport(), viewport);
+                    assert_eq!(editor.document.view().viewport(), viewport);
                 });
                 h.get_by_role_and_label(egui::accesskit::Role::Button, "Cancel")
                     .click();

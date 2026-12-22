@@ -16,7 +16,7 @@ use crate::{
         tests::fixture_gpu,
         tool::{Action, Tool, ToolHost, Tools},
         ui::test_support::pointer,
-        viewer::Viewer,
+        viewer::ViewingSettings,
         workspace_input::WorkspaceInput,
     },
     photographic::stages::look::Looks,
@@ -92,12 +92,11 @@ fn the_reference_closes_on_apply_but_the_component_owns_the_pending_correction()
         Arc::new(Looks::new(device)),
     ));
 
-    let viewer = Viewer::new(editing.reader(), display.photo_preview(), None);
     with_application((), |app| {
         let cx = Context::new(app.access().executor(), &activities, &dialogs, &status);
         let open = |app: &mut TestApplication<'_, ()>| {
             let mut flat = FlatField::new(
-                viewer.handle(),
+                ViewingSettings::default(),
                 editing.writer(),
                 host.handle(),
                 correction.publisher(),

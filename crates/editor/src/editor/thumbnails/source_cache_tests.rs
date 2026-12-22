@@ -100,7 +100,7 @@ fn same_document_install_keeps_protected_proxies_at_zero_optional_budget() {
 fn a_pending_preview_protects_its_own_pixels_alongside_the_latest_visible_cards() {
     use crate::{
         application::test_support::with_application,
-        editor::{canvas::preview::Display, editing::session::Editing, viewer::Viewer},
+        editor::{canvas::preview::Display, editing::session::Editing, viewer::Browser},
     };
 
     let a = raw_fixture::bayer_dng();
@@ -129,7 +129,7 @@ fn a_pending_preview_protects_its_own_pixels_alongside_the_latest_visible_cards(
     let mut thumbnails = Thumbnails::new(renderer.clone(), cache.clone(), acquisition.clone(), 0);
     let editing = Editing::new(document).unwrap();
     let document = editing.accepted();
-    let mut viewer = Viewer::new(
+    let mut viewer = Browser::new(
         editing.reader(),
         Display::new(renderer).photo_preview(),
         Some(acquisition),

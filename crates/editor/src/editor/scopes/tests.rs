@@ -248,8 +248,8 @@ fn viewing_and_scope_preferences_do_not_dirty_the_project() {
     let mut editor = super::super::tests::fixture();
     let project = editor.document.accepted().project.clone();
     for source in [true, false] {
-        editor.document.viewer.set_source(source);
-        editor.document.viewer.set_source_exposure(2.);
+        editor.document.view().set_source(source);
+        editor.document.view().set_source_exposure(2.);
         editor.scopes.zoom_by(3);
         editor.scopes.height_ratio = 1.2;
         editor.scopes.visible = false;

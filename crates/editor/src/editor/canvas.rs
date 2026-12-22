@@ -52,7 +52,7 @@ impl Editor {
                 .size()
                 .max(egui::vec2(1., 1.));
             let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
-            let selected = self.document.viewer.drawable_composition();
+            let selected = self.document.view().drawable_composition();
             let (selected, composition_error) = match selected {
                 Ok(selected) => (selected, None),
                 Err(error) => (None, Some(error)),
@@ -88,9 +88,9 @@ impl Editor {
             } else if !self.has_hosted_tool() {
                 let message = if self.interaction_blocked() {
                     "Working…"
-                } else if self.document.viewer.loading() {
+                } else if self.document.view().loading() {
                     "Loading photo…"
-                } else if self.document.viewer.id().is_some() {
+                } else if self.document.view().id().is_some() {
                     "Photo unavailable"
                 } else {
                     "No photo selected"
@@ -159,7 +159,7 @@ impl Editor {
 
     pub(super) fn preview_failure_status(&self) -> Option<(ui::ContextualStatus, Error)> {
         let displayed = self.canvas_frame.displayed.is_some();
-        let error = self.document.viewer.failure(displayed)?;
+        let error = self.document.view().failure(displayed)?;
         let preview = if displayed {
             "Preview not updated — showing previous image"
         } else {
@@ -240,8 +240,8 @@ impl Editor {
         source: &Source,
         area: crate::geometry::SourceRegion,
     ) -> Result<Composition, Error> {
-        if self.document.viewer.id() == Some(source.id) {
-            return self.document.viewer.framing(area);
+        if self.document.view().id() == Some(source.id) {
+            return self.document.view().framing(area);
         }
         Composition::with_crop(
             area,
@@ -257,8 +257,8 @@ impl Editor {
         composition: Composition,
         cx: &UiContext<'_, Self>,
     ) -> Paint {
-        let layout = self.document.viewer.navigate(canvas, composition);
-        let viewer = self.document.viewer.handle();
+        let layout = self.document.view().navigate(canvas, composition);
+        let viewer = self.document.view().handle();
         let mut request = viewer.request();
         if let Ok(request) = &mut request {
             self.document.flat.apply_preview_bypass(request);

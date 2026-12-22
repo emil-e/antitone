@@ -52,7 +52,7 @@ impl tool::WorkspaceTool for Review {
     ) -> Option<canvas::Paint> {
         let composition = selected?;
         let rect = canvas.response.rect;
-        let mut viewport = editor.document.viewer.viewport();
+        let mut viewport = editor.document.view().viewport();
         self.inspect(&mut viewport, composition);
         let layout = canvas.layout(&mut viewport, composition);
         let mut phase = self.phase.borrow_mut();
@@ -97,8 +97,8 @@ impl tool::WorkspaceTool for Review {
         } else {
             canvas.navigate(&mut viewport, layout)
         };
-        editor.document.viewer.set_viewport(viewport);
-        let viewer = editor.document.viewer.handle();
+        editor.document.view().set_viewport(viewport);
+        let viewer = editor.document.view().handle();
         let displayed = viewer.paint(canvas, layout.view(), &cx.executor());
         if let Some(choice) = choice {
             if layout.image != previous_image {

@@ -77,10 +77,10 @@ pub(super) fn calibrated_workflow<R>(
         wait_opened_photo(&mut harness);
         harness.read(|editor| {
             assert!(document::same_path(
-                editor.document.viewer.loaded().unwrap().key.path(),
+                editor.document.view().loaded().unwrap().key.path(),
                 &photo
             ));
-            assert!(!editor.document.viewer.showing_source());
+            assert!(!editor.document.view().showing_source());
         });
         stage(&mut harness, "Photo");
         test(harness, capture, directory)
@@ -99,18 +99,18 @@ pub(super) fn wait_settled(harness: &mut Harness<'_, Editor>) {
                 .is_some_and(|demand| demand.target == e.document.target())
                 && original.settled().is_some();
         }
-        if e.document.viewer.revision().is_none() {
+        if e.document.view().revision().is_none() {
             return false;
         }
         let expected =
-            if e.document.viewer.showing_source() || e.document.analysis_review().is_some() {
+            if e.document.view().showing_source() || e.document.analysis_review().is_some() {
                 let correction = e.correction();
                 let map = correction
                     .map()
                     .filter(|_| !e.document.flat.preview_bypassed() && correction.error().is_none())
                     .cloned();
                 PhotographRequest::inspection(
-                    e.source_parameters(e.document.viewer.viewing().exposure)
+                    e.source_parameters(e.document.view().viewing().exposure)
                         .unwrap(),
                 )
                 .unwrap()
@@ -122,7 +122,7 @@ pub(super) fn wait_settled(harness: &mut Harness<'_, Editor>) {
                 }
                 PhotographRequest::Recipe(Arc::new(recipe))
             };
-        let working = &e.document.viewer.preview().working;
+        let working = &e.document.view().preview().working;
         !working.updating
             && working.displayed.as_ref().is_some_and(|view| {
                 view.matches_photograph(&expected) && view.target() == e.document.target()
@@ -139,14 +139,14 @@ fn uncalibrated_source_working_view_uses_saved_roll_wb_in_both_targets_without_i
         wait_opened_photo(&mut harness);
         harness.read(|editor| {
             assert!(
-                editor.document.viewer.loaded().is_some(),
+                editor.document.view().loaded().is_some(),
                 "{}",
                 editor.status
             );
             assert_eq!(
                 editor
                     .document
-                    .viewer
+                    .view()
                     .loaded()
                     .unwrap()
                     .developed
@@ -168,7 +168,7 @@ fn uncalibrated_source_working_view_uses_saved_roll_wb_in_both_targets_without_i
         open_project(&mut harness, path);
         wait_for(&mut harness, |e| !e.interaction_blocked());
         harness.read(|editor| assert_eq!(editor.document.accepted().project, project));
-        harness.read(|editor| assert!(editor.document.viewer.showing_source()));
+        harness.read(|editor| assert!(editor.document.view().showing_source()));
         harness.read(|editor| assert!(editor.calibration().is_none()));
         let scan = DevelopedSource::open(&fixture("patches.dng"), Some(wb)).unwrap();
         stage(&mut harness, "Rendering");
@@ -185,7 +185,7 @@ fn uncalibrated_source_working_view_uses_saved_roll_wb_in_both_targets_without_i
                     .get_by_role_and_label(egui::accesskit::Role::Button, "Source inspection")
                     .click();
                 harness.step();
-                harness.read(|editor| assert_eq!(editor.document.viewer.viewing().exposure, ev));
+                harness.read(|editor| assert_eq!(editor.document.view().viewing().exposure, ev));
                 wait_settled(&mut harness);
                 for phase in 0..2 {
                     if phase == 1 {
@@ -241,7 +241,7 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
     imported_roll(|mut harness, capture, _directory| {
         harness.read(|editor| {
             assert!(
-                editor.document.viewer.loaded().is_some(),
+                editor.document.view().loaded().is_some(),
                 "{}",
                 editor.status
             )
@@ -252,12 +252,12 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
         let point = egui::pos2(32., 32.);
         harness.get_by_label(name).click();
         harness.step();
-        wait_for(&mut harness, |e| !e.document.viewer.loading());
+        wait_for(&mut harness, |e| !e.document.view().loading());
         harness.read(|editor| {
             assert_eq!(
                 editor
                     .document
-                    .viewer
+                    .view()
                     .loaded()
                     .unwrap()
                     .key
@@ -267,7 +267,7 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
                 name
             )
         });
-        if !harness.read(|editor| editor.document.viewer.showing_source()) {
+        if !harness.read(|editor| editor.document.view().showing_source()) {
             harness.get_by_label("View source").click();
             harness.step();
         }
@@ -304,7 +304,7 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
         wait_for(&mut harness, |editor| {
             editor.dmin().is_some()
                 && !editor.interaction_blocked()
-                && !editor.document.viewer.loading()
+                && !editor.document.view().loading()
         });
         let measured = harness.read(|editor| {
             assert!(editor.test_pick().is_none());
@@ -313,16 +313,16 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
         assert!((measured - DVec3::splat(3000. / 4031.)).abs().max_element() <= 2. / 65535.);
         harness.read(|editor| {
             assert!(editor.calibration().is_some());
-            assert!(!editor.document.viewer.showing_source());
+            assert!(!editor.document.view().showing_source());
         });
         harness.get_by_label("working-photo.dng").click();
         harness.step();
-        wait_for(&mut harness, |e| !e.document.viewer.loading());
+        wait_for(&mut harness, |e| !e.document.view().loading());
         harness.read(|editor| {
             assert_eq!(
                 editor
                     .document
-                    .viewer
+                    .view()
                     .loaded()
                     .unwrap()
                     .key
@@ -332,7 +332,7 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
                 "working-photo.dng"
             )
         });
-        harness.read(|editor| assert!(!editor.document.viewer.showing_source()));
+        harness.read(|editor| assert!(!editor.document.view().showing_source()));
         enter_numeric(&mut harness, "Gamma", "0.75");
         wait_for(&mut harness, |editor| {
             !editor.document.gamma_pivot.calculating()
@@ -354,14 +354,14 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
                 }
             )
         });
-        harness.read(|editor| assert!(!editor.document.viewer.showing_source()));
+        harness.read(|editor| assert!(!editor.document.view().showing_source()));
         stage(&mut harness, "Rendering");
         for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
             select_target(&mut harness, target);
             wait_settled(&mut harness);
             let timing = harness.read(|editor| {
                 Arc::new(SelectionTiming::new(
-                    editor.document.viewer.id(),
+                    editor.document.view().id(),
                     Instant::now(),
                 ))
             });
@@ -381,14 +381,14 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
         let project = harness.read(|editor| editor.document.accepted().project.clone());
         harness.get_by_label("View source").click();
         harness.step();
-        harness.read(|editor| assert!(editor.document.viewer.showing_source()));
+        harness.read(|editor| assert!(editor.document.view().showing_source()));
         harness
             .get_by_role_and_label(egui::accesskit::Role::Button, "Source inspection")
             .click();
         harness.step();
         harness.step();
         enter_numeric(&mut harness, "Exposure", "2");
-        harness.read(|editor| assert_eq!(editor.document.viewer.viewing().exposure, 2.));
+        harness.read(|editor| assert_eq!(editor.document.view().viewing().exposure, 2.));
         harness
             .get_by_role_and_label(egui::accesskit::Role::Button, "Source inspection")
             .click();
@@ -402,7 +402,7 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
             wait_settled(&mut harness);
             let timing = harness.read(|editor| {
                 Arc::new(SelectionTiming::new(
-                    editor.document.viewer.id(),
+                    editor.document.view().id(),
                     Instant::now(),
                 ))
             });
@@ -459,16 +459,16 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
         });
         harness.get_by_label("View source").click();
         harness.step();
-        harness.read(|editor| assert!(!editor.document.viewer.showing_source()));
+        harness.read(|editor| assert!(!editor.document.view().showing_source()));
         set_layout(&mut harness, egui::vec2(800., 600.), 315.);
         harness.get_by_label("100%").click();
         harness.step();
-        harness.read(|editor| assert_eq!(editor.document.viewer.viewport().zoom, Some(1.)));
+        harness.read(|editor| assert_eq!(editor.document.view().viewport().zoom, Some(1.)));
         wait_settled(&mut harness);
         let frame = harness.read(|editor| {
             editor
                 .document
-                .viewer
+                .view()
                 .preview()
                 .working
                 .displayed
@@ -485,17 +485,17 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
         harness.read(|editor| {
             assert!(
                 frame.bounds().unwrap().width
-                    < editor.document.viewer.loaded().unwrap().area().width
+                    < editor.document.view().loaded().unwrap().area().width
             )
         });
         let png = harness.render().unwrap();
         save_capture(&png, "workflow-native-p3-offscreen");
-        let selected = harness.read(|editor| editor.document.viewer.id());
+        let selected = harness.read(|editor| editor.document.view().id());
         picking::open(&mut harness, PickerCase::Dmin);
         wait_for(&mut harness, |editor| editor.test_pick().is_some());
         harness.read(|editor| assert_eq!(editor.test_pick(), Some(PickerCase::Dmin.display())));
         harness.read(|editor| assert!(editor.test_pick_region().is_none()));
-        harness.read(|editor| assert_eq!(editor.document.viewer.id(), selected));
+        harness.read(|editor| assert_eq!(editor.document.view().id(), selected));
         assert!(harness.get_by_label("Apply").accesskit_node().is_disabled());
         harness.step();
         assert!(
@@ -507,14 +507,14 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
         harness.get_by_label("Cancel").click();
         harness.step();
         wait_for(&mut harness, |e| {
-            !e.interaction_blocked() && !e.document.viewer.loading()
+            !e.interaction_blocked() && !e.document.view().loading()
         });
-        harness.read(|editor| assert_eq!(editor.document.viewer.id(), selected));
+        harness.read(|editor| assert_eq!(editor.document.view().id(), selected));
         harness.read(|editor| {
             assert_eq!(
                 editor
                     .document
-                    .viewer
+                    .view()
                     .loaded()
                     .unwrap()
                     .key
@@ -524,8 +524,8 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
                 "working-photo.dng"
             )
         });
-        harness.read(|editor| assert_eq!(editor.document.viewer.viewport().zoom, Some(1.)));
-        harness.read(|editor| assert!(!editor.document.viewer.showing_source()));
+        harness.read(|editor| assert_eq!(editor.document.view().viewport().zoom, Some(1.)));
+        harness.read(|editor| assert!(!editor.document.view().showing_source()));
         harness.read(|editor| assert!(editor.test_pick().is_none()));
         harness.read(|editor| assert_eq!(editor.document.accepted().project, project));
         harness.read(|editor| assert!(editor.preference_store.is_none()));
@@ -539,27 +539,27 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
         harness.get_by_label("patches.dng").click();
         harness.step();
         wait_for(&mut harness, |e| {
-            !e.interaction_blocked() && !e.document.viewer.loading()
+            !e.interaction_blocked() && !e.document.view().loading()
         });
         let reference = harness.read(|editor| {
             let reference = editor
                 .document
                 .accepted()
                 .find_source(&fixture("patches.dng"));
-            assert_eq!(editor.document.viewer.id(), reference);
+            assert_eq!(editor.document.view().id(), reference);
             assert_eq!(
-                editor.document.viewer.loaded().unwrap().key.path(),
+                editor.document.view().loaded().unwrap().key.path(),
                 fixture("patches.dng")
             );
             reference
         });
         picking::open(&mut harness, PickerCase::Dmin);
         wait_for(&mut harness, |editor| editor.test_pick().is_some());
-        harness.read(|editor| assert_eq!(editor.document.viewer.id(), reference));
+        harness.read(|editor| assert_eq!(editor.document.view().id(), reference));
         harness.get_by_label("Cancel").click();
         harness.step();
         harness.read(|editor| {
-            assert_eq!(editor.document.viewer.id(), reference);
+            assert_eq!(editor.document.view().id(), reference);
             assert!(editor.test_pick().is_none());
             assert_eq!(editor.document.accepted().project, project);
         });
@@ -569,7 +569,7 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
 
 fn warm_regraded_view(harness: &mut Harness<'_, Editor>) {
     let resident = |editor: &Editor| {
-        let view = &editor.document.viewer.preview().working;
+        let view = &editor.document.view().preview().working;
         view.support_ready() && view.idle() && !view.preparing()
     };
     wait_for(harness, resident);
@@ -595,17 +595,17 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
         let initial = harness.read(|editor| {
             editor
                 .document
-                .viewer
+                .view()
                 .preview()
                 .working
                 .displayed
                 .clone()
                 .unwrap()
         });
-        let source_id = harness.read(|editor| editor.document.viewer.id().unwrap());
+        let source_id = harness.read(|editor| editor.document.view().id().unwrap());
         let original_pixels =
-            harness.read(|editor| editor.document.viewer.loaded().unwrap().developed);
-        let area = harness.read(|editor| editor.document.viewer.loaded().unwrap().area());
+            harness.read(|editor| editor.document.view().loaded().unwrap().developed);
+        let area = harness.read(|editor| editor.document.view().loaded().unwrap().area());
         let mut layers = AdjustmentLayers::default();
         for exposure in [0.5, -0.25] {
             layers
@@ -652,18 +652,18 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
                     .unwrap()
                     .adjustment_layers = Some(layers.clone());
                 serde_json::to_value(&editor.document.accepted().project).unwrap();
-                editor.document.viewer.photograph().unwrap()
+                editor.document.view().photograph().unwrap()
             });
             harness.step();
             harness.render().unwrap();
             harness.read(|editor| {
-                let working = &editor.document.viewer.preview().working;
+                let working = &editor.document.view().preview().working;
                 assert!(working.error().is_none(), "{:?}", working.error());
                 let displayed = working.displayed.as_ref().unwrap();
                 assert!(same_detail(editor, displayed, &initial));
                 assert_eq!(displayed.capture().recipe().unwrap().as_ref(), &input);
                 assert!(!working.preparing());
-                let ready = editor.document.viewer.loaded().unwrap();
+                let ready = editor.document.view().loaded().unwrap();
                 assert!(
                     std::sync::Arc::ptr_eq(&original_pixels, &ready.developed),
                     "layer edits must keep the original native pixels"
@@ -671,14 +671,14 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
             });
         }
         harness.enter(|editor, cx| {
-            let mut bad = editor.document.viewer.photograph().unwrap();
+            let mut bad = editor.document.view().photograph().unwrap();
             // A capture for a different camera basis must never publish over live detail.
             let mut incompatible = bad.neutral.binding.development().clone();
             incompatible.camera_to_ap1[0][0] *= 1.01;
             bad.neutral.binding = incompatible.into();
             let bad = PhotographRequest::Recipe(Arc::new(bad));
             let (layout, _) = editor.canvas_frame.layout.unwrap();
-            let viewer = &editor.document.viewer;
+            let viewer = editor.document.view();
 
             let context = egui::Context::default();
             let output = context.run_ui(Default::default(), |ui| {
@@ -699,12 +699,12 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
         });
         harness.step();
         harness.render().unwrap();
-        harness.read(|editor| assert!(editor.document.viewer.preview().working.error().is_none()));
+        harness.read(|editor| assert!(editor.document.view().preview().working.error().is_none()));
         harness.read(|editor| {
-            let working = &editor.document.viewer.preview().working;
+            let working = &editor.document.view().preview().working;
             let shown = working.displayed.as_ref().unwrap();
             assert!(same_detail(editor, shown, &initial));
-            let expected = editor.document.viewer.photograph().unwrap();
+            let expected = editor.document.view().photograph().unwrap();
             assert_eq!(shown.capture().recipe().unwrap().as_ref(), &expected);
         });
     });
@@ -719,7 +719,7 @@ fn physical_view_global_widgets_keep_detail_through_edits_idle_and_target_switch
         let first = harness.read(|editor| {
             editor
                 .document
-                .viewer
+                .view()
                 .preview()
                 .working
                 .displayed
@@ -728,7 +728,7 @@ fn physical_view_global_widgets_keep_detail_through_edits_idle_and_target_switch
         });
         harness.read(|editor| {
             assert!(
-                editor.document.viewer.preview().fallback.demand().is_none(),
+                editor.document.view().preview().fallback.demand().is_none(),
                 "scopes must not recreate unused provisional storage after accepted working presentation"
             );
         });
@@ -743,7 +743,7 @@ fn physical_view_global_widgets_keep_detail_through_edits_idle_and_target_switch
             enter_numeric(&mut harness, label, value);
             harness.render().unwrap();
             harness.read(|editor| {
-                let preview = editor.document.viewer.preview();
+                let preview = editor.document.view().preview();
                 let current = preview.working.displayed.as_ref().unwrap();
                 assert!(
                     same_detail(editor, current, &first),
@@ -777,7 +777,7 @@ fn physical_view_global_widgets_keep_detail_through_edits_idle_and_target_switch
             harness.step();
             harness.render().unwrap();
             harness.read(|editor| {
-                let preview = editor.document.viewer.preview();
+                let preview = editor.document.view().preview();
                 let view = preview.working.displayed.as_ref().unwrap();
                 assert!(
                     same_detail(editor, view, &first),
@@ -806,7 +806,7 @@ fn physical_view_global_widgets_keep_detail_through_edits_idle_and_target_switch
         let edited = harness.read(|editor| {
             editor
                 .document
-                .viewer
+                .view()
                 .preview()
                 .working
                 .displayed
@@ -821,7 +821,7 @@ fn physical_view_global_widgets_keep_detail_through_edits_idle_and_target_switch
                     &edited,
                     editor
                         .document
-                        .viewer
+                        .view()
                         .preview()
                         .working
                         .displayed
@@ -834,7 +834,7 @@ fn physical_view_global_widgets_keep_detail_through_edits_idle_and_target_switch
         stage(&mut harness, "Rendering");
         select_target(&mut harness, OutputTarget::Srgb);
         wait_for(&mut harness, |editor| {
-            let working = &editor.document.viewer.preview().working;
+            let working = &editor.document.view().preview().working;
             working
                 .displayed
                 .as_ref()
@@ -844,7 +844,7 @@ fn physical_view_global_widgets_keep_detail_through_edits_idle_and_target_switch
         let srgb = harness.read(|editor| {
             editor
                 .document
-                .viewer
+                .view()
                 .preview()
                 .working
                 .displayed
@@ -855,7 +855,7 @@ fn physical_view_global_widgets_keep_detail_through_edits_idle_and_target_switch
             assert!(same_detail(editor, &srgb, &edited));
             assert!(srgb.matches_photograph(edited.capture()));
             assert_eq!(srgb.target(), OutputTarget::Srgb);
-            assert!(!editor.document.viewer.preview().working.preparing());
+            assert!(!editor.document.view().preview().working.preparing());
         });
         wait_settled(&mut harness);
 
@@ -871,7 +871,7 @@ fn physical_view_global_widgets_keep_detail_through_edits_idle_and_target_switch
                 &view,
                 editor
                     .document
-                    .viewer
+                    .view()
                     .preview()
                     .working
                     .displayed
@@ -882,13 +882,13 @@ fn physical_view_global_widgets_keep_detail_through_edits_idle_and_target_switch
         harness.get_by_label("100%").click();
         harness.step();
         wait_for(&mut harness, |e| {
-            e.document.viewer.preview().working.support_ready()
+            e.document.view().preview().working.support_ready()
         });
         harness.render().unwrap();
         let navigated = harness.read(|editor| {
             editor
                 .document
-                .viewer
+                .view()
                 .preview()
                 .working
                 .displayed
@@ -901,7 +901,7 @@ fn physical_view_global_widgets_keep_detail_through_edits_idle_and_target_switch
             "100% must acquire a new sampling frame"
         );
         harness.read(|editor| {
-            let working = &editor.document.viewer.preview().working;
+            let working = &editor.document.view().preview().working;
             assert_eq!(Some(navigated.frame()), working.current_frame());
             assert!(Arc::ptr_eq(&navigated, working.regional().unwrap()));
         });
@@ -919,7 +919,7 @@ fn physical_view_global_widgets_keep_detail_through_edits_idle_and_target_switch
                 Arc::ptr_eq(
                     editor
                         .document
-                        .viewer
+                        .view()
                         .preview()
                         .working
                         .displayed
@@ -978,7 +978,7 @@ fn compact_scope_header_fits_and_disclosure_preserves_state_at_both_densities() 
     }
     tools::calibrated_harness(|mut harness| {
         let project = harness.read(|editor| editor.document.accepted().project.clone());
-        let source = harness.read(|editor| editor.document.viewer.id());
+        let source = harness.read(|editor| editor.document.view().id());
         for scale in [1., 2.] {
             harness
                 .input_mut()
@@ -1186,7 +1186,7 @@ fn compact_scope_header_fits_and_disclosure_preserves_state_at_both_densities() 
                 key(&mut harness, egui::Key::Escape);
                 assert!(harness.query_by_label("Luma").is_none());
                 harness.read(|editor| assert_eq!(editor.document.accepted().project, project));
-                harness.read(|editor| assert_eq!(editor.document.viewer.id(), source));
+                harness.read(|editor| assert_eq!(editor.document.view().id(), source));
             }
         }
     });

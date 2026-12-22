@@ -66,7 +66,7 @@ fn controls_and_layers_remain_authorable_until_calibration_can_render() {
                 {
                     *dmin = if missing { None } else { Some(DVec3::ZERO) };
                 }
-                editor.document.viewer.set_source(missing);
+                editor.document.view().set_source(missing);
             });
             stage(&mut h, "Conversion");
             if h.query_by_role_and_label(egui::accesskit::Role::SpinButton, "Exposure")
@@ -114,7 +114,7 @@ fn controls_and_layers_remain_authorable_until_calibration_can_render() {
             if !missing {
                 wait_for(&mut h, |editor| {
                     matches!(
-                        editor.document.viewer.preview().working.error(),
+                        editor.document.view().preview().working.error(),
                         Some(Error::InvalidCalibration { .. })
                     )
                 });
@@ -146,7 +146,7 @@ fn controls_and_layers_remain_authorable_until_calibration_can_render() {
                 crate::editor::calibration::set_dmin(editor, input.calibration().unwrap().dmin)
                     .unwrap();
             });
-            if h.read(|editor| editor.document.viewer.showing_source()) {
+            if h.read(|editor| editor.document.view().showing_source()) {
                 h.get_by_label("View source").click();
                 h.step();
             }
@@ -163,7 +163,7 @@ fn controls_and_layers_remain_authorable_until_calibration_can_render() {
                     roll_exposure
                 );
                 assert_eq!(editor.input().gamma(), 0.9);
-                assert!(!editor.document.viewer.showing_source());
+                assert!(!editor.document.view().showing_source());
             });
             assert!(
                 h.query_by_label_contains("Positive preview unavailable:")

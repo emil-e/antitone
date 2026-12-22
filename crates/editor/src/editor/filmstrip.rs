@@ -142,7 +142,7 @@ fn show_cards(
             view.cancel_drag(ui.ctx());
         }
 
-        let active = editor.document.viewer.id();
+        let active = editor.document.view().id();
         let target = active
             .filter(|_| editor.document.roll_order.drag.is_none())
             .and_then(|id| {
@@ -162,7 +162,7 @@ fn show_cards(
                 let pitch = layout.pitch();
                 for index in indices {
                     let id = order[index];
-                    let active = editor.document.viewer.id() == Some(id);
+                    let active = editor.document.view().id() == Some(id);
                     let selected = active || editor.document.roll_selection.contains(id);
                     let card = layout.begin(
                         ui,

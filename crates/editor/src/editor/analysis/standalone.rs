@@ -19,7 +19,7 @@ use crate::{
         tests::fixture_gpu,
         tool::{Action, Tool, ToolHost},
         ui::test_support::pointer,
-        viewer::Viewer,
+        viewer::Browser,
         workspace_input::WorkspaceInput,
     },
     grade::GradeSettings,
@@ -34,7 +34,7 @@ use std::{cell::RefCell, path::PathBuf, sync::Arc, time::Duration};
 
 const WAIT: Duration = Duration::from_secs(30);
 
-fn browse(app: &mut TestApplication<'_, ()>, viewer: &mut Viewer, id: SourceId) {
+fn browse(app: &mut TestApplication<'_, ()>, viewer: &mut Browser, id: SourceId) {
     viewer
         .select(id, &app.access().executor(), |result| {
             result.unwrap();
@@ -92,7 +92,7 @@ fn one_manual_picture_area_survives_browsing_and_fits_the_roll_in_one_edit() {
         }),
     };
     let display = Display::new(renderer);
-    let mut viewer = Viewer::new(editing.reader(), display.photo_preview(), Some(previews));
+    let mut viewer = Browser::new(editing.reader(), display.photo_preview(), Some(previews));
     let host = ToolHost::<dyn Tool>::default();
     let tools = host.handle();
     let input = WorkspaceInput::default();
@@ -103,7 +103,8 @@ fn one_manual_picture_area_survives_browsing_and_fits_the_roll_in_one_edit() {
     with_application((), |app| {
         let cx = Context::new(app.access().executor(), &activities, &dialogs, &status);
         browse(app, &mut viewer, first);
-        let analyze = Analyze::new(viewer.handle(), editing.writer(), host.handle());
+        let browsing = viewer.following();
+        let analyze = Analyze::new(browsing.clone(), editing.writer(), host.handle());
         assert!(matches!(
             analyze.start(Mode::Manual, inputs, &cx, |_| {}),
             Some(super::Event::Started)
@@ -121,7 +122,6 @@ fn one_manual_picture_area_survives_browsing_and_fits_the_roll_in_one_edit() {
 
         let ctx = egui::Context::default();
         let offscreen = RefCell::new(offscreen_renderer(device, queue));
-        let current = viewer.handle();
         let paint = |events| {
             let input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
@@ -150,7 +150,7 @@ fn one_manual_picture_area_survives_browsing_and_fits_the_roll_in_one_edit() {
                     .any(|s| matches!(s.shape, egui::Shape::Callback(_)))
             );
             offscreen.render(&ctx, &output).unwrap();
-            let camera = current.loaded().unwrap().developed;
+            let camera = browsing.current().loaded().unwrap().developed;
             painted
                 .view()
                 .matches_camera(&camera)
@@ -181,9 +181,9 @@ fn one_manual_picture_area_survives_browsing_and_fits_the_roll_in_one_edit() {
         ])
         .unwrap();
         assert!(zoomed.scale > layout.scale);
-        let departure = viewer.lifetime();
+        let departure = viewer.handle();
         browse(app, &mut viewer, second);
-        assert!(departure.upgrade().is_none());
+        assert!(!departure.is_live());
         app.run_until(WAIT, |_| paint(vec![]).is_some());
         let next = paint(vec![]).unwrap();
         assert_eq!(next.image, layout.image, "the second scan opens at Fit");

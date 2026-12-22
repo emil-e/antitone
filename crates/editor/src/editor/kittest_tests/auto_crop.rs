@@ -17,11 +17,11 @@ fn setup<R>(test: impl FnOnce(Harness<'_, Editor>, tempfile::TempDir) -> R) -> R
         h.enter(|editor, cx| editor.add_raws(paths, cx));
         wait_opened_photo(&mut h);
         h.update(|e| {
-            assert!(e.document.viewer.loaded().is_some(), "{}", e.status);
+            assert!(e.document.view().loaded().is_some(), "{}", e.status);
             e.set_dmin(Some(DVec3::splat(3000. / 4031.)));
             e.set_gamma(0.75);
             e.set_test_photo_settings(|photo| photo.exposure = 0.5);
-            e.document.viewer.set_source(false);
+            e.document.view().set_source(false);
             e.document
                 .fixture()
                 .project
@@ -98,7 +98,7 @@ fn click_action(h: &mut Harness<'_, Editor>, label: &str) {
 
 fn prior_crop(h: &mut Harness<'_, Editor>) -> Crop {
     let crop = h.update(|e| {
-        let a = e.document.viewer.loaded().unwrap().area();
+        let a = e.document.view().loaded().unwrap().area();
         let crop = Crop::from_region(Rect {
             x: a.x + a.width / 4,
             y: a.y + a.height / 4,
@@ -116,7 +116,7 @@ fn prior_crop(h: &mut Harness<'_, Editor>) -> Crop {
 fn wait_crop(h: &mut Harness<'_, Editor>, crop: Crop) {
     h.read(|editor| assert!(!editor.document.auto_crop.reviewing()));
     wait_for(h, |e| {
-        let working = &e.document.viewer.preview().working;
+        let working = &e.document.view().preview().working;
         assert!(working.error().is_none(), "{:?}", working.error());
         !working.updating
             && working
@@ -132,7 +132,7 @@ fn wait_crop(h: &mut Harness<'_, Editor>, crop: Crop) {
     });
     let timing = h.read(|editor| {
         Arc::new(SelectionTiming::new(
-            editor.document.viewer.id(),
+            editor.document.view().id(),
             Instant::now(),
         ))
     });
@@ -149,7 +149,7 @@ fn wait_crop(h: &mut Harness<'_, Editor>, crop: Crop) {
             &view,
             editor
                 .document
-                .viewer
+                .view()
                 .preview()
                 .working
                 .displayed
@@ -257,11 +257,11 @@ fn unavailable_outlines_have_compact_tool_and_thumbnail_cues_at_both_layouts() {
             h.step();
             h.step();
             wait_for(&mut h, |e| {
-                !e.interaction_blocked() && e.document.viewer.loaded().is_some()
+                !e.interaction_blocked() && e.document.view().loaded().is_some()
             });
             h.read(|editor| {
                 assert_eq!(
-                    editor.document.viewer.id(),
+                    editor.document.view().id(),
                     Some(ids[1]),
                     "badge hover must not steal photo selection"
                 )
@@ -278,7 +278,7 @@ fn unavailable_outlines_have_compact_tool_and_thumbnail_cues_at_both_layouts() {
             h.get_by_label("crop-2.dng").click();
             h.step();
             wait_for(&mut h, |e| {
-                !e.interaction_blocked() && e.document.viewer.loaded().is_some()
+                !e.interaction_blocked() && e.document.view().loaded().is_some()
             });
             overlay::wait_context(&mut h);
             assert!(h.query_by_label("Tool warning").is_none());
@@ -431,7 +431,7 @@ fn photo_auto_crop_initializes_the_normal_crop_draft_at_both_layouts() {
             stage(&mut h, "Photo");
             let old = prior_crop(&mut h);
             let before = h.read(|editor| editor.document.accepted().project.clone());
-            let source = h.read(|editor| editor.document.viewer.id().unwrap());
+            let source = h.read(|editor| editor.document.view().id().unwrap());
             assert!(
                 h.query_by_role_and_label(egui::accesskit::Role::Button, "Auto-crop")
                     .is_none()
@@ -614,9 +614,9 @@ fn photo_auto_crop_drawer_updates_only_its_draft_and_repair_can_switch_directly_
             stage(&mut h, "Photo");
             let (id, accepted, normal) = h.read(|editor| {
                 (
-                    editor.document.viewer.id().unwrap(),
+                    editor.document.view().id().unwrap(),
                     editor.document.accepted().project.clone(),
-                    editor.document.viewer.viewport(),
+                    editor.document.view().viewport(),
                 )
             });
             click_action(&mut h, "Repair");
@@ -649,7 +649,7 @@ fn photo_auto_crop_drawer_updates_only_its_draft_and_repair_can_switch_directly_
                 );
                 assert!(edit.auto_problem.is_none(), "{:?}", edit.auto_problem);
                 assert_eq!(editor.document.accepted().project, accepted);
-                assert_eq!(editor.document.viewer.viewport(), normal);
+                assert_eq!(editor.document.view().viewport(), normal);
                 assert!(!editor.document.dirty());
             });
             click_action(&mut h, "Reset draft");
@@ -657,7 +657,7 @@ fn photo_auto_crop_drawer_updates_only_its_draft_and_repair_can_switch_directly_
                 assert!(editor.cropping(), "header reset keeps the interaction open");
                 assert_eq!(editor.document.crop_edit().unwrap().draft, before);
                 assert_eq!(editor.document.accepted().project, accepted);
-                assert_eq!(editor.document.viewer.viewport(), normal);
+                assert_eq!(editor.document.view().viewport(), normal);
                 assert!(!editor.document.dirty());
             });
             h.get_by_label("Cancel").click();
@@ -669,7 +669,7 @@ fn photo_auto_crop_drawer_updates_only_its_draft_and_repair_can_switch_directly_
             );
             h.read(|editor| {
                 assert_eq!(editor.document.accepted().project, accepted);
-                assert_eq!(editor.document.viewer.viewport(), normal);
+                assert_eq!(editor.document.view().viewport(), normal);
             });
             click_action(&mut h, "Crop & straighten");
             click_action(&mut h, "Auto-crop");
@@ -937,7 +937,7 @@ fn selected_look_cards_show_draft_framing_without_changing_the_accepted_recipe()
         h.step();
         save_existing_project(&mut h);
         let before = h.read(|editor| editor.document.accepted().project.clone());
-        let source = h.read(|editor| editor.document.viewer.id().unwrap());
+        let source = h.read(|editor| editor.document.view().id().unwrap());
         let cards_ready = |editor: &Editor| {
             editor
                 .document
@@ -1004,7 +1004,7 @@ fn enter_applies_auto_crop_from_fullscreen_without_exiting_presentation() {
         stage(&mut h, "Conversion");
         click_action(&mut h, "Auto-crop roll");
         overlay::wait_context(&mut h);
-        let source = h.read(|editor| editor.document.viewer.id().unwrap());
+        let source = h.read(|editor| editor.document.view().id().unwrap());
         let expected = h.read(|editor| {
             editor
                 .auto_crop_preview(source)
@@ -1047,7 +1047,7 @@ fn fullscreen_keeps_auto_crop_review_editable_and_escape_preserves_the_draft() {
         click_action(&mut h, "Auto-crop roll");
         overlay::wait_context(&mut h);
         workflow::enter_numeric(&mut h, "Margin", "2");
-        let draft = h.read(|editor| editor.auto_crop_preview(editor.document.viewer.id().unwrap()));
+        let draft = h.read(|editor| editor.auto_crop_preview(editor.document.view().id().unwrap()));
         h.key_press(egui::Key::F);
         h.step();
         h.step();
@@ -1070,7 +1070,7 @@ fn fullscreen_keeps_auto_crop_review_editable_and_escape_preserves_the_draft() {
             q[0] + ((q[1] - q[0]).normalized() + (q[3] - q[0]).normalized()) * layout.scale * 6.;
         drag(&mut h, q[0], end);
         let edited =
-            h.read(|editor| editor.auto_crop_preview(editor.document.viewer.id().unwrap()));
+            h.read(|editor| editor.auto_crop_preview(editor.document.view().id().unwrap()));
         assert_ne!(edited, draft);
         h.read(|editor| assert_eq!(editor.photo_crop(), Some(old)));
         h.read(|editor| assert!(editor.document.auto_crop.reviewing()));
@@ -1083,7 +1083,7 @@ fn fullscreen_keeps_auto_crop_review_editable_and_escape_preserves_the_draft() {
         h.read(|editor| assert!(editor.fullscreen.is_none()));
         h.read(|editor| {
             assert_eq!(
-                editor.auto_crop_preview(editor.document.viewer.id().unwrap()),
+                editor.auto_crop_preview(editor.document.view().id().unwrap()),
                 edited
             )
         });

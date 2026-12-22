@@ -11,9 +11,9 @@ fn reference_viewing_white_follows_the_scanning_pixels_not_the_photo_input() {
         wait_for(&mut harness, |e| !e.interaction_blocked());
         workflow::wait_settled(&mut harness);
         harness.update(|e| {
-            e.document.viewer.set_source_exposure(0.75);
+            e.document.view().set_source_exposure(0.75);
             e.document
-                .viewer
+                .view()
                 .set_source_white_balance(crate::raw::SourceWhiteBalance::AsShot);
         });
         harness.step();
@@ -49,7 +49,7 @@ fn reference_viewing_white_follows_the_scanning_pixels_not_the_photo_input() {
 fn standalone_reference_supplies_the_painted_canvas_and_scopes_at_both_layouts() {
     editor_harness(|mut harness, _| {
         harness.update(|editor| {
-            assert!(editor.document.viewer.loaded().is_none());
+            assert!(editor.document.view().loaded().is_none());
             assert!(editor.document.accepted().project.sources.is_empty());
             editor
                 .document
@@ -74,7 +74,7 @@ fn standalone_reference_supplies_the_painted_canvas_and_scopes_at_both_layouts()
             workflow::wait_settled(&mut harness);
             harness.read(|editor| {
                 assert!(
-                    editor.document.viewer.loaded().is_none(),
+                    editor.document.view().loaded().is_none(),
                     "reference is not installed into the photograph"
                 );
                 let state = editor.document.flat_edit().unwrap();
@@ -103,8 +103,8 @@ fn standalone_reference_supplies_the_painted_canvas_and_scopes_at_both_layouts()
                     .source_preview(reference.white_balance());
                 let expected =
                     crate::photographic::parameters::ProcessingParameters::source_preview(
-                        editor.document.viewer.viewing().exposure,
-                        preview.transform(editor.document.viewer.viewing().white_balance),
+                        editor.document.view().viewing().exposure,
+                        preview.transform(editor.document.view().viewing().white_balance),
                     )
                     .unwrap();
                 let expected =
@@ -117,7 +117,7 @@ fn standalone_reference_supplies_the_painted_canvas_and_scopes_at_both_layouts()
             });
             let timing = harness.read(|editor| {
                 Arc::new(SelectionTiming::new(
-                    editor.document.viewer.id(),
+                    editor.document.view().id(),
                     Instant::now(),
                 ))
             });

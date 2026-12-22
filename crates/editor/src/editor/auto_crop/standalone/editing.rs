@@ -9,15 +9,12 @@ use crate::{
     },
     project::{AdjustmentLayerId, SourceId},
 };
-use std::{
-    sync::{Arc, Weak},
-    time::Duration,
-};
+use std::{sync::Arc, time::Duration};
 
 struct Exposure {
     writer: Writer,
     photo: SourceId,
-    visit: Weak<()>,
+    target: crate::editor::editing::session::PhotoTarget,
     layer: AdjustmentLayerId,
     gesture: Option<ProjectEdit>,
 }
@@ -41,9 +38,7 @@ impl Exposure {
             if row.edit.changed {
                 let mut edit = match self.gesture.take() {
                     Some(edit) => edit,
-                    None => self
-                        .writer
-                        .edit_photo("Exposure", self.photo, self.visit.clone())?,
+                    None => self.writer.edit_photo("Exposure", self.target.clone())?,
                 };
                 edit.try_update(|project| {
                     project
@@ -87,7 +82,7 @@ fn preview_follows_the_drag_and_atomic_crop_acceptance_preserves_the_single_expo
         let mut exposure = Exposure {
             writer: crop.writer.clone(),
             photo: target,
-            visit: crop.viewer.lifetime().unwrap(),
+            target: crop.viewer.current().edit_target(),
             layer: initial
                 .project
                 .source(target)
@@ -142,7 +137,7 @@ fn preview_follows_the_drag_and_atomic_crop_acceptance_preserves_the_single_expo
         assert_eq!(reader.photograph(peer).unwrap().grade, original.grade);
         assert!(Arc::ptr_eq(&reader.accepted().unwrap(), &initial));
         app.read(|album| assert_eq!(album.editing.label(Undo), None));
-        assert_eq!(crop.viewer.photograph().unwrap(), last);
+        assert_eq!(crop.viewer.current().photograph().unwrap(), last);
         let mut frame = surface();
         frame(app, vec![]);
         adjust(pointer(end, false));
@@ -171,7 +166,11 @@ fn preview_follows_the_drag_and_atomic_crop_acceptance_preserves_the_single_expo
         }
         assert!(
             draft
-                .apply(&crop.writer, regions.ready(), crop.viewer.selected())
+                .apply(
+                    &crop.writer,
+                    regions.ready(),
+                    crop.viewer.current().selected()
+                )
                 .is_err(),
             "proposals no longer match their input crops"
         );

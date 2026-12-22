@@ -24,7 +24,7 @@ fn opened_missing_photo_keeps_its_card_error_and_another_card_can_be_selected() 
     editor_harness_with_thumbnails(true, |mut harness, _| {
         harness.enter(|editor, cx| editor.open_project(saved.path.clone().unwrap(), cx));
         wait_for(&mut harness, |editor| {
-            !editor.document.files.opening() && !editor.document.viewer.loading()
+            !editor.document.files.opening() && !editor.document.view().loading()
         });
         let deadline = Instant::now() + Duration::from_secs(15);
         while harness.query_by_label("Photo error").is_none() {
@@ -49,21 +49,21 @@ fn opened_missing_photo_keeps_its_card_error_and_another_card_can_be_selected() 
         harness.read(|editor| {
             assert_eq!(editor.document.accepted().project, saved.project);
             assert_eq!(
-                editor.document.viewer.id(),
+                editor.document.view().id(),
                 Some(saved.project.sources[0].id)
             );
-            assert!(editor.document.viewer.loaded().is_none());
+            assert!(editor.document.view().loaded().is_none());
             assert!(!editor.document.dirty() && !editor.dialogs.is_open());
         });
         save_capture(&harness.render().unwrap(), "open-missing-photo-offscreen");
         harness.get_by_label("available.dng").click();
         harness.step();
         wait_for(&mut harness, |editor| {
-            !editor.document.viewer.loading() && editor.document.viewer.loaded().is_some()
+            !editor.document.view().loading() && editor.document.view().loaded().is_some()
         });
         harness.read(|editor| {
             assert_eq!(
-                editor.document.viewer.id(),
+                editor.document.view().id(),
                 Some(saved.project.sources[1].id)
             );
             assert_eq!(editor.document.accepted().project, saved.project);
@@ -83,7 +83,7 @@ fn digital_source_scale_import_save_open_and_inspection_keep_zero_exposure_contr
         h.enter(|editor, cx| editor.add_raws(vec![file.path().into()], cx));
         wait_for(&mut h, |e| {
             !e.interaction_blocked()
-                && e.document.viewer.preview().working.support_ready()
+                && e.document.view().preview().working.support_ready()
                 && e.document
                     .thumbnails
                     .ready_count(&e.document.accepted(), e.document.target())
@@ -91,7 +91,7 @@ fn digital_source_scale_import_save_open_and_inspection_keep_zero_exposure_contr
         });
         h.render().unwrap();
         let accepted = h.read(|editor| {
-            assert!(!editor.document.viewer.showing_source());
+            assert!(!editor.document.view().showing_source());
             assert_eq!(
                 editor
                     .document
@@ -103,7 +103,7 @@ fn digital_source_scale_import_save_open_and_inspection_keep_zero_exposure_contr
                 0.
             );
             assert_eq!(editor.photo_settings().exposure, 0.);
-            let ready = editor.document.viewer.loaded().unwrap();
+            let ready = editor.document.view().loaded().unwrap();
             assert_eq!(ready.developed.white_balance(), [4., 1., 2., 1.]);
             assert!(!ready.developed.metadata().uses_sdk());
             editor.document.accepted().project.clone()
@@ -111,7 +111,7 @@ fn digital_source_scale_import_save_open_and_inspection_keep_zero_exposure_contr
         h.get_by_label("View source").click();
         h.step();
         wait_for(&mut h, |e| {
-            let working = &e.document.viewer.preview().working;
+            let working = &e.document.view().preview().working;
             working.support_ready()
                 && working
                     .displayed
@@ -120,7 +120,7 @@ fn digital_source_scale_import_save_open_and_inspection_keep_zero_exposure_contr
         });
         h.render().unwrap();
         h.read(|editor| {
-            assert!(editor.document.viewer.showing_source());
+            assert!(editor.document.view().showing_source());
             // Inspection retains only its separate +1 EV convention, not another x4.
             assert_eq!(
                 bytemuck::bytes_of(&editor.source_parameters(0.).unwrap()),
@@ -165,18 +165,18 @@ fn negative_viewing_white_and_exposure_update_canvas_and_source_card_without_red
         h.enter(|editor, cx| editor.add_raws(vec![path], cx));
         wait_for(&mut h, |e| {
             !e.interaction_blocked()
-                && e.document.viewer.preview().working.support_ready()
+                && e.document.view().preview().working.support_ready()
                 && e.document
                     .thumbnails
                     .ready_count(&e.document.accepted(), e.document.target())
                     == 1
         });
         let accepted = h.read(|editor| editor.document.accepted().project.clone());
-        let developed = h.read(|editor| editor.document.viewer.loaded().unwrap().developed);
+        let developed = h.read(|editor| editor.document.view().loaded().unwrap().developed);
         let support = h.read(|editor| {
             editor
                 .document
-                .viewer
+                .view()
                 .preview()
                 .working
                 .regional()
@@ -185,7 +185,7 @@ fn negative_viewing_white_and_exposure_update_canvas_and_source_card_without_red
         });
         h.read(|editor| {
             assert_eq!(
-                editor.document.viewer.viewing().white_balance,
+                editor.document.view().viewing().white_balance,
                 SourceWhiteBalance::Daylight
             )
         });
@@ -236,14 +236,14 @@ fn negative_viewing_white_and_exposure_update_canvas_and_source_card_without_red
             }
             pixels.push(main);
             h.read(|editor| {
-                assert_eq!(editor.document.viewer.viewing().white_balance, white);
-                assert_eq!(editor.document.viewer.viewing().exposure, ev);
+                assert_eq!(editor.document.view().viewing().white_balance, white);
+                assert_eq!(editor.document.view().viewing().exposure, ev);
                 assert_eq!(editor.document.accepted().project, accepted);
                 assert!(Arc::ptr_eq(
-                    &editor.document.viewer.loaded().unwrap().developed,
+                    &editor.document.view().loaded().unwrap().developed,
                     &developed
                 ));
-                let working = &editor.document.viewer.preview().working;
+                let working = &editor.document.view().preview().working;
                 let view = working.regional().unwrap();
                 assert!(same_detail(editor, view, &support));
                 assert!(view.matches_photograph(working.capture().unwrap()));
@@ -298,7 +298,7 @@ fn reopened_digital_photo_paints_its_saved_grade_from_disk_before_native_or_card
         wait_for(&mut harness, |editor| {
             editor
                 .document
-                .viewer
+                .view()
                 .preview()
                 .fallback
                 .rendered()
@@ -309,7 +309,7 @@ fn reopened_digital_photo_paints_its_saved_grade_from_disk_before_native_or_card
         harness.render().unwrap();
         let proxy = harness.read(|editor| {
             let visit = &editor.document.visit;
-            assert!(editor.document.viewer.loading() && editor.document.viewer.loaded().is_none());
+            assert!(editor.document.view().loading() && editor.document.view().loaded().is_none());
             assert!(
                 visit
                     .selection_timing
@@ -340,7 +340,7 @@ fn reopened_digital_photo_paints_its_saved_grade_from_disk_before_native_or_card
                     .get_proxy(&editor.document.accepted().source_key(id).unwrap())
                     .is_some()
             );
-            editor.document.viewer.pending_proxy().unwrap()
+            editor.document.view().pending_proxy().unwrap()
         });
         assert!(
             held.take().is_none(),
@@ -348,15 +348,15 @@ fn reopened_digital_photo_paints_its_saved_grade_from_disk_before_native_or_card
         );
         assert!(acquisition.resume());
         wait_for(&mut harness, |editor| {
-            editor.document.viewer.preview().working.displayed.is_some()
+            editor.document.view().preview().working.displayed.is_some()
         });
         harness.read(|editor| {
-            assert!(editor.document.viewer.loaded().is_some());
-            assert!(editor.document.viewer.pending_proxy().is_none());
+            assert!(editor.document.view().loaded().is_some());
+            assert!(editor.document.view().pending_proxy().is_none());
             assert!(
                 editor
                     .document
-                    .viewer
+                    .view()
                     .preview()
                     .developed_proxy()
                     .unwrap()
@@ -377,21 +377,21 @@ fn selected_native_pixels_and_primary_view_do_not_wait_for_the_canvas_proxy() {
         let selected = harness.enter(|editor, cx| {
             let selected = editor.document.accepted().project.sources[1].id;
             editor.browse_photo(selected, cx);
-            editor.document.viewer.preview_mut().proxy_gate = Some(gate);
+            editor.document.view().preview_mut().proxy_gate = Some(gate);
             selected
         });
         harness.run_until(Duration::from_secs(15), |editor| {
-            !editor.document.viewer.loading()
+            !editor.document.view().loading()
         });
         let native = harness.read(|editor| {
-            let preview = editor.document.viewer.preview();
+            let preview = editor.document.view().preview();
             assert!(
                 preview.preparing_proxy(),
                 "fallback production is still parked"
             );
             let ready = editor
                 .document
-                .viewer
+                .view()
                 .loaded()
                 .expect("native source already acquired");
             assert!(preview.developed_proxy().is_none());
@@ -406,19 +406,19 @@ fn selected_native_pixels_and_primary_view_do_not_wait_for_the_canvas_proxy() {
         });
 
         wait_for(&mut harness, |editor| {
-            editor.document.viewer.preview().working.displayed.is_some()
+            editor.document.view().preview().working.displayed.is_some()
                 && editor
                     .document
                     .thumbnails
                     .ready_count(&editor.document.accepted(), editor.document.target())
                     == 2
         });
-        harness.read(|editor| assert!(editor.document.viewer.preview().preparing_proxy()));
+        harness.read(|editor| assert!(editor.document.view().preview().preparing_proxy()));
         fail_proxy
             .send(Err(Error::Gpu("test proxy failure".into())))
             .unwrap();
         wait_for(&mut harness, |editor| {
-            let preview = editor.document.viewer.preview();
+            let preview = editor.document.view().preview();
             preview.proxy_error().is_some() && preview.working.displayed.is_some()
         });
         harness.render().unwrap();
@@ -435,9 +435,9 @@ fn selected_native_pixels_and_primary_view_do_not_wait_for_the_canvas_proxy() {
         harness.step();
         let cached_size = harness.update(|editor| {
             assert!(editor.cropping());
-            assert!(editor.document.viewer.preview().developed_proxy().is_none());
-            let size = editor.document.viewer.restore_cached().size();
-            editor.document.viewer.preview_mut().working.clear();
+            assert!(editor.document.view().preview().developed_proxy().is_none());
+            let size = editor.document.view().restore_cached().size();
+            editor.document.view().preview_mut().working.clear();
             size
         });
         let area = native.area();
@@ -445,7 +445,7 @@ fn selected_native_pixels_and_primary_view_do_not_wait_for_the_canvas_proxy() {
         let admission = crate::background::testing::pause();
         harness.step();
         harness.read(|editor| {
-            let preview = editor.document.viewer.preview();
+            let preview = editor.document.view().preview();
             let proxy = &preview
                 .fallback
                 .demand()
@@ -458,7 +458,7 @@ fn selected_native_pixels_and_primary_view_do_not_wait_for_the_canvas_proxy() {
         wait_for(&mut harness, |editor| {
             editor
                 .document
-                .viewer
+                .view()
                 .preview()
                 .working
                 .displayed
@@ -532,25 +532,25 @@ fn selecting_and_zooming_with_blocked_acquisition(film: bool) {
             } else {
                 editor.set_dmin(Some(DVec3::splat(0.7)));
             }
-            editor.document.viewer.set_source(false);
+            editor.document.view().set_source(false);
         });
         wait_for(&mut harness, |e| {
-            e.document.viewer.preview().working.support_ready()
+            e.document.view().preview().working.support_ready()
         });
-        let previous = harness.read(|editor| editor.document.viewer.id().unwrap());
+        let previous = harness.read(|editor| editor.document.view().id().unwrap());
         harness.enter(|editor, cx| {
             editor.browse_photo(editor.document.accepted().project.sources[1].id, cx)
         });
         // Deliver the fallback before parking physical-view acquisition.
         harness.run_until(Duration::from_secs(15), |e| {
             !e.interaction_blocked()
-                && !e.document.viewer.loading()
-                && !e.document.viewer.preview().preparing_proxy()
+                && !e.document.view().loading()
+                && !e.document.view().preview().preparing_proxy()
         });
         harness.read(|editor| {
-            let preview = editor.document.viewer.preview();
-            assert_ne!(editor.document.viewer.id().unwrap(), previous);
-            let ready = editor.document.viewer.loaded().unwrap();
+            let preview = editor.document.view().preview();
+            assert_ne!(editor.document.view().id().unwrap(), previous);
+            let ready = editor.document.view().loaded().unwrap();
             if film {
                 assert_eq!(
                     editor.document.accepted().project.input,
@@ -574,14 +574,14 @@ fn selecting_and_zooming_with_blocked_acquisition(film: bool) {
                 );
             }
             assert!(
-                !editor.document.viewer.showing_source() && preview.working.displayed.is_none()
+                !editor.document.view().showing_source() && preview.working.displayed.is_none()
             );
         });
 
         let acquisition = crate::background::testing::pause();
         harness.step();
         harness.read(|editor| {
-            let working = &editor.document.viewer.preview().working;
+            let working = &editor.document.view().preview().working;
             assert!(working.preparing());
             assert!(!working.support_ready());
         });
@@ -591,7 +591,7 @@ fn selecting_and_zooming_with_blocked_acquisition(film: bool) {
         wait_for(&mut harness, |editor| {
             editor
                 .document
-                .viewer
+                .view()
                 .preview()
                 .fallback
                 .rendered()
@@ -599,8 +599,8 @@ fn selecting_and_zooming_with_blocked_acquisition(film: bool) {
         });
         harness.render().unwrap();
         harness.read(|editor| {
-            let preview = editor.document.viewer.preview();
-            assert_eq!(editor.document.viewer.viewport().zoom, Some(1.));
+            let preview = editor.document.view().preview();
+            assert_eq!(editor.document.view().viewport().zoom, Some(1.));
             assert!(!preview.working.support_ready() && preview.working.displayed.is_none());
             let scope_binding = editor.scope_request().unwrap();
             let scope = scope_binding.view().clone();
@@ -631,18 +631,18 @@ fn selecting_and_zooming_with_blocked_acquisition(film: bool) {
 
         drop(acquisition);
         wait_for(&mut harness, |e| {
-            e.document.viewer.preview().working.support_ready()
+            e.document.view().preview().working.support_ready()
         });
         harness.render().unwrap();
         harness.read(|editor| {
-            let preview = editor.document.viewer.preview();
+            let preview = editor.document.view().preview();
             assert!(preview.fallback.demand().is_none());
             let displayed = preview.working.displayed.as_ref().unwrap();
             let scope_binding = editor.scope_request().unwrap();
             let view = scope_binding.view().clone();
             assert!(Arc::ptr_eq(&view, displayed));
             if film {
-                let recipe = editor.document.viewer.photograph().unwrap();
+                let recipe = editor.document.view().photograph().unwrap();
                 assert_eq!(view.capture().recipe().unwrap().as_ref(), &recipe);
             }
         });
@@ -658,16 +658,16 @@ fn sony_source_inspection_and_positive_share_automatic_development() {
     editor_harness(|mut h, _| {
         h.enter(|editor, cx| editor.add_raws(vec![file.path().into()], cx));
         wait_for(&mut h, |e| {
-            !e.interaction_blocked() && e.document.viewer.preview().working.support_ready()
+            !e.interaction_blocked() && e.document.view().preview().working.support_ready()
         });
-        h.read(|editor| assert!(editor.document.viewer.showing_source()));
+        h.read(|editor| assert!(editor.document.view().showing_source()));
         h.render().unwrap();
         h.step();
         let accepted = h.read(|editor| editor.document.accepted().project.clone());
         let development = h.read(|editor| {
             editor
                 .document
-                .viewer
+                .view()
                 .loaded()
                 .unwrap()
                 .key
@@ -677,7 +677,7 @@ fn sony_source_inspection_and_positive_share_automatic_development() {
         let original = h.read(|editor| {
             editor
                 .document
-                .viewer
+                .view()
                 .preview()
                 .working
                 .regional()
@@ -689,13 +689,13 @@ fn sony_source_inspection_and_positive_share_automatic_development() {
             .click();
         h.step();
         enter_numeric(&mut h, "Exposure", "0.37");
-        h.read(|editor| assert_eq!(editor.document.viewer.viewing().exposure, 0.37));
+        h.read(|editor| assert_eq!(editor.document.view().viewing().exposure, 0.37));
         h.get_by_role_and_label(egui::accesskit::Role::Button, "Source inspection")
             .click();
         h.step();
         h.render().unwrap();
         h.read(|editor| {
-            let working = &editor.document.viewer.preview().working;
+            let working = &editor.document.view().preview().working;
             let view = working.regional().unwrap();
             assert!(same_detail(editor, view, &original));
             assert!(!view.matches_photograph(original.capture()));
@@ -711,7 +711,7 @@ fn sony_source_inspection_and_positive_share_automatic_development() {
             h.get_by_label("View source").click();
             h.step();
             wait_for(&mut h, |e| {
-                let working = &e.document.viewer.preview().working;
+                let working = &e.document.view().preview().working;
                 working.support_ready()
                     && working
                         .displayed
@@ -719,16 +719,16 @@ fn sony_source_inspection_and_positive_share_automatic_development() {
                         .is_some_and(|v| v.capture().is_inspection() == source)
             });
             h.render().unwrap();
-            h.read(|editor| assert_eq!(editor.document.viewer.showing_source(), source));
+            h.read(|editor| assert_eq!(editor.document.view().showing_source(), source));
             h.read(|editor| {
                 assert_eq!(
-                    editor.document.viewer.loaded().unwrap().key.development(),
+                    editor.document.view().loaded().unwrap().key.development(),
                     &development
                 )
             });
             h.read(|editor| assert_eq!(editor.document.accepted().project, calibrated));
         }
-        h.read(|editor| assert_eq!(editor.document.viewer.viewing().exposure, 0.37));
+        h.read(|editor| assert_eq!(editor.document.view().viewing().exposure, 0.37));
     });
 }
 
@@ -743,21 +743,21 @@ fn uncalibrated_source_keeps_coherent_detail_and_inspection_through_zero_retenti
         });
         harness.enter(|editor, cx| editor.add_raws(vec![fixture("patches.dng")], cx));
         wait_for(&mut harness, |e| {
-            !e.interaction_blocked() && e.document.viewer.preview().working.support_ready()
+            !e.interaction_blocked() && e.document.view().preview().working.support_ready()
         });
-        harness.read(|editor| assert!(editor.document.viewer.showing_source()));
+        harness.read(|editor| assert!(editor.document.view().showing_source()));
         harness.read(|editor| assert!(editor.calibration().is_none()));
         stage(&mut harness, "Rendering");
-        harness.update(|editor| editor.document.viewer.viewport_mut().zoom = Some(4.));
+        harness.update(|editor| editor.document.view().viewport_mut().zoom = Some(4.));
         harness.step();
         wait_for(&mut harness, |e| {
-            e.document.viewer.preview().working.support_ready()
+            e.document.view().preview().working.support_ready()
         });
         harness.render().unwrap();
         let retained = harness.read(|editor| {
             editor
                 .document
-                .viewer
+                .view()
                 .preview()
                 .working
                 .regional()
@@ -771,7 +771,7 @@ fn uncalibrated_source_keeps_coherent_detail_and_inspection_through_zero_retenti
             .enumerate()
         {
             let layout = harness.read(|editor| editor.canvas_frame.layout.unwrap().0);
-            harness.update(|editor| editor.document.viewer.viewport_mut().pan(layout, 1., delta));
+            harness.update(|editor| editor.document.view().viewport_mut().pan(layout, 1., delta));
             harness.step();
             harness.step();
             harness
@@ -785,7 +785,7 @@ fn uncalibrated_source_keeps_coherent_detail_and_inspection_through_zero_retenti
             );
             harness.read(|editor| {
                 assert_eq!(
-                    editor.document.viewer.viewing().exposure,
+                    editor.document.view().viewing().exposure,
                     if index == 0 { 0.37 } else { 1.2 }
                 )
             });
@@ -798,7 +798,7 @@ fn uncalibrated_source_keeps_coherent_detail_and_inspection_through_zero_retenti
                 project.rendering.display_target = OutputTarget::Srgb;
             }
             wait_for(&mut harness, |e| {
-                let working = &e.document.viewer.preview().working;
+                let working = &e.document.view().preview().working;
                 working.support_ready()
                     && working.displayed.as_ref().is_some_and(|v| {
                         v.frame() == working.current_frame().unwrap()
@@ -808,20 +808,20 @@ fn uncalibrated_source_keeps_coherent_detail_and_inspection_through_zero_retenti
             });
             harness.render().unwrap();
             harness
-                .read(|editor| assert!(editor.document.viewer.preview().working.support_ready()));
+                .read(|editor| assert!(editor.document.view().preview().working.support_ready()));
             harness.read(|editor| {
-                let working = &editor.document.viewer.preview().working;
+                let working = &editor.document.view().preview().working;
                 let current = working.regional().unwrap();
                 assert_ne!(current.frame(), retained.frame());
                 assert!(
-                    current.matches_camera(&editor.document.viewer.loaded().unwrap().developed)
+                    current.matches_camera(&editor.document.view().loaded().unwrap().developed)
                 );
             });
             harness.read(|editor| {
                 assert!(
                     editor
                         .document
-                        .viewer
+                        .view()
                         .preview()
                         .working
                         .displayed
@@ -849,7 +849,7 @@ fn uncalibrated_source_keeps_coherent_detail_and_inspection_through_zero_retenti
                 )
             });
             harness.read(|editor| {
-                let working = &editor.document.viewer.preview().working;
+                let working = &editor.document.view().preview().working;
                 assert!(
                     Arc::ptr_eq(
                         working.displayed.as_ref().unwrap(),
@@ -861,7 +861,7 @@ fn uncalibrated_source_keeps_coherent_detail_and_inspection_through_zero_retenti
             let held = harness.read(|editor| {
                 editor
                     .document
-                    .viewer
+                    .view()
                     .preview()
                     .working
                     .displayed
@@ -879,7 +879,7 @@ fn uncalibrated_source_keeps_coherent_detail_and_inspection_through_zero_retenti
                         &held,
                         editor
                             .document
-                            .viewer
+                            .view()
                             .preview()
                             .working
                             .displayed
@@ -889,20 +889,20 @@ fn uncalibrated_source_keeps_coherent_detail_and_inspection_through_zero_retenti
                     "idle does not replace source detail"
                 )
             });
-            harness.read(|editor| assert!(!editor.document.viewer.preview().working.preparing()));
+            harness.read(|editor| assert!(!editor.document.view().preview().working.preparing()));
         }
         wait_for(&mut harness, |e| {
-            e.document.viewer.preview().working.support_ready()
+            e.document.view().preview().working.support_ready()
         });
         harness.render().unwrap();
         harness.read(|editor| {
-            let working = &editor.document.viewer.preview().working;
+            let working = &editor.document.view().preview().working;
             let current = working.regional().unwrap();
             assert_ne!(current.frame(), retained.frame());
-            assert!(current.matches_camera(&editor.document.viewer.loaded().unwrap().developed));
+            assert!(current.matches_camera(&editor.document.view().loaded().unwrap().developed));
         });
         harness.read(|editor| {
-            let working = &editor.document.viewer.preview().working;
+            let working = &editor.document.view().preview().working;
             assert!(Arc::ptr_eq(
                 working.displayed.as_ref().unwrap(),
                 working.regional().unwrap()

@@ -33,7 +33,7 @@ pub(super) use testing::{declared_picture_regions, start_review};
 mod standalone;
 
 pub(super) struct Suggestions {
-    viewer: viewer::Handle,
+    viewer: viewer::PhotoHandle,
     reader: super::editing::session::Reader,
     regions: Regions,
 }
@@ -52,13 +52,11 @@ impl Suggestions {
         let reader = self.reader.clone();
         selected.area(reader.accepted().ok()?.as_ref())?;
 
-        let visit = self.viewer.lifetime()?;
         let viewer = self.viewer.clone();
         let regions = self.regions.prepare(cx)?;
         Some(async move {
             let metadata = regions.await?;
             let document = reader.accepted().ok()?;
-            visit.upgrade()?;
             let inputs = Inputs::new(document, metadata, Some(viewer.selected()?));
             Some(
                 Entry::propose(&inputs, photo, framing::DEFAULT_MARGIN_PERCENT)
@@ -92,7 +90,7 @@ impl<T: ?Sized + tool::Surface> AutoCrop<T> {
 
     pub(super) fn suggestions(&self, regions: Regions) -> Suggestions {
         Suggestions {
-            viewer: self.viewer.clone(),
+            viewer: self.viewer.current(),
             reader: self.writer.reader(),
             regions,
         }
@@ -104,7 +102,7 @@ impl<T: ?Sized + tool::Surface> AutoCrop<T> {
 
     pub(super) fn review_available(&self) -> bool {
         self.tools.is_live()
-            && self.viewer.selected().is_some()
+            && self.viewer.current().selected().is_some()
             && self
                 .writer
                 .reader()
@@ -135,7 +133,7 @@ impl<T: ?Sized + tool::Surface> AutoCrop<T> {
                 if !cx.input_available() || document.project.sources.is_empty() {
                     return None;
                 }
-                let inputs = Inputs::new(document, metadata, viewer.selected());
+                let inputs = Inputs::new(document, metadata, viewer.current().selected());
                 Some(Draft::capture(
                     &inputs,
                     photos,
@@ -185,7 +183,7 @@ impl<T: ?Sized + tool::Surface> AutoCrop<T> {
 
 #[derive(Default)]
 struct ReviewView {
-    visit: std::sync::Weak<()>,
+    visit: viewer::PhotoHandle,
     viewport: Viewport,
     drag: Option<MarginDrag>,
 }
@@ -203,7 +201,7 @@ impl ReviewSession {
         Some(Inputs::new(
             self.writer.reader().accepted().ok()?,
             self.regions.ready()?,
-            self.viewer.selected(),
+            self.viewer.current().selected(),
         ))
     }
 
@@ -213,7 +211,7 @@ impl ReviewSession {
                 "picture regions are no longer available",
             ))
         })?;
-        draft.apply(&self.writer, regions, self.viewer.selected())
+        draft.apply(&self.writer, regions, self.viewer.current().selected())
     }
 }
 
@@ -321,7 +319,7 @@ impl tool::Tool for ReviewTool {
     }
 
     fn canvas(&mut self, canvas: &mut Canvas<'_>, cx: &Context<'_>) -> Option<canvas::Paint> {
-        let viewer = &self.session.viewer;
+        let viewer = self.session.viewer.current();
         let selected = viewer.drawable_composition()?;
         let Some(draft) = self.proposals.get_mut().and_then(Option::as_mut) else {
             let layout = viewer.navigate(canvas, selected)?;
@@ -329,10 +327,9 @@ impl tool::Tool for ReviewTool {
             return Some(canvas::Paint { layout, displayed });
         };
 
-        let visit = viewer.lifetime()?;
-        if !self.view.visit.ptr_eq(&visit) {
+        if !self.view.visit.same_view(&viewer) {
             self.view = ReviewView {
-                visit,
+                visit: viewer.clone(),
                 ..Default::default()
             };
         }
@@ -376,7 +373,7 @@ impl tool::Tool for ReviewTool {
                 }
                 match self.session.apply(snapshot) {
                     Ok(()) => {
-                        self.session.viewer.fit();
+                        self.session.viewer.current().fit();
                         self.session.status.set(format!(
                             "Auto-crop applied to {} photos",
                             snapshot.entries.len()

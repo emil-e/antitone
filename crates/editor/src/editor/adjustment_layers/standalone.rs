@@ -15,7 +15,7 @@ use crate::{
         tests::fixture_gpu,
         tool::{Tool, ToolHost},
         ui::{self, test_support::pointer},
-        viewer::Viewer,
+        viewer::Browser,
         workspace_input::WorkspaceInput,
     },
     photographic::stages::look::Looks,
@@ -68,7 +68,7 @@ fn the_layer_list_hosts_a_gradient_and_refinement_preserves_an_intervening_grade
         queue.clone(),
         Arc::new(Looks::new(device)),
     ));
-    let mut viewer = Viewer::new(
+    let mut viewer = Browser::new(
         editing.reader(),
         display.photo_preview(),
         Some(crate::acquisition::Acquisition::new(
@@ -179,9 +179,7 @@ fn the_layer_list_hosts_a_gradient_and_refinement_preserves_an_intervening_grade
 
         // A separate writer edits the same layer while the canvas owns only geometry.
         let writer = editing.writer();
-        let mut grade = writer
-            .edit_photo("Exposure", photo, viewer.lifetime())
-            .unwrap();
+        let mut grade = writer.edit_photo("Exposure", viewer.edit_target()).unwrap();
         grade
             .try_update(|project| {
                 project

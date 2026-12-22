@@ -6,7 +6,7 @@ fn held_mask_erase_and_donor_gestures_cannot_rebind_after_undo() {
     for (donor, erase) in [(false, false), (false, true), (true, false)] {
         with_search(editor(), |app, gate| {
             let (source, target) = app.enter(|e, cx| {
-                let source = e.document.viewer.id().unwrap();
+                let source = e.document.view().id().unwrap();
                 let document = e.document.accepted();
                 let target = document
                     .ids
@@ -141,7 +141,7 @@ fn completed_repair_undo_redo_preserves_the_repair_owner_and_can_continue_drawin
             assert_eq!(
                 e.document
                     .accepted()
-                    .repairs(e.document.viewer.id().unwrap())
+                    .repairs(e.document.view().id().unwrap())
                     .unwrap()
                     .repairs()
                     .len(),
@@ -190,7 +190,7 @@ fn pending_search_survives_compatible_history_and_publishes_into_the_restored_gr
             assert_eq!(
                 e.document
                     .accepted()
-                    .repairs(e.document.viewer.id().unwrap())
+                    .repairs(e.document.view().id().unwrap())
                     .unwrap()
                     .repairs()
                     .len(),
@@ -213,7 +213,7 @@ fn pending_search_cannot_publish_after_history_changes_its_neutral_input_or_repa
         with_search(editor(), |app, gate| {
             let before = app.read(|e| e.document.accepted().project.clone());
             let interaction = app.enter(|e, cx| {
-                let source = e.document.viewer.id().unwrap();
+                let source = e.document.view().id().unwrap();
                 let mut edit = e.edit_project("Search basis").unwrap();
                 edit.update(|project| {
                     if change_input {
@@ -268,7 +268,7 @@ fn pending_search_cannot_publish_after_history_changes_its_neutral_input_or_repa
 fn redo_removal_prevents_a_pending_support_change_from_resurrecting_the_repair() {
     with_search(editor(), |app, gate| {
         app.enter(|e, cx| {
-            let source = e.document.viewer.id().unwrap();
+            let source = e.document.view().id().unwrap();
             let mut edit = e.edit_photo("Remove repair").unwrap();
             edit.try_update(|project| {
                 project

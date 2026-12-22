@@ -22,7 +22,7 @@ pub(super) fn open(h: &mut Harness<'_, Editor>, kind: PickerCase) {
 #[test]
 fn positive_remains_available_after_repicking_film_base() {
     fn pick_at(h: &mut Harness<'_, Editor>, point: egui::Pos2) {
-        if !h.read(|editor| editor.document.viewer.showing_source()) {
+        if !h.read(|editor| editor.document.view().showing_source()) {
             h.get_by_label("View source").click();
             h.step();
         }
@@ -56,7 +56,7 @@ fn positive_remains_available_after_repicking_film_base() {
     workflow::calibrated_workflow(|mut h, _, _directory| {
         h.get_by_label("patches.dng").click();
         h.step();
-        wait_for(&mut h, |editor| !editor.document.viewer.loading());
+        wait_for(&mut h, |editor| !editor.document.view().loading());
         workflow::wait_settled(&mut h);
         for (size, width, suffix) in [
             (egui::vec2(1100., 800.), 315., "normal"),
@@ -65,7 +65,7 @@ fn positive_remains_available_after_repicking_film_base() {
             set_layout(&mut h, size, width);
             let before = h.read(|editor| editor.input());
             pick_at(&mut h, egui::pos2(96., 32.));
-            h.read(|editor| assert!(editor.document.viewer.showing_source()));
+            h.read(|editor| assert!(editor.document.view().showing_source()));
             h.get_by_label("View source").click();
             h.step();
             workflow::wait_settled(&mut h);
@@ -74,7 +74,7 @@ fn positive_remains_available_after_repicking_film_base() {
                 let dmin = editor.calibration().unwrap().dmin;
                 assert!((dmin - DVec3::splat(128. / 4031.)).abs().max_element() <= 2. / 65535.);
                 assert!(
-                    !editor.document.viewer.showing_source()
+                    !editor.document.view().showing_source()
                         && !editor.workspace_input.is_blocked()
                 );
                 assert_eq!(
@@ -94,7 +94,7 @@ fn positive_remains_available_after_repicking_film_base() {
                 let expected = before.calibration().unwrap().dmin;
                 assert!((editor.dmin().unwrap() - expected).abs().max_element() <= 2. / 65535.);
                 assert!(
-                    !editor.document.viewer.showing_source()
+                    !editor.document.view().showing_source()
                         && !editor.workspace_input.is_blocked()
                 );
             });
@@ -128,16 +128,16 @@ fn measurement_modes_own_apply_readiness_and_leave_normal_view_preferences_intac
                     kind,
                     PickerCase::Gamma | PickerCase::FilmWb | PickerCase::Wb
                 );
-                h.update(|editor| editor.document.viewer.set_source(source_preference));
+                h.update(|editor| editor.document.view().set_source(source_preference));
                 h.step();
-                let viewport = h.read(|editor| editor.document.viewer.viewport());
+                let viewport = h.read(|editor| editor.document.view().viewport());
                 let before = h.read(|editor| editor.document.accepted().project.clone());
                 open(&mut h, kind);
                 h.read(|editor| {
                     assert!(editor.picking());
                     assert_eq!(editor.test_pick(), Some(kind.display()));
                     assert_eq!(
-                        editor.document.viewer.showing_source(),
+                        editor.document.view().showing_source(),
                         source_preference,
                         "mode does not commandeer the normal source preference"
                     );
@@ -186,8 +186,8 @@ fn measurement_modes_own_apply_readiness_and_leave_normal_view_preferences_intac
                 h.read(|editor| {
                     assert!(!editor.has_hosted_tool());
                     assert!(editor.test_pick().is_none());
-                    assert_eq!(editor.document.viewer.showing_source(), source_preference);
-                    assert_eq!(editor.document.viewer.viewport(), viewport);
+                    assert_eq!(editor.document.view().showing_source(), source_preference);
+                    assert_eq!(editor.document.view().viewport(), viewport);
                     assert_eq!(editor.document.accepted().project, before);
                 });
             }
@@ -203,12 +203,12 @@ fn apply_keeps_the_current_view_and_measurement_uses_only_cancellable_activity()
             (egui::vec2(800., 600.), 270., "narrow"),
         ] {
             set_layout(&mut h, size, width);
-            h.update(|editor| editor.document.viewer.set_source(false));
+            h.update(|editor| editor.document.view().set_source(false));
             h.run_steps(3);
             let before = h.read(|editor| {
                 (
                     editor.document.accepted().project.clone(),
-                    editor.document.viewer.viewport(),
+                    editor.document.view().viewport(),
                 )
             });
             let gate = h.update(crate::editor::measurement::testing::Gate::install);
@@ -224,8 +224,8 @@ fn apply_keeps_the_current_view_and_measurement_uses_only_cancellable_activity()
             h.run_steps(3);
             h.read(|editor| {
                 assert!(!editor.has_hosted_tool());
-                assert!(!editor.document.viewer.showing_source());
-                assert_eq!(editor.document.viewer.viewport(), before.1);
+                assert!(!editor.document.view().showing_source());
+                assert_eq!(editor.document.view().viewport(), before.1);
                 assert!(editor.measurement_pending() && editor.interaction_blocked());
                 assert_eq!(editor.document.accepted().project, before.0);
             });

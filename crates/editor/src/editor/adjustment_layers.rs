@@ -46,8 +46,7 @@ pub(super) struct Layers<T: ?Sized + tool::Surface> {
 
 /// Shared by the inspector and its installed tool. Neither owns the photograph.
 struct Stack {
-    viewer: viewer::Handle,
-    visit: std::sync::Weak<()>,
+    viewer: viewer::PhotoHandle,
     writer: Writer,
     current: Cell<Option<(SourceId, AdjustmentLayerId)>>,
     rename: RefCell<Option<(SourceId, AdjustmentLayerId, String)>>,
@@ -73,10 +72,9 @@ impl HeldSelection {
 }
 
 impl<T: ?Sized + tool::Surface> Layers<T> {
-    pub(super) fn new(viewer: viewer::Handle, writer: Writer, tools: tool::Tools<T>) -> Self {
+    pub(super) fn new(viewer: viewer::PhotoHandle, writer: Writer, tools: tool::Tools<T>) -> Self {
         Self {
             stack: Rc::new(Stack {
-                visit: viewer.lifetime().unwrap_or_default(),
                 viewer,
                 writer,
                 current: Cell::default(),
@@ -190,9 +188,6 @@ impl<T: ?Sized + tool::Surface> Layers<T> {
 
 impl Stack {
     fn id(&self) -> Option<SourceId> {
-        if self.visit.strong_count() == 0 {
-            return None;
-        }
         self.viewer.id()
     }
 
@@ -248,7 +243,7 @@ impl Stack {
         let photo = self
             .id()
             .ok_or(Error::InvalidParameter("no selected source"))?;
-        let mut draft = self.writer.edit_photo(label, photo, self.visit.clone())?;
+        let mut draft = self.writer.edit_photo(label, self.viewer.edit_target())?;
         let result = draft.try_update(|project| {
             edit(
                 project

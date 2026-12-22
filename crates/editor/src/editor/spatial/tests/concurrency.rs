@@ -18,12 +18,12 @@ fn held_preparation(photos: usize, load_limit: usize) -> (Editor, HeldSources, t
         e.add_raws(paths, cx)
     });
     assert!(
-        editor.document.viewer.loaded().is_some(),
+        editor.document.view().loaded().is_some(),
         "{}",
         editor.status
     );
     editor.document.cache.set_budget(0);
-    editor.replace_photo_scope(editor.document.viewer.id());
+    editor.replace_photo_scope(editor.document.view().id());
     let requests = AtomicUsize::new(0);
     let backend = ProviderFixture::observing(
         source_loading::SourceLoader::new().provider(None),

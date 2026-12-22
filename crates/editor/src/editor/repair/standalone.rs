@@ -16,7 +16,7 @@ use crate::{
         tests::fixture_gpu,
         tool::{Tool, ToolHost},
         ui::test_support::pointer,
-        viewer::Viewer,
+        viewer::Browser,
         workspace_input::WorkspaceInput,
     },
     photographic::stages::look::Looks,
@@ -55,7 +55,7 @@ fn a_released_stroke_preserves_intervening_edits_and_a_held_mask_belongs_only_to
         queue.clone(),
         Arc::new(Looks::new(device)),
     ));
-    let mut viewer = Viewer::new(
+    let mut viewer = Browser::new(
         editing.reader(),
         display.photo_preview(),
         Some(crate::acquisition::Acquisition::new(
@@ -172,6 +172,13 @@ fn a_released_stroke_preserves_intervening_edits_and_a_held_mask_belongs_only_to
         assert_eq!(id, photo);
         assert_ne!(draft.repairs[0].mask, repairs[0].mask);
         assert_eq!(editing.accepted().project, accepted.project);
+
+        // A standalone host can retain the draft past its view. Even another
+        // visit to the same source must not inherit the draft on its card.
+        viewer.reset(Some(photo));
+        assert!(host.occupied());
+        assert!(tools.roll_preview().images.photograph.is_none());
+        assert!(!repair.available());
         drop(visit);
         assert!(!host.occupied());
         assert!(tools.roll_preview().images.photograph.is_none());

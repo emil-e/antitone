@@ -32,7 +32,7 @@ fn start(
 #[test]
 fn a_whole_roll_action_ignores_selection_preserves_mirrors_and_undoes_only_photo_turns() {
     let mut editor = fixture();
-    let shown = editor.document.viewer.id().unwrap();
+    let shown = editor.document.view().id().unwrap();
     let other = editor
         .document
         .accepted()
@@ -100,7 +100,7 @@ fn a_whole_roll_action_ignores_selection_preserves_mirrors_and_undoes_only_photo
         app.read(|editor| {
             assert_eq!(editor.document.accepted().project, expected);
             assert_eq!(editor.history_label(Direction::Undo), Some("Auto Orient"));
-            assert_eq!(editor.document.viewer.id(), Some(shown));
+            assert_eq!(editor.document.view().id(), Some(shown));
             assert!(!editor.has_hosted_tool() && !editor.dialogs.is_open());
         });
         app.enter(|editor, cx| editor.restore_history(Direction::Undo, cx));
@@ -131,7 +131,7 @@ fn a_whole_roll_action_ignores_selection_preserves_mirrors_and_undoes_only_photo
 #[test]
 fn a_roll_prediction_survives_browsing_and_a_crop_draft() {
     let mut editor = fixture();
-    let shown = editor.document.viewer.id().unwrap();
+    let shown = editor.document.view().id().unwrap();
     *editor.photo_orientation_mut() = Orientation::default();
     let (other_index, other) = editor
         .document
@@ -153,7 +153,7 @@ fn a_roll_prediction_survives_browsing_and_a_crop_draft() {
         app.enter(|editor, cx| {
             editor.select_roll_photo(other_index, egui::Modifiers::NONE, cx);
             editor.begin_crop();
-            assert_eq!(editor.document.viewer.id(), Some(other));
+            assert_eq!(editor.document.view().id(), Some(other));
             assert!(editor.has_hosted_tool() && !editor.editing());
         });
         let draft = app.read(|editor| editor.document.crop_edit().unwrap().draft);
@@ -163,7 +163,7 @@ fn a_roll_prediction_survives_browsing_and_a_crop_draft() {
         app.read(|editor| {
             assert_eq!(editor.document.accepted().project, expected);
             assert_eq!(editor.history_label(Direction::Undo), Some("Auto Orient"));
-            assert_eq!(editor.document.viewer.id(), Some(other));
+            assert_eq!(editor.document.view().id(), Some(other));
             assert_eq!(editor.document.crop_edit().unwrap().draft, draft);
         });
     });
@@ -172,7 +172,7 @@ fn a_roll_prediction_survives_browsing_and_a_crop_draft() {
 #[test]
 fn a_live_project_edit_keeps_exclusive_edit_authority() {
     let mut editor = fixture();
-    let shown = editor.document.viewer.id().unwrap();
+    let shown = editor.document.view().id().unwrap();
     *editor.photo_orientation_mut() = Orientation::default();
     let before = editor.document.accepted().project.clone();
     let prior_undo = editor.history_label(Direction::Undo);
@@ -218,7 +218,7 @@ fn a_live_project_edit_keeps_exclusive_edit_authority() {
 #[test]
 fn a_pending_open_cannot_gain_an_edit_after_its_departure_check() {
     let mut editor = fixture();
-    let shown = editor.document.viewer.id().unwrap();
+    let shown = editor.document.view().id().unwrap();
     *editor.photo_orientation_mut() = Orientation::default();
     let before = editor.document.accepted().project.clone();
     let prior_undo = editor.history_label(Direction::Undo);
@@ -252,7 +252,7 @@ fn a_pending_open_cannot_gain_an_edit_after_its_departure_check() {
 #[test]
 fn reopening_the_same_roll_retires_the_original_command() {
     let mut editor = fixture();
-    let shown = editor.document.viewer.id().unwrap();
+    let shown = editor.document.view().id().unwrap();
     *editor.photo_orientation_mut() = Orientation::default();
     let before = editor.document.accepted().project.clone();
     let turn = Orientation {
@@ -281,7 +281,7 @@ fn reopening_the_same_roll_retires_the_original_command() {
 #[test]
 fn a_pending_prediction_does_not_replace_a_new_manual_pose() {
     let mut editor = fixture();
-    let shown = editor.document.viewer.id().unwrap();
+    let shown = editor.document.view().id().unwrap();
     *editor.photo_orientation_mut() = Orientation::default();
     let prior_undo = editor.history_label(Direction::Undo);
     with_application(editor, |app| {
@@ -311,7 +311,7 @@ fn a_pending_prediction_does_not_replace_a_new_manual_pose() {
 #[test]
 fn replacing_installed_dmin_rejects_pending_photo_turns() {
     let mut editor = fixture();
-    let shown = editor.document.viewer.id().unwrap();
+    let shown = editor.document.view().id().unwrap();
     *editor.photo_orientation_mut() = Orientation::default();
     let before = editor.document.accepted().project.clone();
     let new_dmin = DVec3::new(0.7, 0.65, 0.6);

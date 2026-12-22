@@ -17,7 +17,7 @@ impl Editor {
         self.tool_start_available()
             && self.find_dust_supported()
             && self.document.accepted().project.input.ready()
-            && self.document.viewer.area().is_some()
+            && self.document.view().area().is_some()
     }
 
     pub(super) fn begin_find_dust(&mut self, cx: &UiContext<'_, Editor>) {
@@ -28,7 +28,7 @@ impl Editor {
             Ok(review) => {
                 if self.prepare_tool() {
                     self.document.visit.find_dust = self.document.visit.tools.install(review);
-                    self.document.viewer.set_source(false);
+                    self.document.view().set_source(false);
                 }
             }
             Err(error) => self.status.set(error),
@@ -133,7 +133,7 @@ pub(super) struct Review {
 }
 impl Review {
     fn same_frame(&self, editor: &Editor) -> bool {
-        editor.document.viewer.composition() == Some(self.composition)
+        editor.document.view().composition() == Some(self.composition)
     }
 
     fn checked(
@@ -187,7 +187,7 @@ impl Review {
         if !editor.find_dust_supported() {
             return Err("Find dust is only available for film negatives".into());
         }
-        let source = editor.document.viewer.id().ok_or("No selected scan")?;
+        let source = editor.document.view().id().ok_or("No selected scan")?;
         enum NativeSource {
             Acquired(Arc<crate::scan::DevelopedSource>),
             Load {
@@ -197,7 +197,7 @@ impl Review {
         }
 
         let document = editor.document.accepted();
-        let (area, native) = if let Some(ready) = editor.document.viewer.loaded() {
+        let (area, native) = if let Some(ready) = editor.document.view().loaded() {
             (ready.area(), NativeSource::Acquired(ready.developed))
         } else {
             // With no resident lease, the same resolved development supplies the
@@ -211,7 +211,7 @@ impl Review {
         };
         let composition = editor
             .document
-            .viewer
+            .view()
             .framing(area)
             .map_err(|error| error.to_string())?;
         let masks = document
@@ -451,10 +451,10 @@ impl Review {
         cx: &UiContext<'_, Editor>,
         selected: Vec<(usize, [u32; 2], Option<RepairMask>)>,
     ) -> Result<(), String> {
-        let source = editor.document.viewer.id().ok_or("No selected scan")?;
+        let source = editor.document.view().id().ok_or("No selected scan")?;
         let active = editor
             .document
-            .viewer
+            .view()
             .area()
             .ok_or("Missing source geometry")?;
 
@@ -549,7 +549,7 @@ impl Review {
                             .accepted()
                             .image_recipe(source)
                             .map_err(|e| e.to_string())?;
-                        if editor.document.viewer.id() != Some(source)
+                        if editor.document.view().id() != Some(source)
                             || current.neutral != snapshot.neutral
                             || current.repairs != snapshot.repairs
                             || current.composition != snapshot.composition

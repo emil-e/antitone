@@ -29,7 +29,7 @@ fn retiring_a_visit_discards_its_manual_crop_without_accepting_or_recording_it()
         .borrow_mut()
         .draft
         .size = [256, 256];
-    editor.replace_photo_scope(editor.document.viewer.id());
+    editor.replace_photo_scope(editor.document.view().id());
     assert!(editor.document.crop_edit().is_none());
     editor.hosted_action(tool::Action::Primary);
     assert_eq!(editor.document.accepted().project, accepted);
@@ -45,7 +45,7 @@ fn retiring_a_visit_discards_local_tool_state_without_changing_accepted_adjustme
         for radial in [false, true] {
             let (mut editor, _, _) = crate::editor::processing::tests::fixture().await;
             editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
-            let source = editor.document.viewer.id().unwrap();
+            let source = editor.document.view().id().unwrap();
             let id = editor
                 .document
                 .accepted()
@@ -73,7 +73,7 @@ fn retiring_a_visit_discards_local_tool_state_without_changing_accepted_adjustme
             let before = editor
                 .history_label(crate::editor::history::Direction::Undo)
                 .map(str::to_owned);
-            editor.replace_photo_scope(editor.document.viewer.id());
+            editor.replace_photo_scope(editor.document.view().id());
             assert!(!editor.masking());
             assert!(!editor.document.visit.adjustment_layers.show_coverage());
             assert_eq!(
@@ -100,7 +100,7 @@ fn source_navigation_retires_measurement_independently_of_photographic_validatio
         app.pump();
         app.enter(|editor, access| {
             editor.set_test_pick_region(Some(Coverage::rectangle(
-                editor.document.viewer.loaded().unwrap().area(),
+                editor.document.view().loaded().unwrap().area(),
             )));
             editor.apply_pick(access);
         });
@@ -121,10 +121,10 @@ fn source_navigation_retires_measurement_independently_of_photographic_validatio
         app.read(|editor| assert!(editor.document.visit.interaction_action.is_none()));
         app.pump();
         app.read(|editor| {
-            assert!(view.upgrade().is_none());
+            assert!(!view.is_live());
             assert!(!editor.measurement_pending());
             assert!(!editor.interaction_blocked());
-            assert!(editor.document.viewer.loaded().is_none());
+            assert!(editor.document.view().loaded().is_none());
         });
     });
     drop(hold);
@@ -137,7 +137,7 @@ fn revisiting_the_same_source_does_not_restore_its_departed_measurement() {
     add_ready_fixture(&mut editor);
     let held_path = editor
         .document
-        .viewer
+        .view()
         .loaded()
         .unwrap()
         .key
@@ -159,7 +159,7 @@ fn revisiting_the_same_source_does_not_restore_its_departed_measurement() {
         app.pump();
         app.enter(|editor, access| {
             editor.set_test_pick_region(Some(Coverage::rectangle(
-                editor.document.viewer.loaded().unwrap().area(),
+                editor.document.view().loaded().unwrap().area(),
             )));
             editor.apply_pick(access);
         });
@@ -171,20 +171,20 @@ fn revisiting_the_same_source_does_not_restore_its_departed_measurement() {
         let (view, current, project) = app.read(|editor| {
             (
                 editor.visit_lifetime(),
-                editor.document.viewer.id().unwrap(),
+                editor.document.view().id().unwrap(),
                 editor.document.accepted().project.clone(),
             )
         });
         app.enter(|editor, cx| editor.browse_photo(next, cx));
-        assert!(app.read(|e| e.document.viewer.loading()));
+        assert!(app.read(|e| e.document.view().loading()));
         app.enter(|editor, cx| editor.browse_photo(current, cx));
-        assert!(app.read(|e| e.document.viewer.loading()));
+        assert!(app.read(|e| e.document.view().loading()));
         let source = held.wait_in(app, Duration::from_secs(5));
         app.pump();
         app.read(|editor| {
-            assert!(view.upgrade().is_none());
+            assert!(!view.is_live());
             assert!(!editor.measurement_pending());
-            assert!(editor.document.viewer.loading());
+            assert!(editor.document.view().loading());
             assert_eq!(editor.document.accepted().project, project);
             assert!(
                 !editor.interaction_blocked(),
@@ -195,7 +195,7 @@ fn revisiting_the_same_source_does_not_restore_its_departed_measurement() {
             "fixture acquisition unavailable"
         ))));
         app.run_until(Duration::from_secs(5), |editor| {
-            !editor.document.viewer.loading()
+            !editor.document.view().loading()
         });
         app.read(|editor| {
             assert!(!editor.interaction_blocked());
@@ -220,7 +220,7 @@ fn successful_source_revisit_cannot_restore_departed_measurement_results() {
         app.pump();
         app.enter(|editor, access| {
             editor.set_test_pick_region(Some(Coverage::rectangle(
-                editor.document.viewer.loaded().unwrap().area(),
+                editor.document.view().loaded().unwrap().area(),
             )));
             editor.apply_pick(access);
         });
@@ -232,7 +232,7 @@ fn successful_source_revisit_cannot_restore_departed_measurement_results() {
             )
         });
         let (view, current, path, project) = app.read(|editor| {
-            let current = editor.document.viewer.id().unwrap();
+            let current = editor.document.view().id().unwrap();
             let document = editor.document.accepted();
             (
                 editor.visit_lifetime(),
@@ -242,18 +242,18 @@ fn successful_source_revisit_cannot_restore_departed_measurement_results() {
             )
         });
         app.enter(|editor, cx| editor.browse_photo(next, cx));
-        assert!(app.read(|e| e.document.viewer.loading()));
+        assert!(app.read(|e| e.document.view().loading()));
         app.enter(|editor, cx| editor.browse_photo(current, cx));
-        assert!(app.read(|e| e.document.viewer.loading()));
+        assert!(app.read(|e| e.document.view().loading()));
         app.pump();
         app.read(|editor| {
-            assert!(view.upgrade().is_none());
+            assert!(!view.is_live());
             assert!(!editor.measurement_pending());
             assert_eq!(editor.document.accepted().project, project);
             // A cache hit can finish before the paused measurement pool is released.
             assert!(!editor.interaction_blocked());
-            if !editor.document.viewer.loading() {
-                let ready = editor.document.viewer.loaded().unwrap_or_else(|| {
+            if !editor.document.view().loading() {
+                let ready = editor.document.view().loaded().unwrap_or_else(|| {
                     panic!("revisit did not produce a source: {}", editor.status)
                 });
                 assert_eq!(ready.key.path(), path);
@@ -261,13 +261,13 @@ fn successful_source_revisit_cannot_restore_departed_measurement_results() {
         });
         drop(hold);
         app.run_until(Duration::from_secs(15), |editor| {
-            !editor.document.viewer.loading()
+            !editor.document.view().loading()
         });
         app.read(|editor| {
             assert_eq!(
                 editor
                     .document
-                    .viewer
+                    .view()
                     .loaded()
                     .unwrap_or_else(|| panic!("revisit failed: {}", editor.status))
                     .key
@@ -294,7 +294,7 @@ fn leaving_a_visit_retires_its_real_measurement_without_releasing_running_inputs
         ))
         .unwrap();
     let before = editor.document.accepted().project.clone();
-    let source = Arc::downgrade(&editor.document.viewer.loaded().unwrap().developed);
+    let source = Arc::downgrade(&editor.document.view().loaded().unwrap().developed);
     let gate = testing::Gate::install(&mut editor);
 
     with_application(editor, |app| {
@@ -302,7 +302,7 @@ fn leaving_a_visit_retires_its_real_measurement_without_releasing_running_inputs
         app.pump();
         app.enter(|editor, cx| {
             editor.set_test_pick_region(Some(Coverage::rectangle(
-                editor.document.viewer.loaded().unwrap().area(),
+                editor.document.view().loaded().unwrap().area(),
             )));
             editor.apply_pick(cx);
         });
@@ -327,13 +327,13 @@ fn leaving_a_visit_retires_its_real_measurement_without_releasing_running_inputs
         }
         // Workspace availability does not acknowledge nonmodal source acquisition.
         app.run_until(Duration::from_secs(5), |editor| {
-            !editor.interaction_blocked() && !editor.document.viewer.loading()
+            !editor.interaction_blocked() && !editor.document.view().loading()
         });
         app.read(|editor| {
             assert!(!editor.measurement_pending());
             assert!(editor.test_pick().is_none());
-            assert!(!editor.document.viewer.loading());
-            assert!(editor.document.viewer.loaded().is_none());
+            assert!(!editor.document.view().loading());
+            assert!(editor.document.view().loaded().is_none());
             assert!(editor.activities.view().is_none());
             assert_eq!(editor.document.accepted().project, before);
         });

@@ -53,7 +53,7 @@ fn source_scope_cancellation_retires_the_continuation_before_publication() {
                     app.enter(|editor, cx| {
                         let published = published.clone();
                         let retire = cancelled.cancel_on_drop();
-                        editor.document.viewer.acquisition_mut().task =
+                        editor.document.view().acquisition_mut().task =
                             cx.spawn(move |cx| async move {
                                 let _retire = retire;
                                 let result = result.await.expect("source reply retained");
@@ -78,7 +78,7 @@ fn source_scope_cancellation_retires_the_continuation_before_publication() {
                     app.update(|editor| match retirement {
                         0 => {}
                         1 => {
-                            editor.replace_photo_scope(editor.document.viewer.id());
+                            editor.replace_photo_scope(editor.document.view().id());
                         }
                         2 => {
                             editor.reinterpret_photo();
@@ -97,7 +97,7 @@ fn source_scope_cancellation_retires_the_continuation_before_publication() {
                     );
                     assert!(cancelled.is_cancelled());
                     app.read(|editor| {
-                        assert!(!editor.document.viewer.loading());
+                        assert!(!editor.document.view().loading());
                         if retirement == 0 {
                             assert_eq!(editor.status.get(), "completed source request");
                         } else {

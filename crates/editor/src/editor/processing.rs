@@ -72,7 +72,7 @@ impl Editor {
         &self,
     ) -> Result<crate::photographic::stages::interpretation::InputTransform, Error> {
         self.document
-            .viewer
+            .view()
             .loaded()
             .ok_or(Error::InvalidParameter("positive source unavailable"))?;
         let recipe = self.document.photograph()?;
@@ -87,7 +87,7 @@ impl Editor {
         let recipe = Arc::new(self.document.photograph()?);
         let limits = self
             .document
-            .viewer
+            .view()
             .preview()
             .working
             .device()

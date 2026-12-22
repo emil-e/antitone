@@ -65,7 +65,7 @@ fn working_demand(e: &mut Editor, cx: &UiContext<'_, Editor>) -> std::sync::Weak
         e.display.target(e.document.target()),
     );
     e.document
-        .viewer
+        .view()
         .preview_mut()
         .working
         .show(Some(demand), &egui::Context::default(), &cx.executor())
@@ -221,7 +221,7 @@ fn replacing_an_original_request_does_not_dispatch_its_unpolled_correction() {
 fn working_view_can_complete_while_the_reference_view_is_active() {
     let mut e = editor();
     crate::editor::tests::add_ready_fixture(&mut e);
-    let reference = e.document.viewer.loaded().unwrap();
+    let reference = e.document.view().loaded().unwrap();
     let hold = crate::background::testing::pause();
     with_application(e, |app| {
         app.enter(working_demand);
@@ -229,7 +229,7 @@ fn working_view_can_complete_while_the_reference_view_is_active() {
         app.update(|e| crate::editor::tests::paused_reference_fixture(e, reference, None));
         drop(hold);
         app.run_until(Duration::from_secs(15), |e| {
-            e.document.viewer.preview().working.support_ready()
+            e.document.view().preview().working.support_ready()
         });
         app.read(|e| {
             assert!(e.document.flat_edit().is_some());
@@ -237,7 +237,7 @@ fn working_view_can_complete_while_the_reference_view_is_active() {
             let state = state.borrow();
             assert!(state.view.test_original().settled().is_none());
             assert!(!state.view.test_original().refining());
-            assert!(!e.document.viewer.preview().working.preparing());
+            assert!(!e.document.view().preview().working.preparing());
         });
     });
 }
@@ -246,7 +246,7 @@ fn working_view_can_complete_while_the_reference_view_is_active() {
 fn ending_reference_view_retires_its_reconstruction_but_keeps_working_demand() {
     let mut e = editor();
     crate::editor::tests::add_ready_fixture(&mut e);
-    let reference = e.document.viewer.loaded().unwrap();
+    let reference = e.document.view().loaded().unwrap();
     let hold = crate::background::testing::pause();
     with_application(e, |app| {
         let working = app.enter(working_demand);
@@ -260,7 +260,7 @@ fn ending_reference_view_retires_its_reconstruction_but_keeps_working_demand() {
         assert!(working.upgrade().is_some());
         drop(hold);
         app.run_until(Duration::from_secs(15), |e| {
-            e.document.viewer.preview().working.support_ready()
+            e.document.view().preview().working.support_ready()
         });
         app.read(|e| assert!(e.document.flat_edit().is_none()));
     });
@@ -276,7 +276,7 @@ fn working_view_and_flat_reconstruction_complete_and_request_repaint_without_pai
 
     let mut e = editor();
     crate::editor::tests::add_ready_fixture(&mut e);
-    let reference = e.document.viewer.loaded().unwrap();
+    let reference = e.document.view().loaded().unwrap();
     crate::editor::tests::paused_reference_fixture(&mut e, reference, None);
 
     // Both requests already own their native samples.
@@ -293,7 +293,7 @@ fn working_view_and_flat_reconstruction_complete_and_request_repaint_without_pai
         reference_demand(e, 0.5, access);
     });
     app.run_until(Duration::from_secs(15), |e| {
-        e.document.viewer.preview().working.support_ready()
+        e.document.view().preview().working.support_ready()
             && e.document
                 .flat_edit()
                 .unwrap()
@@ -306,7 +306,7 @@ fn working_view_and_flat_reconstruction_complete_and_request_repaint_without_pai
     app.read(|e| {
         let flat = e.document.flat_edit().unwrap();
         let flat = flat.borrow();
-        let photo = &e.document.viewer.preview().working;
+        let photo = &e.document.view().preview().working;
         assert!(photo.completed_capture().unwrap() == &inspection(0.));
         assert_eq!(photo.current_frame().unwrap().output, [16, 12]);
         assert!(!photo.preparing());

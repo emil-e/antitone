@@ -525,7 +525,7 @@ fn filmstrip_resize_and_selection_preserve_project_state_and_loading_placeholder
                 ]);
             }
             drop(run);
-            assert!(editor.document.viewer.loading());
+            assert!(editor.document.view().loading());
             assert!((editor.preferences.filmstrip_height - resized.height()).abs() < 1.);
             assert_eq!(editor.document.accepted().project, before);
         });
@@ -644,9 +644,9 @@ fn unavailable_source_parameters_cannot_fall_back_to_a_calibrated_positive() {
     assert!(editor.thumbnail_recipe(source.id).unwrap().is_none());
     assert!(editor.thumbnail_request(&source).unwrap().is_inspection());
 
-    editor.document.viewer.set_source_exposure(f64::NAN);
+    editor.document.view().set_source_exposure(f64::NAN);
     let failure = editor
-        .source_parameters_for(&source, editor.document.viewer.viewing().exposure)
+        .source_parameters_for(&source, editor.document.view().viewing().exposure)
         .unwrap_err()
         .to_string();
     assert_eq!(editor.thumbnail_request(&source).err().unwrap(), failure);
@@ -670,8 +670,8 @@ fn thumbnail_grades_follow_roll_and_layers_without_inspection_gain_or_redecode()
     );
     let id = editor.document.accepted().project.sources[0].id;
     let other = editor.document.accepted().project.sources[1].id;
-    editor.document.viewer.set_id(Some(id));
-    editor.document.viewer.set_source_exposure(3.);
+    editor.document.view().set_id(Some(id));
+    editor.document.view().set_source_exposure(3.);
     let source = editor
         .document
         .accepted()
@@ -681,7 +681,7 @@ fn thumbnail_grades_follow_roll_and_layers_without_inspection_gain_or_redecode()
         .clone();
     let canvas = PhotographRequest::inspection(
         editor
-            .source_parameters(editor.document.viewer.viewing().exposure)
+            .source_parameters(editor.document.view().viewing().exposure)
             .unwrap(),
     )
     .unwrap();
@@ -699,9 +699,9 @@ fn thumbnail_grades_follow_roll_and_layers_without_inspection_gain_or_redecode()
     let unchanged_key = key(&editor.document.accepted(), id);
     editor
         .document
-        .viewer
+        .view()
         .set_source_white_balance(crate::raw::SourceWhiteBalance::AsShot);
-    editor.document.viewer.set_source_exposure(-2.);
+    editor.document.view().set_source_exposure(-2.);
     assert_eq!(recipe(&editor, id), first);
     assert_eq!(key(&editor.document.accepted(), id), unchanged_key);
     let document = editor.document.accepted();
@@ -809,11 +809,11 @@ fn uncalibrated_thumbnails_share_inspection_ev_without_changing_grade_or_cache_i
     editor.set_dmin(None);
     let id = editor.document.accepted().project.sources[0].id;
     let other = editor.document.accepted().project.sources[1].id;
-    editor.document.viewer.set_id(Some(id));
+    editor.document.view().set_id(Some(id));
     let before = editor.document.accepted().project.clone();
     let original_key = key(&editor.document.accepted(), id);
     for ev in [-16.0_f64, 0., 2., 16.] {
-        editor.document.viewer.set_source_exposure(ev);
+        editor.document.view().set_source_exposure(ev);
         let expected = PhotographRequest::Inspection(
             crate::photographic::stages::interpretation::InspectionView::new(
                 glam::DMat3::IDENTITY * 2.,
@@ -878,28 +878,28 @@ fn source_thumbnails_use_each_photos_viewing_white_and_share_canvas_exposure() {
             .thumbnail_request(editor.document.accepted().project.source(id).unwrap())
             .unwrap()
     };
-    editor.document.viewer.set_source_exposure(0.75);
+    editor.document.view().set_source_exposure(0.75);
     let daylight = request(&editor, ids[0]);
     assert!(daylight == request(&editor, ids[1]));
     editor
         .document
-        .viewer
+        .view()
         .set_source_white_balance(SourceWhiteBalance::AsShot);
     let neutral = request(&editor, ids[0]);
     let red = request(&editor, ids[1]);
     assert!(neutral != red);
     for id in &ids {
-        editor.document.viewer.set_id(Some(*id));
+        editor.document.view().set_id(Some(*id));
         let selected = PhotographRequest::inspection(
             editor
-                .source_parameters(editor.document.viewer.viewing().exposure)
+                .source_parameters(editor.document.view().viewing().exposure)
                 .unwrap(),
         )
         .unwrap();
         assert!(selected == request(&editor, *id));
         assert!(neutral == request(&editor, ids[0]));
     }
-    editor.document.viewer.set_source_exposure(-1.);
+    editor.document.view().set_source_exposure(-1.);
     assert!(red != request(&editor, ids[1]));
     assert_eq!(editor.document.accepted().project, before);
     assert_eq!(
@@ -925,12 +925,12 @@ fn negative_source_preview_routes_libraw_and_sdk_viewing_white_to_canvas_and_car
             Duration::from_secs(15),
             |editor, cx| editor.add_raws(vec![path.into()], cx),
         );
-        editor.document.viewer.set_source_exposure(ev);
+        editor.document.view().set_source_exposure(ev);
         editor
             .document
-            .viewer
+            .view()
             .set_source_white_balance(SourceWhiteBalance::AsShot);
-        let ready = editor.document.viewer.loaded().unwrap();
+        let ready = editor.document.view().loaded().unwrap();
         assert!(editor.input().is_negative() && !editor.input().ready());
         assert_eq!(ready.developed.metadata().uses_sdk(), uses_sdk);
         assert_eq!(ready.developed.white_balance(), crate::source::UNITY_WB);
@@ -944,7 +944,7 @@ fn negative_source_preview_routes_libraw_and_sdk_viewing_white_to_canvas_and_car
         let document = editor.document.accepted();
         let source = document
             .project
-            .source(editor.document.viewer.id().unwrap())
+            .source(editor.document.view().id().unwrap())
             .unwrap();
         let view = ready
             .developed
@@ -1007,8 +1007,8 @@ fn digital_source_inspection_does_not_balance_as_shot_development_twice() {
             document.import(&[path]).unwrap();
             document.project.input = InputSettings::Digital {};
         }
-        editor.document.viewer.set_source(true);
-        editor.document.viewer.set_source_exposure(0.37);
+        editor.document.view().set_source(true);
+        editor.document.view().set_source_exposure(0.37);
         let document = editor.document.accepted();
         let id = document.project.sources[0].id;
         document
@@ -1044,7 +1044,7 @@ fn digital_source_inspection_does_not_balance_as_shot_development_twice() {
             "the graded card must use the acquired as-shot development without a second white balance"
         );
         for white in [SourceWhiteBalance::Daylight, SourceWhiteBalance::AsShot] {
-            editor.document.viewer.set_source_white_balance(white);
+            editor.document.view().set_source_white_balance(white);
             let actual = editor.source_parameters_for(&source, 0.37).unwrap();
             assert_eq!(bytemuck::bytes_of(&actual), bytemuck::bytes_of(&expected));
             assert_eq!(editor.thumbnail_recipe(id).unwrap().unwrap(), positive);
@@ -1114,8 +1114,8 @@ fn visible_then_eager_rendering_does_not_wait_for_working_view_preparation() {
     let budgets = memory::CacheBudgets::for_memory(48 << 30, memory::Pressure::Normal);
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|e, cx| {
-            e.document.viewer.preview_mut().working.task = cx.spawn(|_| std::future::pending());
-            assert!(e.document.viewer.preview().working.preparing());
+            e.document.view().preview_mut().working.task = cx.spawn(|_| std::future::pending());
+            assert!(e.document.view().preview().working.preparing());
             filmstrip_frame(e, &context, budgets, cx);
         });
         let visible = take_submission(app, &requests);
@@ -1806,7 +1806,7 @@ fn fullscreen_and_photo_switches_keep_document_owned_thumbnail_work() {
             let visit = editor.visit_lifetime();
             editor.select_roll_photo(1, egui::Modifiers::NONE, cx);
             assert!(
-                visit.upgrade().is_none(),
+                !visit.is_live(),
                 "fixture must replace the active photo visit"
             );
             assert_eq!(
@@ -2218,17 +2218,17 @@ fn disk_worker_reuses_camera_pixels_for_resident_and_graded_cards() {
 fn replacing_a_document_releases_thumbnail_images_even_for_identical_project_data() {
     pollster::block_on(async {
         let (mut editor, _, _) = crate::editor::processing::tests::fixture().await;
-        let id = editor.document.viewer.id().unwrap();
+        let id = editor.document.view().id().unwrap();
         let renderer = editor
             .document
-            .viewer
+            .view()
             .preview()
             .working
             .renderer
             .clone()
             .unwrap();
         let image = {
-            let ready = editor.document.viewer.loaded().unwrap();
+            let ready = editor.document.view().loaded().unwrap();
             let pixels = Proxy::from_source(&ready.developed).unwrap();
             renderer
                 .resident_proxy(
@@ -2282,7 +2282,7 @@ fn replacing_a_document_releases_thumbnail_images_even_for_identical_project_dat
             &renderer,
             editor
                 .document
-                .viewer
+                .view()
                 .preview()
                 .working
                 .renderer

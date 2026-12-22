@@ -1,5 +1,5 @@
 //! A pair of viewers sharing camera inputs without a filmstrip or a workspace.
-use super::Viewer;
+use super::Browser;
 use crate::{
     acquisition::Acquisition,
     application::test_support::{TestApplication, with_application},
@@ -24,7 +24,7 @@ use std::{cell::RefCell, path::PathBuf, sync::Arc, time::Duration};
 
 const WAIT: Duration = Duration::from_secs(30);
 
-fn paint_selection(app: &mut TestApplication<'_, ()>, viewer: &Viewer) {
+fn paint_selection(app: &mut TestApplication<'_, ()>, viewer: &Browser) {
     let (device, queue) = fixture_gpu();
     let renderer = RefCell::new(offscreen_renderer(device, queue));
     let context = egui::Context::default();
@@ -95,7 +95,7 @@ fn a_disk_preview_survives_browsing_in_another_viewer_and_hands_off_to_native() 
         Arc::new(Looks::new(device)),
     ));
     let new_viewer = || {
-        Viewer::new(
+        Browser::new(
             editing.reader(),
             display.photo_preview(),
             Some(previews.clone()),
@@ -106,7 +106,7 @@ fn a_disk_preview_survives_browsing_in_another_viewer_and_hands_off_to_native() 
 
     with_application((), |app| {
         let executor = app.access().executor();
-        let select = |viewer: &mut Viewer, id| {
+        let select = |viewer: &mut Browser, id| {
             viewer
                 .select(id, &executor, |result| {
                     result.unwrap();
@@ -213,14 +213,14 @@ fn switching_protects_the_next_resident_hit_before_releasing_the_previous_one() 
     let loader = SourceLoader::new();
     let previews = Acquisition::new(loader.provider(None), cache.clone(), None);
     let editing = Editing::new(document).unwrap();
-    let mut viewer = Viewer::new(
+    let mut viewer = Browser::new(
         editing.reader(),
         super::tests::display().photo_preview(),
         Some(previews),
     );
     with_application((), |app| {
         let executor = app.access().executor();
-        let select = |viewer: &mut Viewer, id| {
+        let select = |viewer: &mut Browser, id| {
             viewer
                 .select(id, &executor, |_| panic!("no native request should run"))
                 .unwrap();
@@ -277,12 +277,12 @@ fn a_warm_digital_preview_cannot_supply_another_registrations_starting_exposure(
     let (provider, control) = ProviderFixture::holding(loader.provider(None), |_, _| true);
     let previews = Acquisition::new(provider, cache, None);
     let display = super::tests::display();
-    let mut left = Viewer::new(
+    let mut left = Browser::new(
         recorded.reader(),
         display.photo_preview(),
         Some(previews.clone()),
     );
-    let mut right = Viewer::new(fresh.reader(), display.photo_preview(), Some(previews));
+    let mut right = Browser::new(fresh.reader(), display.photo_preview(), Some(previews));
     with_application((), |app| {
         let executor = app.access().executor();
         left.select(a, &executor, |_| panic!("retired visit"))

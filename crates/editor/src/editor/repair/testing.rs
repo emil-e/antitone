@@ -34,13 +34,13 @@ impl Editor {
     }
 
     pub(super) fn reset_repairs(&mut self, source: SourceId) {
-        assert_eq!(self.document.viewer.id(), Some(source));
+        assert_eq!(self.document.view().id(), Some(source));
         if let Some(session) = self.repair_session() {
             session.reset().unwrap();
         } else {
             Photo {
                 id: source,
-                visit: self.document.viewer.lifetime(),
+                target: self.document.view().edit_target(),
                 writer: self.document.editing.writer(),
                 selection: self.document.repair_selection.clone(),
             }
@@ -52,7 +52,7 @@ impl Editor {
     pub(in crate::editor) fn selected_repair(&self) -> Option<RepairId> {
         self.document
             .repair_selection
-            .get(&self.document.accepted(), self.document.viewer.id()?)
+            .get(&self.document.accepted(), self.document.view().id()?)
     }
 
     pub(super) fn effective_repairs(&self, source: SourceId) -> Vec<Repair> {
@@ -61,7 +61,7 @@ impl Editor {
             return Vec::new();
         };
         let mut repairs = source.repairs.repairs().to_vec();
-        if self.document.viewer.id() == Some(source.id)
+        if self.document.view().id() == Some(source.id)
             && let Some(session) = self.repair_session()
         {
             session.edit.borrow().apply_repairs(&mut repairs);
@@ -116,7 +116,7 @@ impl Editor {
         let Some(session) = self.repair_session() else {
             return "Repairs";
         };
-        if self.document.viewer.showing_source() {
+        if self.document.view().showing_source() {
             return "Repairs hidden";
         }
         let Ok(capture) = session.photograph() else {
@@ -187,7 +187,7 @@ impl Editor {
         } else {
             let source = self
                 .document
-                .viewer
+                .view()
                 .id()
                 .expect("selected repair has a source");
             assert!(

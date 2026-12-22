@@ -42,7 +42,7 @@ fn cold_editor(limits: wgpu::Limits) -> (Editor, Arc<Mutex<Vec<PathBuf>>>) {
     editor.document = document.into();
     let document = editor.document.accepted();
     let selected = document.project.sources[1].id;
-    editor.document.viewer.set_id(Some(selected));
+    editor.document.view().set_id(Some(selected));
     editor
         .document
         .roll_selection
@@ -50,7 +50,7 @@ fn cold_editor(limits: wgpu::Limits) -> (Editor, Arc<Mutex<Vec<PathBuf>>>) {
     let renderers = Arc::new(crate::editor::display::DisplayFixture::for_device(&device));
     editor.set_source_backend(Some(loader), None);
     editor.display.renderer = Some(renderers.renderer(&queue));
-    editor.document.viewer.preview_mut().working = WorkingView::new(renderers.renderer(&queue));
+    editor.document.view().preview_mut().working = WorkingView::new(renderers.renderer(&queue));
     (editor, reads)
 }
 
@@ -218,7 +218,7 @@ fn cold_export_binds_captured_framing_and_flat_field_after_acquisition() {
     let (mut editor, reads) = cold_editor(Default::default());
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("roll.antitone");
-    let id = editor.document.viewer.id().unwrap();
+    let id = editor.document.view().id().unwrap();
     let crop = [200, 200, 24, 16];
     let mut document = editor.document.fixture();
     let project = &mut document.project;
@@ -240,7 +240,7 @@ fn cold_export_binds_captured_framing_and_flat_field_after_acquisition() {
     document.save(&path, crate::project::Save::New).unwrap();
     drop(document);
     editor.document = editor.replacement(Document::open(&path).unwrap());
-    editor.document.viewer.set_id(Some(id));
+    editor.document.view().set_id(Some(id));
     let source_path = {
         let document = editor.document.accepted();
         editor
@@ -343,7 +343,7 @@ fn selected_cold_export_ignores_unselected_render_failure_and_all_scope_reports_
         };
         let expected_read = editor.document.accepted().source_path(good).unwrap();
         let before = editor.document.accepted().project.clone();
-        let selected = editor.document.viewer.id();
+        let selected = editor.document.view().id();
         let mut selected_draft = draft(directory.path());
         selected_draft.scope = Scope::Selected;
         let all_folder = directory.path().join("all");
@@ -379,8 +379,8 @@ fn selected_cold_export_ignores_unselected_render_failure_and_all_scope_reports_
             assert_eq!(exr_size(&all_folder.join("roll-1.exr")), [16, 16]);
             app.read(|editor| {
                 assert_eq!(editor.document.accepted().project, before);
-                assert_eq!(editor.document.viewer.id(), selected);
-                assert!(editor.document.viewer.loaded().is_none());
+                assert_eq!(editor.document.view().id(), selected);
+                assert!(editor.document.view().loaded().is_none());
             });
         });
     }

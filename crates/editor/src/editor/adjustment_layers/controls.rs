@@ -30,7 +30,7 @@ impl<T: ?Sized + tool::Surface> Layers<T> {
         let control_id = ("mask-input", Some(photo), super::Target::Layer(id));
         let status = cx.status_handle();
         let writer = &self.stack.writer;
-        let visit = &self.stack.visit;
+        let target = self.stack.viewer.edit_target();
         body.parameters(|ui| {
             ui.push_id(control_id, |ui| {
                 let mut strength = adjustment.strength;
@@ -45,7 +45,7 @@ impl<T: ?Sized + tool::Surface> Layers<T> {
                     })
                     .inner;
                 self.control.layer(
-                    writer, visit.clone(), (photo, id), &status, response,
+                    writer, target.clone(), (photo, id), &status, response,
                     |layer| layer.strength = strength,
                 );
 
@@ -60,7 +60,7 @@ impl<T: ?Sized + tool::Surface> Layers<T> {
                         })
                         .inner;
                     self.control.layer(
-                        writer, visit.clone(), (photo, id), &status, response,
+                        writer, target, (photo, id), &status, response,
                         |adjustment| {
                             if let AdjustmentLayerCoverage::Radial { feather: value, .. } = &mut adjustment.mask {
                                 *value = feather;

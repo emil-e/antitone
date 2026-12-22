@@ -26,12 +26,12 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
             },
         );
         assert!(
-            editor.document.viewer.loaded().is_some(),
+            editor.document.view().loaded().is_some(),
             "{}",
             editor.status
         );
         assert_eq!(editor.document.accepted().project.sources.len(), 2);
-        let selected = editor.document.viewer.id();
+        let selected = editor.document.view().id();
         editor.set_dmin(Some(DVec3::splat(0.8)));
         editor.set_gamma(0.7);
         editor.set_test_photo_settings(|photo| photo.exposure = 0.75);
@@ -59,7 +59,7 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
             "{}",
             editor.status
         );
-        assert_eq!(editor.document.viewer.id(), selected);
+        assert_eq!(editor.document.view().id(), selected);
         assert_eq!(editor.gamma(), 0.7);
         assert_eq!(
             Some(editor.characteristic()),
@@ -176,7 +176,7 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
         assert!(!editor.interaction_blocked());
         assert_eq!(editor.status.get(), "Analysis cancelled");
         assert_eq!(editor.document.accepted().project, before_cancel);
-        assert!(editor.document.viewer.loaded().is_some());
+        assert!(editor.document.view().loaded().is_some());
     });
 }
 
@@ -201,7 +201,7 @@ fn state() -> Editor {
             [1.; 4],
         )
         .unwrap();
-    editor.document.viewer.set_id(Some(id));
+    editor.document.view().set_id(Some(id));
     editor.set_gamma(0.9);
     editor
         .document
@@ -429,7 +429,7 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
         .register_with_development(second, [12, 12, 800, 600], [1.; 4])
         .unwrap();
     let before = editor.document.accepted().project.clone();
-    editor.document.viewer.viewport_mut().zoom = Some(1.7);
+    editor.document.view().viewport_mut().zoom = Some(1.7);
     let area = rect([12, 12, 800, 600]);
     let composition = Composition::new(area, Default::default(), Default::default()).unwrap();
     let frame = crate::frame_raster::FrameRaster::full(composition).unwrap();
@@ -439,11 +439,11 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
     let target = editor.document.target();
     editor
         .document
-        .viewer
+        .view()
         .preview_mut()
         .working
         .observe(frame, inspection, target);
-    let revision = editor.document.viewer.revision().unwrap();
+    let revision = editor.document.view().revision().unwrap();
 
     let request = capture_request(&editor);
     let result = outcome(&request.document);
@@ -533,14 +533,14 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
         assert_eq!(&after, prior);
     }
 
-    assert_eq!(editor.document.viewer.viewport().zoom, Some(1.7));
-    assert!(!editor.document.viewer.showing_source());
+    assert_eq!(editor.document.view().viewport().zoom, Some(1.7));
+    assert!(!editor.document.view().showing_source());
     assert_eq!(
-        editor.document.viewer.revision(),
+        editor.document.view().revision(),
         Some(revision),
         "accepting a grade leaves the last paint request alone"
     );
-    assert!(editor.document.viewer.preview().working.displayed.is_none());
+    assert!(editor.document.view().preview().working.displayed.is_none());
 
     assert!(editor.document.dirty());
     editor
@@ -617,7 +617,7 @@ fn failed_or_cancelled_analysis_preserves_grading_and_the_prepared_view() {
             .project
             .input
             .clone();
-        editor.document.viewer.set_source(false);
+        editor.document.view().set_source(false);
         crate::application::test_support::with_application(editor, |app| {
             let context = egui::Context::default();
             app.enter(|editor, cx| {
@@ -636,7 +636,7 @@ fn failed_or_cancelled_analysis_preserves_grading_and_the_prepared_view() {
                 }
             });
             app.run_until(Duration::from_secs(15), |editor| {
-                editor.document.viewer.preview().working.support_ready()
+                editor.document.view().preview().working.support_ready()
             });
             let (reply, before) = app.enter(|editor, cx| {
                 let before = editor.document.accepted().project.clone();
@@ -662,7 +662,7 @@ fn failed_or_cancelled_analysis_preserves_grading_and_the_prepared_view() {
             });
             app.read(|editor| {
                 assert_eq!(editor.document.accepted().project, before);
-                assert!(editor.document.viewer.preview().working.support_ready());
+                assert!(editor.document.view().preview().working.support_ready());
             });
         });
     }
@@ -796,7 +796,7 @@ fn real_ambiguous_first_frame_uses_roll_opening_instead_of_holder() {
             |editor, cx| editor.add_raws(paths, cx),
         );
         assert!(
-            editor.document.viewer.loaded().is_some(),
+            editor.document.view().loaded().is_some(),
             "{}",
             editor.status
         );
@@ -969,7 +969,7 @@ pub(super) fn click_analyze(
         click_label(&mut app, &ctx, "Analyze roll");
         assert!(app.read(|e| e.analysis_fitting()));
         app.run_until(limit, |e| {
-            !e.analysis_fitting() && !e.document.viewer.loading() && !e.interaction_blocked()
+            !e.analysis_fitting() && !e.document.view().loading() && !e.interaction_blocked()
         });
         app.close_execution();
     }
@@ -1060,7 +1060,7 @@ fn analysis_area_preparation_captures_accepted_photo_exposure() {
             assert_eq!(
                 snapshot
                     .project
-                    .source(e.document.viewer.id().unwrap())
+                    .source(e.document.view().id().unwrap())
                     .unwrap()
                     .adjustment_layers
                     .as_ref()
@@ -1086,7 +1086,7 @@ fn analysis_area_preparation_captures_accepted_photo_exposure() {
 fn escape_cancels_preparation_without_changing_grade_or_entering_review() {
     let mut editor = ready_state();
     editor.set_test_photo_settings(|photo| photo.tone.contrast = 1.2);
-    editor.document.viewer.set_source(false);
+    editor.document.view().set_source(false);
     editor.activities.freeze_time();
     let (reply, receive) = futures_channel::oneshot::channel();
     editor.document.spatial.set_reply(receive);

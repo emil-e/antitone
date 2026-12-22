@@ -43,10 +43,10 @@ impl Context {
     }
 }
 
-/// Resolve the current photograph and correction together at submission.
+/// Resolve this visit's photograph and the current correction at submission.
 /// Only the returned work retains the captured inputs across awaits.
 pub(super) struct Capture {
-    viewer: super::viewer::Handle,
+    viewer: super::viewer::PhotoHandle,
     reader: super::editing::session::Reader,
     provider: Option<Arc<dyn source_loading::SourceProvider>>,
     correction: super::correction::Handle,
@@ -54,7 +54,7 @@ pub(super) struct Capture {
 
 impl Capture {
     pub(super) fn new(
-        viewer: super::viewer::Handle,
+        viewer: super::viewer::PhotoHandle,
         reader: super::editing::session::Reader,
         provider: Option<Arc<dyn source_loading::SourceProvider>>,
         correction: super::correction::Handle,
@@ -98,7 +98,7 @@ impl Capture {
 impl Editor {
     pub(super) fn source_capture(&self) -> Capture {
         Capture::new(
-            self.document.viewer.handle(),
+            self.document.view().handle(),
             self.document.editing.reader(),
             self.source_provider(),
             self.document.correction.handle(self.correction_cache()),
@@ -117,7 +117,7 @@ impl Editor {
 
     #[cfg(test)]
     pub(super) fn source_context(&self) -> Option<Context> {
-        let ready = self.document.viewer.loaded()?;
+        let ready = self.document.view().loaded()?;
         let correction = self.correction();
         Some(Context {
             source: ready.developed,
@@ -245,9 +245,9 @@ impl Editor {
         selected: Option<crate::project::SourceId>,
         cx: &UiContext<'_, Self>,
     ) {
-        if self.document.viewer.id() != selected {
+        if self.document.view().id() != selected {
             self.activate_photo(selected, cx);
-        } else if selected.is_some() && !self.document.viewer.matches_source() {
+        } else if selected.is_some() && !self.document.view().matches_source() {
             self.reload_photo(cx);
         }
     }
@@ -257,7 +257,7 @@ impl Editor {
         selected: Option<crate::project::SourceId>,
         cx: &UiContext<'_, Self>,
     ) {
-        if self.document.viewer.id() == selected {
+        if self.document.view().id() == selected {
             return;
         }
         let Some(selected) = selected else {
@@ -281,19 +281,19 @@ impl Editor {
         selected: crate::project::SourceId,
         cx: &UiContext<'_, Self>,
     ) {
-        if self.document.viewer.id() == Some(selected) {
+        if self.document.view().id() == Some(selected) {
             return;
         }
         self.activate_photo(Some(selected), cx);
-        self.document.viewer.fit();
-        self.document.viewer.set_source(
+        self.document.view().fit();
+        self.document.view().set_source(
             !self.document.accepted().project.input.ready() || self.correction().error().is_some(),
         );
     }
 
     fn load_photo(&mut self, selected: crate::project::SourceId, cx: &UiContext<'_, Self>) {
         let started = std::time::Instant::now();
-        let viewport = self.document.viewer.viewport();
+        let viewport = self.document.view().viewport();
         let document = self.document.accepted();
         self.document
             .roll_selection
@@ -309,8 +309,8 @@ impl Editor {
         );
 
         self.start_source_acquisition(selected, cx);
-        self.document.viewer.set_viewport(viewport);
-        if !self.document.viewer.loading() {
+        self.document.view().set_viewport(viewport);
+        if !self.document.view().loading() {
             return;
         }
         self.set_selection_timing(Some(Arc::new(SelectionTiming::new(
@@ -320,7 +320,7 @@ impl Editor {
 
         log::debug!(
             source_id = selected.0,
-            cache_hit = self.document.viewer.pending_proxy().is_some(),
+            cache_hit = self.document.view().pending_proxy().is_some(),
             boundary = "admission",
             elapsed_ms = started.elapsed().as_secs_f64() * 1000.;
             "selected_switch"
@@ -328,7 +328,7 @@ impl Editor {
     }
 
     pub(super) fn reload_photo(&mut self, cx: &UiContext<'_, Self>) {
-        if let Some(id) = self.document.viewer.id() {
+        if let Some(id) = self.document.view().id() {
             self.start_source_acquisition(id, cx);
         } else {
             self.clear_photo();
@@ -336,8 +336,7 @@ impl Editor {
     }
 
     fn clear_photo(&mut self) {
-        self.document.viewer.reset(None);
-        self.begin_visit();
+        self.begin_visit(None);
     }
 
     pub(super) fn start_source_acquisition(
@@ -349,14 +348,11 @@ impl Editor {
             .activities
             .start(ActivityOptions::new("Loading photo…"));
         let arrival = cx.clone();
-        let result = self
-            .document
-            .viewer
-            .select(source, &cx.executor(), move |result| {
-                drop(activity);
-                arrival.update(|editor| editor.source_arrived(result));
-            });
-        self.begin_visit();
+        self.canvas_frame = Default::default();
+        let result = self.document.select(source, &cx.executor(), move |result| {
+            drop(activity);
+            arrival.update(|editor| editor.source_arrived(result));
+        });
         if result.is_err() {
             self.status.set("Application stopped");
         }
@@ -365,11 +361,11 @@ impl Editor {
     #[cfg(test)]
     fn source_result(&mut self, result: Result<NativePhoto, String>) {
         self.source_arrived(result.as_ref().map_err(Clone::clone));
-        self.document.viewer.set_loaded(result.ok());
+        self.document.view().set_loaded(result.ok());
     }
 
     fn source_arrived(&mut self, result: Completion<'_>) {
-        let source = self.document.viewer.id().map(|source| source.0);
+        let source = self.document.view().id().map(|source| source.0);
         if let Some(timing) = &self.document.visit.selection_timing {
             log::debug!(
                 source_id = source,

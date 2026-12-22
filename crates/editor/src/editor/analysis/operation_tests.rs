@@ -127,7 +127,7 @@ fn missing_review_entry_rejects_confirmation_but_partial_windows_can_grade_the_r
     let sources = source_loading::SourceLoader::new();
     let mut editor = fixture(sources.clone());
     let first = editor.document.accepted().project.sources[0].id;
-    assert_eq!(editor.document.viewer.id(), Some(first));
+    assert_eq!(editor.document.view().id(), Some(first));
     editor.set_test_photo_settings(|photo| photo.exposure = 0.75);
     let before = editor.document.accepted().project.clone();
     with_application(editor, |app| {
@@ -248,8 +248,8 @@ fn document_replacement_retires_a_waiting_review_without_restoring_its_retired_p
         app.run_until(LIMIT, |editor| !editor.interaction_blocked());
         app.read(|editor| {
             assert!(editor.document.accepted().project.sources.is_empty());
-            assert!(editor.document.viewer.id().is_none());
-            assert!(editor.document.viewer.loaded().is_none());
+            assert!(editor.document.view().id().is_none());
+            assert!(editor.document.view().loaded().is_none());
             assert!(editor.history_label(Direction::Undo).is_none());
         });
     });

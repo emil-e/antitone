@@ -110,19 +110,19 @@ fn all_missing_photos_open_with_intact_metadata_and_a_clean_history() {
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.open_project(saved.path.clone().unwrap(), cx));
         app.run_until(Duration::from_secs(15), |editor| {
-            !editor.document.files.opening() && !editor.document.viewer.loading()
+            !editor.document.files.opening() && !editor.document.view().loading()
         });
         app.read(|editor| {
             assert_eq!(editor.document.accepted().project, saved.project);
             assert_eq!(editor.document.accepted().path, saved.path);
             assert_eq!(
-                editor.document.viewer.id(),
+                editor.document.view().id(),
                 saved.project.source_ids().next()
             );
             assert!(!editor.document.dirty());
             assert!(editor.history_label(history::Direction::Undo).is_none());
             assert!(editor.history_label(history::Direction::Redo).is_none());
-            assert!(editor.document.viewer.loaded().is_none());
+            assert!(editor.document.view().loaded().is_none());
             assert!(!editor.interaction_blocked());
             let copy = directory.path().join("grade-copy.antitone");
             editor.document.accepted().save(&copy, Save::New).unwrap();
@@ -152,12 +152,12 @@ fn reopened_edits_bind_to_the_current_decoder_rectangle() {
     with_application(editor(loader.clone(), Default::default()), |app| {
         app.enter(|editor, cx| editor.open_project(saved.path.clone().unwrap(), cx));
         app.run_until(Duration::from_secs(15), |editor| {
-            !editor.document.files.opening() && !editor.document.viewer.loading()
+            !editor.document.files.opening() && !editor.document.view().loading()
         });
         app.read(|editor| {
             let ready = editor
                 .document
-                .viewer
+                .view()
                 .loaded()
                 .unwrap_or_else(|| panic!("{}", editor.status));
             let active = ready.key.development().layout.active_area;
@@ -196,7 +196,7 @@ fn unreadable_malformed_and_unsupported_projects_preserve_the_current_document_a
         .unwrap()
         .exposure = 0.625;
     editor.record_edit(before, "Old exposure", None);
-    editor.document.viewer.viewport_mut().zoom = Some(1.375);
+    editor.document.view().viewport_mut().zoom = Some(1.375);
     let mut invalid = serde_json::to_value(&editor.document.accepted().project).unwrap();
     invalid["schema"] = serde_json::json!(u32::MAX);
     std::fs::write(&unsupported, serde_json::to_vec(&invalid).unwrap()).unwrap();
@@ -206,7 +206,7 @@ fn unreadable_malformed_and_unsupported_projects_preserve_the_current_document_a
     std::fs::write(&invalid_baseline, serde_json::to_vec(&invalid).unwrap()).unwrap();
     let accepted = editor.document.accepted().project.clone();
     let visit = editor.visit_lifetime();
-    let native = editor.document.viewer.loaded().unwrap().developed.clone();
+    let native = editor.document.view().loaded().unwrap().developed.clone();
     with_application(editor, |app| {
         for path in [
             directory.path().join("absent.antitone"),
@@ -227,10 +227,10 @@ fn unreadable_malformed_and_unsupported_projects_preserve_the_current_document_a
                 assert!(!editor.document_command_available());
                 editor.dialogs.answer_for_test("OK");
                 assert_eq!(editor.document.accepted().project, accepted);
-                assert!(visit.upgrade().is_some());
-                assert_eq!(editor.document.viewer.viewport().zoom, Some(1.375));
+                assert!(visit.is_live());
+                assert_eq!(editor.document.view().viewport().zoom, Some(1.375));
                 assert!(Arc::ptr_eq(
-                    &editor.document.viewer.loaded().unwrap().developed,
+                    &editor.document.view().loaded().unwrap().developed,
                     &native
                 ));
                 assert_eq!(
@@ -274,8 +274,8 @@ fn startup_and_menu_open_accept_before_raw_work_and_retire_it_on_new() {
                 let visit = app.read(|editor| {
                     assert_eq!(editor.document.accepted().project, saved.project);
                     assert!(!editor.document.dirty() && !editor.document.files.opening());
-                    assert!(editor.document.viewer.loading());
-                    assert!(editor.document.viewer.loaded().is_none());
+                    assert!(editor.document.view().loading());
+                    assert!(editor.document.view().loaded().is_none());
                     assert!(!editor.interaction_blocked());
                     editor.visit_lifetime()
                 });
@@ -299,18 +299,18 @@ fn startup_and_menu_open_accept_before_raw_work_and_retire_it_on_new() {
                     assert!(request.resume());
                 }
                 app.run_until(Duration::from_secs(15), |editor| {
-                    !editor.document.viewer.loading()
+                    !editor.document.view().loading()
                 });
                 app.read(|editor| {
                     assert_eq!(editor.document.accepted().project, accepted);
                     if retire {
-                        assert!(visit.upgrade().is_none());
-                        assert!(editor.document.viewer.loaded().is_none());
+                        assert!(!visit.is_live());
+                        assert!(editor.document.view().loaded().is_none());
                         assert!(editor.document.accepted().project.sources.is_empty());
                     } else {
-                        assert!(visit.upgrade().is_some());
+                        assert!(visit.is_live());
                         assert!(
-                            editor.document.viewer.loaded().is_some(),
+                            editor.document.view().loaded().is_some(),
                             "{}",
                             editor.status
                         );
@@ -359,16 +359,16 @@ fn a_bad_first_photo_does_not_roll_back_open_or_prevent_loading_another_photo() 
         with_application(editor(loader.clone(), Default::default()), |app| {
             app.enter(|editor, cx| editor.open_project(saved.path.clone().unwrap(), cx));
             app.run_until(Duration::from_secs(15), |editor| {
-                !editor.document.files.opening() && !editor.document.viewer.loading()
+                !editor.document.files.opening() && !editor.document.view().loading()
             });
             app.read(|editor| {
                 assert_eq!(editor.document.accepted().project, saved.project);
-                assert_eq!(editor.document.viewer.id(), Some(first));
+                assert_eq!(editor.document.view().id(), Some(first));
                 assert_eq!(
-                    editor.document.viewer.loaded().is_some(),
+                    editor.document.view().loaded().is_some(),
                     failure == "incompatible"
                 );
-                assert!(editor.document.viewer.area().is_none());
+                assert!(editor.document.view().area().is_none());
             });
             if failure == "incompatible" {
                 app.enter(|editor, cx| {
@@ -380,12 +380,12 @@ fn a_bad_first_photo_does_not_roll_back_open_or_prevent_loading_another_photo() 
             let second = saved.project.sources[1].id;
             app.enter(|editor, cx| editor.browse_photo(second, cx));
             app.run_until(Duration::from_secs(15), |editor| {
-                !editor.document.viewer.loading()
+                !editor.document.view().loading()
             });
             app.read(|editor| {
-                assert_eq!(editor.document.viewer.id(), Some(second));
+                assert_eq!(editor.document.view().id(), Some(second));
                 assert!(
-                    editor.document.viewer.loaded().is_some(),
+                    editor.document.view().loaded().is_some(),
                     "{}",
                     editor.status
                 );
@@ -412,7 +412,7 @@ fn undo_restores_an_incompatible_crop_without_losing_the_raw_or_panicking_on_pai
     with_application(editor(loader.clone(), Default::default()), |app| {
         app.enter(|editor, cx| editor.open_project(project_path, cx));
         app.run_until(Duration::from_secs(15), |e| {
-            !e.document.files.opening() && !e.document.viewer.loading()
+            !e.document.files.opening() && !e.document.view().loading()
         });
         app.update(|e| {
             assert_eq!(e.photo_crop(), incompatible);
@@ -423,11 +423,11 @@ fn undo_restores_an_incompatible_crop_without_losing_the_raw_or_panicking_on_pai
         });
         for id in [second, first] {
             app.enter(|e, cx| e.browse_photo(id, cx));
-            app.run_until(Duration::from_secs(15), |e| !e.document.viewer.loading());
+            app.run_until(Duration::from_secs(15), |e| !e.document.view().loading());
         }
         let raw = app.read(|e| {
-            assert!(e.document.viewer.area().is_some());
-            e.document.viewer.loaded().unwrap().developed.clone()
+            assert!(e.document.view().area().is_some());
+            e.document.view().loaded().unwrap().developed.clone()
         });
         app.enter(|e, cx| e.restore_history(history::Direction::Undo, cx));
         let context = egui::Context::default();
@@ -439,7 +439,7 @@ fn undo_restores_an_incompatible_crop_without_losing_the_raw_or_panicking_on_pai
         app.read(|e| {
             assert_eq!(e.photo_crop(), incompatible);
             assert!(Arc::ptr_eq(
-                &e.document.viewer.loaded().unwrap().developed,
+                &e.document.view().loaded().unwrap().developed,
                 &raw
             ));
             assert!(e.canvas_frame.layout.is_none());
@@ -485,7 +485,7 @@ fn correction_resource_failure_keeps_the_enabled_map_visible_and_saveable() {
         app.run_until(Duration::from_secs(15), |editor| {
             !editor.document.files.opening()
                 && !editor.display_correction(&cx.executor()).pending()
-                && !editor.document.viewer.loading()
+                && !editor.document.view().loading()
         });
         app.update(Editor::correction_feedback);
         app.read(|editor| {
@@ -496,12 +496,12 @@ fn correction_resource_failure_keeps_the_enabled_map_visible_and_saveable() {
             );
             assert!(editor.correction().prepared().is_none());
             assert!(
-                editor.document.viewer.loaded().is_some(),
+                editor.document.view().loaded().is_some(),
                 "{}",
                 editor.status
             );
             assert!(
-                editor.document.viewer.showing_source(),
+                editor.document.view().showing_source(),
                 "resource failure falls back to the existing source view"
             );
             assert!(
@@ -613,7 +613,7 @@ fn new_needs_neither_a_source_provider_nor_a_gpu_and_retires_unfinished_edits() 
         .unwrap();
     editor.new_project();
     assert!(editor.source_backend.is_none());
-    assert!(editor.document.viewer.preview().working.device().is_none());
+    assert!(editor.document.view().preview().working.device().is_none());
     assert_eq!(
         *editor.document.accepted().project,
         crate::project::Project::default()

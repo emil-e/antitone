@@ -36,7 +36,7 @@ impl Display {
 /// A visit's selection surface. The request belongs to the waiting caller;
 /// the installed tool owns the region and gesture.
 pub(super) struct Picker<T: ?Sized> {
-    viewer: viewer::Handle,
+    viewer: viewer::PhotoHandle,
     tools: tool::Tools<T>,
     #[cfg(test)]
     active: RefCell<Option<Active<T>>>,
@@ -50,7 +50,7 @@ struct Active<T: ?Sized> {
 }
 
 impl<T: ?Sized + tool::Surface> Picker<T> {
-    pub(super) fn new(viewer: viewer::Handle, tools: tool::Tools<T>) -> Self {
+    pub(super) fn new(viewer: viewer::PhotoHandle, tools: tool::Tools<T>) -> Self {
         Self {
             viewer,
             tools,
@@ -94,13 +94,11 @@ impl<T: ?Sized + tool::Surface> Picker<T> {
         submit: impl FnOnce(Coverage) + 'static,
     ) -> Option<tool::Installation<T>> {
         // A delayed request must not displace a newer interaction.
-        if !self.tools.vacant() {
+        if !self.tools.vacant() || !self.viewer.is_live() {
             return None;
         }
-        let visit = self.viewer.lifetime()?;
         let tool = Rc::new(RefCell::new(PickTool {
             viewer: self.viewer.clone(),
-            visit,
             display,
             region: None,
             drag: AreaDrag::default(),
@@ -163,8 +161,7 @@ impl<T: ?Sized> Drop for InteractionLease<'_, T> {
 }
 
 struct PickTool {
-    viewer: viewer::Handle,
-    visit: std::sync::Weak<()>,
+    viewer: viewer::PhotoHandle,
     display: Display,
     region: Option<Coverage>,
     drag: AreaDrag,
@@ -173,7 +170,7 @@ struct PickTool {
 
 impl PickTool {
     fn submit(&mut self, region: Coverage) {
-        if self.visit.strong_count() != 0
+        if self.viewer.is_live()
             && let Some(submit) = self.submit.take()
         {
             submit(region);
@@ -215,9 +212,6 @@ impl tool::Tool for PickTool {
     }
 
     fn canvas(&mut self, canvas: &mut Canvas<'_>, cx: &Context<'_>) -> Option<canvas::Paint> {
-        if self.visit.strong_count() == 0 {
-            return None;
-        }
         let composition = self.viewer.drawable_composition()?;
         let mut viewport = self.viewer.viewport()?;
         let view = AreaView::new(canvas, &mut viewport, composition, cx.has_modal());
@@ -241,7 +235,7 @@ impl tool::Tool for PickTool {
     }
 
     fn action(&mut self, action: tool::Action, cx: &Context<'_>) -> tool::Outcome {
-        if action == tool::Action::Dismiss || self.visit.strong_count() == 0 {
+        if action == tool::Action::Dismiss || !self.viewer.is_live() {
             return tool::Outcome::Finish;
         }
         if !cx.has_modal()
@@ -326,7 +320,7 @@ mod tests {
         for source in [false, true] {
             let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
             editor = crate::editor::tests::accepted_input(editor, InputSettings::Digital {});
-            let area = editor.document.viewer.loaded().unwrap().area();
+            let area = editor.document.view().loaded().unwrap().area();
             editor.photo_orientation_mut().turn_clockwise();
             editor.photo_orientation_mut().flip_horizontal = true;
             *editor.photo_crop_mut() = Some(Crop::from_region(Rect {
@@ -335,42 +329,42 @@ mod tests {
                 width: area.width - 40,
                 height: area.height - 20,
             }));
-            editor.document.viewer.set_source(source);
+            editor.document.view().set_source(source);
             let project = editor.document.accepted().project.clone();
             let canvas = egui::Rect::from_min_size(egui::pos2(20., 30.), egui::vec2(800., 600.));
-            let normal = editor.document.viewer.framing(area).unwrap();
-            let mut viewport = editor.document.viewer.viewport();
+            let normal = editor.document.view().framing(area).unwrap();
+            let mut viewport = editor.document.view().viewport();
             let fit = viewport.layout_composition(canvas, normal, 2.);
             viewport.zoom_at(fit, 2., 2., canvas.center());
             let previous = viewport.layout_composition(canvas, normal, 2.);
-            editor.document.viewer.set_viewport(viewport);
+            editor.document.view().set_viewport(viewport);
             editor.canvas_frame.layout = Some((previous, 2.));
             let anchor = previous.source_point(canvas.center());
             crate::application::test_support::with_application(editor, |app| {
                 app.enter(|editor, cx| {
                     super::preview(editor, Display::sample("Current view"));
                     assert!(editor.picking());
-                    assert_eq!(editor.document.viewer.showing_source(), source);
-                    assert_eq!(editor.document.viewer.viewport(), viewport);
+                    assert_eq!(editor.document.view().showing_source(), source);
+                    assert_eq!(editor.document.view().viewport(), viewport);
                     let layout = crate::editor::tests::paint_picker(editor, canvas, cx);
                     assert_eq!(layout.composition, normal);
                     assert_eq!(layout.scale, previous.scale);
                     assert!((layout.source_point(canvas.center()) - anchor).length() < 0.002);
 
-                    editor.document.viewer.viewport_mut().zoom = Some(2.25);
-                    editor.document.viewer.set_source(!source);
+                    editor.document.view().viewport_mut().zoom = Some(2.25);
+                    editor.document.view().set_source(!source);
                     let layout = crate::editor::tests::paint_picker(editor, canvas, cx);
                     assert_eq!(layout.scale, 2.25 / 2.);
                     assert_eq!(layout.composition, normal);
-                    let navigated = editor.document.viewer.viewport();
+                    let navigated = editor.document.view().viewport();
                     super::preview(editor, Display::sample("Replacement interaction"));
                     assert!(editor.picking());
-                    assert_eq!(editor.document.viewer.viewport(), navigated);
-                    assert_eq!(editor.document.viewer.showing_source(), !source);
+                    assert_eq!(editor.document.view().viewport(), navigated);
+                    assert_eq!(editor.document.view().showing_source(), !source);
                     editor.end_tool();
                     assert!(!editor.picking());
-                    assert_eq!(editor.document.viewer.showing_source(), !source);
-                    assert_eq!(editor.document.viewer.viewport(), navigated);
+                    assert_eq!(editor.document.view().showing_source(), !source);
+                    assert_eq!(editor.document.view().viewport(), navigated);
                     assert_eq!(editor.document.accepted().project, project);
                 })
             });

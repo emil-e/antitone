@@ -88,7 +88,7 @@ impl Editor {
         self.canvas_frame = Default::default();
         if mode == Mode::Lightbox {
             self.document.lightbox.enter();
-            self.document.viewer.clear();
+            self.document.view().clear();
         }
     }
 
@@ -97,8 +97,8 @@ impl Editor {
         &self,
         exposure: f64,
     ) -> Result<ProcessingParameters, Error> {
-        let (input, preview) = self.document.viewer.handle().inspection_input()?;
-        let mut viewing = self.document.viewer.viewing();
+        let (input, preview) = self.document.view().handle().inspection_input()?;
+        let mut viewing = self.document.view().viewing();
         viewing.exposure = exposure;
         viewing.parameters(&input, preview)
     }
@@ -109,7 +109,7 @@ impl Editor {
         source: &Source,
         exposure: f64,
     ) -> Result<ProcessingParameters, Error> {
-        let mut viewing = self.document.viewer.viewing();
+        let mut viewing = self.document.view().viewing();
         viewing.exposure = exposure;
         viewing.parameters(&self.input(), self.document.source_preview(source))
     }
@@ -229,7 +229,7 @@ impl Editor {
             .map(|tool| tool.controls(self.interaction_blocked()));
 
         let warning = hosted.and_then(|tool| tool.warning.as_deref());
-        let viewer = &self.document.viewer;
+        let viewer = self.document.view();
         let view_pending =
             viewer.loading() || viewer.updating(self.canvas_frame.displayed.is_some());
 
@@ -363,7 +363,7 @@ impl Editor {
         executor: &crate::application::Executor<'_>,
     ) {
         let inspecting = navigating && self.input().ready();
-        let mut source = self.document.viewer.showing_source();
+        let mut source = self.document.view().showing_source();
         let can_toggle = !source || self.document.flat.preview_bypassed() || {
             let correction = self.display_correction(executor);
             !correction.pending() && correction.error().is_none()
@@ -382,7 +382,7 @@ impl Editor {
             )
             .clicked()
             {
-                self.document.viewer.set_source(source);
+                self.document.view().set_source(source);
             }
         });
         if source {
@@ -391,7 +391,7 @@ impl Editor {
     }
 
     fn source_controls(&mut self, ui: &mut egui::Ui, navigating: bool) {
-        let mut viewing = self.document.viewer.viewing();
+        let mut viewing = self.document.view().viewing();
         let inspection = ui::icons::button(
             ui,
             ui::icons::Icon::Inspection,
@@ -418,7 +418,7 @@ impl Editor {
                 });
             }
             ui::ParameterRow::exposure().show(ui, &mut viewing.exposure);
-            self.document.viewer.set_viewing(viewing);
+            self.document.view().set_viewing(viewing);
             ui.small("Canvas and source thumbnails · not saved");
         });
         let exposure = format!("Source {:+.2} EV", viewing.exposure);

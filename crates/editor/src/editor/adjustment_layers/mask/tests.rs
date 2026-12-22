@@ -67,7 +67,7 @@ fn collapsing_an_existing_gradient_preserves_the_mask_and_history() {
     pollster::block_on(async {
         let (mut editor, _, _) = processing::tests::fixture().await;
         editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
-        let source = editor.document.viewer.id().unwrap();
+        let source = editor.document.view().id().unwrap();
         for (index, kind) in [(0, Kind::Linear), (1, Kind::Radial)] {
             let id = editor
                 .document
@@ -132,7 +132,7 @@ fn linear_paint_reverses_effective_endpoints_and_arrow_with_invert_and_coverage_
             .document
             .accepted()
             .project
-            .source(editor.document.viewer.id().unwrap())
+            .source(editor.document.view().id().unwrap())
             .unwrap()
             .adjustment_layers
             .as_ref()
@@ -219,7 +219,7 @@ fn cancelling_mask_gesture_discards_preview_without_resetting_the_selected_layer
             .document
             .accepted()
             .project
-            .source(editor.document.viewer.id().unwrap())
+            .source(editor.document.view().id().unwrap())
             .unwrap()
             .adjustment_layers
             .as_ref()
@@ -298,14 +298,14 @@ fn creation_draft_keeps_ids_and_navigation_until_accepted() {
         });
         assert!(draft.borrow().valid());
         assert_eq!(editor.document.accepted().project, before);
-        editor.document.viewer.viewport_mut().zoom = Some(3.);
-        let viewport = editor.document.viewer.viewport();
+        editor.document.view().viewport_mut().zoom = Some(3.);
+        let viewport = editor.document.view().viewport();
         let retired = Rc::downgrade(&draft);
         drop(draft);
         editor.end_tool();
         assert!(retired.upgrade().is_none());
         assert!(!editor.masking());
-        assert_eq!(editor.document.viewer.viewport(), viewport);
+        assert_eq!(editor.document.view().viewport(), viewport);
         assert_eq!(editor.document.accepted().project, before);
     });
 }
@@ -314,7 +314,7 @@ fn creation_draft_keeps_ids_and_navigation_until_accepted() {
 fn accepted_mask_edit_retains_ids_numeric_controls_and_immutable_snapshots() {
     pollster::block_on(async {
         let (mut editor, _, _) = processing::tests::fixture().await;
-        let source = editor.document.viewer.id().unwrap();
+        let source = editor.document.view().id().unwrap();
         let original = editor.document.accepted();
         let photo = original.project.source(source).unwrap();
         let records = photo.adjustment_layers.as_ref().unwrap();

@@ -21,7 +21,7 @@ pub(super) const FILM_BASELINE: Display = Display::sample("Film WB neutral");
 pub(super) const LAYER: Display = Display::sample("WB neutral");
 
 fn film_wb_input(
-    viewer: &super::viewer::Handle,
+    viewer: &super::viewer::PhotoHandle,
 ) -> Result<crate::image_recipe::ImageRecipe, String> {
     let mut recipe = viewer.photograph().map_err(|error| error.to_string())?;
     recipe.baseline.wb = Balance::default();
@@ -78,7 +78,7 @@ pub(super) async fn pick_film_baseline(cx: UiContext<'_, Editor>) {
         (
             editor.document.visit.picker.clone(),
             editor.context(&cx),
-            editor.document.viewer.handle(),
+            editor.document.view().handle(),
             editor.source_capture(),
             editor.document.editing.writer(),
         )
@@ -136,7 +136,7 @@ pub(super) async fn pick_film_baseline(cx: UiContext<'_, Editor>) {
 }
 
 struct LayerPick {
-    viewer: super::viewer::Handle,
+    viewer: super::viewer::PhotoHandle,
     reader: super::editing::session::Reader,
     selection: super::adjustment_layers::HeldSelection,
 }
@@ -144,7 +144,7 @@ struct LayerPick {
 impl LayerPick {
     fn new(editor: &Editor) -> Self {
         Self {
-            viewer: editor.document.viewer.handle(),
+            viewer: editor.document.view().handle(),
             reader: editor.document.editing.reader(),
             selection: editor.document.visit.adjustment_layers.hold_selection(),
         }
@@ -159,14 +159,14 @@ impl LayerPick {
 }
 
 pub(super) async fn pick_layer(cx: UiContext<'_, Editor>) {
-    let (picker, ui, source, layer, writer, visit) = cx.read(|editor| {
+    let (picker, ui, source, layer, writer, photo_target) = cx.read(|editor| {
         (
             editor.document.visit.picker.clone(),
             editor.context(&cx),
             editor.source_capture(),
             LayerPick::new(editor),
             editor.document.editing.writer(),
-            editor.document.viewer.lifetime(),
+            editor.document.view().edit_target(),
         )
     });
     let Some((region, captured)) = picker
@@ -216,7 +216,7 @@ pub(super) async fn pick_layer(cx: UiContext<'_, Editor>) {
     else {
         return;
     };
-    match apply_layer_balance(&writer, visit, value, target) {
+    match apply_layer_balance(&writer, photo_target, value, target) {
         Ok(()) => ui.status("Wb neutral correction applied"),
         Err(error) => ui.status(error),
     }
@@ -253,7 +253,7 @@ pub(super) fn set_layer(
 ) -> Result<(), String> {
     apply_layer_balance(
         &editor.document.editing.writer(),
-        editor.document.viewer.lifetime(),
+        editor.document.view().edit_target(),
         value,
         target,
     )
@@ -261,7 +261,7 @@ pub(super) fn set_layer(
 
 fn apply_layer_balance(
     writer: &Writer,
-    visit: std::sync::Weak<()>,
+    photo_target: super::editing::session::PhotoTarget,
     value: Balance,
     (photo, target): (SourceId, Target),
 ) -> Result<(), String> {
@@ -269,7 +269,7 @@ fn apply_layer_balance(
         return Err("WB pick has no target layer".into());
     };
     let mut edit = writer
-        .edit_photo("Calibration pick", photo, visit)
+        .edit_photo("Calibration pick", photo_target)
         .map_err(|error| format!("Pick rejected: {error}"))?;
     edit.try_update(|project| {
         project

@@ -75,7 +75,7 @@ impl Editor {
         );
         if installed.is_some() {
             self.enter_tool_view();
-            self.document.viewer.set_source(false);
+            self.document.view().set_source(false);
         }
     }
 
@@ -87,16 +87,16 @@ impl Editor {
         let repairing = self.repairing();
         let finding_dust = self.finding_dust();
         let tool_active = self.has_hosted_tool();
-        let ready = !self.interaction_blocked() && self.document.viewer.area().is_some();
+        let ready = !self.interaction_blocked() && self.document.view().area().is_some();
         let commands_enabled = ready && !tool_active;
-        let tool_ready = self.tool_start_available() && self.document.viewer.area().is_some();
+        let tool_ready = self.tool_start_available() && self.document.view().area().is_some();
         let crop_enabled = cropping || tool_ready;
         let document = self.document.accepted();
         let repair_enabled =
             repairing || self.tool_start_available() && self.document.visit.repair.available();
         let repairs_changed = self
             .document
-            .viewer
+            .view()
             .id()
             .and_then(|source| document.repairs(source))
             .is_some();
@@ -165,7 +165,7 @@ impl Editor {
             .show(ui);
             let needs_calibration = document.project.input.is_negative()
                 && !document.project.input.ready()
-                && self.document.viewer.area().is_some();
+                && self.document.view().area().is_some();
             if repair.clicked() {
                 action = Some(Action::Repair);
             } else if needs_calibration {

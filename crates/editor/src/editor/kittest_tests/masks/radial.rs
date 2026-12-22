@@ -4,8 +4,8 @@ use glam::DVec2;
 
 fn seed(editor: &mut Editor) {
     adjustment_layers::install_layers(editor);
-    let area = editor.document.viewer.loaded().unwrap().area();
-    let id = editor.document.viewer.id().unwrap();
+    let area = editor.document.view().loaded().unwrap().area();
+    let id = editor.document.view().id().unwrap();
     let mut document = editor.document.fixture();
     let source = document.project.source_mut(id).unwrap();
     let layers = source.adjustment_layers.as_mut().unwrap();
@@ -131,7 +131,7 @@ fn selected_radial_handles_commit_axes_rotation_and_feather_without_changing_oth
     workflow::calibrated_workflow(|mut harness, _, _directory| {
         harness.update(seed);
         harness.update(|editor| {
-            let area = editor.document.viewer.loaded().unwrap().area();
+            let area = editor.document.view().loaded().unwrap().area();
             editor
                 .document
                 .fixture()
@@ -296,7 +296,7 @@ fn selected_radial_handles_commit_axes_rotation_and_feather_without_changing_oth
             let mut expected = before;
             harness.read(|editor| {
                 let layers = expected
-                    .source_mut(editor.document.viewer.id().unwrap())
+                    .source_mut(editor.document.view().id().unwrap())
                     .unwrap()
                     .adjustment_layers
                     .as_mut()

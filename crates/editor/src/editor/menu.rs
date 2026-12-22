@@ -153,7 +153,7 @@ impl Editor {
                 state.enabled.insert(Export);
             }
         }
-        if self.document.viewer.area().is_some()
+        if self.document.view().area().is_some()
             && !self.interaction_blocked()
             && !self.showing_lightbox()
         {

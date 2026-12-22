@@ -543,8 +543,8 @@ fn camera_images_and_badges_fit_polished_wells_and_clip_without_squeezing_or_hid
                 assert_eq!(editor.preferences.filmstrip_height, height);
                 assert_eq!(editor.document.accepted().project, before);
                 assert!(
-                    editor.document.viewer.loaded().is_none()
-                        && editor.document.viewer.pending_proxy().is_none()
+                    editor.document.view().loaded().is_none()
+                        && editor.document.view().pending_proxy().is_none()
                 );
             }
         }
@@ -873,7 +873,7 @@ fn filmstrip_camera_preview_replaces_loading_only_and_cannot_become_selected_rea
     let mut editor = Editor::state();
     editor.document.install(fixture());
     let selected = editor.document.accepted().project.sources[0].id;
-    editor.document.viewer.set_id(Some(selected));
+    editor.document.view().set_id(Some(selected));
     let original = editor.document.accepted().project.clone();
     let context = egui::Context::default();
     context.enable_accesskit();
@@ -902,7 +902,7 @@ fn filmstrip_camera_preview_replaces_loading_only_and_cannot_become_selected_rea
         let document = editor.document.accepted();
         let name = document
             .project
-            .source(editor.document.viewer.id().unwrap())
+            .source(editor.document.view().id().unwrap())
             .unwrap()
             .path
             .file_name()
@@ -961,8 +961,8 @@ fn filmstrip_camera_preview_replaces_loading_only_and_cannot_become_selected_rea
             .any(|label| label == "Camera preview")
     );
     assert!(
-        editor.document.viewer.loaded().is_none()
-            && editor.document.viewer.pending_proxy().is_none()
+        editor.document.view().loaded().is_none()
+            && editor.document.view().pending_proxy().is_none()
     );
     let native_key = image_key.source.store_key().unwrap();
     assert!(
@@ -975,7 +975,7 @@ fn filmstrip_camera_preview_replaces_loading_only_and_cannot_become_selected_rea
     );
     assert_eq!(editor.document.accepted().project, original);
     editor.set_dmin(Some(glam::DVec3::splat(0.5)));
-    editor.document.viewer.set_source(false);
+    editor.document.view().set_source(false);
     editor
         .document
         .fixture()
@@ -1028,8 +1028,8 @@ fn filmstrip_camera_preview_replaces_loading_only_and_cannot_become_selected_rea
         [8, 4]
     );
     assert!(
-        editor.document.viewer.loaded().is_none()
-            && editor.document.viewer.pending_proxy().is_none()
+        editor.document.view().loaded().is_none()
+            && editor.document.view().pending_proxy().is_none()
     );
     editor
         .document
@@ -1101,8 +1101,8 @@ fn filmstrip_camera_preview_replaces_loading_only_and_cannot_become_selected_rea
             .is_some()
     );
     assert!(
-        editor.document.viewer.loaded().is_none()
-            && editor.document.viewer.pending_proxy().is_none()
+        editor.document.view().loaded().is_none()
+            && editor.document.view().pending_proxy().is_none()
     );
     editor
         .document

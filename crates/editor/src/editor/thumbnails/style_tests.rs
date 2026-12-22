@@ -34,7 +34,7 @@ fn card_frames_and_captions_fit_compact_and_normal_strips_without_changing_prefe
     crate::editor::tests::add_ready_fixture(&mut editor);
     editor.document.install(super::tests::fixture());
     let selected = editor.document.accepted().project.sources[0].id;
-    editor.document.viewer.set_id(Some(selected));
+    editor.document.view().set_id(Some(selected));
     editor.set_test_busy(true);
     let before = editor.document.accepted().project.clone();
     for height in [52., 80., 140., 240.] {
@@ -110,7 +110,7 @@ fn hover_is_neutral_and_distinct_from_selection_without_changing_cell_geometry()
     crate::editor::tests::add_ready_fixture(&mut editor);
     editor.document.install(super::tests::fixture());
     let selected = editor.document.accepted().project.sources[0].id;
-    editor.document.viewer.set_id(Some(selected));
+    editor.document.view().set_id(Some(selected));
     editor.set_test_busy(false);
     let context = egui::Context::default();
     context.enable_accesskit();

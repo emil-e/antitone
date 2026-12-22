@@ -163,7 +163,7 @@ fn cancelling_input_confirmation_preserves_the_visit_source_and_history() {
         .exposure = 0.25;
     editor.record_edit(before, "Exposure", None);
     let accepted = editor.document.accepted().project.clone();
-    let source = editor.document.viewer.loaded().unwrap().developed.clone();
+    let source = editor.document.view().loaded().unwrap().developed.clone();
     let view = editor.visit_lifetime();
     with_application(editor, |app| {
         app.enter(|editor, cx| {
@@ -171,9 +171,9 @@ fn cancelling_input_confirmation_preserves_the_visit_source_and_history() {
         });
         app.read(|editor| {
             assert!(editor.dialogs.is_open());
-            assert!(view.upgrade().is_some());
+            assert!(view.is_live());
             assert!(Arc::ptr_eq(
-                &editor.document.viewer.loaded().unwrap().developed,
+                &editor.document.view().loaded().unwrap().developed,
                 &source
             ));
         });
@@ -182,9 +182,9 @@ fn cancelling_input_confirmation_preserves_the_visit_source_and_history() {
             editor.document.input_change.is_none()
         });
         app.read(|editor| {
-            assert!(view.upgrade().is_some());
+            assert!(view.is_live());
             assert!(Arc::ptr_eq(
-                &editor.document.viewer.loaded().unwrap().developed,
+                &editor.document.view().loaded().unwrap().developed,
                 &source
             ));
             assert_eq!(editor.document.accepted().project, accepted);
@@ -204,7 +204,7 @@ fn installing_same_document_preserves_visit_but_opening_the_same_data_replaces_i
 
         let view = editor.visit_lifetime();
         let store = Arc::downgrade(&editor.document.cache);
-        let selected = editor.document.viewer.id();
+        let selected = editor.document.view().id();
         let candidate = editor.document.capture();
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("same-data.antitone");
@@ -218,25 +218,25 @@ fn installing_same_document_preserves_visit_but_opening_the_same_data_replaces_i
                 }
             });
             app.run_until(Duration::from_secs(10), |editor| {
-                !editor.document.files.opening() && !editor.document.viewer.loading()
+                !editor.document.files.opening() && !editor.document.view().loading()
             });
             app.read(|editor| {
                 if replace {
-                    assert!(view.upgrade().is_none());
+                    assert!(!view.is_live());
                     assert!(
-                        editor.document.viewer.loaded().is_none(),
+                        editor.document.view().loaded().is_none(),
                         "fixture has no source services"
                     );
                 } else {
-                    assert!(view.upgrade().is_some());
-                    assert!(editor.document.viewer.loaded().is_some());
+                    assert!(view.is_live());
+                    assert!(editor.document.view().loaded().is_some());
                 }
                 assert_eq!(store.upgrade().is_none(), replace);
                 assert_eq!(
                     store.ptr_eq(&Arc::downgrade(&editor.document.cache)),
                     !replace
                 );
-                assert_eq!(editor.document.viewer.id(), selected);
+                assert_eq!(editor.document.view().id(), selected);
             });
         });
     }
@@ -292,6 +292,6 @@ fn successful_save_keeps_visit_history_and_later_edits_while_rebasing_the_writte
         editor.history_label(crate::editor::history::Direction::Undo),
         Some("Later exposure")
     );
-    assert!(view.upgrade().is_some());
+    assert!(view.is_live());
     assert!(Arc::ptr_eq(&editor.document.cache, &store));
 }

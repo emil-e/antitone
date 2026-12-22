@@ -424,7 +424,7 @@ fn superseded_look_drops_queued_input_but_the_current_operation_survives_photo_r
         app.enter(|e, access| {
             e.select_treatment(Source::Loaded(chosen.clone()), access);
 
-            e.replace_photo_scope(e.document.viewer.id());
+            e.replace_photo_scope(e.document.view().id());
         });
         app.pump();
         assert!(weak.upgrade().is_none());

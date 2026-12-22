@@ -21,7 +21,7 @@ use crate::{
         tests::fixture_gpu,
         tool::{Action, Tool, ToolHost},
         ui::test_support::pointer,
-        viewer::Viewer,
+        viewer::Browser,
         workspace_input::WorkspaceInput,
     },
     photographic::stages::look::Looks,
@@ -41,7 +41,7 @@ mod editing;
 
 struct Album {
     editing: Editing,
-    viewer: Viewer,
+    viewer: Browser,
     host: ToolHost<dyn Tool>,
     regions: spatial::Regions,
     input: WorkspaceInput,
@@ -140,7 +140,7 @@ fn with_album(
 
     let input = WorkspaceInput::default();
     let album = Album {
-        viewer: Viewer::new(editing.reader(), display().photo_preview(), Some(previews)),
+        viewer: Browser::new(editing.reader(), display().photo_preview(), Some(previews)),
         editing,
         host: Default::default(),
         regions: regions.handle(Some(backend)),
@@ -150,7 +150,7 @@ fn with_album(
         status: Status::default(),
     };
     let crop = AutoCrop::new(
-        album.viewer.handle(),
+        album.viewer.following(),
         album.editing.writer(),
         album.host.handle(),
     );

@@ -89,7 +89,7 @@ fn film_wb_feature_measures_before_its_existing_balance_and_adjustment_layers() 
             tint: 0.2,
         }
     });
-    let area = editor.document.viewer.loaded().unwrap().area();
+    let area = editor.document.view().loaded().unwrap().area();
     let region = crate::coverage::Coverage::rectangle(Rect {
         x: area.x + 8,
         y: area.y + 8,
@@ -109,11 +109,11 @@ fn film_wb_feature_measures_before_its_existing_balance_and_adjustment_layers() 
     assert!((working - DVec3::splat(working.y)).abs().max_element() > 0.001);
     let expected = query::baseline(
         measurement::query_gpu(editor.gpu.as_ref()).unwrap(),
-        &editor.document.viewer.loaded().unwrap().developed,
-        editor.document.viewer.loaded().unwrap().reference.as_ref(),
+        &editor.document.view().loaded().unwrap().developed,
+        editor.document.view().loaded().unwrap().reference.as_ref(),
         None,
         region,
-        film_wb_input(&editor.document.viewer.handle()).unwrap(),
+        film_wb_input(&editor.document.view().handle()).unwrap(),
         &|| false,
     )
     .unwrap();
@@ -166,7 +166,7 @@ fn layer_white_balance_pick_captures_only_preceding_layers_and_fits_a_replacemen
         crate::editor::tests::authored_fixture(&["patches.dng"]),
         crate::processing::InputSettings::Digital {},
     );
-    let source = editor.document.viewer.id().unwrap();
+    let source = editor.document.view().id().unwrap();
     let upstream = Balance {
         warmth: 0.2,
         tint: -0.1,
@@ -203,7 +203,7 @@ fn layer_white_balance_pick_captures_only_preceding_layers_and_fits_a_replacemen
         .unwrap()
         .adjustment_layers = Some(layers);
     editor.select_adjustment_layer(crate::editor::adjustment_layers::Target::Layer(selected));
-    let ready = editor.document.viewer.loaded().unwrap();
+    let ready = editor.document.view().loaded().unwrap();
     let region = Coverage::rectangle(Rect {
         x: ready.area().x + ready.area().width / 3,
         y: ready.area().y + ready.area().height / 3,
@@ -263,8 +263,8 @@ fn masked_and_partial_layer_wb_picks_neutralize_the_captured_patch_before_own_cr
         crate::editor::tests::authored_fixture(&["patches.dng"]),
         InputSettings::Digital {},
     );
-    let source = editor.document.viewer.id().unwrap();
-    let ready = editor.document.viewer.loaded().unwrap();
+    let source = editor.document.view().id().unwrap();
+    let ready = editor.document.view().loaded().unwrap();
     let developed = ready.developed.clone();
     let patch = Rect {
         x: ready.area().x + ready.area().width / 3,
@@ -345,8 +345,8 @@ fn masked_and_partial_layer_wb_picks_neutralize_the_captured_patch_before_own_cr
         let balance = LayerInput::capture(&editor)
             .unwrap()
             .measure(
-                &editor.document.viewer.loaded().unwrap().developed,
-                editor.document.viewer.loaded().unwrap().reference.as_ref(),
+                &editor.document.view().loaded().unwrap().developed,
+                editor.document.view().loaded().unwrap().reference.as_ref(),
                 None,
                 Coverage::rectangle(patch),
                 measurement::query_gpu(editor.gpu.as_ref()).unwrap(),
@@ -403,7 +403,7 @@ fn wb_target_is_locked_while_open_and_cancel_allows_a_new_layer_pick_without_old
             Ok(())
         })
         .unwrap();
-    let source = editor.document.viewer.id().unwrap();
+    let source = editor.document.view().id().unwrap();
     let document = editor.document.accepted();
     let layers = document
         .project
@@ -422,7 +422,7 @@ fn wb_target_is_locked_while_open_and_cancel_allows_a_new_layer_pick_without_old
     let undo = editor
         .history_label(crate::editor::history::Direction::Undo)
         .map(str::to_owned);
-    let area = editor.document.viewer.loaded().unwrap().area();
+    let area = editor.document.view().loaded().unwrap().area();
     let region = Coverage::rectangle(Rect {
         x: area.x + 8,
         y: area.y + 8,
@@ -455,8 +455,8 @@ fn wb_target_is_locked_while_open_and_cancel_allows_a_new_layer_pick_without_old
             LayerInput::capture(editor)
                 .unwrap()
                 .measure(
-                    &editor.document.viewer.loaded().unwrap().developed,
-                    editor.document.viewer.loaded().unwrap().reference.as_ref(),
+                    &editor.document.view().loaded().unwrap().developed,
+                    editor.document.view().loaded().unwrap().reference.as_ref(),
                     None,
                     region,
                     measurement::query_gpu(editor.gpu.as_ref()).unwrap(),
@@ -505,7 +505,7 @@ fn a_completed_wb_result_applies_to_its_captured_layer_after_selection_changes()
     let file = crate::raw_fixture::bayer_dng_with_rgb([350, 600, 450]);
     let mut editor = crate::editor::tests::authored_fixture(&[file.path().to_str().unwrap()]);
     editor = crate::editor::tests::accepted_input(editor, InputSettings::Digital {});
-    let source = editor.document.viewer.id().unwrap();
+    let source = editor.document.view().id().unwrap();
     let first = editor
         .document
         .accepted()
@@ -636,7 +636,7 @@ fn layer_selection_is_locked_during_wb_measurement_and_unlocked_after_completion
     let mut editor = crate::editor::tests::authored_fixture(&[file.path().to_str().unwrap()]);
     editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     editor = crate::editor::tests::accepted_input(editor, InputSettings::Digital {});
-    let source = editor.document.viewer.id().unwrap();
+    let source = editor.document.view().id().unwrap();
     let first = editor
         .document
         .accepted()
@@ -664,7 +664,7 @@ fn layer_selection_is_locked_during_wb_measurement_and_unlocked_after_completion
         .add("Other".into(), AdjustmentLayer::global(second_settings))
         .unwrap();
     editor.select_adjustment_layer(crate::editor::adjustment_layers::Target::Layer(first));
-    let area = editor.document.viewer.loaded().unwrap().area();
+    let area = editor.document.view().loaded().unwrap().area();
     let region = Coverage::rectangle(Rect {
         x: area.x + 8,
         y: area.y + 8,
@@ -674,8 +674,8 @@ fn layer_selection_is_locked_during_wb_measurement_and_unlocked_after_completion
     let balance = LayerInput::capture(&editor)
         .unwrap()
         .measure(
-            &editor.document.viewer.loaded().unwrap().developed,
-            editor.document.viewer.loaded().unwrap().reference.as_ref(),
+            &editor.document.view().loaded().unwrap().developed,
+            editor.document.view().loaded().unwrap().reference.as_ref(),
             None,
             region,
             measurement::query_gpu(editor.gpu.as_ref()).unwrap(),
@@ -768,7 +768,7 @@ fn completed_wb_measurement_cannot_publish_after_cancellation_photo_or_document_
         ]);
         editor = crate::editor::tests::accepted_input(editor, InputSettings::Digital {});
 
-        let area = editor.document.viewer.area().unwrap();
+        let area = editor.document.view().area().unwrap();
         let region = Coverage::rectangle(Rect {
             x: area.x + 8,
             y: area.y + 8,
@@ -778,8 +778,8 @@ fn completed_wb_measurement_cannot_publish_after_cancellation_photo_or_document_
         let would_apply = LayerInput::capture(&editor)
             .unwrap()
             .measure(
-                &editor.document.viewer.loaded().unwrap().developed,
-                editor.document.viewer.loaded().unwrap().reference.as_ref(),
+                &editor.document.view().loaded().unwrap().developed,
+                editor.document.view().loaded().unwrap().reference.as_ref(),
                 None,
                 region,
                 measurement::query_gpu(editor.gpu.as_ref()).unwrap(),
@@ -815,7 +815,7 @@ fn completed_wb_measurement_cannot_publish_after_cancellation_photo_or_document_
                 app.read(|editor| assert!(editor.cropping()));
             }
             app.run_until(Duration::from_secs(10), |editor| {
-                !editor.document.viewer.loading()
+                !editor.document.view().loading()
             });
             let accepted = app.read(|editor| {
                 (
@@ -851,7 +851,7 @@ fn photo_wb_pick_uses_its_captured_baseline_before_upstream_contrast() {
     use crate::exposure_reference::{ReferenceExposure, StartingExposure};
     let file = crate::raw_fixture::bayer_dng_with_rgb([350, 600, 450]);
     let mut editor = crate::editor::tests::authored_fixture(&[file.path().to_str().unwrap()]);
-    let id = editor.document.viewer.id().unwrap();
+    let id = editor.document.view().id().unwrap();
     let baseline = ReferenceExposure::Matched(StartingExposure {
         ev: 2.75,
         samples: 1024,
@@ -864,7 +864,7 @@ fn photo_wb_pick_uses_its_captured_baseline_before_upstream_contrast() {
         .set(baseline.clone())
         .unwrap();
     editor = crate::editor::tests::accepted_input(editor, InputSettings::Digital {});
-    let ready = editor.document.viewer.loaded().unwrap();
+    let ready = editor.document.view().loaded().unwrap();
     let scan = ready.developed.clone();
     let scan_reference = Some(baseline);
     let patch = Rect {
@@ -932,7 +932,7 @@ fn photo_wb_pick_uses_its_captured_baseline_before_upstream_contrast() {
             &|| false,
         )
         .unwrap();
-    editor.document.viewer.loaded_mut().unwrap().reference = None;
+    editor.document.view().loaded_mut().unwrap().reference = None;
     let balance = captured
         .measure(
             &captured_image.source,

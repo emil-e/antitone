@@ -97,8 +97,8 @@ fn wait_for_recovery(harness: &mut Harness<'_, Editor>) {
         assert!(!editor.analysis_fitting());
     });
     wait_for(harness, |editor| {
-        let working = &editor.document.viewer.preview().working;
-        editor.document.viewer.loaded().is_some()
+        let working = &editor.document.view().preview().working;
+        editor.document.view().loaded().is_some()
             && !working.updating
             && working.displayed.as_ref().is_some_and(|view| {
                 view.is_inspection()
@@ -109,9 +109,9 @@ fn wait_for_recovery(harness: &mut Harness<'_, Editor>) {
     });
     harness.read(|editor| {
         let source = editor
-            .source_parameters(editor.document.viewer.viewing().exposure)
+            .source_parameters(editor.document.view().viewing().exposure)
             .unwrap();
-        let working = &editor.document.viewer.preview().working;
+        let working = &editor.document.view().preview().working;
         let shown = working.displayed.as_ref().unwrap();
         let correction = editor.correction();
         let expected = crate::rendering::preview::PhotographRequest::inspection(source)
@@ -124,7 +124,7 @@ fn wait_for_recovery(harness: &mut Harness<'_, Editor>) {
         assert_eq!(
             shown.frame().composition,
             Composition::new(
-                editor.document.viewer.loaded().unwrap().area(),
+                editor.document.view().loaded().unwrap().area(),
                 editor.document.accepted().project.input.scan_orientation(),
                 editor.photo_orientation(),
             )
@@ -182,9 +182,9 @@ fn visit_photo(harness: &mut Harness<'_, Editor>, id: SourceId) {
     harness.get_by_label(&label).click();
     harness.step();
     wait_for(harness, |editor| {
-        !editor.interaction_blocked() && editor.document.viewer.loaded().is_some()
+        !editor.interaction_blocked() && editor.document.view().loaded().is_some()
     });
-    harness.read(|editor| assert_eq!(editor.document.viewer.id(), Some(id)));
+    harness.read(|editor| assert_eq!(editor.document.view().id(), Some(id)));
 }
 
 fn settled_targets(harness: &mut Harness<'_, Editor>, case: &str) {
@@ -195,7 +195,7 @@ fn settled_targets(harness: &mut Harness<'_, Editor>, case: &str) {
         project.rendering.display_target = target;
         super::workflow::wait_settled(harness);
         harness.read(|editor| {
-            let working = &editor.document.viewer.preview().working;
+            let working = &editor.document.view().preview().working;
             let view = working.displayed.as_ref().unwrap();
             assert_eq!(
                 [
@@ -205,11 +205,11 @@ fn settled_targets(harness: &mut Harness<'_, Editor>, case: &str) {
                 view.frame().output
             );
             assert!(view.frame().output.into_iter().all(|size| size > 0));
-            assert!(!editor.document.viewer.showing_source());
+            assert!(!editor.document.view().showing_source());
         });
         let timing = harness.read(|editor| {
             Arc::new(SelectionTiming::new(
-                editor.document.viewer.id(),
+                editor.document.view().id(),
                 Instant::now(),
             ))
         });
@@ -257,11 +257,11 @@ fn exercise_analyze(
             dmin.get_or_insert(DVec3::new(0.2, 0.15, 0.1));
             input.scan_orientation_mut().unwrap().turn_clockwise();
         }
-        editor.document.viewer.set_source(false);
+        editor.document.view().set_source(false);
         editor.photo_orientation_mut().flip_horizontal = true;
         *editor.photo_crop_mut() = Some(
             Crop::from_region(picture)
-                .straightened(editor.document.viewer.loaded().unwrap().area(), 0.05)
+                .straightened(editor.document.view().loaded().unwrap().area(), 0.05)
                 .unwrap(),
         );
         editor.set_test_photo_settings(|photo| photo.exposure = 0.5);
@@ -277,7 +277,7 @@ fn exercise_analyze(
             .document
             .accepted()
             .project
-            .source(editor.document.viewer.id().unwrap())
+            .source(editor.document.view().id().unwrap())
             .unwrap()
             .adjustment_layers
             .clone()
@@ -399,7 +399,7 @@ fn exercise_analyze(
             before.input.scan_orientation()
         );
         assert_eq!(after.input.flat_field(), before.input.flat_field());
-        assert_eq!(editor.document.viewer.id(), Some(selected));
+        assert_eq!(editor.document.view().id(), Some(selected));
         for (mut source, prior) in after.sources.clone().into_iter().zip(&before.sources) {
             if after.contains_source(source.id) {
                 assert_eq!(
@@ -498,8 +498,8 @@ fn exercise_analyze(
         )
     });
     harness.read(|editor| assert_eq!(editor.document.accepted().project, failed));
-    harness.read(|editor| assert_eq!(editor.document.viewer.id(), Some(selected)));
-    harness.read(|editor| assert!(editor.document.viewer.loaded().is_some()));
+    harness.read(|editor| assert_eq!(editor.document.view().id(), Some(selected)));
+    harness.read(|editor| assert!(editor.document.view().loaded().is_some()));
     harness.read(|editor| assert!(editor.preference_store.is_none()));
 }
 
@@ -564,7 +564,7 @@ fn automatic_analysis_confirms_replacing_edits_on_another_photo_and_undo_restore
 
         h.read(|editor| {
             assert!(editor.calibration().is_some(), "{}", editor.status);
-            assert_eq!(editor.document.viewer.id(), Some(selected));
+            assert_eq!(editor.document.view().id(), Some(selected));
             for source in &editor.document.accepted().project.sources {
                 let layers = source.adjustment_layers.as_ref().unwrap().records();
                 assert_eq!(layers.len(), 1);
@@ -650,7 +650,7 @@ fn automatic_analysis_without_picture_support_requires_one_area_not_one_per_phot
         h.read(|editor| {
             assert!(editor.calibration().is_some(), "{}", editor.status);
             assert!(editor.document.analysis_operation().is_none());
-            assert_eq!(editor.document.viewer.id(), Some(before.sources[0].id));
+            assert_eq!(editor.document.view().id(), Some(before.sources[0].id));
         });
     });
 }
@@ -695,7 +695,7 @@ fn recovery_scales_the_drawn_source_rectangle_for_every_active_area_before_fitti
         draw_region(&mut h, first);
         visit_photo(&mut h, before.sources[1].id);
         h.read(|editor| {
-            let active = editor.document.viewer.loaded().unwrap().area();
+            let active = editor.document.view().loaded().unwrap().area();
             assert_eq!(
                 editor.test_pick_region().unwrap().exact_rectangle(active),
                 Some(second)
@@ -801,7 +801,7 @@ fn recovery_shares_one_editable_outline_across_layouts_and_photo_visits() {
         });
 
         let before = harness.read(|editor| editor.document.accepted().project.clone());
-        let first = harness.read(|editor| editor.document.viewer.id());
+        let first = harness.read(|editor| editor.document.view().id());
         let scopes_visible = harness.read(|editor| editor.scopes.visible);
         open_recovery(&mut harness);
         draw_region(&mut harness, ROLL_PICTURE);
@@ -847,7 +847,7 @@ fn recovery_shares_one_editable_outline_across_layouts_and_photo_visits() {
             harness.set_size(size);
             harness.run();
 
-            harness.read(|editor| assert!(editor.document.viewer.showing_source()));
+            harness.read(|editor| assert!(editor.document.view().showing_source()));
             harness.read(|editor| assert_eq!(editor.scopes.visible, scopes_visible));
             harness.read(|editor| assert_eq!(editor.preferences.scopes_visible, scopes_visible));
             assert!(harness.query_by_label("Roll analysis").is_none());
@@ -947,15 +947,15 @@ fn recovery_shares_one_editable_outline_across_layouts_and_photo_visits() {
         assert_ne!(edited, prior);
         harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
         let visit = harness.read(|editor| editor.visit_lifetime());
-        let original = harness.read(|editor| editor.document.viewer.loaded().unwrap().developed);
+        let original = harness.read(|editor| editor.document.view().loaded().unwrap().developed);
         visit_photo(&mut harness, before.sources[1].id);
-        harness.read(|editor| assert_ne!(editor.document.viewer.id(), first));
-        assert!(visit.upgrade().is_none());
+        harness.read(|editor| assert_ne!(editor.document.view().id(), first));
+        assert!(!visit.is_live());
         wait_for(&mut harness, |editor| {
-            let working = &editor.document.viewer.preview().working;
+            let working = &editor.document.view().preview().working;
             working.displayed.as_ref().is_some_and(|view| {
                 view.is_inspection()
-                    && view.matches_camera(&editor.document.viewer.loaded().unwrap().developed)
+                    && view.matches_camera(&editor.document.view().loaded().unwrap().developed)
                     && !view.matches_camera(&original)
             })
         });
@@ -969,10 +969,10 @@ fn recovery_shares_one_editable_outline_across_layouts_and_photo_visits() {
         for (key, index) in [(egui::Key::ArrowLeft, 0), (egui::Key::ArrowRight, 1)] {
             harness.key_press(key);
             harness.step();
-            wait_for(&mut harness, |editor| !editor.document.viewer.loading());
+            wait_for(&mut harness, |editor| !editor.document.view().loading());
             harness.read(|editor| {
                 assert_eq!(
-                    editor.document.viewer.id(),
+                    editor.document.view().id(),
                     Some(editor.document.accepted().project.sources[index].id)
                 );
                 assert!(editor.document.analysis_review().is_some());
@@ -985,7 +985,7 @@ fn recovery_shares_one_editable_outline_across_layouts_and_photo_visits() {
         wait_for(&mut harness, |e| !e.interaction_blocked());
         harness.read(|editor| {
             assert_eq!(
-                editor.document.viewer.id(),
+                editor.document.view().id(),
                 Some(editor.document.accepted().project.sources[1].id)
             )
         });
@@ -1004,7 +1004,7 @@ fn analyze_widgets_preserve_area_cancel_failure_and_both_settled_targets() {
         wait_opened_photo(&mut harness);
         harness.read(|editor| {
             assert!(
-                editor.document.viewer.loaded().is_some(),
+                editor.document.view().loaded().is_some(),
                 "{}",
                 editor.status
             )
@@ -1025,7 +1025,7 @@ fn analyze_widgets_keep_real_correction_and_both_settled_targets() {
         wait_opened_photo(&mut harness);
         harness.read(|editor| {
             assert!(
-                editor.document.viewer.loaded().is_some(),
+                editor.document.view().loaded().is_some(),
                 "{}",
                 editor.status
             )

@@ -10,7 +10,7 @@ fn row_icon_actions_preserve_selection_and_show_active_and_bypassed_states() {
             set_layout(&mut h, size, width);
             h.update(|editor| {
                 adjustment_layers::install_layers(editor);
-                let source = editor.document.viewer.id().unwrap();
+                let source = editor.document.view().id().unwrap();
                 editor
                     .document
                     .fixture()

@@ -42,7 +42,7 @@ pub(super) struct DocumentScope {
     pub sampling_inputs: SamplingInputs,
     pub photo_analysis: super::photo_analysis::Analysis,
 
-    pub viewer: super::viewer::Viewer,
+    viewer: super::viewer::Viewer,
     pub visit: PhotoScope,
     pub write: super::save::State,
     pub files: super::files::State,
@@ -53,8 +53,31 @@ pub(super) struct DocumentScope {
 }
 
 impl DocumentScope {
+    pub(super) fn set_acquisition(&mut self, acquisition: Option<crate::acquisition::Acquisition>) {
+        self.viewer.set_acquisition(acquisition.clone());
+        self.acquisition = acquisition;
+    }
+
+    pub(super) fn select<'scope>(
+        &mut self,
+        id: SourceId,
+        executor: &crate::application::Executor<'scope>,
+        arrived: impl FnOnce(super::source::Completion<'_>) + 'scope,
+    ) -> Result<(), crate::Error> {
+        let (view, result) = self
+            .viewer
+            .select(id, self.view().fresh_preview(), executor, arrived);
+        self.visit = PhotoScope::new(&self.tools, view, self.editing.writer());
+        result
+    }
+
+    pub(super) fn reset_view(&mut self, id: Option<SourceId>) {
+        let view = self.viewer.visit(id, self.view().fresh_preview());
+        self.visit = PhotoScope::new(&self.tools, view, self.editing.writer());
+    }
+
     pub(super) fn active_index(&self) -> Option<usize> {
-        let active = self.viewer.id()?;
+        let active = self.view().id()?;
         self.accepted()
             .project
             .source_ids()
@@ -71,7 +94,7 @@ impl DocumentScope {
             .as_ref()
             .and_then(|a| a.previews.disk())
             .cloned();
-        let mut next = Self::new(state, self.viewer.fresh_preview(), backend, disk);
+        let mut next = Self::new(state, self.view().fresh_preview(), backend, disk);
         next.thumbnails = self
             .thumbnails
             .for_document(next.cache.clone(), next.acquisition.clone());
@@ -98,7 +121,7 @@ impl DocumentScope {
     /// Capture the effective project version before a tool applies its private draft.
     #[cfg(test)]
     pub(super) fn photograph(&self) -> Result<crate::image_recipe::ImageRecipe, crate::Error> {
-        self.viewer.photograph()
+        self.view().photograph()
     }
 
     pub(super) fn photograph_for(
@@ -192,15 +215,14 @@ impl DocumentScope {
         let acquisition = backend
             .map(|backend| crate::acquisition::Acquisition::new(backend, cache.clone(), disk));
         let correction = super::correction::State::default();
-        let viewer = super::viewer::Viewer::with_correction(
+        let mut viewer = super::viewer::Viewer::new(
             editing.reader(),
-            preview,
             acquisition.clone(),
             correction.failures(),
         );
-        let visit = PhotoScope::new(&tools, viewer.handle(), editing.writer());
+        let view = viewer.visit(None, preview);
         let flat = super::flat::FlatField::new(
-            viewer.handle(),
+            viewer.settings(),
             editing.writer(),
             tools.handle(),
             correction.publisher(),
@@ -209,6 +231,7 @@ impl DocumentScope {
             super::analysis::Analyze::new(viewer.handle(), editing.writer(), tools.handle());
         let auto_crop =
             super::auto_crop::AutoCrop::new(viewer.handle(), editing.writer(), tools.handle());
+        let visit = PhotoScope::new(&tools, view, editing.writer());
         Self {
             thumbnails: super::Thumbnails::for_sources(cache.clone()),
             control: Default::default(),

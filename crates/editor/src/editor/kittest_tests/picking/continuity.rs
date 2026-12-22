@@ -41,7 +41,7 @@ fn metadata_replay(completed: bool) {
         if !completed {
             h.update(|editor| {
                 let (layout, density) = editor.canvas_frame.layout.unwrap();
-                editor.document.viewer.viewport_mut().zoom_at(
+                editor.document.view().viewport_mut().zoom_at(
                     layout,
                     density,
                     layout.scale * density * 2.,
@@ -50,20 +50,20 @@ fn metadata_replay(completed: bool) {
             });
             h.step();
             wait_for(&mut h, |editor| {
-                editor.document.viewer.preview().working.updating
+                editor.document.view().preview().working.updating
             });
         } else {
             workflow::wait_settled(&mut h);
         }
         let (revision, image) = h.read(|editor| {
-            let working = &editor.document.viewer.preview().working;
+            let working = &editor.document.view().preview().working;
             (working.revision(), working.displayed.clone())
         });
         for (direction, expected) in [(Direction::Undo, &before), (Direction::Redo, &after)] {
             h.enter(|editor, cx| editor.restore_history(direction, cx));
             h.step();
             h.read(|editor| {
-                let working = &editor.document.viewer.preview().working;
+                let working = &editor.document.view().preview().working;
                 assert_eq!(&editor.document.accepted().project, expected);
                 assert_eq!(working.revision(), revision);
                 if completed {
@@ -85,7 +85,7 @@ fn metadata_replay(completed: bool) {
                 editor.canvas_frame.displayed.as_ref().unwrap().view(),
                 editor
                     .document
-                    .viewer
+                    .view()
                     .preview()
                     .working
                     .displayed
@@ -167,7 +167,7 @@ fn layer_grading_replaces_the_working_image_while_picking() {
 #[test]
 fn cropping_replaces_the_working_image_while_picking() {
     changed_inputs(|editor| {
-        let area = editor.document.viewer.area().unwrap();
+        let area = editor.document.view().area().unwrap();
         editor
             .accept_crop(Crop::from_region(Rect {
                 x: area.x + 8,
@@ -196,7 +196,7 @@ fn changed_inputs(edit: impl FnOnce(&mut Editor)) {
         h.render().unwrap();
         let (revision, image) = h.read(|editor| {
             (
-                editor.document.viewer.revision(),
+                editor.document.view().revision(),
                 editor
                     .canvas_frame
                     .displayed
@@ -209,12 +209,12 @@ fn changed_inputs(edit: impl FnOnce(&mut Editor)) {
         let hold = crate::background::testing::pause();
         h.update(edit);
         h.step();
-        h.read(|editor| assert_ne!(editor.document.viewer.revision(), revision));
+        h.read(|editor| assert_ne!(editor.document.view().revision(), revision));
         drop(hold);
         workflow::wait_settled(&mut h);
         h.render().unwrap();
         h.read(|editor| {
-            let working = &editor.document.viewer.preview().working;
+            let working = &editor.document.view().preview().working;
             let displayed = editor.canvas_frame.displayed.as_ref().unwrap().view();
             assert!(!Arc::ptr_eq(displayed, &image));
             assert!(displayed.capture() == working.completed_capture().unwrap());
@@ -300,7 +300,7 @@ fn photographic_history_replaces_the_working_image_without_ending_the_picker() {
         let previous = h.read(|editor| {
             editor
                 .document
-                .viewer
+                .view()
                 .preview()
                 .working
                 .displayed

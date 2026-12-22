@@ -32,7 +32,7 @@ fn editor(scheduler: source_loading::SourceLoader) -> Editor {
     editor.set_source_backend(Some(scheduler.provider(None)), None);
     editor.display.renderer =
         Some(crate::editor::display::DisplayFixture::for_device(&device).renderer(&queue));
-    editor.document.viewer.preview_mut().working =
+    editor.document.view().preview_mut().working =
         crate::editor::working_view::WorkingView::new(editor.display.renderer.clone().unwrap());
     editor
 }
@@ -50,12 +50,12 @@ fn ordinary_photo_loading_retains_the_native_lease_in_the_fresh_document_cache()
         snapshot.save(&project, crate::project::Save::New).unwrap();
         app.enter(|e, cx| e.open_project(project, cx));
         app.run_until(Duration::from_secs(15), |e| {
-            !e.document.files.opening() && !e.document.viewer.loading()
+            !e.document.files.opening() && !e.document.view().loading()
         });
         app.read(|e| {
             assert!(previous.upgrade().is_none());
             assert!(!previous.ptr_eq(&Arc::downgrade(&e.document.cache)));
-            let ready = e.document.viewer.loaded().expect("opened source ready");
+            let ready = e.document.view().loaded().expect("opened source ready");
             let key = ready.key.clone();
             assert!(Arc::ptr_eq(
                 &e.document.cache.get(&key).unwrap(),
@@ -75,15 +75,15 @@ fn import_history_correction_and_new_run_without_backend_or_painting() {
             e.add_raws(vec![path("patches.dng")], access);
         });
         app.run_until(Duration::from_secs(15), |e| {
-            !e.interaction_blocked() && !e.document.viewer.loading()
+            !e.interaction_blocked() && !e.document.view().loading()
         });
         let (accepted, selected, visit) = app.read(|e| {
-            assert!(e.document.viewer.loaded().is_some(), "{}", e.status);
+            assert!(e.document.view().loaded().is_some(), "{}", e.status);
             assert_eq!(e.document.accepted().project.sources.len(), 1);
             assert!(e.document.dirty());
             (
                 e.document.accepted().project.clone(),
-                e.document.viewer.id(),
+                e.document.view().id(),
                 e.visit_lifetime(),
             )
         });
@@ -93,8 +93,8 @@ fn import_history_correction_and_new_run_without_backend_or_painting() {
         app.run_until(Duration::from_secs(15), |e| !e.interaction_blocked());
         app.read(|e| {
             assert_eq!(e.document.accepted().project, accepted);
-            assert_eq!(e.document.viewer.id(), selected);
-            assert!(visit.upgrade().is_some());
+            assert_eq!(e.document.view().id(), selected);
+            assert!(visit.is_live());
         });
         app.enter(|e, access| {
             e.restore_history(crate::editor::history::Direction::Undo, access);
@@ -107,17 +107,17 @@ fn import_history_correction_and_new_run_without_backend_or_painting() {
                 e.status,
                 e.history_label(crate::editor::history::Direction::Undo)
             );
-            assert!(e.document.viewer.loaded().is_none());
+            assert!(e.document.view().loaded().is_none());
         });
         app.enter(|e, access| {
             e.restore_history(crate::editor::history::Direction::Redo, access);
         });
         app.run_until(Duration::from_secs(15), |e| {
-            !e.interaction_blocked() && !e.document.viewer.loading() && !e.correction().pending()
+            !e.interaction_blocked() && !e.document.view().loading() && !e.correction().pending()
         });
         app.read(|e| {
             assert_eq!(e.document.accepted().project, accepted);
-            assert!(e.document.viewer.loaded().is_some());
+            assert!(e.document.view().loaded().is_some());
         });
         let cache = app.read(|e| Arc::downgrade(&e.document.cache));
         app.enter(|e, _| {
@@ -130,7 +130,7 @@ fn import_history_correction_and_new_run_without_backend_or_painting() {
                 crate::project::Project::default()
             );
             assert!(!e.document.dirty());
-            assert!(e.document.viewer.loaded().is_none());
+            assert!(e.document.view().loaded().is_none());
             assert!(
                 e.history_label(crate::editor::history::Direction::Undo)
                     .is_none()
@@ -162,7 +162,7 @@ fn input_stage_switch_accepts_intent_and_consumers_acquire_each_photographs_wb()
     with_application(editor(scheduler.clone()), |app| {
         app.enter(|e, cx| e.add_raws(vec![path("patches.dng"), red], cx));
         app.run_until(Duration::from_secs(15), |e| {
-            !e.interaction_blocked() && !e.document.viewer.loading()
+            !e.interaction_blocked() && !e.document.view().loading()
         });
         let baseline = app.read(|e| e.document.accepted().project.sources.clone());
         for (target, history) in [
@@ -235,17 +235,17 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
     with_application(editor(scheduler.clone()), |app| {
         app.enter(|e, cx| e.add_raws(vec![path("patches.dng")], cx));
         app.run_until(Duration::from_secs(15), |e| {
-            !e.interaction_blocked() && !e.document.viewer.loading()
+            !e.interaction_blocked() && !e.document.view().loading()
         });
         app.enter(|e, cx| {
-            assert!(e.document.viewer.loaded().is_some(), "{}", e.status);
+            assert!(e.document.view().loaded().is_some(), "{}", e.status);
             e.set_dmin(Some(glam::DVec3::splat(0.6)));
-            e.document.viewer.set_source(false);
+            e.document.view().set_source(false);
 
             let mut candidate = e.document.capture();
             let source = candidate
                 .project
-                .source(e.document.viewer.id().unwrap())
+                .source(e.document.view().id().unwrap())
                 .unwrap();
             let map = Arc::new(
                 FlatField::from_nodes(
@@ -260,10 +260,10 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
             e.start_correction(candidate, cx);
         });
         app.run_until(Duration::from_secs(15), |e| {
-            !e.interaction_blocked() && !e.document.viewer.loading() && !e.correction().pending()
+            !e.interaction_blocked() && !e.document.view().loading() && !e.correction().pending()
         });
         app.run_until(Duration::from_secs(15), |e| {
-            !e.document.viewer.preview().preparing_proxy()
+            !e.document.view().preview().preparing_proxy()
         });
         let (negative, correction, expected_pixels) = app.read(|e| {
             assert!(e.correction().prepared().is_some(), "{}", e.status);
@@ -272,7 +272,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
                 crate::editor::display::DisplayFixture::for_device(preview.evaluation().device());
             let uncorrected = crate::editor::prepare_source(
                 &e.document.accepted(),
-                e.document.viewer.id().unwrap(),
+                e.document.view().id().unwrap(),
                 &crate::source::SourceLoader::new(),
                 None,
             );
@@ -292,8 +292,8 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
         // Only a scan can carry correction. Compare identical film recipes
         // before checking that switching to Digital drops the live map.
         app.read(|e| {
-            let ready = e.document.viewer.loaded().unwrap();
-            let preview = e.document.viewer.preview();
+            let ready = e.document.view().loaded().unwrap();
+            let preview = e.document.view().preview();
             let proxy = preview.developed_proxy().unwrap();
             let corrected = proxy_pixels(e, &ready, proxy, negative.clone());
             let mut bypass = negative.clone();
@@ -323,9 +323,9 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
         });
         app.run_until(Duration::from_secs(15), |e| {
             !e.interaction_blocked()
-                && !e.document.viewer.loading()
+                && !e.document.view().loading()
                 && !e.correction().pending()
-                && !e.document.viewer.preview().preparing_proxy()
+                && !e.document.view().preview().preparing_proxy()
         });
         app.read(|e| {
             assert_eq!(
@@ -334,7 +334,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
                 "{}",
                 e.status
             );
-            assert!(e.correction().prepared().is_none() && !e.document.viewer.showing_source());
+            assert!(e.correction().prepared().is_none() && !e.document.view().showing_source());
             assert!(e.source_context().unwrap().correction.map().is_none());
             assert!(e.document.accepted().project.input.flat_field().is_none());
             assert_eq!(
@@ -343,8 +343,8 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
             );
             let actual = proxy_pixels(
                 e,
-                &e.document.viewer.loaded().unwrap(),
-                e.document.viewer.preview().developed_proxy().unwrap(),
+                &e.document.view().loaded().unwrap(),
+                e.document.view().preview().developed_proxy().unwrap(),
                 e.document.accepted().project.input.clone(),
             );
             assert_eq!(actual.len(), expected_pixels.len());
@@ -358,7 +358,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
         let cx = app.access();
         app.run_until(Duration::from_secs(15), |e| {
             !e.interaction_blocked()
-                && !e.document.viewer.loading()
+                && !e.document.view().loading()
                 && !e.display_correction(&cx.executor()).pending()
         });
         app.read(|e| {
@@ -368,7 +368,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
                 "{}",
                 e.status
             );
-            assert!(e.correction().prepared().is_some() && !e.document.viewer.showing_source());
+            assert!(e.correction().prepared().is_some() && !e.document.view().showing_source());
             assert_eq!(
                 e.document.accepted().project.input.flat_field().cloned(),
                 correction
@@ -376,7 +376,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
         });
         app.enter(|e, cx| e.restore_history(history::Direction::Redo, cx));
         app.run_until(Duration::from_secs(15), |e| {
-            !e.interaction_blocked() && !e.document.viewer.loading() && !e.correction().pending()
+            !e.interaction_blocked() && !e.document.view().loading() && !e.correction().pending()
         });
         app.enter(|e, cx| {
             assert_eq!(
@@ -389,12 +389,12 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
             e.request_input(InputSettings::default(), cx);
         });
         app.run_until(Duration::from_secs(15), |e| {
-            !e.interaction_blocked() && !e.document.viewer.loading() && !e.correction().pending()
+            !e.interaction_blocked() && !e.document.view().loading() && !e.correction().pending()
         });
         app.read(|e| {
             assert!(
                 e.document.accepted().project.input.is_negative()
-                    && e.document.viewer.showing_source()
+                    && e.document.view().showing_source()
                     && e.correction().prepared().is_none(),
                 "{}",
                 e.status
@@ -429,7 +429,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
         let document = e.document.accepted();
         let source = document
             .project
-            .source(e.document.viewer.id().unwrap())
+            .source(e.document.view().id().unwrap())
             .unwrap();
         let recipe = project
             .image_recipe_with_reference(
@@ -472,7 +472,7 @@ fn failed_open_preserves_the_accepted_document_history_and_pixels() {
             e.open_project(destination.clone(), access);
         });
         app.run_until(Duration::from_secs(15), |e| {
-            !e.document.files.opening() && !e.document.viewer.loading()
+            !e.document.files.opening() && !e.document.view().loading()
         });
         let (snapshot, visit, native, store) = app.update(|e| {
             let before = e.history_snapshot();
@@ -487,7 +487,7 @@ fn failed_open_preserves_the_accepted_document_history_and_pixels() {
             (
                 e.document.accepted().project.clone(),
                 e.visit_lifetime(),
-                e.document.viewer.loaded().unwrap().developed.clone(),
+                e.document.view().loaded().unwrap().developed.clone(),
                 e.document.cache.clone(),
             )
         });
@@ -499,9 +499,9 @@ fn failed_open_preserves_the_accepted_document_history_and_pixels() {
         app.read(|e| {
             assert!(e.document_command_available());
             assert_eq!(e.document.accepted().project, snapshot);
-            assert!(visit.upgrade().is_some());
+            assert!(visit.is_live());
             assert!(Arc::ptr_eq(
-                &e.document.viewer.loaded().unwrap().developed,
+                &e.document.view().loaded().unwrap().developed,
                 &native
             ));
             assert!(Arc::ptr_eq(&store, &e.document.cache));
@@ -538,7 +538,7 @@ fn queued_import_is_retired_by_document_replacement() {
         app.run_until(Duration::from_secs(15), |e| !e.interaction_blocked());
         app.read(|e| {
             assert!(e.document.accepted().project.sources.is_empty());
-            assert!(e.document.viewer.loaded().is_none());
+            assert!(e.document.view().loaded().is_none());
             assert_eq!(e.status.get(), "Project ready");
         });
     });
@@ -567,7 +567,7 @@ fn replacing_an_accepted_import_retires_its_pending_photo_delivery() {
                 e.history_label(history::Direction::Undo),
                 Some("Import photos")
             );
-            assert!(e.document.viewer.loaded().is_none() && !e.interaction_blocked());
+            assert!(e.document.view().loaded().is_none() && !e.interaction_blocked());
         });
         app.enter(|e, _| e.new_project());
         app.run_until(Duration::from_secs(15), |_| request.is_retired());
@@ -580,7 +580,7 @@ fn replacing_an_accepted_import_retires_its_pending_photo_delivery() {
             assert!(!e.interaction_blocked());
             assert!(
                 e.document.accepted().project.sources.is_empty()
-                    && e.document.viewer.loaded().is_none()
+                    && e.document.view().loaded().is_none()
             );
         });
     });

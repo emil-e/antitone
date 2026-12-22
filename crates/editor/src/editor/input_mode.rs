@@ -74,7 +74,7 @@ impl Editor {
             self.status.set(error.to_string());
             return;
         }
-        self.document.viewer.set_source(!ready);
+        self.document.view().set_source(!ready);
         if stage_changed {
             self.reinterpret_input(cx);
         }
@@ -88,7 +88,7 @@ impl Editor {
 
     fn reinterpret_input(&mut self, cx: &UiContext<'_, Self>) {
         self.document
-            .viewer
+            .view()
             .set_source(!self.document.accepted().project.input.ready());
         self.retire_input_mode();
         self.document.retain_source_evidence();
