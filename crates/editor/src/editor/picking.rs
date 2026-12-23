@@ -1,5 +1,3 @@
-#[cfg(test)]
-use super::*;
 use super::{canvas, context::Context, tool, ui, viewer};
 use crate::viewport::CanvasLayout;
 use crate::{canvas::Canvas, coverage::Coverage};
@@ -88,55 +86,44 @@ impl Picker {
             .region = region;
     }
 
+    #[cfg(test)]
+    pub(super) fn preview(&self, display: Display) {
+        drop(self.install(display).unwrap());
+    }
+
     fn install(
         &self,
         display: Display,
-        submit: impl FnOnce(Coverage) + 'static,
-    ) -> Option<tool::Installation> {
+    ) -> Option<(tool::Installation, oneshot::Receiver<Coverage>)> {
         // A delayed request must not displace a newer interaction.
         if !self.tools.vacant() || !self.viewer.is_live() {
             return None;
         }
+        let (submit, selected) = oneshot::channel();
         let tool = Rc::new(RefCell::new(PickTool {
             viewer: self.viewer.clone(),
             display,
             region: None,
             drag: AreaDrag::default(),
-            submit: None,
+            submit: Some(submit),
+            installation: Default::default(),
         }));
         let installed = self.tools.install_shared(tool.clone())?;
-
-        let current = installed.clone();
-        tool.borrow_mut().submit = Some(Box::new(move |region| {
-            // Capture may immediately install the next picker.
-            if current.dismiss() {
-                submit(region);
-            }
-        }));
+        tool.borrow_mut().installation = installed.clone();
         #[cfg(test)]
         self.active.replace(Some(Active {
             installation: installed.clone(),
             display,
-
             fixture: Rc::downgrade(&tool),
         }));
-        Some(installed)
+        Some((installed, selected))
     }
 
-    /// Freeze the caller's inputs on click or Apply, not on the next executor turn.
-    pub(super) async fn pick<R: 'static>(
-        &self,
-        cx: &Context<'_>,
-        display: Display,
-        capture: impl FnOnce() -> R + 'static,
-    ) -> Option<(Coverage, R)> {
+    pub(super) async fn pick(&self, cx: &Context<'_>, display: Display) -> Option<Coverage> {
         if !cx.input_available() {
             return None;
         }
-        let (submit, selected) = oneshot::channel();
-        let installation = self.install(display, move |region| {
-            let _ = submit.send((region, capture()));
-        })?;
+        let (installation, selected) = self.install(display)?;
         let _lease = InteractionLease {
             installation,
             cx: cx.clone(),
@@ -165,15 +152,17 @@ struct PickTool {
     display: Display,
     region: Option<Coverage>,
     drag: AreaDrag,
-    submit: Option<Box<dyn FnOnce(Coverage)>>,
+    submit: Option<oneshot::Sender<Coverage>>,
+    installation: tool::Installation,
 }
 
 impl PickTool {
     fn submit(&mut self, region: Coverage) {
         if self.viewer.is_live()
+            && self.installation.dismiss()
             && let Some(submit) = self.submit.take()
         {
-            submit(region);
+            let _ = submit.send(region);
         }
     }
 }
@@ -262,106 +251,5 @@ pub(super) fn paint_selection(ui: &egui::Ui, layout: CanvasLayout, region: Cover
             0.,
             egui::Color32::WHITE,
         );
-    }
-}
-
-#[cfg(test)]
-pub(super) fn preview(editor: &mut Editor, display: Display) {
-    if editor.prepare_tool() {
-        editor
-            .document
-            .visit
-            .picker
-            .install(display, |_| {})
-            .unwrap();
-    }
-}
-
-#[cfg(test)]
-impl Editor {
-    pub(super) fn finish_pick(&mut self, cx: &UiContext<'_, Self>) {
-        if self.document.analysis_review().is_some() {
-            self.status
-                .set("Analysis review cancelled; grade unchanged");
-            self.end_analysis_review(cx);
-        } else if self.document.visit.picker.display().is_some() {
-            self.end_tool();
-        }
-    }
-
-    pub(super) fn apply_pick(&mut self, cx: &UiContext<'_, Self>) {
-        if self.has_hosted_tool() {
-            self.dispatch_tool(tool::Action::Primary, cx);
-        }
-    }
-}
-
-#[cfg(test)]
-pub(super) async fn pick(cx: &UiContext<'_, Editor>, display: Display) -> Option<Coverage> {
-    let (picker, ui) = cx.read(|editor| (editor.document.visit.picker.clone(), editor.context(cx)));
-    picker
-        .pick(&ui, display, || ())
-        .await
-        .map(|(region, ())| region)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn picker_uses_current_composition_and_navigation_without_a_private_view() {
-        for source in [false, true] {
-            let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
-            editor = crate::editor::tests::accepted_input(editor, InputSettings::Digital {});
-            let area = editor.document.view().loaded().unwrap().area();
-            editor.photo_orientation_mut().turn_clockwise();
-            editor.photo_orientation_mut().flip_horizontal = true;
-            *editor.photo_crop_mut() = Some(Crop::from_region(Rect {
-                x: area.x + 20,
-                y: area.y + 10,
-                width: area.width - 40,
-                height: area.height - 20,
-            }));
-            editor.document.view().set_source(source);
-            let project = editor.document.accepted().project.clone();
-            let canvas = egui::Rect::from_min_size(egui::pos2(20., 30.), egui::vec2(800., 600.));
-            let normal = editor.document.view().framing(area).unwrap();
-            let mut viewport = editor.document.view().viewport();
-            let fit = viewport.layout_composition(canvas, normal, 2.);
-            viewport.zoom_at(fit, 2., 2., canvas.center());
-            let previous = viewport.layout_composition(canvas, normal, 2.);
-            editor.document.view().set_viewport(viewport);
-            editor.canvas_frame.layout = Some((previous, 2.));
-            let anchor = previous.source_point(canvas.center());
-            crate::application::test_support::with_application(editor, |app| {
-                app.enter(|editor, cx| {
-                    super::preview(editor, Display::sample("Current view"));
-                    assert!(editor.picking());
-                    assert_eq!(editor.document.view().showing_source(), source);
-                    assert_eq!(editor.document.view().viewport(), viewport);
-                    let layout = crate::editor::tests::paint_picker(editor, canvas, cx);
-                    assert_eq!(layout.composition, normal);
-                    assert_eq!(layout.scale, previous.scale);
-                    assert!((layout.source_point(canvas.center()) - anchor).length() < 0.002);
-
-                    editor.document.view().viewport_mut().zoom = Some(2.25);
-                    editor.document.view().set_source(!source);
-                    let layout = crate::editor::tests::paint_picker(editor, canvas, cx);
-                    assert_eq!(layout.scale, 2.25 / 2.);
-                    assert_eq!(layout.composition, normal);
-                    let navigated = editor.document.view().viewport();
-                    super::preview(editor, Display::sample("Replacement interaction"));
-                    assert!(editor.picking());
-                    assert_eq!(editor.document.view().viewport(), navigated);
-                    assert_eq!(editor.document.view().showing_source(), !source);
-                    editor.end_tool();
-                    assert!(!editor.picking());
-                    assert_eq!(editor.document.view().showing_source(), !source);
-                    assert_eq!(editor.document.view().viewport(), navigated);
-                    assert_eq!(editor.document.accepted().project, project);
-                })
-            });
-        }
     }
 }

@@ -131,13 +131,13 @@ fn bar_and_canvas_are_stable_across_tools_source_quality_loading_and_errors() {
         assert!(fit.top() >= canvas.bottom());
         assert!(mode_switch.right() <= fit.left());
         let mut tool_fit = None;
-        for display in [calibration::DMIN, calibration::GAMMA, white_balance::LAYER] {
-            picking::preview(&mut editor, display);
+        for kind in [PickerCase::Dmin, PickerCase::Gamma, PickerCase::Wb] {
+            editor.preview_picker(kind);
             warm(&mut editor, &context, size);
             assert_eq!(
                 editor.canvas_frame.layout.unwrap().0.canvas,
                 canvas,
-                "{display:?}"
+                "{kind:?}"
             );
             let tool_labels = labels(&mut editor, &context, size, vec![]);
             assert!(!tool_labels.iter().any(|(s, _)| s == "Lightbox"));
@@ -195,6 +195,62 @@ fn bar_and_canvas_are_stable_across_tools_source_quality_loading_and_errors() {
         let empty = labels(&mut editor, &context, size, vec![]);
         assert_eq!(empty.iter().find(|(s, _)| s == "Fit").unwrap().1, fit);
         editor.document.view().set_loaded(ready);
+    }
+}
+
+#[test]
+fn picker_uses_current_composition_and_navigation_without_a_private_view() {
+    for source in [false, true] {
+        let mut editor = authored_fixture(&["patches.dng"]);
+        editor = accepted_input(editor, InputSettings::Digital {});
+        let area = editor.document.view().loaded().unwrap().area();
+        editor.photo_orientation_mut().turn_clockwise();
+        editor.photo_orientation_mut().flip_horizontal = true;
+        *editor.photo_crop_mut() = Some(Crop::from_region(Rect {
+            x: area.x + 20,
+            y: area.y + 10,
+            width: area.width - 40,
+            height: area.height - 20,
+        }));
+        editor.document.view().set_source(source);
+        let project = editor.document.accepted().project.clone();
+        let canvas = egui::Rect::from_min_size(egui::pos2(20., 30.), egui::vec2(800., 600.));
+        let normal = editor.document.view().framing(area).unwrap();
+        let mut viewport = editor.document.view().viewport();
+        let fit = viewport.layout_composition(canvas, normal, 2.);
+        viewport.zoom_at(fit, 2., 2., canvas.center());
+        let previous = viewport.layout_composition(canvas, normal, 2.);
+        editor.document.view().set_viewport(viewport);
+        editor.canvas_frame.layout = Some((previous, 2.));
+        let anchor = previous.source_point(canvas.center());
+        crate::application::test_support::with_application(editor, |app| {
+            app.enter(|editor, cx| {
+                editor.preview_picker(PickerCase::Wb);
+                assert!(editor.picking());
+                assert_eq!(editor.document.view().showing_source(), source);
+                assert_eq!(editor.document.view().viewport(), viewport);
+                let layout = paint_picker(editor, canvas, cx);
+                assert_eq!(layout.composition, normal);
+                assert_eq!(layout.scale, previous.scale);
+                assert!((layout.source_point(canvas.center()) - anchor).length() < 0.002);
+
+                editor.document.view().viewport_mut().zoom = Some(2.25);
+                editor.document.view().set_source(!source);
+                let layout = paint_picker(editor, canvas, cx);
+                assert_eq!(layout.scale, 2.25 / 2.);
+                assert_eq!(layout.composition, normal);
+                let navigated = editor.document.view().viewport();
+                editor.preview_picker(PickerCase::Gamma);
+                assert!(editor.picking());
+                assert_eq!(editor.document.view().viewport(), navigated);
+                assert_eq!(editor.document.view().showing_source(), !source);
+                editor.end_tool();
+                assert!(!editor.picking());
+                assert_eq!(editor.document.view().showing_source(), !source);
+                assert_eq!(editor.document.view().viewport(), navigated);
+                assert_eq!(editor.document.accepted().project, project);
+            })
+        });
     }
 }
 

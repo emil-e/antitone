@@ -163,12 +163,12 @@ fn calibration_uses_captured_ready_pixels_without_source_loading_services() {
                     !editor.picking(),
                     "Apply ends selection before measurement begins"
                 );
-                editor.document.view().set_loaded(None);
             });
-            std::fs::write(&path, b"replaced after the operation captured its input").unwrap();
-            assert!(lease.upgrade().is_some());
             app.pump();
             assert!(app.read(|editor| editor.measurement_pending()));
+            app.update(|editor| editor.document.view().set_loaded(None));
+            std::fs::write(&path, b"replaced after the operation captured its input").unwrap();
+            assert!(lease.upgrade().is_some());
             assert_eq!(
                 app.read(|editor| editor.document.cache.charges().retained),
                 0
@@ -199,7 +199,7 @@ fn calibration_uses_captured_ready_pixels_without_source_loading_services() {
 }
 
 #[test]
-fn cancelling_an_unpolled_measurement_releases_its_input_without_admission() {
+fn cancellation_before_the_picker_resumes_does_not_acquire_measurement_inputs() {
     let mut editor = crate::editor::tests::fixture();
     crate::editor::tests::add_ready_fixture(&mut editor);
     let source = Arc::downgrade(&editor.document.view().loaded().unwrap().developed);

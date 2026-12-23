@@ -439,10 +439,13 @@ fn wb_target_is_locked_while_open_and_cancel_allows_a_new_layer_pick_without_old
             editor.select_adjustment_layer(Target::Layer(second));
             assert_eq!(editor.adjustment_layer_target(), Target::Layer(first));
             editor.end_tool();
+        });
+        // The waiting workflow releases the selection when it receives cancellation.
+        app.pump();
+        app.update(|editor| {
             editor.select_adjustment_layer(Target::Layer(second));
             assert_eq!(editor.adjustment_layer_target(), Target::Layer(second));
         });
-        app.pump();
         app.read(|editor| {
             assert!(editor.test_pick().is_none() && !editor.interaction_blocked());
             assert_eq!(editor.document.accepted().project, before);
@@ -537,60 +540,44 @@ fn a_completed_wb_result_applies_to_its_captured_layer_after_selection_changes()
         .add("Other".into(), AdjustmentLayer::global(other))
         .unwrap();
     editor.select_adjustment_layer(Target::Layer(first));
-    let target = (source, Target::Layer(first));
-    let image = editor.source_context().unwrap();
-    let area = image.source.area();
+    let area = editor.document.view().area().unwrap();
     let region = Coverage::rectangle(Rect {
         x: area.x + 8,
         y: area.y + 8,
         width: 32,
         height: 32,
     });
-    let input = LayerInput::capture(&editor).unwrap();
-    let gpu = editor.gpu.clone().unwrap();
-    let before = editor.photo_settings().wb;
+    let ready = editor.document.view().loaded().unwrap();
+    let expected = LayerInput::capture(&editor)
+        .unwrap()
+        .measure(
+            &ready.developed,
+            ready.reference.as_ref(),
+            None,
+            region,
+            measurement::query_gpu(editor.gpu.as_ref()).unwrap(),
+            &|| false,
+        )
+        .unwrap();
+    assert_ne!(expected, editor.photo_settings().wb);
+    let gate = testing::Gate::after_work();
+    editor.document.visit.measurement_gate = Some(gate.clone());
     crate::application::test_support::with_application(editor, |app| {
-        let reading = app
-            .access()
-            .spawn(move |cx| async move {
-                let region = picking::pick(&cx, LAYER).await?;
-                let (ui, gate) = cx.read(|editor| {
-                    (
-                        editor.context(&cx),
-                        editor.document.visit.measurement_gate.clone(),
-                    )
-                });
-                measurement::run(&ui, LAYER.label, async move {
-                    measurement::query(gate, move |cancelled| {
-                        input.measure(
-                            &image.source,
-                            image.reference.as_ref(),
-                            None,
-                            region,
-                            measurement::query_gpu(Some(&gpu)).unwrap(),
-                            &|| cancelled.is_cancelled(),
-                        )
-                    })
-                    .await
-                })
-                .await
-            })
-            .unwrap();
+        app.enter(|editor, cx| editor.begin_test_picker(PickerCase::Wb, cx));
         app.pump();
         app.enter(|editor, cx| {
             editor.set_test_pick_region(Some(region));
             editor.apply_pick(cx);
         });
-        app.run_until(Duration::from_secs(5), |editor| {
-            !editor.picking() && reading.is_finished()
-        });
+        let worker = gate.next(app);
         app.update(|editor| {
             editor.select_adjustment_layer(Target::Layer(second));
             assert_eq!(editor.adjustment_layer_target(), Target::Layer(second));
         });
-        let value = reading.get().copied().flatten().unwrap();
-        assert_ne!(value, before);
-        app.update(|editor| set_layer(editor, value, target).unwrap());
+        worker.run();
+        app.run_until(Duration::from_secs(5), |editor| {
+            !editor.measurement_pending()
+        });
         app.read(|editor| {
             assert_eq!(editor.adjustment_layer_target(), Target::Layer(second));
             assert_eq!(editor.photo_settings(), other);
@@ -611,7 +598,7 @@ fn a_completed_wb_result_applies_to_its_captured_layer_after_selection_changes()
                     .adjustment
                     .grade
                     .wb,
-                value
+                expected
             );
             assert_eq!(
                 layers
@@ -631,7 +618,7 @@ fn a_completed_wb_result_applies_to_its_captured_layer_after_selection_changes()
 }
 
 #[test]
-fn layer_selection_is_locked_during_wb_measurement_and_unlocked_after_completion() {
+fn the_modal_measurement_blocks_layer_list_input_until_completion() {
     let file = crate::raw_fixture::bayer_dng_with_rgb([350, 600, 450]);
     let mut editor = crate::editor::tests::authored_fixture(&[file.path().to_str().unwrap()]);
     editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;

@@ -84,7 +84,7 @@ impl Gate {
         gate
     }
 
-    pub fn next(&self, app: &mut TestApplication<'_, Editor>) -> Call {
+    pub fn next<T>(&self, app: &mut TestApplication<'_, T>) -> Call {
         let waiting = self.0.clone();
         let notification = app
             .access()

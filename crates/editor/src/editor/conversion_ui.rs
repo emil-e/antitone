@@ -95,7 +95,11 @@ impl Editor {
             self.film_baseline_control(response, |baseline| baseline.wb = wb);
         }
         if pick && self.prepare_tool() {
-            self.retain_photo_interaction(cx.spawn(super::white_balance::pick_film_baseline));
+            let wb = self.white_balance();
+            self.retain_photo_interaction(
+                self.context(cx)
+                    .spawn(async move |cx| wb.pick_film_baseline(&cx).await),
+            );
         }
     }
 

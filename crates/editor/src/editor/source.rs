@@ -43,7 +43,7 @@ impl Context {
     }
 }
 
-/// Resolve this visit's photograph and the current correction at submission.
+/// Resolve this visit's photograph and the current correction when measurement begins.
 /// Only the returned work retains the captured inputs across awaits.
 pub(super) struct Capture {
     viewer: super::viewer::PhotoHandle,

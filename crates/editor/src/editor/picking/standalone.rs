@@ -23,7 +23,7 @@ use crate::{
     source::SourceLoader,
 };
 use egui_kittest::TestRenderer;
-use std::{rc::Rc, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 
 fn start<F: Future>(future: F) -> std::pin::Pin<Box<F>> {
     let mut future = Box::pin(future);
@@ -75,14 +75,10 @@ fn the_measurement_picker_samples_an_independent_egui_surface() {
         });
 
         let picker = Picker::new(viewer.handle(), tools.clone());
-        let photograph = viewer.handle();
-        let sample = start(picker.pick(&cx, Display::sample("Grey swatch"), move || {
-            photograph.photograph().unwrap()
-        }));
+        let sample = start(picker.pick(&cx, Display::sample("Grey swatch")));
         assert_eq!(tools.presentation().unwrap().identity.title, "Grey swatch");
 
-        // Neither the grade at installation nor the one on resumption is the
-        // photograph under the pointer when the user submits.
+        // The picker paints live edits without acquiring a grade of its own.
         let mut edit = editing
             .edit_photo("Exposure", viewer.edit_target())
             .unwrap();
@@ -129,16 +125,13 @@ fn the_measurement_picker_samples_an_independent_egui_surface() {
         assert_eq!(picker.display(), None);
         drop(edit);
         assert_ne!(viewer.photograph().unwrap(), expected);
-        let (patch, captured) = pollster::block_on(sample).unwrap();
+        let patch = pollster::block_on(sample).unwrap();
         assert_eq!(patch, layout.pick_patch(point, 32));
         assert_eq!(patch.area(), 1024.);
-        assert_eq!(captured, expected);
         assert!(viewer.viewport().zoom.is_none());
 
         // The host can outlive a visit in an independent composition.
-        let stale = start(picker.pick(&cx, Display::sample("Old visit"), || {
-            panic!("retired capture")
-        }));
+        let stale = start(picker.pick(&cx, Display::sample("Old visit")));
         picker.set_region(Some(patch));
         viewer.reset(Some(id));
         tools.action(Action::Primary, &cx);
@@ -149,34 +142,32 @@ fn the_measurement_picker_samples_an_independent_egui_surface() {
 }
 
 #[test]
-fn submitting_a_measurement_can_install_the_next_picker() {
+fn a_delivered_patch_survives_replacement_before_the_caller_resumes() {
     let editing = Editing::new(Document::default()).unwrap();
     let viewer = Browser::new(editing.reader(), Default::default(), None);
     let host = ToolHost::default();
     let tools = host.handle();
-    let picker = Rc::new(Picker::new(viewer.handle(), tools.clone()));
-    let next = picker.clone();
+    let picker = Picker::new(viewer.handle(), tools.clone());
     let input = WorkspaceInput::default();
     let activities = Activities::new(input.clone());
     let dialogs = Dialogs::new(input);
     let status = Status::default();
     with_application((), |app| {
         let cx = Context::new(app.access().executor(), &activities, &dialogs, &status);
-        let first = start(picker.pick(&cx, Display::sample("First patch"), move || {
-            next.install(Display::sample("Second patch"), |_| {})
-                .unwrap();
-        }));
-        picker.set_region(Some(crate::coverage::Coverage::rectangle(
-            crate::raw::Rect {
-                x: 0,
-                y: 0,
-                width: 32,
-                height: 32,
-            },
-        )));
+        let first = start(picker.pick(&cx, Display::sample("First patch")));
+        let patch = crate::coverage::Coverage::rectangle(crate::raw::Rect {
+            x: 0,
+            y: 0,
+            width: 32,
+            height: 32,
+        });
+        picker.set_region(Some(patch));
         tools.action(Action::Primary, &cx);
-        assert_eq!(picker.display(), Some(Display::sample("Second patch")));
-        assert!(pollster::block_on(first).is_some());
+        assert!(!host.occupied());
+        let second = start(picker.pick(&cx, Display::sample("Second patch")));
+        assert_eq!(pollster::block_on(first), Some(patch));
         assert_eq!(tools.presentation().unwrap().identity.title, "Second patch");
+        drop(second);
+        assert!(!host.occupied());
     });
 }

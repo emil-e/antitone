@@ -1,5 +1,5 @@
 //! Photo grading consumes the current layer, independently of the Layers panel.
-use super::{Editor, UiContext, adjustment_layers::Target, ui, white_balance};
+use super::{Editor, UiContext, adjustment_layers::Target, ui};
 
 impl Editor {
     pub(super) fn photo_grade_controls(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) {
@@ -25,7 +25,12 @@ impl Editor {
             })
             .inner;
         if pick && self.prepare_tool() {
-            self.retain_photo_interaction(cx.spawn(white_balance::pick_layer));
+            let wb = self.white_balance();
+            let selection = self.document.visit.adjustment_layers.hold_selection();
+            self.retain_photo_interaction(
+                self.context(cx)
+                    .spawn(async move |cx| wb.pick_layer(&cx, selection).await),
+            );
         }
     }
 
