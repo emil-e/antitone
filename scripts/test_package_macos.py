@@ -11,6 +11,7 @@ import unittest
 import zipfile
 from unittest.mock import patch
 
+from dng_notices import SDK_NOTICES, copy_dng_notices
 from rust_notices import collect_rust_notices
 
 SPEC = importlib.util.spec_from_file_location(
@@ -334,6 +335,38 @@ class ModelResources(unittest.TestCase):
 
 
 class VendoredSource(unittest.TestCase):
+    def test_dng_notices_keep_separate_sdk_and_dependency_terms_verbatim(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary)
+            copy_dng_notices(packager.ROOT, output)
+            for name in (
+                "LICENSE.txt",
+                "libjpeg/README",
+                "libjxl/libjxl/LICENSE",
+                "libjxl/libjxl/third_party/highway/LICENSE",
+                "libjxl/libjxl/third_party/brotli/LICENSE",
+                "xmp/toolkit/XMPCore/third-party/uuid/source/COPYING",
+            ):
+                self.assertEqual(
+                    (output / name).read_bytes(),
+                    (packager.ROOT / "vendor/dng-sdk" / name).read_bytes(),
+                )
+            self.assertEqual(
+                (output / "BSL-1.0.txt").read_bytes(),
+                (packager.ROOT / "licenses/BSL-1.0.txt").read_bytes(),
+            )
+
+    def test_missing_dng_dependency_notice_fails_packaging(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for name in SDK_NOTICES:
+                if name != "libjxl/libjxl/LICENSE":
+                    path = root / "vendor/dng-sdk" / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(f"fixture: {name}\n")
+            with self.assertRaisesRegex(FileNotFoundError, "libjxl/libjxl/LICENSE"):
+                copy_dng_notices(root, root / "output")
+
     def test_upstream_bytes_and_complete_manifest_are_preserved(self):
         root = Path(__file__).resolve().parents[1] / "vendor/dng-sdk"
         recorded = set()

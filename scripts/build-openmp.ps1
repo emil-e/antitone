@@ -15,7 +15,7 @@ $tools = Get-NativeWindowsTools -Root $root -Arch $Arch -HostArch $HostArch
 $source = Join-Path $cache "llvm-project-$version.src"
 $member = "llvm-project-$version.src"
 Get-PinnedNativeSource -Archive (Join-Path $cache "$member.tar.xz") `
-    -Url "https://github.com/llvm/llvm-project/releases/download/llvmorg-$version/$member.tar.xz" `
+    -Url $pins.url `
     -Sha256 $pins.sha256 -Destination $source -Marker 'openmp/CMakeLists.txt' `
     -Members @("$member/openmp", "$member/cmake", "$member/llvm/cmake", "$member/LICENSE.TXT")
 $build = Join-Path $cache "openmp-$version-windows-$Arch-build"

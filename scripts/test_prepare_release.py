@@ -5,6 +5,7 @@ import importlib.util
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 
 
@@ -23,6 +24,32 @@ class ReleaseTests(unittest.TestCase):
         self.macos = self.root / "macos"
         self.windows = self.root / "windows"
         self.output = self.root / "release"
+        self.source_url = "https://github.com/example/antitone/tree/abcd1234"
+        self.write_source_file(
+            "Cargo.lock",
+            """[[package]]
+name = "antitone"
+version = "1.2.3"
+
+[[package]]
+name = "build-helper"
+version = "2.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+
+[[package]]
+name = "build-helper"
+version = "3.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+""",
+        )
+        self.write_source_file(
+            "crates/raw/native/libraw/source.txt", "url=https://example.com/libraw\n"
+        )
+        self.write_source_file(
+            "crates/raw/native/rawspeed/pins.txt",
+            "url=https://example.com/rawspeed\npugixml_url=https://example.com/pugixml\n",
+        )
+        self.write_source_file("native/openmp/pins.txt", "url=https://example.com/openmp\n")
         self.inputs = [
             (self.macos, release.PACKAGES[0]),
             (self.windows, release.PACKAGES[1]),
@@ -33,6 +60,11 @@ class ReleaseTests(unittest.TestCase):
                 archive.writestr("package/application", name.encode())
             self.checksum(directory, name)
 
+    def write_source_file(self, name, text):
+        target = self.root / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+
     @staticmethod
     def checksum(directory, name):
         digest = hashlib.sha256((directory / name).read_bytes()).hexdigest()
@@ -40,7 +72,10 @@ class ReleaseTests(unittest.TestCase):
         manifest.write_text(f"{digest}  {name}\n", encoding="ascii")
 
     def assemble(self):
-        release.assemble(self.macos, self.windows, self.output, tag="v1.2.3")
+        with patch.object(release, "ROOT", self.root):
+            release.assemble(
+                self.macos, self.windows, self.output, tag="v1.2.3", source_url=self.source_url
+            )
 
     def test_release_archives_are_versioned_and_match_the_combined_manifest(self):
         self.assemble()
@@ -50,7 +85,7 @@ class ReleaseTests(unittest.TestCase):
         ]
         self.assertCountEqual(
             (path.name for path in self.output.iterdir()),
-            [*expected_names, "SHA256SUMS"],
+            [*expected_names, "SHA256SUMS", "SOURCES.md"],
         )
         expected_checksums = []
         for (directory, name), asset_name in zip(self.inputs, expected_names, strict=True):
@@ -61,6 +96,31 @@ class ReleaseTests(unittest.TestCase):
             (self.output / "SHA256SUMS").read_text().splitlines(),
             expected_checksums,
         )
+
+    def test_source_links_include_the_release_commit_native_pins_and_each_locked_version(self):
+        self.assemble()
+        index = (self.output / "SOURCES.md").read_text(encoding="utf-8")
+        for link in (
+            self.source_url,
+            f"{self.source_url}/docs/build-and-run.md#rebuild-with-modified-raw-libraries",
+            "https://example.com/libraw",
+            "https://example.com/rawspeed",
+            "https://example.com/pugixml",
+            "https://example.com/openmp",
+            "https://static.crates.io/crates/build-helper/build-helper-2.1.0.crate",
+            "https://static.crates.io/crates/build-helper/build-helper-3.0.0.crate",
+        ):
+            self.assertIn(f"]({link})", index)
+        self.assertNotIn("antitone-1.2.3.crate", index)
+
+    def test_unmapped_rust_dependency_prevents_release_assembly(self):
+        self.write_source_file(
+            "Cargo.lock",
+            '[[package]]\nname = "custom"\nversion = "1.0.0"\nsource = "git+https://example.com/custom"\n',
+        )
+        with self.assertRaisesRegex(ValueError, "No source download rule for custom"):
+            self.assemble()
+        self.assertFalse(self.output.exists())
 
     def test_missing_platform_archive_never_creates_publishable_output(self):
         for directory, name in self.inputs:

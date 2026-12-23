@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 
 cache=.cache/native-deps
 version=$(awk -F= '$1 == "version" {print $2}' native/openmp/pins.txt)
+url=$(awk -F= '$1 == "url" {print $2}' native/openmp/pins.txt)
 hash=$(awk -F= '$1 == "sha256" {print $2}' native/openmp/pins.txt)
 archive="$cache/llvm-project-$version.src.tar.xz"
 source="$cache/llvm-project-$version.src"
@@ -12,7 +13,7 @@ prefix="$PWD/$cache/openmp-$version-install"
 mkdir -p "$cache"
 
 if [ ! -f "$archive" ]; then
-    curl --fail --location "https://github.com/llvm/llvm-project/releases/download/llvmorg-$version/llvm-project-$version.src.tar.xz" -o "$archive.tmp"
+    curl --fail --location "$url" -o "$archive.tmp"
     mv "$archive.tmp" "$archive"
 fi
 printf '%s  %s\n' "$hash" "$archive" | shasum -a 256 -c -

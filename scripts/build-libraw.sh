@@ -4,6 +4,8 @@ set -eu
 cd "$(dirname "$0")/.."
 cache=.cache/native-deps
 archive="$cache/LibRaw-0.22.3.tar.gz"
+url=$(awk -F= '$1 == "url" {print $2}' crates/raw/native/libraw/source.txt)
+hash=$(awk -F= '$1 == "sha256" {print $2}' crates/raw/native/libraw/source.txt)
 upstream=$(awk -F= '$1 == "upstream" {print $2}' crates/raw/native/libraw/dht-hashes.txt)
 patched=$(awk -F= '$1 == "patched" {print $2}' crates/raw/native/libraw/dht-hashes.txt)
 source="$cache/LibRaw-0.22.3-$(printf '%.12s' "$patched")-rawspeed-openmp"
@@ -18,11 +20,11 @@ if [ ! -f "$archive" ]; then
     if [ -f .cache/deps/LibRaw-0.22.3.tar.gz ]; then
         cp .cache/deps/LibRaw-0.22.3.tar.gz "$archive"
     else
-        curl --fail --location https://codeload.github.com/LibRaw/LibRaw/tar.gz/refs/tags/0.22.3 -o "$archive.tmp"
+        curl --fail --location "$url" -o "$archive.tmp"
         mv "$archive.tmp" "$archive"
     fi
 fi
-printf '%s  %s\n' 7edf96c5b70cff88980a02ab0fc8af125cb6a4a377985573c654439d9d02355c "$archive" | shasum -a 256 -c -
+printf '%s  %s\n' "$hash" "$archive" | shasum -a 256 -c -
 if [ ! -d "$source" ]; then
     mkdir -p "$source"
     tar -xf "$archive" -C "$source" --strip-components=1

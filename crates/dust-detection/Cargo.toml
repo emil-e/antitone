@@ -4,7 +4,7 @@ version = "0.2.0"
 edition = "2024"
 rust-version = "1.95"
 publish = false
-license = "MIT"
+license.workspace = true
 
 [features]
 search = ["dep:antitone", "dep:antitone-dinov2", "dep:burn", "dep:burn-store", "dep:burn-onnx", "dep:sha2"]

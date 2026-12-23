@@ -2,11 +2,11 @@
 
 Copyright © Emil Sahlén.
 
-Antitone's original code is licensed under the MIT license; see `LICENSE`. You may use, modify and redistribute it under that license. It comes without warranty. Independently licensed third-party source and assets retain their own terms and notices; the top-level license does not relicense them.
+Antitone's original code is licensed under GPL-3.0-only; see `LICENSE`. Earlier versions were released under MIT, and that grant remains available for those versions in the [historical LICENSE](https://github.com/emil-e/antitone/blob/09f5773e5c746a95243fece2bf83caaba6635aec/LICENSE). Components and assets with independent terms retain their own licenses and notices; this license does not replace them.
 
 ## Included components
 
-- Adobe DNG SDK 1.7.1 build 2768 and its bundled XMP/codec dependencies: see `vendor/dng-sdk/PROVENANCE.md`, the original Adobe license and component notices.
+- Adobe DNG SDK 1.7.1 build 2768 and bundled XMP/codec dependencies: see the [SDK provenance and licensing](vendor/dng-sdk/PROVENANCE.md). Antitone follows digiKam's interpretation of GPL compatibility and retains Adobe's terms, including the commercial-product indemnity.
 - This software is based in part on the work of the Independent JPEG Group.
 - XMP includes the RSA Data Security, Inc. MD5 Message-Digest Algorithm and UUID support with their retained notices.
 - LibRaw 0.22.3: dual LGPL/CDDL licensing. Original copyright and license files accompany packages.
@@ -18,17 +18,13 @@ Antitone's original code is licensed under the MIT license; see `LICENSE`. You m
 - DINOv2: Find dust, Analyze and photo orientation share Meta’s pretrained ViT-S/14 backbone. Its [Apache 2.0 license](crates/dinov2/DINOv2-LICENSE) accompanies the embedded Burn model under `Licenses/DINOv2/`.
 - IBM Plex fonts: SIL Open Font License 1.1, retained in `assets/fonts/OFL.txt`.
 - OpenColorIO-derived rendering algorithms: retained notice in `assets/ocio/LICENSE-OpenColorIO.txt`. The production executable does not dynamically link the OCIO reference library.
-- spektrafilm by Andrea Volpato, https://github.com/andreavolpato/spektrafilm, revision `3bb2c2d2801ff68b92019cf1dbcbb133d60832bc`: native algorithm ports are GPLv3; evaluated upstream colour-profile/LUT derivatives are CC BY-SA 4.0. Retained licenses, attribution and modifications are in `assets/spektrafilm/`. The top-level MIT license does not relicense these components.
+- spektrafilm by Andrea Volpato, https://github.com/andreavolpato/spektrafilm, revision `3bb2c2d2801ff68b92019cf1dbcbb133d60832bc`: native algorithm ports are GPLv3; evaluated upstream colour-profile/LUT derivatives are CC BY-SA 4.0. Retained licenses, attribution and modifications are in `assets/spektrafilm/`.
 - Academy APD/ADX reference, S-2008-002 v1.1 (2010): printing-density reference for [scanner characterization](assets/scan/README.md) and the adjusted exposure and density transforms for colour paper and Frontier. Original notices and modifications are recorded in `assets/spektrafilm/NOTICE-Academy-APD.txt`, copied into packages under `Licenses/spektrafilm/`.
-- Frontier: the [derived responses](assets/frontier/provenance.json) use Fujifilm 350/370 rendering and correction data, spectral measurements from Fuji Photo Film (Europe) GmbH / LOGO’s Frontier Print PD V1.0 profile (2002), the CIE 1931 2° observer ([CIE, 2019](https://doi.org/10.25039/CIE.DS.xvudnb9b)) and [CIE F8](https://files.cie.co.at/Publications-datasets/CIE_illum_FLs.csv). The proprietary inputs are not included. Rights to redistribute the derived data publicly need separate review.
+- Frontier: the [derived responses](assets/frontier/provenance.json) use Fujifilm 350/370 rendering and correction data, spectral measurements from Fuji Photo Film (Europe) GmbH / LOGO’s Frontier Print PD V1.0 profile (2002), the CIE 1931 2° observer ([CIE, 2019](https://doi.org/10.25039/CIE.DS.xvudnb9b)) and [CIE F8](https://files.cie.co.at/Publications-datasets/CIE_illum_FLs.csv). The proprietary inputs are not included. This provenance record identifies the source material and does not establish permission to redistribute the derived data.
 - Independently reconstructed colour materials: Antitone uses numeric readings from Kodak H-1-5245t and E-4002 and Fujifilm AF3-0172U6, together with ANSI/ISO 5-3 spectral products. These are Antitone reconstructions using Spektrafilm’s model, not manufacturer profiles; the publication and process records are in `assets/spektrafilm/sources/`.
 - Independently sourced B&W materials: following Spektrafilm’s approach to manufacturer datasheets, Antitone publishes numeric readings and reconstructed profiles, not the original ILFORD, FOMA or Kodak publications. The accompanying `papers/` and `negatives/` source records identify the publications, process conditions and reconstruction choices. The profiles are Antitone’s reconstructions, not official manufacturer profiles. Negative reconstruction reuses the separately licensed Hanatos spectrum family.
 - Rust dependencies: the selected production dependency graph's declared licenses and supplied license/notice files are inventoried in the packaged `Licenses/` directory (`Contents/Resources/Licenses/` on Mac).
 
 ## Local packages versus public releases
 
-The maintained package command currently produces local test artifacts, not a declaration of release clearance. The generated license inventory is evidence for review, not a legal compatibility decision. Native bundled components, Cargo dependencies and asset provenance all matter; Spektrafilm-derived code and assets retain the separate terms documented in `assets/spektrafilm/README.md`.
-
-RawSpeed is statically linked and the LGPL DHT shader is embedded. Before public binary distribution, supply the corresponding source/relinking materials their LGPL terms require and make the corresponding source of MPL-covered code such as `buildid` available. Bundled license text alone is insufficient.
-
-Before publishing binaries publicly, review the dependency and asset license inventory again: match each bundled component's own terms, keep its notices, and re-check the Adobe SDK commercial-distribution clause. Release also involves Developer ID signing/notarization if chosen, clean-machine execution and broader platform acceptance. Do not infer release clearance from a green build or a valid ad-hoc signature.
+LibRaw and RawSpeed are statically linked, and the LGPL DHT shader is embedded. The notices in local packages identify the components and their licenses; for binary redistribution, see the [release source materials](docs/build-and-delivery.md#releasing-a-tag) and [instructions for rebuilding with modified RAW libraries](docs/build-and-run.md#rebuild-with-modified-raw-libraries).
