@@ -2,31 +2,35 @@
 
 **Frontier Standard** and **Soft** take graded AP1 after interpretation and film texture. The [provider](../../crates/core/src/colour_treatments/frontier.rs) prepares the entire treatment as a creative LUT. Both banks use the original Fujifilm photographic colour rendering into printer drive, with a reconstructed conversion from that drive to the AP1 output carrier. Standard and Soft are Antitone names for two negative banks.
 
-## Positive input
+## Shared scanner
 
-With **Simulated negative: None**, the [positive adapter](../../crates/core/src/colour_treatments/frontier/positive.rs) uses the [matched reference-negative build](../spektrafilm/README.md#positive-input-records) with unit-white rows. It produces balanced density offsets `ΔD` from scene grey. Both banks observe the same negative.
+Both inputs use one estimated Frontier observation. The [calibration](../../scripts/film/README.md#scanner-bank) fits tapered RGB bands with Fujifilm’s software correction held fixed. The wider red band slightly improves agreement with paired negatives at matched contrast. Its peak compensates for the long-wave taper to keep the effective centre fixed. The resulting means (635.5, 525.6 and 448.5 nm) describe the model, not measured hardware.
+
+The stock adapter integrates these bands directly. The positive adapter uses their average effect in balanced density coordinates. Both feed the [same bank slopes and native grey coordinates](readout.json):
 
 ```text
-delta = density_rows × ΔD
 q = grey_codes + codes_per_OD × gains_RGB × neutral_rows × delta
 ```
 
-The [positive calibration](positive.json) and [shared readout](readout.json) place 18% grey at each bank’s native coordinates. Black follows from the reference density at grey and the gain. The scale of about 448 codes/OD gives 81 codes per stop on the straight line before channel gains, 1.15 times the Crystal Archive-aligned reference. Soft gives more open shadows and lower midtone contrast.
+## Positive input
 
-The density matrix combines an estimated **SP-2000** observation and the Frontier software’s negative correction. The [receiver fit](../../scripts/film/README.md#scanner-bank) estimates bands against a GFX/Scanlight observation at 0.35, 0.65 and 0.95 OD. It fits the mean response across nine stocks and levels to one paired-frame target. Both scanner and printing-density Jacobians use the [empirically corrected dyes](../scan/README.md#fit); relative gamma uses the catalogue dyes. Their conditional mean wavelengths are about 635.5, 525.6 and 448.5 nm; these are estimates, not factory spectral curves. For each stock, the software-corrected scanner Jacobian times the inverse Academy printing-density Jacobian and diagonal relative gamma maps balanced densities to the scanner. Average across stocks and normalize rows.
+With **Simulated negative: None**, the [positive adapter](../../crates/core/src/colour_treatments/frontier/positive.rs) uses the [matched reference-negative build](../spektrafilm/README.md#positive-input-records) with unit-white rows. It produces balanced density offsets `ΔD` from scene grey.
+
+The [positive calibration](positive.json) gives `delta = density_rows × ΔD`. Black follows from the reference density at grey and the gain. The scale of about 448 codes/OD gives 81 codes per stop on the straight line before channel gains, 1.15 times the Crystal Archive-aligned reference. Soft gives more open shadows and lower midtone contrast.
+
+For each reference stock, the software-corrected scanner Jacobian times the inverse Academy printing-density Jacobian and diagonal relative gamma maps balanced densities to the scanner. Both Jacobians use the [empirically corrected dyes](../scan/README.md#fit); relative gamma uses the catalogue dyes. Average across stocks and normalize rows.
 
 ## Selected colour stock
 
-The [stock adapter](../../crates/core/src/colour_treatments/frontier/negative.rs) shares [nominal exposure and development](../../crates/core/src/colour_treatments/spektrafilm/negative.rs) with colour film/paper processing. It integrates dye/base transmission against [RGB illumination bands](sensor.json), normalizes flux at film base and computes optical density `OD = −log10(relative transmission)`. This separate observer approximates SP3000 illumination on a monochrome detector with constant response within each band. Its original measurement provenance is unverified.
-
-At scene grey, channel balance is `b = mean(Dgrey) / Dgrey`. The [stock parameters](negative.json) supply a common density scale and per-bank diagonal neutral slopes:
+The [stock adapter](../../crates/core/src/colour_treatments/frontier/negative.rs) shares [nominal exposure and development](../../crates/core/src/colour_treatments/spektrafilm/negative.rs) with colour film/paper processing. It integrates dye and base transmission against the [scanner bands](negative.json) over the profile’s supported wavelengths, relative to zero exposure. Apply the row-normalized software correction to optical density, **after** integration:
 
 ```text
-delta = neutral_stock_bank × (b × (OD − Dgrey))
-q = grey_codes_bank + codes_per_OD × delta × gains_RGB
+D = correction_rows × (−log10(relative transmission))
+span = D(+2 EV) − D(−2 EV)
+delta = (D − Dgrey) × mean(span) / span
 ```
 
-The spectral channels already define the density basis; do not apply the positive adapter again. Retaining `mean(Dgrey)` preserves stock density strength. Diagonal calibration reduces tint without normalizing away each stock’s characteristic response. The stock scale, about 408 codes/OD, aligns the generic reference’s Standard neutral exposure curve to Fuji Crystal Archive Type II/None.
+The neutral ramp is centred at 18% scene grey. Balancing its span equalizes channel contrast while retaining each stock’s mean response. One scale (about 495 codes/OD) matches the nine-stock mean span in native codes to the positive reference. Applying the positive density matrix here would count the scanner twice.
 
 ## Native readout and output reconstruction
 

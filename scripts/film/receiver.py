@@ -1,8 +1,8 @@
-"""Estimate the positive-input Frontier receiver from externally supplied calibration data."""
+"""Calibrate both Frontier adapters with one effective scanner observation."""
 
 import numpy as np
 from numpy.linalg import inv
-from scipy.optimize import least_squares
+from scipy.optimize import brentq, least_squares
 from scipy.special import expit
 
 from .fit import WAVELENGTH, normalize, rows
@@ -18,9 +18,9 @@ def solve_dyes(observer, target):
     return d
 
 
-def bands(parameters):
-    # Three effective peak positions and FWHMs (nm), tapered at the spectral limits.
-    core = np.exp(-4 * np.log(2) * ((WAVELENGTH[:, None] - parameters[:3]) / parameters[3:]) ** 2)
+def bands(peaks, widths):
+    # Gaussian peak positions and FWHMs (nm), tapered at the spectral limits.
+    core = np.exp(-4 * np.log(2) * ((WAVELENGTH[:, None] - peaks) / widths) ** 2)
     envelope = expit((WAVELENGTH - 400) / 7) * expit((711 - WAVELENGTH) / 8)
     return core * envelope[:, None]
 
@@ -38,7 +38,7 @@ def fit_bands(films, rgb_sensor, delta, correction, target):
     start = np.array([630.0, 540.0, 455.0, 65.0, 65.0, 65.0])
 
     def residual(parameters):
-        weights = rows(transmission * bands(parameters).T)
+        weights = rows(transmission * bands(parameters[:3], parameters[3:]).T)
         predicted = rows(correction @ (weights @ dyes @ inverse))
         # The paired frames identify one shared response, not a target for each stock.
         error = (predicted - target).mean(0)
@@ -52,7 +52,34 @@ def fit_bands(films, rgb_sensor, delta, correction, target):
     )
     if not fit.success:
         raise ValueError(fit.message)
-    return bands(fit.x)
+    return bands(fit.x[:3], fit.x[3:])
+
+
+def broaden_red(sensor):
+    """Use the wider red passband selected on paired negatives at matched contrast."""
+    centroid = WAVELENGTH @ sensor[:, 0] / sensor[:, 0].sum()
+
+    def red(peak):
+        return bands(peak, 84.24386352588303)[:, 0]
+
+    # The long-wave taper shifts the effective centre as the width changes.
+    peak = brentq(lambda p: (WAVELENGTH - centroid) @ red(p), 590, 700)
+    result = sensor.copy()
+    result[:, 0] = red(peak)
+    return result
+
+
+def stock_scale(films, sensor, correction, reference_span):
+    """Match the ensemble span in native codes, retaining differences between stocks."""
+    spans = []
+    for film in films.values():
+        low, high = film.observe(sensor, film.dyes).density(film.midscale)
+        # A stock's zero-exposure density cancels in the difference.
+        span = correction @ (high - low)
+        if not np.all(np.isfinite(span) & (span > 0)):
+            raise ValueError("invalid Frontier midtone span")
+        spans.append(span)
+    return reference_span / np.mean(spans)
 
 
 def receiver(films, apd, sensor, correction, delta):

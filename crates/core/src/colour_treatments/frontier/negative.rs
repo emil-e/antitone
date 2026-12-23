@@ -1,7 +1,7 @@
-//! Nominal colour-negative formation and mean-preserving spectral scanner readout.
+//! Nominal colour-negative formation and midtone-balanced spectral scanner readout.
 use super::{
     Variant, failure,
-    readout::{self, Banks, Readout},
+    readout::{self, Readout},
     require,
 };
 use crate::{Error, colour_treatments::spektrafilm};
@@ -16,7 +16,9 @@ pub(super) const DEFINITION: &[u8] = include_bytes!("../../../../../assets/front
 struct Definition {
     #[serde(rename = "codes_per_OD")]
     codes_per_od: f64,
-    neutral_rows: Banks<DVec3>,
+    correction_rows: [DVec3; 3],
+    #[serde(rename = "wavelength_RGB")]
+    bands: Vec<[f64; 4]>,
 }
 impl Definition {
     fn get() -> Result<&'static Self, Error> {
@@ -25,13 +27,22 @@ impl Definition {
             .get_or_init(|| {
                 let d: Self = serde_json::from_slice(DEFINITION).map_err(failure)?;
                 require(
-                    d.codes_per_od.is_finite()
-                        && d.codes_per_od > 0.
-                        && Variant::all().all(|v| {
-                            let rows = d.neutral_rows.get(v);
-                            rows.is_finite() && rows.min_element() > 0.
+                    d.codes_per_od.is_finite() && d.codes_per_od > 0.,
+                    "invalid stock Frontier density scale",
+                )?;
+                require(
+                    d.correction_rows
+                        .iter()
+                        .all(|row| row.is_finite() && (row.element_sum() - 1.).abs() < 1e-12),
+                    "invalid Frontier density correction",
+                )?;
+                require(
+                    d.bands.len() == 81
+                        && d.bands.iter().enumerate().all(|(i, row)| {
+                            row[0] == 380. + 5. * i as f64
+                                && row[1..].iter().all(|v| v.is_finite() && *v >= 0.)
                         }),
-                    "invalid stock Frontier readout slopes",
+                    "invalid Frontier scanner spectrum",
                 )?;
                 Ok(d)
             })
@@ -47,6 +58,7 @@ struct BandSample {
 
 struct Scanner {
     formation: spektrafilm::Formation,
+    definition: &'static Definition,
     base: DVec3,
     bands: Vec<BandSample>,
 }
@@ -54,11 +66,18 @@ struct Scanner {
 pub(super) struct Entry {
     scanner: Scanner,
     readout: &'static Readout,
-    definition: &'static Definition,
-    neutral: DVec3,
     grey: DVec3,
     balance: DVec3,
 }
+
+fn span_balance(span: DVec3) -> Result<DVec3, Error> {
+    require(
+        span.is_finite() && span.min_element() > 0.,
+        "invalid Frontier midtone density span",
+    )?;
+    Ok(DVec3::splat(span.element_sum() / 3.) / span)
+}
+
 impl Entry {
     pub(super) fn new(
         stock: spektrafilm::Negative,
@@ -66,32 +85,29 @@ impl Entry {
         cancel: &AtomicBool,
     ) -> Result<Self, Error> {
         let readout = Readout::get(variant)?;
-        let definition = Definition::get()?;
         let scanner = Scanner::new(stock, cancel)?;
-        let grey = scanner.optical_density(DVec3::splat(readout.scene_grey));
-        require(
-            grey.is_finite() && grey.min_element() > 0.,
-            "invalid negative scanner grey reference",
-        )?;
-        let balance = DVec3::splat(grey.element_sum() / 3.) / grey;
+        let neutral = |level| scanner.corrected_density(DVec3::splat(level));
+        let grey = neutral(readout.scene_grey);
+        require(grey.is_finite(), "invalid negative scanner grey reference")?;
+
+        // Match channel contrast over four stops without equalizing stock contrast.
+        let span = neutral(readout.scene_grey * 4.) - neutral(readout.scene_grey / 4.);
         Ok(Self {
             scanner,
             readout,
-            definition,
             grey,
-            balance,
-            neutral: *definition.neutral_rows.get(variant),
+            balance: span_balance(span)?,
         })
     }
 
-    fn raw_codes(&self, optical_density: DVec3) -> DVec3 {
-        let centred = (optical_density - self.grey) * self.balance;
-        self.readout.grey_codes
-            + self.definition.codes_per_od * (self.neutral * centred) * self.readout.gains
+    fn raw_codes(&self, corrected_density: DVec3) -> DVec3 {
+        let delta = (corrected_density - self.grey) * self.balance;
+        self.readout
+            .raw_codes(delta, self.scanner.definition.codes_per_od)
     }
 
     pub(super) fn coordinates(&self, rgb: DVec3) -> Result<DVec3, Error> {
-        readout::coordinates(self.raw_codes(self.scanner.optical_density(rgb)))
+        readout::coordinates(self.raw_codes(self.scanner.corrected_density(rgb)))
     }
 }
 
@@ -99,11 +115,12 @@ impl Scanner {
     fn new(stock: spektrafilm::Negative, cancel: &AtomicBool) -> Result<Self, Error> {
         let formation = spektrafilm::Formation::new(stock, cancel)?;
         let base = formation.density(DVec3::ZERO);
-        let sensor = sensor()?;
+        let definition = Definition::get()?;
         let mut bands = Vec::new();
         let mut norm = DVec3::ZERO;
         for (index, dyes, base_spectrum) in formation.spectrum() {
-            let weight = sensor[index] * 10_f64.powf(-dyes.dot(base) - base_spectrum);
+            let [_, r, g, b] = definition.bands[index];
+            let weight = DVec3::new(r, g, b) * 10_f64.powf(-dyes.dot(base) - base_spectrum);
             norm += weight;
             bands.push(BandSample { dyes, weight });
         }
@@ -116,6 +133,7 @@ impl Scanner {
         }
         Ok(Self {
             formation,
+            definition,
             base,
             bands,
         })
@@ -139,44 +157,10 @@ impl Scanner {
         }
     }
 
-    fn optical_density(&self, rgb: DVec3) -> DVec3 {
-        self.attenuation(self.formation.density(rgb)) / std::f64::consts::LN_10
+    fn corrected_density(&self, rgb: DVec3) -> DVec3 {
+        let od = self.attenuation(self.formation.density(rgb)) / std::f64::consts::LN_10;
+        DVec3::from_array(self.definition.correction_rows.map(|row| row.dot(od)))
     }
-}
-
-fn sensor() -> Result<&'static [DVec3], Error> {
-    #[derive(serde::Deserialize)]
-    struct Sensor {
-        schema: u32,
-        #[serde(rename = "wavelength_RGB")]
-        bands: Vec<[f64; 4]>,
-    }
-    static VALUE: OnceLock<Result<Vec<DVec3>, Error>> = OnceLock::new();
-    VALUE
-        .get_or_init(|| {
-            let data: Sensor =
-                serde_json::from_str(include_str!("../../../../../assets/frontier/sensor.json"))
-                    .map_err(super::failure)?;
-            require(
-                data.schema == 1 && data.bands.len() == 81,
-                "invalid scanner band dimensions",
-            )?;
-            require(
-                data.bands.iter().enumerate().all(|(i, row)| {
-                    row[0] == 380. + 5. * i as f64
-                        && row[1..].iter().all(|v| v.is_finite() && *v >= 0.)
-                }),
-                "invalid scanner spectrum",
-            )?;
-            Ok(data
-                .bands
-                .into_iter()
-                .map(|row| DVec3::new(row[1], row[2], row[3]))
-                .collect())
-        })
-        .as_ref()
-        .map(Vec::as_slice)
-        .map_err(Clone::clone)
 }
 
 #[cfg(test)]

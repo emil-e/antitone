@@ -16,7 +16,7 @@
     "scanner_correction": {
       "file": "ez171scnsc-nega.dat",
       "sha256": "fb19f25c76c0e0bd27bbd847a074566ce30a05928bfa3817c01fd6be635eec69",
-      "use": "Leading 3x3 terms of three 10-double rows at byte 128, composed into the estimated positive-input observation."
+      "use": "Leading 3x3 terms of three 10-double rows at byte 128, row-normalized for common OD in both Frontier adapters."
     },
     "printer_decode": {
       "file": "Dpen2SrgbV4.3dp",
@@ -50,31 +50,27 @@
     "colour_stock": "negative.json",
     "ownership": "Executable files contain current parameters only. This provenance records rationale/source evidence and is not part of a runtime calibration parser or model fingerprint."
   },
+  "shared_observation": {
+    "generator": "scripts/film/receiver.py",
+    "bands": "Estimated effective response, not factory sensitivities. Fit with software correction against GFX and Scanlight using adjusted dye Jacobians across nine stocks at three density levels. Wider red selected on paired negatives at matched contrast, preserving the tapered centroid. Conditional means 635.5 / 525.6 / 448.5 nm.",
+    "neutral_calibration": "Shared diagonal bank slopes from positive neutral exposures with a soft baseline-brightness penalty.",
+    "neutral_artifact_sha256": "934aba72614242c793c95b6f3fe4f1517bee9d27aa3e95c69f9e8286ef177213"
+  },
   "positive_input": {
     "source_model": "crates/core/src/colour_treatments/frontier/positive.rs",
     "basis": "Inverse K exposure and density transforms, normalized to unit white for Frontier. Each record below 6% of the peak enters a reciprocal continuation.",
     "encoding": "Apply the default colour characteristic to the protected records. Map density differences from metered grey through inverse K density and the corrected observation matrix, then scale about each bank’s native grey.",
-    "observation": "Estimated SP-2000 effective bands, not recovered factory curves. Conditional means 635.5 / 525.6 / 448.5 nm. Band fit relative to an inferred GFX and Scanlight observation, using adjusted dye Jacobians across nine stocks at three density levels and the software correction.",
-    "density_rows": "Average corrected scanner Jacobian times inverse Academy printing-density Jacobian times diagonal relative gamma, row-normalized for balanced density input.",
-    "neutral_calibration": "Diagonal slopes from neutral exposures with a soft baseline-brightness penalty. The black coordinates follow from the grey density and the calibrated slopes. The reconstructed print has its own output tint and floor.",
-    "neutral_artifact_sha256": "934aba72614242c793c95b6f3fe4f1517bee9d27aa3e95c69f9e8286ef177213"
+    "density_rows": "Average corrected scanner Jacobian times inverse Academy printing-density Jacobian times diagonal relative gamma, row-normalized for balanced density input."
   },
   "stock_input": {
     "source_model": "crates/core/src/colour_treatments/frontier/negative.rs",
     "negative_revision": "3bb2c2d2801ff68b92019cf1dbcbb133d60832bc",
     "formation": "Nominal, paper-independent Spektrafilm exposure/development and source dye/base spectra.",
-    "readout": "Base-relative spectral scanner OD, centred at nominal scene grey; mean(Dgrey)/Dgrey channel balance retains density strength. Identity cross-channel mixing and per-bank diagonal neutral slopes.",
-    "colour_fitting": false,
-    "neutral_calibration": "One shared three-channel slope vector per bank, calibrated jointly across 16 stocks with a soft own-baseline brightness penalty; no per-stock normalization.",
-    "neutral_artifact_sha256": "3b2701d9b815c6cd224e39e02c5f682c2aa2e8aabd391dda0e0e9bb40f479f19",
-    "sensor_file": "sensor.json",
-    "sensor_sha256": "320246fe85e6d653434ed3d762db689bf1035e85fca4b77ba6ef021ec53903ef",
-    "sensor_status": "Approximate digitization of attributed SP3000 illumination, original measurement provenance unverified; detector/optics treated constant within each band"
+    "readout": "Software correction on base-relative spectral scanner OD. Centre on scene grey and balance channel spans from -2 to +2 EV about grey, retaining their mean."
   },
   "tone_reference": {
-    "stock_scale": "Generic-reference Frontier Standard neutral exposure curve aligned to Fuji Crystal Archive Type II/None over 33 exposures from -5 to +3 EV. Selected stocks inherit the density readout, not individually fitted tone curves.",
+    "stock_scale": "One gain matching the mean corrected four-stop density span over the nine calibration stocks to the positive reference span in native codes.",
     "positive_scale": "Shared 1.15 times the Crystal Archive-aligned positive scale: 116.67894523918643 codes per unit of natural log exposure on the straight line, multiplied by ln(10)/0.60 for codes per OD. Calibrated against paired captures and Frontier scans with exposure and white balance adjusted per frame. Neither factory settings nor the scanner operator grade are known.",
-    "stock_scale_artifact_sha256": "2b29dfd19b5de44df8fc9dcb89c4f91edc4c26927ef081f4c53ff8bc7b17d5aa",
     "rendering": "Shared native response after formation, without output gamma or pedestal subtraction. Grey anchors place scene 18% grey at each bank's native coordinates. Stock floors and colour-brightness coupling follow from formed codes rather than stock-specific correction."
   },
   "response_derivation": {

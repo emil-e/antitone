@@ -80,7 +80,6 @@ impl Selection {
                 for source in [
                     include_bytes!("frontier/negative.rs").as_slice(),
                     negative::DEFINITION,
-                    include_bytes!("../../../../assets/frontier/sensor.json").as_slice(),
                     spektrafilm::negative_fingerprint(stock).as_bytes(),
                 ] {
                     hash.update(source);
@@ -103,12 +102,12 @@ impl Selection {
 
     pub fn provenance(self) -> Provenance {
         let input = if self.negative.is_some() {
-            "Nominal colour-negative formation, spectral scanner OD and diagonal neutral readout"
+            "Nominal colour-negative formation, corrected spectral OD and midtone span balance"
         } else {
-            "Positive AP1, matched reference negative and estimated SP-2000 observation with software density correction"
+            "Positive AP1 and matched reference negative with a calibrated density matrix"
         };
         let mut attribution = format!(
-            "AP1 response reconstructed from Fujifilm Frontier350/370 printer data and Frontier Print PD measurements. {input}; shared native grey coordinates. Artistic rendering calibration, not a measured scanner or physical-print profile. {}",
+            "AP1 response reconstructed from Fujifilm Frontier350/370 printer data and Frontier Print PD measurements. {input}; estimated Frontier bands, software density correction and shared native grey coordinates. Artistic rendering calibration, not a measured scanner or physical-print profile. {}",
             spektrafilm::ATTRIBUTION
         );
         if let Some(source) = self.negative.and_then(spektrafilm::Negative::source) {
