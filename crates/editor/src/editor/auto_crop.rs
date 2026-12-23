@@ -67,17 +67,17 @@ impl Suggestions {
     }
 }
 
-pub(super) struct AutoCrop<T: ?Sized> {
+pub(super) struct AutoCrop {
     viewer: viewer::Handle,
     writer: Writer,
-    tools: tool::Tools<T>,
-    installation: tool::Installation<T>,
+    tools: tool::Tools,
+    installation: tool::Installation,
     #[cfg(test)]
     fixture: std::rc::Weak<RefCell<ReviewTool>>,
 }
 
-impl<T: ?Sized + tool::Surface> AutoCrop<T> {
-    pub(super) fn new(viewer: viewer::Handle, writer: Writer, tools: tool::Tools<T>) -> Self {
+impl AutoCrop {
+    pub(super) fn new(viewer: viewer::Handle, writer: Writer, tools: tool::Tools) -> Self {
         Self {
             viewer,
             writer,
@@ -125,7 +125,7 @@ impl<T: ?Sized + tool::Surface> AutoCrop<T> {
         let reader = self.writer.reader();
         // The task belongs to the tool; its only authority over the host is
         // to dismiss this installation if preparation fails.
-        let (installed, receipt) = futures_channel::oneshot::channel::<tool::Installation<T>>();
+        let (installed, receipt) = futures_channel::oneshot::channel::<tool::Installation>();
         let proposals = cx.spawn(async move |cx| {
             let installation = receipt.await.ok()?;
             let draft = regions.await.and_then(|metadata| {
@@ -172,7 +172,7 @@ impl<T: ?Sized + tool::Surface> AutoCrop<T> {
         let tool = Rc::new(RefCell::new(tool));
         #[cfg(test)]
         let fixture = Rc::downgrade(&tool);
-        self.installation = T::install_tool(&self.tools, tool)?;
+        self.installation = self.tools.install_shared(tool)?;
         #[cfg(test)]
         {
             self.fixture = fixture;

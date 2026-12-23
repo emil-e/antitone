@@ -1,6 +1,6 @@
 use super::*;
 
-impl<T: ?Sized + tool::Surface> ManualRepair<T> {
+impl ManualRepair {
     fn interaction(&self) -> Option<Rc<Interaction>> {
         if !self.active() {
             return None;

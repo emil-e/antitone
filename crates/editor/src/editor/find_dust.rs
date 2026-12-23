@@ -256,9 +256,9 @@ async fn cancellable<R>(activity: super::Activity, work: impl Future<Output = R>
     .await
 }
 
-struct Review<T: ?Sized> {
+struct Review {
     photo: Photo,
-    installation: tool::Installation<T>,
+    installation: tool::Installation,
     renderer: Option<Arc<PreviewRenderer>>,
     gpu: Option<GpuHandles>,
     correction: correction::Handle,
@@ -273,7 +273,7 @@ struct Review<T: ?Sized> {
     outlines: bool,
 }
 
-impl<T: ?Sized + tool::Surface> Review<T> {
+impl Review {
     fn same_frame(&self) -> bool {
         self.photo.view.composition() == Some(self.composition)
     }
@@ -314,7 +314,7 @@ impl<T: ?Sized + tool::Surface> Review<T> {
         view: &PhotoView,
         writer: Writer,
         services: Services,
-        tools: &tool::Tools<T>,
+        tools: &tool::Tools,
         cx: &Context<'_>,
     ) -> Result<Rc<RefCell<Self>>, String> {
         if !cx.input_available() {
@@ -363,7 +363,7 @@ impl<T: ?Sized + tool::Surface> Review<T> {
             selected: None,
             reveal_selected: false,
         }));
-        let installation = T::install_tool(tools, review.clone()).ok_or("Photo closed")?;
+        let installation = tools.install_shared(review.clone()).ok_or("Photo closed")?;
         review.borrow_mut().installation = installation.clone();
         let task = cx.spawn(async move |cx| {
             let response = cancellable(activity, work).await;

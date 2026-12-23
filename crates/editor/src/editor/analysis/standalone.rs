@@ -17,7 +17,7 @@ use crate::{
         spatial,
         status::Status,
         tests::fixture_gpu,
-        tool::{Action, Tool, ToolHost},
+        tool::{Action, ToolHost},
         ui::test_support::pointer,
         viewer::Browser,
         workspace_input::WorkspaceInput,
@@ -93,7 +93,7 @@ fn one_manual_picture_area_survives_browsing_and_fits_the_roll_in_one_edit() {
     };
     let display = Display::new(renderer);
     let mut viewer = Browser::new(editing.reader(), display.photo_preview(), Some(previews));
-    let host = ToolHost::<dyn Tool>::default();
+    let host = ToolHost::default();
     let tools = host.handle();
     let input = WorkspaceInput::default();
     let activities = Activities::new(input.clone());

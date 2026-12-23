@@ -2,7 +2,11 @@ use super::*;
 use crate::project_fixtures::ProjectFixture;
 use crate::{
     application::test_support::with_application,
-    editor::tests::{add_ready_fixture, fixture},
+    editor::{
+        context::Context,
+        tests::{add_ready_fixture, fixture},
+        tool,
+    },
 };
 use std::{cell::Cell, rc::Rc, time::Duration};
 
@@ -16,28 +20,22 @@ impl Drop for Dropped {
 struct OwnedInteraction {
     _task: crate::application::Task<()>,
 }
-impl crate::editor::tool::WorkspaceTool for OwnedInteraction {
-    fn presentation(&self, _editor: &crate::editor::Editor) -> crate::editor::tool::Presentation {
-        crate::editor::tool::Presentation {
-            identity: crate::editor::ui::ToolIdentity {
-                icon: crate::editor::ui::icons::Icon::Pick,
-                title: "Owned interaction",
-            },
-            actions: crate::editor::tool::Actions::Cancel,
-            fit_label: "Fit",
-            inspection: Default::default(),
-            warning: None,
-            guidance: None,
-            help: "",
-            navigation_help: None,
-        }
+
+impl tool::Tool for OwnedInteraction {
+    fn presentation(&self) -> tool::Presentation {
+        unreachable!("only the interaction's lifetime is exercised")
     }
-    fn action(
+
+    fn canvas(
         &mut self,
-        _action: crate::editor::tool::Action,
-        _editor: &mut crate::editor::Editor,
-        _cx: &crate::application::UiContext<'_, crate::editor::Editor>,
-    ) {
+        _: &mut crate::canvas::Canvas<'_>,
+        _: &Context<'_>,
+    ) -> Option<crate::editor::canvas::Paint> {
+        unreachable!()
+    }
+
+    fn action(&mut self, _: tool::Action, _: &Context<'_>) -> tool::Outcome {
+        unreachable!("retirement must not synthesize actions")
     }
 }
 
@@ -94,7 +92,12 @@ fn document_retirement_drops_child_continuations_and_cache_despite_captured_snap
             })
             .unwrap();
         app.update(|scope| {
-            scope.visit.tools.install(OwnedInteraction { _task: task });
+            scope
+                .visit
+                .tools
+                .handle()
+                .install(OwnedInteraction { _task: task })
+                .unwrap();
         });
         app.pump();
         app.update(|scope| *scope = Document::default().into());
@@ -121,7 +124,12 @@ fn unrelated_features_leave_the_tool_alive_until_its_moved_host_drops() {
             .unwrap();
         app.update(|scope| {
             assert!(!scope.visit.adjustment_layers.masking());
-            scope.visit.tools.install(OwnedInteraction { _task: task });
+            scope
+                .visit
+                .tools
+                .handle()
+                .install(OwnedInteraction { _task: task })
+                .unwrap();
         });
         app.pump();
         app.update(|scope| {

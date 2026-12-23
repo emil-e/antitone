@@ -1,6 +1,6 @@
 use super::*;
 
-impl<T: ?Sized> MaskTool<T> {
+impl MaskTool {
     fn photograph(&self) -> Result<crate::image_recipe::ImageRecipe, Error> {
         let mut recipe = self.stack.viewer.photograph()?;
         let project = self.stack.effective()?;
@@ -28,11 +28,7 @@ impl<T: ?Sized> MaskTool<T> {
     }
 }
 
-fn refresh<T: ?Sized>(
-    state: &RefCell<MaskEdit>,
-    stack: &Stack,
-    installation: &tool::Installation<T>,
-) -> bool {
+fn refresh(state: &RefCell<MaskEdit>, stack: &Stack, installation: &tool::Installation) -> bool {
     let edit = state.borrow();
     let current = match edit.target {
         None => stack.id().is_some(),
@@ -47,10 +43,10 @@ fn refresh<T: ?Sized>(
     current
 }
 
-pub(super) fn finish<T: ?Sized>(
+pub(super) fn finish(
     state: &RefCell<MaskEdit>,
     stack: &Stack,
-    installation: &tool::Installation<T>,
+    installation: &tool::Installation,
     status: &status::Handle,
 ) {
     let mut edit = state.borrow_mut();
@@ -84,7 +80,7 @@ pub(super) fn finish<T: ?Sized>(
     refresh(state, stack, installation);
 }
 
-impl<T: ?Sized + 'static> tool::Tool for MaskTool<T> {
+impl tool::Tool for MaskTool {
     fn presentation(&self) -> tool::Presentation {
         let blocker = self.stack.mask_blocker.get();
         let edit = self.edit.borrow();
@@ -119,10 +115,6 @@ impl<T: ?Sized + 'static> tool::Tool for MaskTool<T> {
 
     fn drawer(&mut self, _: &mut ui::DrawerBody<'_>, _: &context::Context<'_>) {
         refresh(&self.edit, &self.stack, &self.installation);
-    }
-
-    fn roll_preview(&self) -> tool::RollPreview {
-        Default::default()
     }
 
     fn canvas(

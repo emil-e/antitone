@@ -9,6 +9,52 @@ use crate::{
 };
 
 #[test]
+fn photo_framing_errors_are_visible_only_until_the_tool_supplies_its_own_layout() {
+    use crate::editor::tests::{add_ready_fixture, fixture, paused_reference_fixture, ui_labels};
+
+    let mut editor = fixture();
+    add_ready_fixture(&mut editor);
+    let id = editor.document.view().id().unwrap();
+    let reference = editor.document.view().loaded().unwrap();
+    let mut crop = Crop::from_region(reference.area());
+    crop.center = [-500., -500.];
+    editor
+        .document
+        .fixture()
+        .project
+        .source_mut(id)
+        .unwrap()
+        .crop = Some(crop);
+    let error = editor
+        .document
+        .view()
+        .drawable_composition()
+        .unwrap_err()
+        .to_string();
+
+    with_application(editor, |app| {
+        app.enter(|editor, cx| {
+            let context = egui::Context::default();
+            let paint = |editor: &mut Editor| {
+                let mut output = context.run_ui(Default::default(), |ui| {
+                    editor.show_canvas(ui, None, cx);
+                });
+                output.textures_delta.clear();
+                ui_labels(output).iter().any(|(label, _)| label == &error)
+            };
+
+            editor.install_flat_fixture(None, None);
+            assert!(paint(editor));
+            assert!(editor.canvas_frame.layout.is_none());
+
+            paused_reference_fixture(editor, reference, None);
+            assert!(!paint(editor));
+            assert!(editor.canvas_frame.layout.is_some());
+        });
+    });
+}
+
+#[test]
 fn z_fits_without_text_focus_but_does_not_intercept_numeric_text() {
     use crate::editor::tests::{add_ready_fixture, app_frame, fixture, paint_controller};
 

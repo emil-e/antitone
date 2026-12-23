@@ -4,6 +4,8 @@ use super::{Editor, UiContext, menu, scopes::Slot as ScopeSlot, ui, viewer_ui};
 use crate::platform::menu::Action;
 use std::time::Duration;
 
+mod tools;
+
 impl Editor {
     pub(in crate::editor) fn begin_control_pass(&mut self, interrupted: bool) {
         self.document.control.begin_pass(interrupted);

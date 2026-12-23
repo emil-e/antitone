@@ -1,12 +1,9 @@
-use super::*;
-use crate::canvas::Canvas;
-
-use std::{cell::RefCell, rc::Rc};
+use super::{canvas, context::Context, thumbnails, ui, viewer_ui};
+use crate::{canvas::Canvas, project::SourceId};
 
 mod host;
 
-pub(super) use host::{ToolHost, Tools};
-pub(super) type Installation<T = dyn WorkspaceTool> = host::Installation<T>;
+pub(super) use host::{Installation, ToolHost, Tools};
 
 #[cfg(test)]
 mod tests;
@@ -113,172 +110,22 @@ pub(super) enum Outcome {
 /// drawing surfaces and supplies the common services for this invocation.
 pub(super) trait Tool: 'static {
     fn presentation(&self) -> Presentation;
-    fn drawer(&mut self, body: &mut ui::DrawerBody<'_>, cx: &context::Context<'_>);
-    fn roll_preview(&self) -> RollPreview;
-    fn canvas(
-        &mut self,
-        canvas: &mut Canvas<'_>,
-        cx: &context::Context<'_>,
-    ) -> Option<canvas::Paint>;
-    fn action(&mut self, action: Action, cx: &context::Context<'_>) -> Outcome;
-}
 
-/// Workspace interactions can use their host model directly. Independent
-/// tools run in the same slot through the adapter below.
-pub(super) trait WorkspaceTool: 'static {
-    fn presentation(&self, context: &Editor) -> Presentation;
+    fn drawer(&mut self, _body: &mut ui::DrawerBody<'_>, _cx: &Context<'_>) {}
 
-    fn drawer(
-        &mut self,
-        _body: &mut ui::DrawerBody<'_>,
-        _context: &mut Editor,
-        _cx: &UiContext<'_, Editor>,
-    ) {
-    }
-
-    fn roll_preview(&self, _context: &Editor) -> RollPreview {
+    fn roll_preview(&self) -> RollPreview {
         RollPreview::default()
     }
 
-    fn canvas(
-        &mut self,
-        _canvas: &mut Canvas<'_>,
-        _selected: Option<Composition>,
-        _context: &mut Editor,
-        _cx: &UiContext<'_, Editor>,
-    ) -> Option<canvas::Paint> {
-        None
-    }
+    fn canvas(&mut self, canvas: &mut Canvas<'_>, cx: &Context<'_>) -> Option<canvas::Paint>;
 
-    /// Tool-specific input may consume keys before the host's standard actions.
-    fn shortcuts(&mut self, _ui: &mut egui::Ui, _context: &mut Editor) {}
+    /// Consume tool-specific keys before the standard Enter and Escape actions.
+    fn shortcuts(&mut self, _ui: &mut egui::Ui) {}
 
-    fn action(&mut self, action: Action, context: &mut Editor, cx: &UiContext<'_, Editor>);
+    fn action(&mut self, action: Action, cx: &Context<'_>) -> Outcome;
 }
 
-impl<T: Tool> WorkspaceTool for T {
-    fn presentation(&self, _: &Editor) -> Presentation {
-        Tool::presentation(self)
-    }
-
-    fn roll_preview(&self, _: &Editor) -> RollPreview {
-        Tool::roll_preview(self)
-    }
-
-    fn drawer(
-        &mut self,
-        body: &mut ui::DrawerBody<'_>,
-        editor: &mut Editor,
-        cx: &UiContext<'_, Editor>,
-    ) {
-        Tool::drawer(self, body, &editor.context(cx));
-    }
-
-    fn canvas(
-        &mut self,
-        canvas: &mut Canvas<'_>,
-        _selected: Option<Composition>,
-        editor: &mut Editor,
-        cx: &UiContext<'_, Editor>,
-    ) -> Option<canvas::Paint> {
-        let context = editor.context(cx);
-        Tool::canvas(self, canvas, &context)
-    }
-
-    fn action(&mut self, action: Action, editor: &mut Editor, cx: &UiContext<'_, Editor>) {
-        // The action may install a successor before it returns.
-        let current = editor.document.tools.handle().installation();
-        if let Outcome::Finish = Tool::action(self, action, &editor.context(cx))
-            && current.is_some_and(|installation| installation.dismiss())
-        {
-            editor.canvas_frame = Default::default();
-        }
-    }
-}
-
-/// Coerce a concrete tool at the host boundary. Workspace and standalone
-/// hosts accept the same tools but store different callback interfaces.
-pub(super) trait Surface: 'static {
-    fn install_tool(
-        tools: &Tools<Self>,
-        tool: Rc<RefCell<impl Tool>>,
-    ) -> Option<Installation<Self>>;
-}
-
-impl Surface for dyn WorkspaceTool {
-    fn install_tool(
-        tools: &Tools<Self>,
-        tool: Rc<RefCell<impl Tool>>,
-    ) -> Option<Installation<Self>> {
-        tools.install_shared(tool).filter(Installation::is_active)
-    }
-}
-
-impl Surface for dyn Tool {
-    fn install_tool(
-        tools: &Tools<Self>,
-        tool: Rc<RefCell<impl Tool>>,
-    ) -> Option<Installation<Self>> {
-        tools.install_shared(tool).filter(Installation::is_active)
-    }
-}
-
-#[cfg(test)]
-impl ToolHost<dyn WorkspaceTool> {
-    pub(super) fn install(&self, tool: impl WorkspaceTool) -> Installation<dyn WorkspaceTool> {
-        self.install_shared(Rc::new(RefCell::new(tool)))
-    }
-}
-
-impl Tools<dyn WorkspaceTool> {
-    #[cfg(test)]
-    pub(super) fn install(
-        &self,
-        tool: impl WorkspaceTool,
-    ) -> Option<Installation<dyn WorkspaceTool>> {
-        self.install_shared(Rc::new(RefCell::new(tool)))
-    }
-
-    pub(super) fn presentation(&self, context: &Editor) -> Option<Presentation> {
-        self.read(|tool| tool.presentation(context))
-    }
-
-    pub(super) fn canvas(
-        &self,
-        canvas: &mut Canvas<'_>,
-        selected: Option<Composition>,
-        context: &mut Editor,
-        cx: &UiContext<'_, Editor>,
-    ) -> Option<canvas::Paint> {
-        self.dispatch(|tool| tool.canvas(canvas, selected, context, cx))
-            .flatten()
-    }
-
-    pub(super) fn action(&self, action: Action, context: &mut Editor, cx: &UiContext<'_, Editor>) {
-        self.dispatch(|tool| tool.action(action, context, cx));
-    }
-
-    pub(super) fn roll_preview(&self, context: &Editor) -> RollPreview {
-        self.read(|tool| tool.roll_preview(context))
-            .unwrap_or_default()
-    }
-
-    pub(super) fn shortcuts(&self, ui: &mut egui::Ui, context: &mut Editor) {
-        self.dispatch(|tool| tool.shortcuts(ui, context));
-    }
-
-    pub(super) fn drawer(
-        &self,
-        body: &mut ui::DrawerBody<'_>,
-        context: &mut Editor,
-        cx: &UiContext<'_, Editor>,
-    ) {
-        self.dispatch(|tool| tool.drawer(body, context, cx));
-    }
-}
-
-#[cfg(test)]
-impl Tools<dyn Tool> {
+impl Tools {
     pub(super) fn presentation(&self) -> Option<Presentation> {
         self.read(|tool| tool.presentation())
     }
@@ -287,143 +134,30 @@ impl Tools<dyn Tool> {
         self.read(|tool| tool.roll_preview()).unwrap_or_default()
     }
 
+    pub(super) fn drawer(&self, body: &mut ui::DrawerBody<'_>, cx: &Context<'_>) {
+        self.dispatch(|tool| tool.drawer(body, cx));
+    }
+
     pub(super) fn canvas(
         &self,
         canvas: &mut Canvas<'_>,
-        cx: &context::Context<'_>,
+        cx: &Context<'_>,
     ) -> Option<canvas::Paint> {
         self.dispatch(|tool| tool.canvas(canvas, cx)).flatten()
     }
 
-    pub(super) fn action(&self, action: Action, cx: &context::Context<'_>) {
+    pub(super) fn shortcuts(&self, ui: &mut egui::Ui) {
+        self.dispatch(|tool| tool.shortcuts(ui));
+    }
+
+    /// True only when this action finished and dismissed its own installation.
+    pub(super) fn action(&self, action: Action, cx: &Context<'_>) -> bool {
         let Some(current) = self.installation() else {
-            return;
-        };
-        if let Some(Outcome::Finish) = self.dispatch(|tool| tool.action(action, cx)) {
-            current.dismiss();
-        }
-    }
-}
-
-impl Editor {
-    pub(super) fn tool_start_available(&self) -> bool {
-        !self.workspace_input.is_blocked()
-    }
-
-    pub(super) fn prepare_tool(&mut self) -> bool {
-        if !self.tool_start_available() {
             return false;
-        }
-        self.enter_tool_view();
-        self.document.tools.end();
-        true
-    }
-
-    pub(super) fn enter_tool_view(&mut self) {
-        self.document.visit.interaction_action = None;
-        self.set_view_mode(viewer_ui::Mode::Photo);
-        self.canvas_frame = Default::default();
-    }
-
-    pub(super) fn tool_presentation(&self) -> Option<Presentation> {
-        self.document.tools.handle().presentation(self)
-    }
-
-    pub(super) fn roll_preview(&self) -> RollPreview {
-        self.document.tools.handle().roll_preview(self)
-    }
-
-    pub(super) fn has_hosted_tool(&self) -> bool {
-        self.document.tools.occupied()
-    }
-
-    pub(super) fn end_tool(&mut self) {
-        if self.has_hosted_tool() {
-            self.document.tools.end();
-            self.canvas_frame = Default::default();
-        }
-    }
-
-    #[cfg(test)]
-    pub(super) fn during_tool_dispatch<R>(
-        &mut self,
-        body: impl FnOnce(&mut Self) -> R,
-    ) -> Option<R> {
-        self.document.tools.handle().dispatch(|_| body(self))
-    }
-
-    pub(super) fn tool_shortcuts(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) {
-        self.document.tools.handle().shortcuts(ui, self);
-        let Some(tool) = self.tool_presentation() else {
-            return;
         };
-        let actions = tool.actions;
-        let action = ui.input_mut(|input| {
-            if input.consume_key(egui::Modifiers::NONE, egui::Key::Escape) {
-                Some(Action::Dismiss)
-            } else {
-                let (action, _) = actions.enter()?;
-                input
-                    .consume_key(egui::Modifiers::NONE, egui::Key::Enter)
-                    .then_some(action)
-            }
-        });
-        if let Some(action) = action {
-            self.dispatch_tool(action, cx);
-            ui.ctx().request_repaint();
-        }
-    }
-
-    pub(super) fn dispatch_tool(&mut self, action: Action, cx: &UiContext<'_, Self>) {
-        self.document.tools.handle().action(action, self, cx);
-    }
-
-    #[cfg(test)]
-    pub(super) fn hosted_action(&mut self, action: Action) {
-        self.dispatch_tool(action, &UiContext::render_only());
-    }
-
-    pub(super) fn take_drawer_reveal(&mut self) -> bool {
-        self.document.tools.take_reveal()
-    }
-
-    pub(super) fn hosted_drawer_header(&self, ui: &mut egui::Ui) -> Option<Action> {
-        let tool = self.tool_presentation()?;
-        let actions = ui
-            .push_id(("hosted-drawer-header", tool.identity.title), |ui| {
-                tool.controls(self.interaction_blocked())
-                    .drawer_actions(ui, tool.warning.as_deref())
-            })
-            .inner;
-        if actions.dismiss.clicked() {
-            Some(Action::Dismiss)
-        } else if actions.primary.is_some_and(|response| response.clicked()) {
-            Some(Action::Primary)
-        } else {
-            None
-        }
-    }
-
-    pub(super) fn hosted_drawer(
-        &mut self,
-        ui: &mut egui::Ui,
-        cx: &UiContext<'_, Self>,
-        enabled: bool,
-        panel_painter: &egui::Painter,
-    ) {
-        if let Some(presentation) = self.tool_presentation() {
-            ui::drawer_body(ui, panel_painter, |drawer| {
-                if !enabled {
-                    drawer.disable();
-                }
-                drawer.push_id(("hosted-drawer", presentation.identity.title), |ui| {
-                    let mut body = ui::DrawerBody::new(ui);
-                    if let Some(step) = presentation.guidance {
-                        body.guidance(step);
-                    }
-                    self.document.tools.handle().drawer(&mut body, self, cx);
-                });
-            });
-        }
+        matches!(
+            self.dispatch(|tool| tool.action(action, cx)),
+            Some(Outcome::Finish)
+        ) && current.dismiss()
     }
 }

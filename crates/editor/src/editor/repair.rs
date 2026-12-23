@@ -63,18 +63,18 @@ impl Selection {
     }
 }
 
-pub(super) struct ManualRepair<T: ?Sized> {
+pub(super) struct ManualRepair {
     viewer: viewer::PhotoHandle,
     writer: Writer,
-    tools: tool::Tools<T>,
-    installation: tool::Installation<T>,
+    tools: tool::Tools,
+    installation: tool::Installation,
     brush: Option<Rc<Cell<u32>>>,
     #[cfg(test)]
     fixture: std::rc::Weak<Interaction>,
 }
 
-impl<T: ?Sized + tool::Surface> ManualRepair<T> {
-    pub(super) fn new(viewer: viewer::PhotoHandle, writer: Writer, tools: tool::Tools<T>) -> Self {
+impl ManualRepair {
+    pub(super) fn new(viewer: viewer::PhotoHandle, writer: Writer, tools: tool::Tools) -> Self {
         Self {
             viewer,
             writer,
@@ -143,7 +143,7 @@ impl<T: ?Sized + tool::Surface> ManualRepair<T> {
             interaction,
             feedback_task: None,
         };
-        self.installation = T::install_tool(&self.tools, Rc::new(RefCell::new(tool)))?;
+        self.installation = self.tools.install(tool)?;
         #[cfg(test)]
         {
             self.fixture = fixture;

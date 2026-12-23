@@ -1,5 +1,6 @@
 //! Owners share one active tool. Installers and receipts do not prolong its lifetime.
 
+use super::Tool;
 use std::{
     cell::{Cell, RefCell},
     rc::{Rc, Weak},
@@ -8,29 +9,27 @@ use std::{
 #[cfg(test)]
 mod tests;
 
-pub(in crate::editor) struct ToolHost<T: ?Sized>(Rc<Scope<T>>);
-pub(in crate::editor) struct Tools<T: ?Sized>(Weak<Scope<T>>);
-pub(in crate::editor) struct Installation<T: ?Sized>(Weak<Installed<T>>);
+#[derive(Default)]
+pub(in crate::editor) struct ToolHost(Rc<Scope>);
 
-struct Scope<T: ?Sized> {
-    current: Rc<RefCell<Option<Rc<Installed<T>>>>>,
+#[derive(Clone)]
+pub(in crate::editor) struct Tools(Weak<Scope>);
+
+#[derive(Clone, Default)]
+pub(in crate::editor) struct Installation(Weak<Installed>);
+
+#[derive(Default)]
+struct Scope {
+    current: Rc<RefCell<Option<Rc<Installed>>>>,
 }
 
-struct Installed<T: ?Sized> {
-    owner: Weak<Scope<T>>,
-    tool: Rc<RefCell<T>>,
+struct Installed {
+    owner: Weak<Scope>,
+    tool: Rc<RefCell<dyn Tool>>,
     reveal: Cell<bool>,
 }
 
-impl<T: ?Sized> Default for ToolHost<T> {
-    fn default() -> Self {
-        Self(Rc::new(Scope {
-            current: Default::default(),
-        }))
-    }
-}
-
-impl<T: ?Sized> ToolHost<T> {
+impl ToolHost {
     /// A separate lifetime competing for the same surface.
     pub(in crate::editor) fn another_scope(&self) -> Self {
         Self(Rc::new(Scope {
@@ -38,13 +37,8 @@ impl<T: ?Sized> ToolHost<T> {
         }))
     }
 
-    pub(in crate::editor) fn handle(&self) -> Tools<T> {
+    pub(in crate::editor) fn handle(&self) -> Tools {
         Tools(Rc::downgrade(&self.0))
-    }
-
-    #[cfg(test)]
-    pub(in crate::editor) fn install_shared(&self, tool: Rc<RefCell<T>>) -> Installation<T> {
-        self.0.clone().replace(tool)
     }
 
     pub(in crate::editor) fn occupied(&self) -> bool {
@@ -59,7 +53,7 @@ impl<T: ?Sized> ToolHost<T> {
             .is_some_and(|active| active.owner.ptr_eq(&Rc::downgrade(&self.0)))
     }
 
-    pub(super) fn take_reveal(&self) -> bool {
+    pub(in crate::editor) fn take_reveal(&self) -> bool {
         self.0
             .current
             .borrow()
@@ -72,8 +66,8 @@ impl<T: ?Sized> ToolHost<T> {
     }
 }
 
-impl<T: ?Sized> Scope<T> {
-    fn replace(self: Rc<Self>, tool: Rc<RefCell<T>>) -> Installation<T> {
+impl Scope {
+    fn replace(self: Rc<Self>, tool: Rc<RefCell<dyn Tool>>) -> Installation {
         let active = Rc::new(Installed {
             owner: Rc::downgrade(&self),
             tool,
@@ -89,7 +83,7 @@ impl<T: ?Sized> Scope<T> {
     }
 }
 
-impl<T: ?Sized> Drop for Scope<T> {
+impl Drop for Scope {
     fn drop(&mut self) {
         // Our handles can no longer install during the departing tool's cleanup.
         let departed = self
@@ -103,13 +97,7 @@ impl<T: ?Sized> Drop for Scope<T> {
     }
 }
 
-impl<T: ?Sized> Clone for Tools<T> {
-    fn clone(&self) -> Self {
-        Self(self.0.clone())
-    }
-}
-
-impl<T: ?Sized> Tools<T> {
+impl Tools {
     pub(in crate::editor) fn is_live(&self) -> bool {
         self.0.strong_count() != 0
     }
@@ -120,27 +108,35 @@ impl<T: ?Sized> Tools<T> {
             .is_some_and(|scope| scope.current.borrow().is_none())
     }
 
-    pub(super) fn install_shared(&self, tool: Rc<RefCell<T>>) -> Option<Installation<T>> {
-        Some(self.0.upgrade()?.replace(tool))
+    pub(in crate::editor) fn install(&self, tool: impl Tool) -> Option<Installation> {
+        self.install_shared(Rc::new(RefCell::new(tool)))
     }
 
-    pub(super) fn installation(&self) -> Option<Installation<T>> {
+    pub(in crate::editor) fn install_shared(
+        &self,
+        tool: Rc<RefCell<dyn Tool>>,
+    ) -> Option<Installation> {
+        let receipt = self.0.upgrade()?.replace(tool);
+        receipt.is_active().then_some(receipt)
+    }
+
+    pub(super) fn installation(&self) -> Option<Installation> {
         Some(Installation(Rc::downgrade(
             self.0.upgrade()?.current.borrow().as_ref()?,
         )))
     }
 
-    fn current(&self) -> Option<Rc<RefCell<T>>> {
+    fn current(&self) -> Option<Rc<RefCell<dyn Tool>>> {
         Some(self.0.upgrade()?.current.borrow().as_ref()?.tool.clone())
     }
 
-    pub(super) fn read<R>(&self, body: impl FnOnce(&T) -> R) -> Option<R> {
+    pub(super) fn read<R>(&self, body: impl FnOnce(&dyn Tool) -> R) -> Option<R> {
         let tool = self.current()?;
         let tool = tool.try_borrow().ok()?;
         Some(body(&*tool))
     }
 
-    pub(super) fn dispatch<R>(&self, body: impl FnOnce(&mut T) -> R) -> Option<R> {
+    pub(super) fn dispatch<R>(&self, body: impl FnOnce(&mut dyn Tool) -> R) -> Option<R> {
         // Pin only the receiver, not its installation. Replacing it, closing the
         // owner or dismissing it takes effect immediately, even in this call.
         let tool = self.current()?;
@@ -149,19 +145,7 @@ impl<T: ?Sized> Tools<T> {
     }
 }
 
-impl<T: ?Sized> Default for Installation<T> {
-    fn default() -> Self {
-        Self(Weak::new())
-    }
-}
-
-impl<T: ?Sized> Clone for Installation<T> {
-    fn clone(&self) -> Self {
-        Self(self.0.clone())
-    }
-}
-
-impl<T: ?Sized> Installation<T> {
+impl Installation {
     // Only the slot owns the installation. Dispatch retains just its receiver.
     pub(in crate::editor) fn is_active(&self) -> bool {
         self.0.strong_count() != 0

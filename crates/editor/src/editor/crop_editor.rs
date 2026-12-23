@@ -19,20 +19,11 @@ use ui::icons::Icon;
 #[cfg(test)]
 pub(super) mod tests;
 
-pub(super) struct ManualCrop<T: ?Sized> {
-    pub installation: tool::Installation<T>,
+#[derive(Default)]
+pub(super) struct ManualCrop {
+    pub installation: tool::Installation,
     #[cfg(test)]
     fixture: std::rc::Weak<RefCell<CropTool>>,
-}
-
-impl<T: ?Sized> Default for ManualCrop<T> {
-    fn default() -> Self {
-        Self {
-            installation: Default::default(),
-            #[cfg(test)]
-            fixture: Default::default(),
-        }
-    }
 }
 
 pub(super) struct CropTool {
@@ -70,15 +61,12 @@ impl CropTool {
         }
     }
 
-    pub(super) fn install<T: ?Sized + tool::Surface>(
-        self,
-        tools: &tool::Tools<T>,
-    ) -> Option<ManualCrop<T>> {
+    pub(super) fn install(self, tools: &tool::Tools) -> Option<ManualCrop> {
         let tool = Rc::new(RefCell::new(self));
         #[cfg(test)]
         let fixture = Rc::downgrade(&tool);
         Some(ManualCrop {
-            installation: T::install_tool(tools, tool)?,
+            installation: tools.install_shared(tool)?,
             #[cfg(test)]
             fixture,
         })

@@ -460,27 +460,19 @@ fn paint_coverage(
 }
 
 /// Weak observation of the photo-owned tool; leaving the tool releases its unfinished mask.
-pub(super) struct MaskEditor<T: ?Sized + tool::Surface> {
-    installation: tool::Installation<T>,
+#[derive(Default)]
+pub(super) struct MaskEditor {
+    installation: tool::Installation,
     active: Weak<RefCell<MaskEdit>>,
 }
 
-impl<T: ?Sized + tool::Surface> Drop for MaskEditor<T> {
+impl Drop for MaskEditor {
     fn drop(&mut self) {
         self.cancel();
     }
 }
 
-impl<T: ?Sized + tool::Surface> Default for MaskEditor<T> {
-    fn default() -> Self {
-        Self {
-            installation: Default::default(),
-            active: Weak::new(),
-        }
-    }
-}
-
-impl<T: ?Sized + tool::Surface> MaskEditor<T> {
+impl MaskEditor {
     pub(super) fn active(&self) -> Option<Rc<RefCell<MaskEdit>>> {
         if !self.installation.is_active() {
             return None;
@@ -499,7 +491,7 @@ impl<T: ?Sized + tool::Surface> MaskEditor<T> {
     pub(super) fn begin(
         &mut self,
         stack: &Rc<Stack>,
-        tools: &tool::Tools<T>,
+        tools: &tool::Tools,
         kind: Kind,
         id: Option<AdjustmentLayerId>,
         status: &status::Handle,
@@ -519,7 +511,7 @@ impl<T: ?Sized + tool::Surface> MaskEditor<T> {
             edit: edit.clone(),
             installation: Default::default(),
         }));
-        let Some(installation) = T::install_tool(tools, tool.clone()) else {
+        let Some(installation) = tools.install_shared(tool.clone()) else {
             return false;
         };
         tool.borrow_mut().installation = installation.clone();
@@ -538,10 +530,10 @@ impl<T: ?Sized + tool::Surface> MaskEditor<T> {
     }
 }
 
-struct MaskTool<T: ?Sized> {
+struct MaskTool {
     stack: Rc<Stack>,
     edit: Rc<RefCell<MaskEdit>>,
-    installation: tool::Installation<T>,
+    installation: tool::Installation,
 }
 
 impl MaskEdit {

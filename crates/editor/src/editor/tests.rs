@@ -1372,8 +1372,6 @@ pub(super) fn paint_picker(
     rect: egui::Rect,
     cx: &UiContext<'_, Editor>,
 ) -> crate::viewport::CanvasLayout {
-    let area = editor.document.view().loaded().unwrap().area();
-    let selected = editor.document.view().framing(area).unwrap();
     let mut input = egui::RawInput {
         screen_rect: Some(rect),
         ..Default::default()
@@ -1396,7 +1394,7 @@ pub(super) fn paint_picker(
             .document
             .tools
             .handle()
-            .canvas(&mut canvas, Some(selected), editor, cx);
+            .canvas(&mut canvas, &editor.context(cx));
     });
     output.textures_delta.clear();
     painted

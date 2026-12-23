@@ -1,6 +1,6 @@
 use super::*;
 
-impl<T: ?Sized + tool::Surface> tool::Tool for Review<T> {
+impl tool::Tool for Review {
     fn presentation(&self) -> tool::Presentation {
         let calibrated = self.photo.calibrated();
         let same_frame = self.same_frame();
@@ -38,10 +38,6 @@ impl<T: ?Sized + tool::Surface> tool::Tool for Review<T> {
 
     fn drawer(&mut self, body: &mut ui::DrawerBody<'_>, cx: &Context<'_>) {
         self.show_candidates(body, cx);
-    }
-
-    fn roll_preview(&self) -> tool::RollPreview {
-        tool::RollPreview::default()
     }
 
     fn canvas(

@@ -2,7 +2,7 @@ use super::{Layers, Target, mask::Kind};
 use crate::{
     Error,
     adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage},
-    editor::{context::Context, status, tool, ui, workspace_input::WorkspaceInput},
+    editor::{context::Context, status, ui, workspace_input::WorkspaceInput},
     project::{AdjustmentLayerId, AdjustmentLayerRecord, AdjustmentLayers, SourceId},
 };
 
@@ -64,7 +64,7 @@ enum AddLayer {
     Radial,
 }
 
-impl<T: ?Sized + tool::Surface> Layers<T> {
+impl Layers {
     pub(super) fn list_available(&self, input: &WorkspaceInput) -> bool {
         self.stack.id().is_some() && !input.is_blocked()
     }

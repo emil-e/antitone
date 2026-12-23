@@ -283,11 +283,11 @@ pub(super) struct Inputs {
     pub gpu: Option<GpuHandles>,
 }
 
-pub(super) struct Analyze<T: ?Sized> {
+pub(super) struct Analyze {
     viewer: viewer::Handle,
     writer: Writer,
-    tools: tool::Tools<T>,
-    installation: RefCell<tool::Installation<T>>,
+    tools: tool::Tools,
+    installation: RefCell<tool::Installation>,
     decision: RefCell<Option<Task<()>>>,
     #[cfg(test)]
     fixture: RefCell<std::rc::Weak<RefCell<AnalyzeTool>>>,
@@ -295,7 +295,7 @@ pub(super) struct Analyze<T: ?Sized> {
     pub workers: Rc<testing::Workers>,
 }
 
-impl<T: ?Sized> Drop for Analyze<T> {
+impl Drop for Analyze {
     fn drop(&mut self) {
         self.installation.get_mut().dismiss();
     }
@@ -307,8 +307,8 @@ pub(super) enum Event {
     Finished { accepted: bool },
 }
 
-impl<T: ?Sized + tool::Surface> Analyze<T> {
-    pub(super) fn new(viewer: viewer::Handle, writer: Writer, tools: tool::Tools<T>) -> Rc<Self> {
+impl Analyze {
+    pub(super) fn new(viewer: viewer::Handle, writer: Writer, tools: tool::Tools) -> Rc<Self> {
         Rc::new(Self {
             viewer,
             writer,
@@ -388,7 +388,7 @@ impl<T: ?Sized + tool::Surface> Analyze<T> {
         let workflow = operation.clone();
         let context = cx.clone();
         let review = notify.clone();
-        let confirmation = async move |receipt: &tool::Installation<T>| {
+        let confirmation = async move |receipt: &tool::Installation| {
             regions.await?;
             // A cache hit does not reserve input between installation and this poll.
             if !receipt.is_active() || !context.input_available() {
@@ -423,10 +423,10 @@ impl<T: ?Sized + tool::Surface> Analyze<T> {
         &self,
         operation: Rc<Operation>,
         cx: &Context<'s>,
-        confirmation: impl AsyncFnOnce(&tool::Installation<T>) -> Option<Confirmation> + 's,
+        confirmation: impl AsyncFnOnce(&tool::Installation) -> Option<Confirmation> + 's,
         notify: impl Fn(Event) + 's,
     ) -> Option<()> {
-        let (send, receive) = oneshot::channel::<tool::Installation<T>>();
+        let (send, receive) = oneshot::channel::<tool::Installation>();
         let workflow = operation.clone();
         let retire = workflow.cancelled.cancel_on_drop();
         let task = cx.spawn(async move |cx| {
@@ -465,7 +465,7 @@ impl<T: ?Sized + tool::Surface> Analyze<T> {
         }));
         #[cfg(test)]
         let fixture = Rc::downgrade(&tool);
-        let receipt = T::install_tool(&self.tools, tool)?;
+        let receipt = self.tools.install_shared(tool)?;
         #[cfg(test)]
         self.fixture.replace(fixture);
         self.installation.replace(receipt.clone());
@@ -530,8 +530,6 @@ impl tool::Tool for AnalyzeTool {
             },
         }
     }
-
-    fn drawer(&mut self, _: &mut ui::DrawerBody<'_>, _: &Context<'_>) {}
 
     fn canvas(
         &mut self,
@@ -918,13 +916,13 @@ impl Operation {
         })
     }
 
-    async fn sampling_review<T: ?Sized>(
+    async fn sampling_review(
         &self,
         document: Document,
         activity: Activity,
         automatic: Option<Arc<Document>>,
         cx: &Context<'_>,
-        receipt: &tool::Installation<T>,
+        receipt: &tool::Installation,
         notify: impl Fn(Event),
     ) -> Option<Confirmation> {
         let cancelled = &self.cancelled;

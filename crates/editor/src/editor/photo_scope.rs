@@ -7,17 +7,17 @@ mod tests;
 /// The photograph and all workspace interactions that retire on departure.
 pub(super) struct PhotoScope {
     view: PhotoView,
-    pub adjustment_layers: super::adjustment_layers::Layers<dyn super::tool::WorkspaceTool>,
+    pub adjustment_layers: super::adjustment_layers::Layers,
     pub grade_control: super::editing::controls::Control,
-    pub tools: super::tool::ToolHost<dyn super::tool::WorkspaceTool>,
-    pub crop: super::crop_editor::ManualCrop<dyn super::tool::WorkspaceTool>,
-    pub repair: super::repair::ManualRepair<dyn super::tool::WorkspaceTool>,
+    pub tools: super::tool::ToolHost,
+    pub crop: super::crop_editor::ManualCrop,
+    pub repair: super::repair::ManualRepair,
     pub find_dust: super::tool::Installation,
 
     pub selection_timing: Option<std::sync::Arc<super::SelectionTiming>>,
 
     pub return_notice: Option<String>,
-    pub picker: Rc<super::picking::Picker<dyn super::tool::WorkspaceTool>>,
+    pub picker: Rc<super::picking::Picker>,
 
     #[cfg(test)]
     pub measurement_gate: Option<super::measurement::testing::Gate>,
@@ -26,7 +26,7 @@ pub(super) struct PhotoScope {
 
 impl PhotoScope {
     pub(super) fn new(
-        host: &super::tool::ToolHost<dyn super::tool::WorkspaceTool>,
+        host: &super::tool::ToolHost,
         view: PhotoView,
         writer: super::editing::session::Writer,
     ) -> Self {

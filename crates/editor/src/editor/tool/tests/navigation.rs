@@ -2,13 +2,14 @@ use super::*;
 use std::cell::RefCell;
 
 struct AroundCanvas {
+    photo: crate::editor::viewer::PhotoHandle,
     call_shared: bool,
     viewport: Option<Viewport>,
     trace: Rc<RefCell<Vec<(&'static str, f32)>>>,
 }
 
-impl WorkspaceTool for AroundCanvas {
-    fn presentation(&self, _editor: &Editor) -> Presentation {
+impl Tool for AroundCanvas {
+    fn presentation(&self) -> Presentation {
         Presentation {
             identity: ui::ToolIdentity {
                 icon: ui::icons::Icon::Pick,
@@ -27,26 +28,28 @@ impl WorkspaceTool for AroundCanvas {
     fn canvas(
         &mut self,
         canvas: &mut crate::canvas::Canvas<'_>,
-        selected: Option<Composition>,
-        editor: &mut Editor,
-        _cx: &UiContext<'_, Editor>,
+        _cx: &Context<'_>,
     ) -> Option<canvas::Paint> {
-        let mut shared = editor.document.view().viewport_mut();
-        let viewport = self.viewport.as_mut().unwrap_or(&mut shared);
-        let mut layout = canvas.layout(viewport, selected?);
+        let mut viewport = self.viewport.unwrap_or(self.photo.viewport()?);
+        let mut layout = canvas.layout(&mut viewport, self.photo.drawable_composition()?);
         self.trace.borrow_mut().push(("before", layout.scale));
         if self.call_shared {
-            layout = canvas.navigate(viewport, layout).0;
+            layout = canvas.navigate(&mut viewport, layout).0;
         }
         self.trace.borrow_mut().push(("after", layout.scale));
+        if self.viewport.is_some() {
+            self.viewport = Some(viewport);
+        } else {
+            self.photo.set_viewport(viewport);
+        }
         Some(canvas::Paint {
             layout,
             displayed: None,
         })
     }
 
-    fn action(&mut self, _action: Action, editor: &mut Editor, _cx: &UiContext<'_, Editor>) {
-        editor.end_tool();
+    fn action(&mut self, _: Action, _: &Context<'_>) -> Outcome {
+        Outcome::Finish
     }
 }
 
@@ -66,6 +69,7 @@ fn tool_composes_layout_and_wraps_or_omits_navigation_with_its_chosen_viewport()
                         .activate_tool(
                             Placement::Photo,
                             AroundCanvas {
+                                photo: editor.document.view().handle(),
                                 call_shared,
                                 viewport: private_viewport.then_some(viewport),
                                 trace: trace.clone(),
