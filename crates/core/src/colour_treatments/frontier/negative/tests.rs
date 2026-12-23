@@ -14,6 +14,8 @@ struct Stock {
     density: Vec<DVec3>,
     #[serde(rename = "OD")]
     od: Vec<DVec3>,
+    #[serde(rename = "grey_OD")]
+    grey_od: DVec3,
     outputs: BTreeMap<String, Output>,
 }
 #[derive(Deserialize)]
@@ -25,13 +27,12 @@ struct Output {
 }
 
 #[test]
-fn fixed_exposure_stock_readout_and_authoring_match_independent_accepted_controls() {
+fn fixed_exposure_stock_readout_and_authoring_match_independent_controls() {
     let fixture: Fixture = serde_json::from_str(include_str!(
         "../../../../../../tests/fixtures/frontier/negative-controls.json"
     ))
     .unwrap();
     let expected: std::collections::BTreeSet<_> = spektrafilm::Negative::all()
-        .filter(|stock| stock.source().is_none())
         .map(|stock| stock.id())
         .collect();
     let actual = fixture
@@ -45,6 +46,7 @@ fn fixed_exposure_stock_readout_and_authoring_match_independent_accepted_control
     for stock in fixture.stocks {
         let negative = spektrafilm::Negative::from_id(&stock.id).unwrap();
         let entry = Entry::new(negative, Variant::Standard, &cancel).unwrap();
+        assert!((entry.grey - stock.grey_od).abs().max_element() < 2e-12);
         for (index, &input) in fixture.inputs.iter().enumerate() {
             assert!(
                 (entry.scanner.formation.density(input) - stock.density[index])
@@ -55,7 +57,7 @@ fn fixed_exposure_stock_readout_and_authoring_match_independent_accepted_control
                 stock.id
             );
             assert!(
-                (entry.scanner.optical_density(input) - stock.od[index])
+                (entry.scanner.corrected_density(input) - stock.od[index])
                     .abs()
                     .max_element()
                     < 2e-12,
@@ -136,15 +138,14 @@ fn exr_negative_has_exposure_and_color_response_in_both_frontier_variants() {
 }
 
 #[test]
-fn stock_readout_has_only_diagonal_neutral_slopes_and_keeps_native_grey() {
+fn corrected_density_has_diagonal_bank_slopes_and_keeps_native_grey() {
     let stock = spektrafilm::Negative::from_id("kodak_portra_400").unwrap();
     for variant in Variant::all() {
         let entry = Entry::new(stock, variant, &AtomicBool::new(false)).unwrap();
         for axis in [DVec3::X, DVec3::Y, DVec3::Z] {
             let actual =
                 entry.raw_codes(entry.grey + axis / entry.balance) - entry.readout.grey_codes;
-            let expected =
-                entry.definition.codes_per_od * (entry.neutral * axis) * entry.readout.gains;
+            let expected = entry.scanner.definition.codes_per_od * axis * entry.readout.slopes;
             assert!((actual - expected).abs().max_element() < 1e-12);
         }
     }
@@ -207,7 +208,7 @@ fn bank_readouts_are_affine_with_the_recorded_neutral_slope_relationship() {
     let cancel = AtomicBool::new(false);
     let standard = Entry::new(stock, Variant::Standard, &cancel).unwrap();
     let soft = Entry::new(stock, Variant::Soft, &cancel).unwrap();
-    let slope_ratio = soft.neutral / standard.neutral;
+    let slope_ratio = soft.readout.slopes / standard.readout.slopes;
     let x = DVec3::new(0.1, 0.5, 0.9);
     let y = DVec3::new(0.8, 0.2, 1.2);
     let t = 0.37;
@@ -238,7 +239,8 @@ fn uniform_scanner_od_scaling_retains_centred_code_span_strength() {
                 let mut scaled = Entry::new(stock, variant, &AtomicBool::new(false)).unwrap();
                 // Hypothetical scanner OD scaling, not a change to negative exposure or chemistry.
                 scaled.grey *= factor;
-                scaled.balance = DVec3::splat(scaled.grey.element_sum() / 3.) / scaled.grey;
+                let measure = |v| entry.scanner.corrected_density(DVec3::splat(v));
+                scaled.balance = span_balance(factor * (measure(0.72) - measure(0.045))).unwrap();
                 assert!((scaled.balance - entry.balance).abs().max_element() < 1e-14);
                 for density in [
                     DVec3::ZERO,
@@ -261,7 +263,7 @@ fn uniform_scanner_od_scaling_retains_centred_code_span_strength() {
 
 #[cfg(feature = "ocio-reference")]
 #[test]
-fn catalogue_black_matches_approved_native_controls_without_an_output_override() {
+fn catalogue_black_matches_independent_native_controls_without_an_output_override() {
     use crate::{ocio::CpuRenderer, rendering::OutputTarget};
     let fixture: Fixture = serde_json::from_str(include_str!(
         "../../../../../../tests/fixtures/frontier/negative-controls.json"
@@ -323,7 +325,7 @@ fn catalogue_black_matches_approved_native_controls_without_an_output_override()
 }
 
 #[test]
-fn scanner_balances_base_flux_and_only_grey_chroma_for_stocks() {
+fn scanner_normalizes_base_flux_and_equalizes_corrected_midtone_spans() {
     let cancel = AtomicBool::new(false);
     for stock in spektrafilm::Negative::all() {
         let entry = Entry::new(stock, Variant::Standard, &cancel).unwrap();
@@ -334,10 +336,12 @@ fn scanner_balances_base_flux_and_only_grey_chroma_for_stocks() {
             .iter()
             .fold(DVec3::ZERO, |sum, sample| sum + sample.weight);
         assert!((mass - DVec3::ONE).abs().max_element() < 2e-15);
-        let gray = entry.scanner.optical_density(DVec3::splat(0.18));
-        let balanced = gray * entry.balance;
+        let low = entry.scanner.corrected_density(DVec3::splat(0.045));
+        let high = entry.scanner.corrected_density(DVec3::splat(0.72));
+        let span = high - low;
+        let balanced = span * entry.balance;
         assert!(
-            (balanced - DVec3::splat(gray.element_sum() / 3.))
+            (balanced - DVec3::splat(span.element_sum() / 3.))
                 .abs()
                 .max_element()
                 < 1e-14

@@ -1,7 +1,7 @@
 //! Observe the reference colour negative in grey-relative density coordinates.
 use super::{
     Variant, failure,
-    readout::{self, Banks, Readout},
+    readout::{self, Readout},
     require,
 };
 use crate::{Error, colour_treatments::records::Build};
@@ -16,8 +16,7 @@ pub(super) const DEFINITION: &[u8] = include_bytes!("../../../../../assets/front
 struct Definition {
     #[serde(rename = "codes_per_OD")]
     codes_per_od: f64,
-    neutral_rows: Banks<DVec3>,
-    // Estimated SP-2000 observation and software correction in balanced density.
+    // Estimated Frontier observation and software correction in balanced density.
     density_rows: [DVec3; 3],
 }
 impl Definition {
@@ -34,13 +33,6 @@ impl Definition {
                             .all(|row| row.is_finite() && (row.element_sum() - 1.).abs() < 1e-12),
                     "invalid positive Frontier encoding",
                 )?;
-                require(
-                    Variant::all().all(|v| {
-                        let rows = d.neutral_rows.get(v);
-                        rows.is_finite() && rows.min_element() > 0.
-                    }),
-                    "invalid positive Frontier neutral slopes",
-                )?;
                 Ok(d)
             })
             .as_ref()
@@ -50,8 +42,8 @@ impl Definition {
 
 pub(super) struct Entry {
     density_rows: [DVec3; 3],
-    grey_codes: DVec3,
-    scale: DVec3,
+    readout: &'static Readout,
+    codes_per_od: f64,
     build: Build,
 }
 
@@ -61,8 +53,8 @@ impl Entry {
         let definition = Definition::get()?;
         Ok(Self {
             density_rows: definition.density_rows,
-            grey_codes: readout.grey_codes,
-            scale: definition.codes_per_od * readout.gains * *definition.neutral_rows.get(variant),
+            readout,
+            codes_per_od: definition.codes_per_od,
             build: Build::scanner(readout.scene_grey),
         })
     }
@@ -70,7 +62,7 @@ impl Entry {
     pub(super) fn coordinates(&self, rgb: DVec3) -> Result<DVec3, Error> {
         let density = self.build.density_offset(rgb);
         let observed = DVec3::from_array(self.density_rows.map(|row| row.dot(density)));
-        readout::coordinates(self.grey_codes + self.scale * observed)
+        readout::coordinates(self.readout.raw_codes(observed, self.codes_per_od))
     }
 }
 

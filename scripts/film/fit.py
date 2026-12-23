@@ -5,6 +5,8 @@ https://github.com/andreavolpato/spektrafilm). See assets/spektrafilm/
 for the code license, CC BY-SA 4.0 data terms and modifications.
 """
 
+import math
+
 import numpy as np
 from numpy.linalg import inv
 
@@ -61,28 +63,34 @@ class Observation:
         return (through / through.sum(0)).T @ self.dyes
 
 
-class Film:
-    """Stock optics and unmodified dye amounts at metered grey and +2 EV."""
+def develop(stock, exposure):
+    def lookup(h, field):
+        channels = np.array(stock[field]).T
+        return np.stack([np.interp(x, stock["log_exposure"], y) for x, y in zip(h.T, channels)], -1)
 
-    def __init__(self, stock, h):
+    # DIR matrix rows are donors, columns are receivers.
+    gamma = np.array(stock["gamma"])
+    layer = lookup(exposure * gamma, "density_curves")
+    coupled = exposure - layer @ np.array(stock["DIR_matrix"])
+    return lookup(coupled * gamma, "pre_DIR_curves")
+
+
+class Film:
+    """Stock optics and developed neutral references."""
+
+    def __init__(self, stock, grey_light):
         self.dyes = np.array(stock["dyes"])
         self.mask = np.array(stock["base"])
         self.support = np.array(stock["support"], bool)
         self.base = 10 ** (-self.mask) * self.support
 
-        def lookup(h, field):
-            channels = np.array(stock[field]).T
-            return np.stack(
-                [np.interp(x, stock["log_exposure"], y) for x, y in zip(h.T, channels)], -1
-            )
-
-        # DIR matrix rows are donors, columns are receivers.
-        exposure = h + np.array([[0.0], [2.0]]) * np.log10(2)
-        gamma = np.array(stock["gamma"])
-        layer = lookup(exposure * gamma, "density_curves")
-        coupled = exposure - layer @ np.array(stock["DIR_matrix"])
-        ramp = lookup(coupled * gamma, "pre_DIR_curves")
-        self.grey, self.bright = ramp
+        # The printing and camera fits use a two-stop increment in log exposure.
+        h = np.array([math.log10(value + 1e-10) for value in grey_light])
+        self.grey, self.bright = develop(stock, h + np.array([[0.0], [2.0]]) * np.log10(2))
+        # For the stock receiver, meter the same neutral inputs as the renderer:
+        # scale the light before applying the log-exposure floor.
+        light = grey_light * np.array([[0.25], [4.0]])
+        self.midscale = develop(stock, np.log10(light + 1e-10))
 
     def printing(self, apd, dyes):
         def extend(x):
