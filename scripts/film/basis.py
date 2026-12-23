@@ -15,6 +15,7 @@ from .inputs import archive, array
 # and the Gram matrix of twelve derivatives and the unperturbed residual.
 STOCKS = sorted(STOCK_SEEDS)
 MOMENTS = (3, 6, len(STOCKS), 9, 2, 13, 13)
+S4_MOMENTS = (3, 2, *MOMENTS[2:])
 
 
 def displacement(moments, kodak):
@@ -59,21 +60,29 @@ def displacement(moments, kodak):
     return result.x
 
 
-def fit_basis(moments, reference):
+def validate_moments(moments):
     if not np.array_equal(moments, moments.swapaxes(-2, -1)):
         raise ValueError("expected symmetric residual moments")
     spectrum = np.linalg.eigvalsh(moments)
     if np.any(spectrum[..., 0] < -1e-10 * spectrum[..., -1]):
         raise ValueError("expected positive semidefinite residual moments")
 
+
+def fit_basis(moments, s4, reference):
+    validate_moments(moments)
+    validate_moments(s4)
     kodak = np.array([name.startswith("kodak_") for name in STOCKS])
+
+    # Pooling the banks would change both normalization and hue constraints.
+    # Restrain the shared shift, not the relative stock preference, to limit
+    # the hue rotation of saturated reds.
     joint = displacement(moments, kodak)
+    directional = displacement(s4, kodak)
     individual = np.stack(
-        [displacement(moments[:, :, i : i + 1], kodak[i : i + 1]) for i in range(len(STOCKS))]
+        [displacement(s4[:, :, i : i + 1], kodak[i : i + 1]) for i in range(len(STOCKS))]
     )
-    # Shift the constrained joint fit by the Kodak family's relative preference,
-    # not by a second joint fit or a constraint on the final pair.
-    change = joint + individual[kodak].mean(0) - individual.mean(0)
+    preference = individual[kodak].mean(0) - individual.mean(0)
+    change = joint + 0.25 * (directional - joint) + preference
     rows = change.reshape(2, 3, 2)
     return reference + np.stack([rows[..., 0], -rows.sum(-1), rows[..., 1]], axis=-1)
 
@@ -81,9 +90,10 @@ def fit_basis(moments, reference):
 def candidates(path):
     with archive(path) as data:
         moments = array(data, "moments", MOMENTS)
+        s4 = array(data, "s4", S4_MOMENTS)
         reference = array(data, "reference", (2, 3, 3))
 
-    density, exposure = fit_basis(moments, reference)
+    density, exposure = fit_basis(moments, s4, reference)
     if any(np.linalg.matrix_rank(m) != 3 for m in (density, exposure)):
         raise ValueError("fitted film-record basis is singular")
     return {
@@ -93,7 +103,9 @@ def candidates(path):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--moments", type=Path, required=True, help="NPZ of moments and reference")
+    parser.add_argument(
+        "--moments", type=Path, required=True, help="NPZ of moments, s4 and reference"
+    )
     parser.add_argument("--output", type=Path, required=True, help="fresh candidate directory")
     args = parser.parse_args(argv)
     try:

@@ -25,16 +25,17 @@ pub const NARROW: DMat3 = DMat3::from_cols(
     ),
 );
 
-// Paired density and linear-light bases of the K still-film fit.
-const RECORDS: DMat3 = DMat3::from_cols(
-    DVec3::new(0.755262436540, 0.070687164205, 0.087060952176),
-    DVec3::new(0.211843677639, 0.941641958692, 0.152757013177),
-    DVec3::new(0.032893885821, -0.012329122897, 0.760182034646),
+// Rows from the offline restrained S4 fit (scripts/film). Keep the fit's
+// orientation here to catch transposition when installing the Rust columns.
+const RECORDS: DMat3 = DMat3::from_rows(
+    DVec3::new(0.738929420596, 0.231989232241, 0.029081347163),
+    DVec3::new(0.077091669745, 0.926757226788, -0.003848896532),
+    DVec3::new(0.078287284556, 0.146127838661, 0.775584876783),
 );
-pub const TO_AP1: DMat3 = DMat3::from_cols(
-    DVec3::new(0.978322306662, 0.093509193624, 0.027558107403),
-    DVec3::new(0.006519741918, 0.915666496029, 0.049209006107),
-    DVec3::new(0.015160100580, -0.009174692846, 0.923222909375),
+pub const TO_AP1: DMat3 = DMat3::from_rows(
+    DVec3::new(0.990297135388, 0.014524810626, -0.004819796854),
+    DVec3::new(0.086678412136, 0.963868631566, -0.050546046896),
+    DVec3::new(0.018101878864, 0.054705405757, 0.927182738263),
 );
 
 /// Synthesize a scan from known record exposures, before the highlight tail.
