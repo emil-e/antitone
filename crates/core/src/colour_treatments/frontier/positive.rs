@@ -4,11 +4,7 @@ use super::{
     readout::{self, Banks, Readout},
     require,
 };
-use crate::{
-    Error,
-    colour_treatments::records,
-    processing::characteristic::{Curve, Reference},
-};
+use crate::{Error, colour_treatments::records::Build};
 use glam::DVec3;
 use serde::Deserialize;
 use std::sync::OnceLock;
@@ -21,8 +17,7 @@ struct Definition {
     #[serde(rename = "codes_per_OD")]
     codes_per_od: f64,
     neutral_rows: Banks<DVec3>,
-    // Each row combines the adjusted Academy density transform, inferred
-    // scanner observation and the Frontier software's negative correction.
+    // Estimated SP-2000 observation and software correction in balanced density.
     density_rows: [DVec3; 3],
 }
 impl Definition {
@@ -57,28 +52,23 @@ pub(super) struct Entry {
     density_rows: [DVec3; 3],
     grey_codes: DVec3,
     scale: DVec3,
-    curve: Curve,
-    grey_density: f64,
+    build: Build,
 }
 
 impl Entry {
     pub(super) fn new(variant: Variant) -> Result<Self, Error> {
         let readout = Readout::get(variant)?;
         let definition = Definition::get()?;
-        let curve = Reference::COLOUR.curve();
         Ok(Self {
             density_rows: definition.density_rows,
             grey_codes: readout.grey_codes,
             scale: definition.codes_per_od * readout.gains * *definition.neutral_rows.get(variant),
-            curve,
-            grey_density: curve.density(readout.scene_grey),
+            build: Build::scanner(readout.scene_grey),
         })
     }
 
     pub(super) fn coordinates(&self, rgb: DVec3) -> Result<DVec3, Error> {
-        let records = records::scanner(rgb);
-        require(records.is_finite(), "nonfinite positive Frontier drive")?;
-        let density = records.map(|v| self.curve.density(v) - self.grey_density);
+        let density = self.build.density_offset(rgb);
         let observed = DVec3::from_array(self.density_rows.map(|row| row.dot(density)));
         readout::coordinates(self.grey_codes + self.scale * observed)
     }

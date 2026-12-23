@@ -4,6 +4,7 @@ use crate::colour_treatments::{
     spektrafilm::{Model, Paper, Selection},
     storage::Provenance,
 };
+use crate::processing::characteristic::Reference;
 use std::sync::atomic::AtomicBool;
 
 #[test]

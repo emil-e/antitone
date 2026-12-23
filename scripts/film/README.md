@@ -1,6 +1,6 @@
 # Refitting and evaluating colour film
 
-The [scanner characterization](../../assets/scan/README.md) estimates densities from camera scans. A separate [matrix pair](../../crates/core/src/photographic/stages/interpretation/model.rs) turns balanced densities into film records and their linear exposures into AP1. The fitted exposure basis also informs the [positive-input records](../../assets/spektrafilm/README.md#positive-input-records) used by paper and Frontier. Changing the basis calls for checking both receivers, even if the scanner fit stays fixed.
+The [scanner characterization](../../assets/scan/README.md) estimates densities from camera scans. A separate [matrix pair](../../crates/core/src/processing/film_basis.rs) turns balanced densities into film records and their linear exposures into AP1. The inverse pair builds the [positive-input records](../../assets/spektrafilm/README.md#positive-input-records) used by paper and Frontier. Changing the basis calls for checking both receivers, even if the scanner fit stays fixed.
 
 ## Refit from supplied inputs
 
@@ -9,14 +9,14 @@ Run from the checkout root with Python 3.12 and the [pinned numerical packages](
 ```sh
 python -m scripts.film.basis --moments moments.npz --output .cache/basis
 python -m scripts.film.calibrate --apd apd.csv --bank bank.npz \
-  --records .cache/basis/records-input.json --correction ez171scnsc-nega.dat \
+  --paper --correction ez171scnsc-nega.dat \
   --output .cache/calibration
 python -m unittest discover -s scripts/film -t scripts -p 'test_*.py'
 ```
 
-Supply `--apd` plus `--bank` alone for the scanner or `--apd` plus `--records` alone for paper. The combined command also fits the positive [Frontier receiver](../../assets/frontier/README.md#positive-input) using the [identified correction file](../../assets/frontier/provenance.json). It leaves bank gains, grey placement and the selected-stock adapter alone. APD is headerless numeric CSV: wavelength from 360 to 730 nm every 2 nm, then the three Academy responsivities. Input digests use row-major little-endian float64 values, independent of container metadata.
+Supply `--apd` plus `--bank` alone for the scanner or `--apd` plus `--paper` alone for paper. The combined command also fits the positive [Frontier receiver](../../assets/frontier/README.md#positive-input) using the [identified correction file](../../assets/frontier/provenance.json). It leaves bank gains, grey placement and the selected-stock adapter alone. APD is headerless numeric CSV: wavelength from 360 to 730 nm every 2 nm, then the three Academy responsivities. Input digests use row-major little-endian float64 values, independent of container metadata.
 
-Compare `film-basis.json` to `K_DENSITY` and `K_TO_AP1` and `records.json` to [AP1_TO_RECORDS](../../crates/core/src/colour_treatments/records.rs). JSON uses rows; Rust constructs these matrices from **columns**. Pass the full-precision fit through to calibration before rounding the Rust constants. `records-input.json` contains the inverse reference transforms (`density`, `exposure`) and fitted `basis`, not the inverse of the fitted pair. Compare the [packed scanner matrices](../../assets/scan/README.md#coefficient-layout) in `characterization.f64`, [direct-paper.json](../../assets/looks/direct-paper.json) and `frontier-density-rows.json` (the `density_rows` field of [positive.json](../../assets/frontier/positive.json)) separately. Finite differences amplify rounding; check coefficient errors as well as file identity across environments.
+Compare `film-basis.json` to `K_DENSITY` and `K_TO_AP1`. JSON uses rows; Rust constructs these matrices from **columns**. The build inverts the installed pair when preparing a treatment. The [paper](../../assets/looks/direct-paper.json) and Frontier receivers (`frontier-density-rows.json` → `density_rows` in [positive.json](../../assets/frontier/positive.json)) take balanced density offsets, so their calibration is independent of the pair. For the [packed scanner matrices](../../assets/scan/README.md#coefficient-layout) in `characterization.f64`, finite differences amplify rounding; check coefficient errors as well as file identity across environments.
 
 ## Film-basis moments
 

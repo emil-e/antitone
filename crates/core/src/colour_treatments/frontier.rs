@@ -91,6 +91,7 @@ impl Selection {
                     include_bytes!("frontier/positive.rs").as_slice(),
                     positive::DEFINITION,
                     include_bytes!("records.rs").as_slice(),
+                    include_bytes!("../processing/film_basis.rs").as_slice(),
                     include_bytes!("../processing/characteristic.rs").as_slice(),
                 ] {
                     hash.update(source);
@@ -104,7 +105,7 @@ impl Selection {
         let input = if self.negative.is_some() {
             "Nominal colour-negative formation, spectral scanner OD and diagonal neutral readout"
         } else {
-            "Positive AP1, adjusted Academy records and estimated SP-2000 observation with software density correction"
+            "Positive AP1, matched reference negative and estimated SP-2000 observation with software density correction"
         };
         let mut attribution = format!(
             "AP1 response reconstructed from Fujifilm Frontier350/370 printer data and Frontier Print PD measurements. {input}; shared native grey coordinates. Artistic rendering calibration, not a measured scanner or physical-print profile. {}",

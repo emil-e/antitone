@@ -49,11 +49,9 @@ class FilmBasis(unittest.TestCase):
         t = optimum(3) + (optimum(4) - optimum(1)) / 3
         expected = self.reference[1].copy()
         expected[1] += [t, 0, -t]
-        fitted, records = result["film-basis.json"], result["records-input.json"]
+        fitted = result["film-basis.json"]
         np.testing.assert_allclose(fitted["density"], self.reference[0], atol=1e-8)
         np.testing.assert_allclose(fitted["exposure"], expected, atol=1e-8)
-        np.testing.assert_array_equal(records["basis"], fitted["exposure"])
-        np.testing.assert_allclose(records["exposure"], np.diag([0.5, 1 / 3, 0.25]))
 
     def test_a_single_hue_sector_limits_an_otherwise_improving_density_change(self):
         import numpy as np

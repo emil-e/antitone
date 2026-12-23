@@ -5,7 +5,7 @@ from numpy.linalg import inv
 from scipy.optimize import least_squares
 from scipy.special import expit
 
-from .fit import WAVELENGTH, adjusted_pair, normalize, rows
+from .fit import WAVELENGTH, normalize, rows
 
 
 def solve_dyes(observer, target):
@@ -55,7 +55,7 @@ def fit_bands(films, rgb_sensor, delta, correction, target):
     return bands(fit.x)
 
 
-def receiver(films, apd, sensor, correction, delta, exposure, density, basis):
+def receiver(films, apd, sensor, correction, delta):
     maps = []
     for film in films.values():
         reference = film.printing(apd, film.dyes + delta)
@@ -67,7 +67,4 @@ def receiver(films, apd, sensor, correction, delta, exposure, density, basis):
             @ inv(reference.reference_jacobian(film.grey))
             @ np.diag(gain)
         )
-    response = rows(np.mean(maps, axis=0))
-    # Frontier anchors its own grey, so the input records here have unit white.
-    _, adjusted_density = adjusted_pair(rows(exposure), rows(response @ density), basis)
-    return adjusted_density
+    return rows(np.mean(maps, axis=0))
