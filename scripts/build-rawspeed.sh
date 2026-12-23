@@ -3,8 +3,10 @@ set -eu
 cd "$(dirname "$0")/.."
 cache="$PWD/.cache/native-deps"
 revision=$(awk -F= '$1 == "revision" {print $2}' crates/raw/native/rawspeed/pins.txt)
+raw_url=$(awk -F= '$1 == "url" {print $2}' crates/raw/native/rawspeed/pins.txt)
 raw_hash=$(awk -F= '$1 == "sha256" {print $2}' crates/raw/native/rawspeed/pins.txt)
 pugi_version=$(awk -F= '$1 == "pugixml_version" {print $2}' crates/raw/native/rawspeed/pins.txt)
+pugi_url=$(awk -F= '$1 == "pugixml_url" {print $2}' crates/raw/native/rawspeed/pins.txt)
 pugi_hash=$(awk -F= '$1 == "pugixml_sha256" {print $2}' crates/raw/native/rawspeed/pins.txt)
 omp_version=$(awk -F= '$1 == "version" {print $2}' native/openmp/pins.txt)
 openmp="$cache/openmp-$omp_version-install"
@@ -27,9 +29,9 @@ prepare() {
     fi
 }
 prepare "$cache/rawspeed-$revision.tar.gz" \
-    "https://codeload.github.com/darktable-org/rawspeed/tar.gz/$revision" "$raw_hash" "$source"
+    "$raw_url" "$raw_hash" "$source"
 prepare "$cache/pugixml-$pugi_version.tar.gz" \
-    "https://codeload.github.com/zeux/pugixml/tar.gz/refs/tags/v$pugi_version" "$pugi_hash" "$pugi"
+    "$pugi_url" "$pugi_hash" "$pugi"
 if [ ! -f "$openmp/include/omp.h" ] || [ ! -f "$openmp/lib/libomp.dylib" ]; then
     ./scripts/build-openmp.sh
 fi

@@ -100,8 +100,14 @@ open .cache/app/Antitone.app
 
 What the packaging and verification stages establish — and what they do not — is [build and delivery](build-and-delivery.md)'s subject. Bundle icons and the wordmark live in [branding assets](../assets/branding/README.md).
 
-### Rebuild with modified RawSpeed
+### Rebuild with modified RAW libraries
 
-Check out the Antitone commit linked from the release and run the native setup for your platform above. It verifies and extracts the [pinned RawSpeed source](../crates/raw/native/rawspeed/pins.txt) into `.cache/native-deps/rawspeed-<full revision>`. Edit that extracted source, leaving the original verified archive in place. The native setup reuses the extracted files and rebuilds the static library and its adapter.
+Check out the Antitone commit linked from the release's `SOURCES.md`. Run the [native setup](#build-and-run) for your platform, then edit the extracted files under `.cache/native-deps/`, leaving the downloaded archives unchanged:
 
-Run the same native setup again, then run `cargo clean --release -p antitone-raw` and `cargo build-app` from the repository root. Cleaning the application’s release build forces Cargo to relink against the modified library. To make a distributable ZIP from that rebuild, use the packaging command for your platform above. The embedded DHT shader is [in the Antitone source](../crates/raw/src/raw/demosaic/dht.wgsl) and can also be modified before rebuilding.
+- **RawSpeed:** `rawspeed-<full revision>`, using the [pinned revision](../crates/raw/native/rawspeed/pins.txt).
+- **LibRaw:** `LibRaw-0.22.3-<first 12 characters of patched SHA>-rawspeed-openmp` on macOS, or `LibRaw-0.22.3-<first 12 characters of patched SHA>-rawspeed-llvm-x64` on Windows. Setup applies [Antitone's LibRaw correction](../crates/raw/native/libraw/dht.patch) before you make your edits.
+- **GPU DHT shader:** edit [`dht.wgsl`](../crates/raw/src/raw/demosaic/dht.wgsl) in the Antitone checkout; it is compiled into the executable.
+
+If you edit LibRaw's `src/demosaic/dht_demosaic.cpp`, compute the edited file's SHA-256 (`shasum -a 256` on macOS, `Get-FileHash` on Windows). Set `patched` in [`dht-hashes.txt`](../crates/raw/native/libraw/dht-hashes.txt) to that digest in lowercase and rename the extracted LibRaw directory to use its new 12-character prefix. This makes setup and Cargo select your edited tree without changing the original archive or upstream digest. To share the change as a patch against a fresh checkout, update `dht.patch` as well.
+
+For native library edits, rerun setup (on macOS, `./scripts/build-libraw.sh` suffices to rebuild both RAW libraries). Then run `cargo clean --release -p antitone-raw` and `cargo build-app` from the repository root. Cleaning the RAW crate forces Cargo to relink against the modified static libraries. Use the packaging command for your platform above to package the rebuilt executable.

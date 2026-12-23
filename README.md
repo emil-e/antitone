@@ -39,8 +39,9 @@ The release includes a `SHA256SUMS` file for checking the download.
 
 ## License
 
-Antitone's original code is licensed under **MIT**; see [LICENSE](LICENSE) and
-[third-party notices](NOTICE.md).
+Antitone's original code is licensed under **GPL-3.0-only**; see [LICENSE](LICENSE)
+and [third-party notices](NOTICE.md). Earlier versions were released under MIT; the
+MIT grant for those versions remains available in the [historical LICENSE](https://github.com/emil-e/antitone/blob/09f5773e5c746a95243fece2bf83caaba6635aec/LICENSE).
 
 ## Contributing
 

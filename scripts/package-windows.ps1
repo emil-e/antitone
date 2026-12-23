@@ -112,15 +112,12 @@ foreach ($path in @(
     'LICENSE',
     'NOTICE.md',
     'assets/fonts/OFL.txt',
-    'assets/ocio/LICENSE-OpenColorIO.txt',
-    'vendor/dng-sdk/LICENSE.txt',
-    'vendor/dng-sdk/PROVENANCE.md'
+    'assets/ocio/LICENSE-OpenColorIO.txt'
 )) {
-    $source = Join-Path $root $path
-    if (Test-Path $source) {
-        Copy-Item $source (Join-Path $notices (Split-Path -Leaf $path))
-    }
+    Copy-Item -LiteralPath (Join-Path $root $path) -Destination $notices
 }
+& python (Join-Path $PSScriptRoot 'dng_notices.py') (Join-Path $notices 'DNG-SDK')
+if ($LASTEXITCODE -ne 0) { throw 'Could not collect DNG SDK notices' }
 $rawHashes = Get-Content -Raw (Join-Path $root 'crates/raw/native/libraw/dht-hashes.txt') | ConvertFrom-StringData
 $rawSource = if ($env:LIBRAW_SOURCE) {
     $env:LIBRAW_SOURCE
@@ -196,7 +193,10 @@ $relocated = Join-Path $dist ('relocated package ' + [guid]::NewGuid().ToString(
 try {
     Expand-Archive -LiteralPath $archive -DestinationPath $relocated
     $unpacked = Join-Path $relocated 'Antitone-windows-x64'
-    $files = @('antitone.exe', 'libomp.dll', 'Licenses/DINOv2/DINOv2-LICENSE', 'Licenses/rust-dependencies.json')
+    $files = @('antitone.exe', 'libomp.dll', 'Licenses/LICENSE', 'Licenses/NOTICE.md', 'Licenses/DINOv2/DINOv2-LICENSE', 'Licenses/rust-dependencies.json')
+    $files += @(Get-ChildItem -LiteralPath (Join-Path $notices 'DNG-SDK') -Recurse -File | ForEach-Object {
+        $_.FullName.Substring($stage.Length + 1)
+    })
     $files += @($redistributables | ForEach-Object { Split-Path -Leaf $_ })
     foreach ($name in $files) {
         $expected = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $stage $name)).Hash

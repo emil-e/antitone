@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 
+from dng_notices import copy_dng_notices
 from lightroom_package import package_plugin, verify_plugin
 from rust_notices import write_rust_notices
 
@@ -164,28 +165,11 @@ def write_notices(resources):
         "NOTICE.md",
         "assets/fonts/OFL.txt",
         "assets/ocio/LICENSE-OpenColorIO.txt",
-        "licenses/BSL-1.0.txt",
     ]:
         copy_notice(path, notices)
     copy_spektrafilm_notices(notices)
     copy_monochrome_notices(notices)
-    sdk = "vendor/dng-sdk/"
-    for path in [
-        "LICENSE.txt",
-        "libjpeg/README",
-        "libjxl/libjxl/LICENSE",
-        "libjxl/libjxl/third_party/skcms/LICENSE",
-        "libjxl/libjxl/third_party/highway/LICENSE",
-        "libjxl/libjxl/third_party/highway/LICENSE-BSD3",
-        "libjxl/libjxl/third_party/brotli/LICENSE",
-        "xmp/toolkit/XMPCore/third-party/expat/public/lib/expat.h",
-        "xmp/toolkit/XMPCore/third-party/uuid/source/COPYING",
-        "xmp/toolkit/third-party/zlib/zlib.h",
-        "xmp/toolkit/third-party/zuid/sources/MD5.cpp",
-        "xmp/toolkit/third-party/zuid/sources/ZUIDSysDep.cpp",
-    ]:
-        copy_notice(sdk + path, notices / "DNG-SDK", path)
-    copy_notice("vendor/dng-sdk/PROVENANCE.md", notices / "DNG-SDK")
+    copy_dng_notices(ROOT, notices / "DNG-SDK")
     raw = libraw_source()
     for name in ["COPYRIGHT", "LICENSE.LGPL", "LICENSE.CDDL"]:
         copy_notice(raw / name, notices / "LibRaw")

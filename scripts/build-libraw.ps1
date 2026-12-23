@@ -16,11 +16,10 @@ $archive = Join-Path $cache 'LibRaw-0.22.3.tar.gz'
 $hashes = Get-Content -Raw (Join-Path $root 'crates/raw/native/libraw/dht-hashes.txt') | ConvertFrom-StringData
 $directory = "LibRaw-0.22.3-$($hashes.patched.Substring(0, 12))-rawspeed-llvm-$Arch"
 $source = Join-Path $cache $directory
-$expected = '7edf96c5b70cff88980a02ab0fc8af125cb6a4a377985573c654439d9d02355c'
+$pin = Get-Content -Raw (Join-Path $root 'crates/raw/native/libraw/source.txt') | ConvertFrom-StringData
 
-Get-PinnedNativeSource -Archive $archive `
-    -Url 'https://codeload.github.com/LibRaw/LibRaw/tar.gz/refs/tags/0.22.3' `
-    -Sha256 $expected -Destination $source -Marker 'Makefile.msvc'
+Get-PinnedNativeSource -Archive $archive -Url $pin.url `
+    -Sha256 $pin.sha256 -Destination $source -Marker 'Makefile.msvc'
 
 # Both platforms apply the same correction and verify the complete resulting file.
 $dht = Join-Path $source 'src/demosaic/dht_demosaic.cpp'

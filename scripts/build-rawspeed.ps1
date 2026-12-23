@@ -16,10 +16,10 @@ $source = Join-Path $cache "rawspeed-$revision"
 $pugi = Join-Path $cache "pugixml-$($pins.pugixml_version)"
 $prefix = Join-Path $cache "rawspeed-$($revision.Substring(0,12))-windows-$Arch"
 Get-PinnedNativeSource -Archive (Join-Path $cache "rawspeed-$revision.tar.gz") `
-    -Url "https://codeload.github.com/darktable-org/rawspeed/tar.gz/$revision" -Sha256 $pins.sha256 `
+    -Url $pins.url -Sha256 $pins.sha256 `
     -Destination $source -Marker 'CMakeLists.txt'
 Get-PinnedNativeSource -Archive (Join-Path $cache "pugixml-$($pins.pugixml_version).tar.gz") `
-    -Url "https://codeload.github.com/zeux/pugixml/tar.gz/refs/tags/v$($pins.pugixml_version)" `
+    -Url $pins.pugixml_url `
     -Sha256 $pins.pugixml_sha256 -Destination $pugi -Marker 'CMakeLists.txt'
 $build = Join-Path $prefix 'cmake-build'
 $configure = @(

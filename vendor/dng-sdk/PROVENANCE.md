@@ -13,7 +13,7 @@ Build integration and source membership live in `crates/dng-sdk/native/`. The SD
 
 ## Licenses and distribution
 
-`LICENSE.txt` is Adobe's SDK license, not Antitone's MIT license. Using the SDK accepts its terms. These include notice preservation, restricted trademark use and an indemnity obligation for distribution in a commercial product. This provenance record is not legal clearance or a waiver of those conditions.
+[Adobe's SDK license](LICENSE.txt) requires notice preservation, restricts trademark use and imposes an indemnity obligation for distribution in a commercial product. Antitone follows [digiKam's interpretation](https://invent.kde.org/graphics/digikam/-/raw/master/core/libs/dngwriter/extra/COPYING-ADOBE-DNGSDK) that Adobe's permission to distribute and sublicense the SDK software allows its use with GPL software. Adobe's terms still apply to the SDK, including the commercial-product indemnity.
 
 Bundled components retain their original file notices and licenses. In particular, IJG JPEG's `README` includes its license and required acknowledgment; JPEG XL and its dependencies retain their license files. Expat, zlib, Boost and UUID/MD5 sources also contain their own notices. The archive omits the Boost Software License text referenced by its headers; the supplemental [`licenses/BSL-1.0.txt`](../../licenses/BSL-1.0.txt) supplies it, with provenance in `licenses/README.md`, without changing archive-original files. Antitone's package notice inventory must account for native code as well as Cargo dependencies. Do not replace these notices with Antitone's license.
 
