@@ -1,30 +1,52 @@
-//! Adjusted Academy exposure records for positive-input colour reproduction.
+//! Rebuild balanced reference-negative density before the receiver observes it.
+use crate::processing::{
+    characteristic::{Curve, MIDDLE_GREY, Reference},
+    film_basis::{K_DENSITY, K_TO_AP1},
+};
 use glam::{DMat3, DVec3};
 
-// Negative components in the independent film-record directions were removed
-// and compensated in each receiver's density matrix to preserve the product.
-const AP1_TO_RECORDS: DMat3 = DMat3::from_cols(
-    DVec3::new(
-        0.9809888565623981,
-        -0.08900073679004482,
-        -0.01640305873995957,
-    ),
-    DVec3::new(0.0165653382963941, 1.0768367615599814, -0.05760279497813759),
-    DVec3::new(
-        0.002443704708252037,
-        0.012162590161797432,
-        1.074017079695415,
-    ),
-);
-
-pub(super) fn paper(ap1: DVec3) -> DVec3 {
-    protect(AP1_TO_RECORDS * ap1)
+pub(super) struct Build {
+    to_records: DMat3,
+    to_balanced: DMat3,
+    curve: Curve,
+    grey_density: f64,
 }
 
-pub(super) fn scanner(ap1: DVec3) -> DVec3 {
-    // Paper retains the fitted white. The scanner solves its own neutral
-    // anchors and therefore uses unit-white records on each receiver.
-    protect((AP1_TO_RECORDS * ap1) / (AP1_TO_RECORDS * DVec3::ONE))
+impl Build {
+    pub(super) fn paper() -> Self {
+        Self::new(MIDDLE_GREY)
+    }
+
+    pub(super) fn scanner(grey: f64) -> Self {
+        // Frontier defines its own exact neutral trajectory. Remove the small
+        // fitted white residuals on both sides of the nonlinear characteristic.
+        let mut build = Self::new(grey);
+        let unit_white = |m: DMat3| DMat3::from_diagonal((m * DVec3::ONE).recip()) * m;
+        build.to_records = unit_white(build.to_records);
+        build.to_balanced = unit_white(build.to_balanced);
+        build
+    }
+
+    fn new(grey: f64) -> Self {
+        let curve = Reference::COLOUR.curve();
+        Self {
+            to_records: K_TO_AP1.inverse(),
+            to_balanced: K_DENSITY.inverse(),
+            curve,
+            grey_density: curve.density(grey),
+        }
+    }
+
+    pub(super) fn records(&self, ap1: DVec3) -> DVec3 {
+        protect(self.to_records * ap1)
+    }
+
+    pub(super) fn density_offset(&self, ap1: DVec3) -> DVec3 {
+        let density = self
+            .records(ap1)
+            .map(|v| self.curve.density(v) - self.grey_density);
+        self.to_balanced * density
+    }
 }
 
 fn protect(records: DVec3) -> DVec3 {
@@ -47,6 +69,29 @@ fn protect(records: DVec3) -> DVec3 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ungraded_records_recover_balanced_density_on_the_analytic_branch() {
+        let curve = Reference::COLOUR.curve();
+        let grey = curve.density(MIDDLE_GREY);
+        for balanced in [
+            DVec3::new(0.08, 0.13, 0.21),
+            DVec3::new(0.54, 0.82, 0.95),
+            DVec3::new(1.38, 1.03, 0.94),
+        ] {
+            let exposures = (K_DENSITY * balanced).map(|d| curve.exposure(d));
+            assert!(exposures.min_element() > 0.06 * exposures.max_element());
+            let ap1 = K_TO_AP1 * exposures;
+            let expected = balanced - DVec3::splat(grey);
+            let restored = Build::paper().density_offset(ap1);
+            assert!((restored - expected).abs().max_element() < 1e-12);
+
+            // Unit-white normalization changes the recovered exposure by
+            // about 1e-5 relative, at most 4e-6 OD on the straight line.
+            let scanner = Build::scanner(MIDDLE_GREY).density_offset(ap1);
+            assert!((scanner - expected).abs().max_element() < 4e-6);
+        }
+    }
 
     #[test]
     fn shoulder_is_per_record_homogeneous_and_tangent_at_six_percent() {

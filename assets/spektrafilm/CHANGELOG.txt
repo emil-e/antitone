@@ -17,7 +17,7 @@ Antitone modifications:
   This is a rendering convention, not a photographic or stock-fidelity fit.
 - Sample each paper-density readout together with the pinned inverse
   authoring DRT, storing ACEScct/AP1 values.
-- Reconstruct positive-input records with adjusted Academy matrices and
+- Reconstruct positive-input records with the inverse still-film fit and
   reciprocal protection for weak records. Derive per-medium density mappings
   from nine stocks' paper and Academy printing-density responses, applying
   them around each medium's grey exposure. Frontier uses an estimated scanner

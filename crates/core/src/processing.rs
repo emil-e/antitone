@@ -6,6 +6,7 @@ use crate::flat_field::FlatFieldSettings;
 use crate::geometry::Orientation;
 
 pub(crate) mod characteristic;
+pub(crate) mod film_basis;
 mod film_noise;
 mod negative;
 pub use crate::photographic::stages::{

@@ -64,15 +64,8 @@ def candidates(args):
     def add(name, data):
         files[name] = (json.dumps(data, indent=2, allow_nan=False) + "\n").encode()
 
-    if args.records:
-        matrices = json.loads(args.records.read_bytes())
-        if not isinstance(matrices, dict):
-            raise ValueError("expected a JSON object of record transforms")
-        transforms = [array(matrices, key, (3, 3)) for key in ("exposure", "density", "basis")]
-        if any(np.linalg.matrix_rank(m) != 3 for m in transforms):
-            raise ValueError("record transforms must be invertible")
-        records, media = paper(films, apd, catalogue, *transforms)
-        add("records.json", records.tolist())
+    if args.paper:
+        media = paper(films, apd, catalogue)
         add("direct-paper.json", {name: matrix.tolist() for name, matrix in media.items()})
 
     if args.bank:
@@ -100,7 +93,7 @@ def candidates(args):
         correction = np.frombuffer(blob, "<f8", offset=128).reshape(3, 10)[:, :3]
         # The paired-frame target is relative to the first RGB light and the GFX 100.
         sensor = fit_bands(films, bands[0] * css[22], delta, correction, target)
-        density = receiver(films, apd, sensor, correction, delta, *transforms)
+        density = receiver(films, apd, sensor, correction, delta)
         add("frontier-density-rows.json", density.tolist())
     return files
 
@@ -112,20 +105,16 @@ def main(argv=None):
         "--apd", type=Path, required=True, help="Academy wavelength,R,G,B table without header"
     )
     parser.add_argument("--bank", type=Path, help="NPZ of camera, css, white, bands and delta")
-    parser.add_argument(
-        "--records",
-        type=Path,
-        help="JSON of exposure, density and basis matrices in row order",
-    )
+    parser.add_argument("--paper", action="store_true", help="fit direct-paper receivers")
     parser.add_argument(
         "--correction", type=Path, help="Frontier scanner-correction file; bank also needs target"
     )
     parser.add_argument("--output", type=Path, required=True, help="fresh candidate directory")
     args = parser.parse_args(argv)
-    if not (args.bank or args.records):
-        parser.error("supply --bank for scanner calibration and/or --records for paper")
-    if args.correction and not (args.records and args.bank):
-        parser.error("Frontier calibration also needs --records and --bank")
+    if not (args.bank or args.paper):
+        parser.error("supply --bank for scanner calibration and/or --paper for paper")
+    if args.correction and not args.bank:
+        parser.error("Frontier calibration also needs --bank")
     if args.output.exists():
         parser.error("choose a fresh output directory")
 

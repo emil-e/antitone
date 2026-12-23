@@ -237,17 +237,8 @@ def scanner(films, apd, camera, css, white, bands, delta):
     return ridge(features, np.stack(targets)).astype("<f8")
 
 
-def adjusted_pair(exposure, density, basis):
-    """Remove negative film-record components while preserving density × exposure."""
-    white = exposure.sum(1, keepdims=True)
-    basis = rows(basis)
-    corrected = white * rows((rows(exposure) @ basis).clip(0)) @ inv(basis)
-    return corrected, density @ exposure @ inv(corrected)
-
-
-def paper(films, apd, catalogue, exposure, density, basis):
+def paper(films, apd, catalogue):
     pairs = {(p["negative"], p["paper"]): p for p in catalogue["pairs"]}
-    records, adjusted_density = adjusted_pair(exposure, density, basis)
     output = {}
     for medium in catalogue["paper"]:
         maps = []
@@ -261,5 +252,5 @@ def paper(films, apd, catalogue, exposure, density, basis):
             printing = film.printing(apd, film.dyes)
             gain = normalize(printing.density(film.bright), 1)
             maps.append(jacobian @ inv(printing.reference_jacobian(film.grey)) @ np.diag(gain))
-        output[medium["id"]] = rows(np.mean(maps, axis=0)) @ adjusted_density
-    return records, output
+        output[medium["id"]] = rows(np.mean(maps, axis=0))
+    return output

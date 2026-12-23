@@ -84,16 +84,10 @@ def candidates(path):
         reference = array(data, "reference", (2, 3, 3))
 
     density, exposure = fit_basis(moments, reference)
-    inverse_density, inverse_exposure = np.linalg.inv(reference)
     if any(np.linalg.matrix_rank(m) != 3 for m in (density, exposure)):
         raise ValueError("fitted film-record basis is singular")
     return {
         "film-basis.json": {"density": density.tolist(), "exposure": exposure.tolist()},
-        "records-input.json": {
-            "density": inverse_density.tolist(),
-            "exposure": inverse_exposure.tolist(),
-            "basis": exposure.tolist(),
-        },
     }
 
 

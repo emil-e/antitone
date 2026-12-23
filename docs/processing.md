@@ -85,7 +85,7 @@ For **B&W**, divide the sum of the three corrected scan readings by the sum of t
 
 For **Colour**, measure transmission and limit optical density separately in each channel before mixing. The [scanner model](../crates/core/src/photographic/stages/interpretation/scanner.rs) estimates common RGB densities from the source camera matrix and the selected light. Its neutral reference is a representative simulated ramp, independent of the picture and gamma balance. White light uses nominal slope 0.50 and narrowband RGB uses 0.60, both mapped to 0.60. Invert the predicted forward matrix once per scan configuration. White light adds a bounded chromatic correction that vanishes on the neutral ramp. [Model data](../assets/scan/README.md) describes the fit and its limits.
 
-After [gamma balance](#curve-balance-is-not-white-balance), a fixed [density matrix](../crates/core/src/photographic/stages/interpretation/model.rs) separates the three film records. Floor negative record densities at zero, invert each with the same characteristic, then convert the exposures to AP1 with the paired linear matrix. This representative still-film fit leaves colour differences between stocks; it does not infer a film type from the picture. Keep signed and above-one AP1 values.
+After [gamma balance](#curve-balance-is-not-white-balance), a fixed [density matrix](../crates/core/src/processing/film_basis.rs) separates the three film records. Floor negative record densities at zero, invert each with the same characteristic, then convert the exposures to AP1 with the paired linear matrix. This representative still-film fit leaves colour differences between stocks; it does not infer a film type from the picture. Keep signed and above-one AP1 values.
 
 For record density `D`, Gamma `g`, Toe `t` and Shoulder `s`, let `q = t ln(10) D / (g − sD)`. The unscaled response is `expm1(q)^(1/t)`. Toe 1 without shoulder reduces this to `10^(D/g) − 1`. Both materials start at Toe 2.5 without shoulder. Gamma starts at **0.60** for Colour and **0.65** for B&W.
 
@@ -100,7 +100,7 @@ For film speed `S`, a reflected meter with constant 12.5 and an ideal on-axis le
 
 The divisor is the unscaled response at the speed point times the exposure ratio divided by 0.18. All records use the same divisor. Editing the shape preserves the speed point. [Analyze](roll-analysis.md) meters the resulting photograph separately.
 
-With **Simulated negative: None**, reproduction runs the receiving process’s default material characteristic forward on the graded positive. It uses the same placement as default inversion, independent of the roll’s controls. The [authoring parameters](../assets/looks/reference-negative.json) mirror these defaults for offline calculations.
+With **Simulated negative: None**, reproduction runs the receiving process’s default material characteristic forward on the graded positive. Colour paper and Frontier [reverse the fitted matrix pair](../assets/spektrafilm/README.md#positive-input-records) around that characteristic. Grey placement follows default inversion, independent of the roll’s controls. The [authoring parameters](../assets/looks/reference-negative.json) mirror these defaults for offline calculations.
 
 ### Finite continuation at zero transmission
 

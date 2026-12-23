@@ -3,14 +3,17 @@
 
 use super::{
     InputTransform, InspectionView,
-    model::{Conversion, Inversion, K_DENSITY, K_TO_AP1},
+    model::{Conversion, Inversion},
     scanner::Scanner,
 };
 use crate::{
     Error,
     evaluation::{Function, Value, value},
     photographic::parameters::{CameraMatrix, matrix_columns},
-    processing::{Calibration, Illumination},
+    processing::{
+        Calibration, Illumination,
+        film_basis::{K_DENSITY, K_TO_AP1},
+    },
 };
 use glam::{DMat3, Vec4};
 use std::hash::{Hash, Hasher};

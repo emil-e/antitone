@@ -52,10 +52,10 @@
   },
   "positive_input": {
     "source_model": "crates/core/src/colour_treatments/frontier/positive.rs",
-    "basis": "Adjusted Academy reconstruction, normalized to unit white for Frontier. Each record below 6% of the peak enters a reciprocal continuation.",
-    "encoding": "Apply the default colour characteristic to the protected records. Mix density differences from metered grey with the corrected observation matrix, then scale about each bank’s native grey.",
+    "basis": "Inverse K exposure and density transforms, normalized to unit white for Frontier. Each record below 6% of the peak enters a reciprocal continuation.",
+    "encoding": "Apply the default colour characteristic to the protected records. Map density differences from metered grey through inverse K density and the corrected observation matrix, then scale about each bank’s native grey.",
     "observation": "Estimated SP-2000 effective bands, not recovered factory curves. Conditional means 635.5 / 525.6 / 448.5 nm. Band fit relative to an inferred GFX and Scanlight observation, using adjusted dye Jacobians across nine stocks at three density levels and the software correction.",
-    "density_rows": "Average corrected scanner Jacobian times inverse Academy printing-density Jacobian times diagonal relative gamma, row-normalized and composed with the adjusted Academy density transform.",
+    "density_rows": "Average corrected scanner Jacobian times inverse Academy printing-density Jacobian times diagonal relative gamma, row-normalized for balanced density input.",
     "neutral_calibration": "Diagonal slopes from neutral exposures with a soft baseline-brightness penalty. The black coordinates follow from the grey density and the calibrated slopes. The reconstructed print has its own output tint and floor.",
     "neutral_artifact_sha256": "934aba72614242c793c95b6f3fe4f1517bee9d27aa3e95c69f9e8286ef177213"
   },

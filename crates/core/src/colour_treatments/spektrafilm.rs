@@ -138,6 +138,7 @@ fn fingerprint(direct: bool) -> &'static str {
         }
         let model = if direct {
             hash.update(include_bytes!("records.rs"));
+            hash.update(include_bytes!("../processing/film_basis.rs"));
             hash.update(include_bytes!("spektrafilm/direct_paper.rs"));
             hash.update(direct_paper::DEFINITION);
             hash.update(include_bytes!("../processing/characteristic.rs"));

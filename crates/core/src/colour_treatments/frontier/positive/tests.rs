@@ -6,6 +6,7 @@ fn compression_matches_independent_chart_drives_and_keeps_the_neutral_axis() {
         "../../../../../../tests/fixtures/frontier/positive-controls.json"
     ))
     .unwrap();
+    let build = Build::scanner(0.18);
     let chart: Vec<DVec3> = serde_json::from_value(fixture["normal_inputs"].clone()).unwrap();
     assert_eq!(chart.len(), 144);
     let mixed_controls: Vec<DVec3> =
@@ -23,7 +24,7 @@ fn compression_matches_independent_chart_drives_and_keeps_the_neutral_axis() {
         .zip(compressed_controls)
         .zip(active)
     {
-        let compressed = records::scanner(x);
+        let compressed = build.records(x);
         assert!((compressed - expected_compressed).abs().max_element() < 1e-12);
         assert_eq!(
             (compressed - expected_mixed).abs().max_element() > 1e-12,
@@ -32,12 +33,7 @@ fn compression_matches_independent_chart_drives_and_keeps_the_neutral_axis() {
     }
     for n in [-1000., -1., 0., 0.18, 356.] {
         let x = DVec3::splat(n);
-        assert!(
-            (records::scanner(x) - x.max(DVec3::ZERO))
-                .abs()
-                .max_element()
-                < 1e-12
-        );
+        assert!((build.records(x) - x.max(DVec3::ZERO)).abs().max_element() < 1e-12);
     }
 }
 

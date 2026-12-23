@@ -4,16 +4,16 @@
 
 ## Positive input
 
-With **Simulated negative: None**, the [positive adapter](../../crates/core/src/colour_treatments/frontier/positive.rs) uses the [adjusted Academy records](../spektrafilm/README.md#positive-input-records), normalized to unit white for the scanner. The [default colour characteristic](../../docs/processing.md#metered-grey-and-the-reference-negative) converts the three protected records to optical densities `D` above base. Both banks observe the same negative.
+With **Simulated negative: None**, the [positive adapter](../../crates/core/src/colour_treatments/frontier/positive.rs) uses the [matched reference-negative build](../spektrafilm/README.md#positive-input-records) with unit-white rows. It produces balanced density offsets `ΔD` from scene grey. Both banks observe the same negative.
 
 ```text
-delta = density_rows × (D − Dgrey)
+delta = density_rows × ΔD
 q = grey_codes + codes_per_OD × gains_RGB × neutral_rows × delta
 ```
 
 The [positive calibration](positive.json) and [shared readout](readout.json) place 18% grey at each bank’s native coordinates. Black follows from the reference density at grey and the gain. The scale of about 448 codes/OD gives 81 codes per stop on the straight line before channel gains, 1.15 times the Crystal Archive-aligned reference. Soft gives more open shadows and lower midtone contrast.
 
-The density matrix combines the adjusted Academy density transform with an estimated **SP-2000** observation and the Frontier software’s negative correction. The [receiver fit](../../scripts/film/README.md#scanner-bank) estimates bands against a GFX/Scanlight observation at 0.35, 0.65 and 0.95 OD. It fits the mean response across nine stocks and levels to one paired-frame target. Both scanner and printing-density Jacobians use the [empirically corrected dyes](../scan/README.md#fit); relative gamma uses the catalogue dyes. Their conditional mean wavelengths are about 635.5, 525.6 and 448.5 nm; these are estimates, not factory spectral curves. For each stock, the software-corrected scanner Jacobian times the inverse Academy printing-density Jacobian and diagonal relative gamma maps balanced densities to the scanner. Average across stocks and normalize rows before composing with the density transform.
+The density matrix combines an estimated **SP-2000** observation and the Frontier software’s negative correction. The [receiver fit](../../scripts/film/README.md#scanner-bank) estimates bands against a GFX/Scanlight observation at 0.35, 0.65 and 0.95 OD. It fits the mean response across nine stocks and levels to one paired-frame target. Both scanner and printing-density Jacobians use the [empirically corrected dyes](../scan/README.md#fit); relative gamma uses the catalogue dyes. Their conditional mean wavelengths are about 635.5, 525.6 and 448.5 nm; these are estimates, not factory spectral curves. For each stock, the software-corrected scanner Jacobian times the inverse Academy printing-density Jacobian and diagonal relative gamma maps balanced densities to the scanner. Average across stocks and normalize rows.
 
 ## Selected colour stock
 

@@ -109,19 +109,6 @@ class Calibration(unittest.TestCase):
             np.testing.assert_allclose(bend, 0, atol=1e-8)
         np.testing.assert_allclose(fit[0, -9:].reshape(3, 3), rgb, atol=1e-12)
 
-    def test_adjusted_records_remove_negative_components_without_changing_the_pair(self):
-        import numpy as np
-        from .fit import adjusted_pair
-
-        exposure = 2 * self.eye - 0.4 * self.cycle
-        basis = 0.9 * self.eye + 0.1 * self.cycle
-        density = self.eye + 0.3 * self.cycle.T
-        records, receiver = adjusted_pair(exposure, density, basis)
-        self.assertLess((exposure @ basis).min(), -0.1)
-        self.assertGreaterEqual((records @ basis).min(), -1e-14)
-        np.testing.assert_allclose(records.sum(1), exposure.sum(1))
-        np.testing.assert_allclose(receiver @ records, density @ exposure, atol=1e-14)
-
     def test_flash_reduces_one_paper_pairs_sensitivity_before_averaging(self):
         import numpy as np
         from .fit import paper
@@ -132,7 +119,7 @@ class Calibration(unittest.TestCase):
             {"negative": "b", "paper": "p", "weights": self.dyes @ self.cycle.T, "preflash": 0.1},
         ]
         catalogue = {"pairs": pairs, "paper": [{"id": "p"}]}
-        _, media = paper(films, self.apd, catalogue, self.eye, self.eye, self.eye)
+        media = paper(films, self.apd, catalogue)
         # One OD transmits 0.1. Equal preflash halves the local sensitivity.
         np.testing.assert_allclose(media["p"], (2 * self.eye + self.cycle) / 3)
 
@@ -149,7 +136,7 @@ class Calibration(unittest.TestCase):
         response[0] = [0.85, 0.15, 0]
         target = self.cycle @ response
         sensor = fit_bands(films, self.dyes, delta, self.cycle, target)
-        result = receiver(films, self.apd, sensor, self.cycle, delta, self.eye, self.eye, self.eye)
+        result = receiver(films, self.apd, sensor, self.cycle, delta)
         # The regularized Gaussian model cannot give an exact step spectrum.
         self.assertLess(np.linalg.norm(result - target), np.linalg.norm(self.cycle - target) / 3)
         np.testing.assert_allclose(result.sum(1), 1)
