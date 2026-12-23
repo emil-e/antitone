@@ -1,4 +1,4 @@
-//! Shared native-bank grey placement and numeric code-domain continuation.
+//! Shared native-bank slopes, grey placement and numeric code-domain continuation.
 use super::{Variant, failure, require};
 use crate::Error;
 use glam::DVec3;
@@ -9,12 +9,12 @@ pub(super) const DEFINITION: &[u8] = include_bytes!("../../../../../assets/front
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Banks<T> {
+struct Banks<T> {
     standard: T,
     soft: T,
 }
 impl<T> Banks<T> {
-    pub(super) fn get(&self, variant: Variant) -> &T {
+    fn get(&self, variant: Variant) -> &T {
         match variant {
             Variant::Standard => &self.standard,
             Variant::Soft => &self.soft,
@@ -24,7 +24,7 @@ impl<T> Banks<T> {
 
 pub(super) struct Readout {
     pub(super) scene_grey: f64,
-    pub(super) gains: DVec3,
+    pub(super) slopes: DVec3,
     pub(super) grey_codes: DVec3,
 }
 impl Readout {
@@ -35,6 +35,7 @@ impl Readout {
             scene_grey: f64,
             #[serde(rename = "gains_RGB")]
             gains: DVec3,
+            neutral_rows: Banks<DVec3>,
             native_grey_codes: Banks<DVec3>,
         }
         static VALUE: OnceLock<Result<Banks<Readout>, Error>> = OnceLock::new();
@@ -56,9 +57,14 @@ impl Readout {
                             && grey_codes.max_element() <= 1015.,
                         "invalid native Frontier grey coordinate",
                     )?;
+                    let slopes = d.gains * *d.neutral_rows.get(variant);
+                    require(
+                        slopes.is_finite() && slopes.min_element() > 0.,
+                        "invalid Frontier neutral slopes",
+                    )?;
                     Ok(Readout {
                         scene_grey: d.scene_grey,
-                        gains: d.gains,
+                        slopes,
                         grey_codes,
                     })
                 };
@@ -70,6 +76,10 @@ impl Readout {
             .as_ref()
             .map_err(Clone::clone)?;
         Ok(banks.get(variant))
+    }
+
+    pub(super) fn raw_codes(&self, delta: DVec3, codes_per_od: f64) -> DVec3 {
+        self.grey_codes + self.slopes * codes_per_od * delta
     }
 }
 

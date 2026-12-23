@@ -14,9 +14,9 @@ python -m scripts.film.calibrate --apd apd.csv --bank bank.npz \
 python -m unittest discover -s scripts/film -t scripts -p 'test_*.py'
 ```
 
-Supply `--apd` plus `--bank` alone for the scanner or `--apd` plus `--records` alone for paper. The combined command also fits the positive [Frontier receiver](../../assets/frontier/README.md#positive-input) using the [identified correction file](../../assets/frontier/provenance.json). It leaves bank gains, grey placement and the selected-stock adapter alone. APD is headerless numeric CSV: wavelength from 360 to 730 nm every 2 nm, then the three Academy responsivities. Input digests use row-major little-endian float64 values, independent of container metadata.
+Supply `--apd` plus `--bank` alone for the scanner or `--apd` plus `--records` alone for paper. The combined command also calibrates both [Frontier inputs](../../assets/frontier/README.md#shared-scanner) using the [identified correction file](../../assets/frontier/provenance.json). APD is headerless numeric CSV: wavelength from 360 to 730 nm every 2 nm, then the three Academy responsivities. Input digests use row-major little-endian float64 values, independent of container metadata.
 
-Compare `film-basis.json` to `K_DENSITY` and `K_TO_AP1` and `records.json` to [AP1_TO_RECORDS](../../crates/core/src/colour_treatments/records.rs). JSON uses rows; Rust constructs these matrices from **columns**. Pass the full-precision fit through to calibration before rounding the Rust constants. `records-input.json` contains the inverse reference transforms (`density`, `exposure`) and fitted `basis`, not the inverse of the fitted pair. Compare the [packed scanner matrices](../../assets/scan/README.md#coefficient-layout) in `characterization.f64`, [direct-paper.json](../../assets/looks/direct-paper.json) and `frontier-density-rows.json` (the `density_rows` field of [positive.json](../../assets/frontier/positive.json)) separately. Finite differences amplify rounding; check coefficient errors as well as file identity across environments.
+Compare `film-basis.json` to `K_DENSITY` and `K_TO_AP1` and `records.json` to [AP1_TO_RECORDS](../../crates/core/src/colour_treatments/records.rs). JSON uses rows; Rust constructs these matrices from **columns**. Pass the full-precision fit through to calibration before rounding the Rust constants. `records-input.json` contains the inverse reference transforms (`density`, `exposure`) and fitted `basis`, not the inverse of the fitted pair. Compare the [packed scanner matrices](../../assets/scan/README.md#coefficient-layout) in `characterization.f64`, [direct-paper.json](../../assets/looks/direct-paper.json) and both Frontier candidates separately. Finite differences amplify rounding; check coefficient errors as well as file identity across environments.
 
 ## Film-basis moments
 
@@ -44,6 +44,13 @@ The [scanner fit](fit.py) and [Frontier fit](receiver.py) share the following nu
 | `bands` | 2×81×3 | Two fitted RGB illuminants, multiplied by camera sensitivities |
 | `delta` | 81×3 | Shared additive correction to the three dye spectra |
 | `target` | 3×3 | Frontier only: paired-frame density mapping relative to `bands[0]` and the GFX 100 at `css[22]` |
+
+The Frontier fit matches the mean corrected response across nine stocks and three density levels (0.35, 0.65 and 0.95 OD) to that single target. The tool then sets the red Gaussian width to 84.24 nm FWHM and solves for the peak that preserves the fitted centroid after tapering. It normalizes each software correction row to preserve common OD.
+
+Check the two derived files as a pair:
+
+- `frontier-density-rows.json` supplies `density_rows` in [positive.json](../../assets/frontier/positive.json), folding the observation into the reference density matrix.
+- [negative.json](../../assets/frontier/negative.json) stores the same bands and correction, with a scale derived from the positive gain and the nine stocks’ corrected neutral spans. Use catalogue dyes for these spans, not the empirical correction used to estimate the bands.
 
 ## Check reconstruction independently of development
 

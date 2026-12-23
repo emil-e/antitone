@@ -31,7 +31,7 @@ class Calibration(unittest.TestCase):
             "DIR_matrix": np.zeros((3, 3)) if inhibition is None else inhibition,
             "pre_DIR_curves": [[0] * 3, 2 * np.array(slopes)],
         }
-        return Film(stock, np.ones(3))
+        return Film(stock, np.full(3, 10.0 - 1e-10))
 
     def test_neutral_projection_uses_remapped_chromaticity_and_restores_brightness(self):
         import numpy as np
@@ -44,9 +44,7 @@ class Calibration(unittest.TestCase):
         spectra = np.stack((1 + u, 1 + v, u + v), axis=-1) @ self.dyes.T
         profile = {"matrix": self.eye.tolist(), "sensitivity": self.dyes.tolist()}
         expected = 0.54 * np.array([1.25, 1 + 4 / 9, 0.25 + 4 / 9])
-        np.testing.assert_allclose(
-            10 ** grey_exposure(profile, spectra, remap), expected, rtol=1e-8
-        )
+        np.testing.assert_allclose(grey_exposure(profile, spectra, remap), expected, rtol=1e-14)
 
     def test_directional_inhibition_acts_on_the_receiver_before_the_second_curve(self):
         import numpy as np
@@ -153,6 +151,35 @@ class Calibration(unittest.TestCase):
         # The regularized Gaussian model cannot give an exact step spectrum.
         self.assertLess(np.linalg.norm(result - target), np.linalg.norm(self.cycle - target) / 3)
         np.testing.assert_allclose(result.sum(1), 1)
+
+    @unittest.skipUnless(find_spec("scipy"), "requires SciPy for the Frontier bands")
+    def test_wider_red_preserves_the_tapered_centroid_and_both_other_bands(self):
+        import numpy as np
+        from .fit import WAVELENGTH
+        from .receiver import bands, broaden_red
+
+        fitted = bands([636, 525, 441], [62, 63, 80])
+        sensor = broaden_red(fitted)
+        np.testing.assert_array_equal(sensor[:, 1:], fitted[:, 1:])
+        centroid = np.average(WAVELENGTH, weights=fitted[:, 0])
+        self.assertAlmostEqual(np.average(WAVELENGTH, weights=sensor[:, 0]), centroid)
+        width = np.sqrt(np.average((WAVELENGTH - centroid) ** 2, weights=sensor[:, 0]))
+        self.assertAlmostEqual(width, 33.7, delta=0.1)
+
+    @unittest.skipUnless(find_spec("scipy"), "requires SciPy for the Frontier receiver")
+    def test_stock_scale_matches_the_mean_corrected_span_not_the_mean_inverse(self):
+        import numpy as np
+        from .receiver import stock_scale
+
+        films = {"a": self.film(), "b": self.film((1, 2, 4))}
+        correction = self.eye.copy()
+        correction[0] = [1.5, -0.5, 0]
+        # Corrected channel slopes are (1,1,1) and (0.5,2,4). One code
+        # scale maps their four-stop ensemble mean to the reference span.
+        expected = 320 / (np.log10(16) * 9.5 / 6)
+        self.assertAlmostEqual(stock_scale(films, self.dyes, correction, 320), expected)
+        with self.assertRaisesRegex(ValueError, "midtone"):
+            stock_scale({"flat": self.film((1, 0, 1))}, self.dyes, self.eye, 320)
 
     def test_rejects_malformed_bank_fields_and_channels_blind_to_the_film_base(self):
         import numpy as np

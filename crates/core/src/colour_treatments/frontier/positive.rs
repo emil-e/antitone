@@ -1,7 +1,7 @@
 //! Observe the reference colour negative in grey-relative density coordinates.
 use super::{
     Variant, failure,
-    readout::{self, Banks, Readout},
+    readout::{self, Readout},
     require,
 };
 use crate::{
@@ -20,7 +20,6 @@ pub(super) const DEFINITION: &[u8] = include_bytes!("../../../../../assets/front
 struct Definition {
     #[serde(rename = "codes_per_OD")]
     codes_per_od: f64,
-    neutral_rows: Banks<DVec3>,
     // Each row combines the adjusted Academy density transform, inferred
     // scanner observation and the Frontier software's negative correction.
     density_rows: [DVec3; 3],
@@ -39,13 +38,6 @@ impl Definition {
                             .all(|row| row.is_finite() && (row.element_sum() - 1.).abs() < 1e-12),
                     "invalid positive Frontier encoding",
                 )?;
-                require(
-                    Variant::all().all(|v| {
-                        let rows = d.neutral_rows.get(v);
-                        rows.is_finite() && rows.min_element() > 0.
-                    }),
-                    "invalid positive Frontier neutral slopes",
-                )?;
                 Ok(d)
             })
             .as_ref()
@@ -55,8 +47,8 @@ impl Definition {
 
 pub(super) struct Entry {
     density_rows: [DVec3; 3],
-    grey_codes: DVec3,
-    scale: DVec3,
+    readout: &'static Readout,
+    codes_per_od: f64,
     curve: Curve,
     grey_density: f64,
 }
@@ -68,8 +60,8 @@ impl Entry {
         let curve = Reference::COLOUR.curve();
         Ok(Self {
             density_rows: definition.density_rows,
-            grey_codes: readout.grey_codes,
-            scale: definition.codes_per_od * readout.gains * *definition.neutral_rows.get(variant),
+            readout,
+            codes_per_od: definition.codes_per_od,
             curve,
             grey_density: curve.density(readout.scene_grey),
         })
@@ -80,7 +72,7 @@ impl Entry {
         require(records.is_finite(), "nonfinite positive Frontier drive")?;
         let density = records.map(|v| self.curve.density(v) - self.grey_density);
         let observed = DVec3::from_array(self.density_rows.map(|row| row.dot(density)));
-        readout::coordinates(self.grey_codes + self.scale * observed)
+        readout::coordinates(self.readout.raw_codes(observed, self.codes_per_od))
     }
 }
 

@@ -80,7 +80,7 @@ fn both_banks_place_scene_grey_and_read_the_same_reference_density_above_black()
 
         // At the colour speed point the negative adds 0.15 OD over base.
         let speed = 0.18 * SQRT_2 / (12.5 * FRAC_PI_4);
-        let scale = definition.codes_per_od * readout.gains * *definition.neutral_rows.get(variant);
+        let scale = definition.codes_per_od * readout.slopes;
         let density = (at(speed) - at(0.)) / scale;
         assert!((density - DVec3::splat(0.15)).abs().max_element() < 1e-12);
 

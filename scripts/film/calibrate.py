@@ -1,4 +1,4 @@
-"""Refit scanner and positive-input calibration candidates from external references.
+"""Refit scanner, paper and Frontier calibration candidates from external references.
 
 The neutral exposure calculation adapts Andrea Volpato's spektrafilm (GPLv3,
 https://github.com/andreavolpato/spektrafilm). See assets/spektrafilm/ for the
@@ -8,7 +8,6 @@ code license, CC BY-SA 4.0 data terms, modifications and Academy APD notice.
 import argparse
 from hashlib import sha256
 import json
-import math
 from pathlib import Path
 from zipfile import BadZipFile
 import zlib
@@ -38,8 +37,7 @@ def grey_exposure(profile, irradiance, remap):
             ]
         )
 
-    raw = sample_xyz(xyz, remap, project)
-    return np.array([math.log10(value + 1e-10) for value in raw])
+    return sample_xyz(xyz, remap, project)
 
 
 def catalogue_films(directory):
@@ -48,8 +46,8 @@ def catalogue_films(directory):
     films = {}
     for name in STOCK_SEEDS:
         profile = stocks[name]
-        h = grey_exposure(profile, irradiance, remaps[profile["illuminant"]])
-        films[name] = Film(profile, h)
+        light = grey_exposure(profile, irradiance, remaps[profile["illuminant"]])
+        films[name] = Film(profile, light)
     return catalogue, films
 
 
@@ -93,15 +91,32 @@ def candidates(args):
 
     if args.correction:
         from ..frontier.bake import checked
-        from .receiver import fit_bands, receiver
+        from ..spektrafilm.characteristic import COLOUR, GRAY
+        from .fit import WAVELENGTH, rows
+        from .receiver import broaden_red, fit_bands, receiver, stock_scale
 
         provenance = json.loads((args.assets / "frontier/provenance.json").read_bytes())
         blob = checked(args.correction, provenance["source"]["scanner_correction"]["sha256"])
         correction = np.frombuffer(blob, "<f8", offset=128).reshape(3, 10)[:, :3]
         # The paired-frame target is relative to the first RGB light and the GFX 100.
-        sensor = fit_bands(films, bands[0] * css[22], delta, correction, target)
+        fitted = fit_bands(films, bands[0] * css[22], delta, correction, target)
+        sensor = broaden_red(fitted)
+        correction = rows(correction)
         density = receiver(films, apd, sensor, correction, delta, *transforms)
         add("frontier-density-rows.json", density.tolist())
+
+        positive = json.loads((args.assets / "frontier/positive.json").read_bytes())
+        reference_span = positive["codes_per_OD"] * (
+            COLOUR.density(GRAY * 4) - COLOUR.density(GRAY / 4)
+        )
+        add(
+            "negative.json",
+            {
+                "codes_per_OD": stock_scale(films, sensor, correction, reference_span),
+                "correction_rows": correction.tolist(),
+                "wavelength_RGB": np.column_stack((WAVELENGTH, sensor)).tolist(),
+            },
+        )
     return files
 
 
