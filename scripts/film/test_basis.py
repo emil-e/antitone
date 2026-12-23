@@ -12,10 +12,11 @@ import unittest
 class FilmBasis(unittest.TestCase):
     def setUp(self):
         import numpy as np
-        from .basis import MOMENTS
+        from .basis import MOMENTS, S4_MOMENTS
 
         self.reference = np.stack([np.eye(3), np.diag([2.0, 3.0, 4.0])])
         self.moments = np.empty(MOMENTS)
+        self.s4 = np.empty(S4_MOMENTS)
 
     @staticmethod
     def gram(index, curvature, drive, blue=-1):
@@ -30,23 +31,27 @@ class FilmBasis(unittest.TestCase):
         matrix[-1, -1] = 1
         return matrix
 
-    def test_family_shift_uses_individual_optima_not_a_kodak_only_fit(self):
+    def test_only_the_joint_shift_is_restrained_and_preference_uses_individual_s4_optima(self):
         import numpy as np
         from .basis import candidates
 
-        self.moments[:, :, :3] = self.gram(8, 1, 0.2)
-        self.moments[:, :, 3:] = self.gram(8, 4, 0.2)
+        self.moments[:] = self.gram(8, 2, 0.2)
+        self.s4[:, :, :3] = self.gram(8, 1, 0.2)
+        self.s4[:, :, 3:6] = self.gram(8, 3, 0.2)
+        self.s4[:, :, 6:] = self.gram(8, 5, 0.2)
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "synthetic.npz"
-            np.savez(path, moments=self.moments, reference=self.reference)
+            np.savez(path, moments=self.moments, s4=self.s4, reference=self.reference)
             result = candidates(path)
 
         # The penalty on t is 10/9 t². All optima improve both families, so
-        # the unconstrained stationary points solve the three problems.
+        # the unconstrained stationary points solve each problem.
         def optimum(curvature):
             return 0.2 / (2 * curvature + 5 / 9)
 
-        t = optimum(3) + (optimum(4) - optimum(1)) / 3
+        joint = (3 * optimum(2) + optimum(3)) / 4
+        kodak = (optimum(3) + optimum(5)) / 2
+        t = joint + (kodak - optimum(1)) / 3
         expected = self.reference[1].copy()
         expected[1] += [t, 0, -t]
         fitted = result["film-basis.json"]
@@ -61,7 +66,8 @@ class FilmBasis(unittest.TestCase):
         self.moments[2, 5, :, 1] = self.gram(4, 1, 0)
         self.moments[2, 5, :, 2:] = self.gram(4, 1, 0.4 * 8 / 7)
         # One sector of one RGB variant permits only 4 t² <= .01.
-        density, exposure = fit_basis(self.moments, self.reference)
+        self.s4[:] = self.moments[:, 4:]
+        density, exposure = fit_basis(self.moments, self.s4, self.reference)
         expected = self.reference[0].copy()
         expected[2] += [0.05, 0, -0.05]
         np.testing.assert_allclose(density, expected, atol=1e-8)
@@ -73,7 +79,8 @@ class FilmBasis(unittest.TestCase):
 
         self.moments[..., 0, :, :] = 10000 * self.gram(0, 1, 0, blue=1)
         self.moments[..., 1, :, :] = self.gram(0, 1, 0.2, blue=1)
-        density, _ = fit_basis(self.moments, self.reference)
+        self.s4[:] = self.moments[:, :2]
+        density, _ = fit_basis(self.moments, self.s4, self.reference)
         # Both red and blue increase. Green moves twice as far to preserve
         # neutral, tripling the penalty compared with opposite changes.
         t = 0.1 / (2 + 5 / 3)
@@ -83,9 +90,12 @@ class FilmBasis(unittest.TestCase):
         from .basis import fit_basis
 
         self.moments[:] = self.gram(0, 1, 0.2)
-        self.moments[0, 0, 0, 0, 0, 0, 0] = -1
-        with self.assertRaisesRegex(ValueError, "positive semidefinite"):
-            fit_basis(self.moments, self.reference)
-        self.moments.fill(0)
-        with self.assertRaisesRegex(ValueError, "positive reference error"):
-            fit_basis(self.moments, self.reference)
+        self.s4[:] = self.moments[:, :2]
+        for bank in [self.moments, self.s4]:
+            bank[0, 0, 0, 0, 0, 0, 0] = -1
+            with self.assertRaisesRegex(ValueError, "positive semidefinite"):
+                fit_basis(self.moments, self.s4, self.reference)
+            bank.fill(0)
+            with self.assertRaisesRegex(ValueError, "positive reference error"):
+                fit_basis(self.moments, self.s4, self.reference)
+            bank[:] = self.gram(0, 1, 0.2)

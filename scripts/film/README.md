@@ -20,18 +20,27 @@ Compare `film-basis.json` to `K_DENSITY` and `K_TO_AP1`. JSON uses rows; Rust co
 
 ## Film-basis moments
 
-The [fit](basis.py) starts from two `reference` matrices (2×3×3): Academy density, then Academy exposure followed by AP0-to-AP1 conversion. Each row can move by `(u, −u−v, v)`, preserving its neutral response. `moments` stores mean Gram matrices of the twelve residual derivatives followed by the residual itself. Both arrays are numeric NPZ fields. Axis order:
+The [fit](basis.py) starts from two `reference` matrices (2×3×3): Academy density, then Academy exposure followed by AP0-to-AP1 conversion. Each row can move by `(u, −u−v, v)`, preserving its neutral response. The same NPZ supplies two banks of mean Gram matrices, `moments` and `s4`. Both use the same reference, samples and axis order:
 
 | Size | Meaning |
 | --- | --- |
 | 3 | APD, white-light scan, RGB scan |
-| 6 | Full, half and selective interlayer inhibition, each with windowed then bare sensitivity. The selective donor factors are 0, 1, ½ for red, green, blue; all variants retain self-inhibition. |
+| 6 or 2 | `moments`: full, half and selective cross-layer inhibition (donor factors 0, 1, ½ for red, green, blue), retaining self-inhibition. `s4`: directional inhibition only. Each model uses windowed then bare sensitivity. |
 | 9 | [Reference stocks](fit.py) in sorted ID order |
 | 9 | All samples, then eight 45° target hue sectors starting at 0° |
 | 2 | Equal-luminance Oklab a,b × 100 and log₂ luminance relative to 0.18 |
 | 13 × 13 | `[J r]ᵀ[J r] / sample count`, summing both chromatic components per sample. `r` is prediction minus target; columns of `J` follow matrix, row, then u/v, using a forward step of 0.00005. |
 
-The optimizer balances the two metrics relative to their reference errors, penalizes coefficient movement and limits regressions by acquisition, formation, manufacturer and hue. It shifts the joint solution by the difference between the Kodak and overall means of individual stock solutions. This preference is applied **after** the constrained fits. Re-evaluate the final pair. Moments support changing weights and constraints; changing the underlying observations, reference or nonlinear response requires rebuilding them.
+The optimizer balances the two metrics relative to their reference errors, penalizes coefficient movement and limits regressions by acquisition, formation, manufacturer and hue. Solve each bank jointly across stocks, then solve `s4` separately for each stock. **Restrained S4** takes ¾ of the mixed-model joint solution and ¼ of the directional joint solution, then adds the difference between the Kodak and overall means of the individual S4 solutions. The quarter weight limits the rotation of saturated reds toward orange while retaining some of the improvement in blues. It weights fitted matrices, not inhibitor strength. Check the final pair separately: the constraints apply to each solve, not to the combination.
+
+### Directional training observations
+
+S4 is a hypothesis for generating fitting data, not the development model for [named negatives](../../assets/spektrafilm/README.md). For each donor and receiver, sample the donor’s original density curve at the donor’s log₁₀ exposure (`a`) and at the receiver’s (`r`). Add the following shift to the receiver’s log₁₀ exposure, evaluating all terms at the original exposures:
+
+- Red and green receivers: `(M / γ) (r − a) r / (r + 4a)`.
+- Blue receiver: `(M / γ) (r − a) r / (r + ½ max(a − r, 0))`.
+
+A zero denominator gives zero shift. In RGB order the donor rows of `M` are `(0, .3, 0)`, `(.3, 0, .25)` and `(.1, .3, 0)`; `γ` is the donor density difference between +0.5 and −0.5 log exposure. Sample the original curves at the shifted exposures without pre-correction: equal exposures already give zero shift. Recompute the APD bright reference at +2 EV and reuse the half-inhibition bank’s held-out scanner corrections. Changing observations, reference matrices or characteristic requires rebuilding the moments.
 
 ## Scanner bank
 
