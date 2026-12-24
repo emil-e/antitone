@@ -1,4 +1,4 @@
-//! Smoothed formed-code response, with AP1 output ready for selected-output rendering.
+//! Trilinear sampling of the native printer-code grid into AP1.
 use super::{Variant, failure, require};
 use crate::Error;
 use glam::DVec3;

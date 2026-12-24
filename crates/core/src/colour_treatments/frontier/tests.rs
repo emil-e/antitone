@@ -187,10 +187,10 @@ fn frontier_standard_preserves_shadow_separation_on_positive_input() {
     let fur = DVec3::new(0.01751902, 0.02497499, 0.02721024);
     // Independent sampled print response in Display P3, in 8-bit codes/stop.
     for (name, ray, reference_dip) in [
-        ("neutral", DVec3::ONE, 4.29),
-        ("cool", fur, 2.41),
-        ("warm", DVec3::new(2.4, 1.05, 0.62), 3.71),
-        ("saturated red", DVec3::new(3., 0.56, 0.23), 5.60),
+        ("neutral", DVec3::ONE, 4.34),
+        ("cool", fur, 2.56),
+        ("warm", DVec3::new(2.4, 1.05, 0.62), 3.81),
+        ("saturated red", DVec3::new(3., 0.56, 0.23), 5.70),
     ] {
         let scale = 0.18 / (AP1_TO_XYZ * ray).y;
         let inputs: Vec<_> = (FIRST..=-110)
@@ -213,7 +213,7 @@ fn frontier_standard_preserves_shadow_separation_on_positive_input() {
         assert!(peak_to_trough(&codes) < 0.04, "{name}: brightness reversal");
         if ray == DVec3::ONE {
             let at = |step| codes[(step - FIRST) as usize];
-            assert!((at(-250) - 10.47).abs() < 0.05, "shadow level at −2.5 EV");
+            assert!((at(-250) - 10.44).abs() < 0.05, "shadow level at −2.5 EV");
             assert!((at(-350) - 2.19).abs() < 0.05, "shadow level at −3.5 EV");
             let black = render_codes(&[DVec3::ZERO])[0];
             assert!(at(-350) - black > 1., "keep a full code above black");

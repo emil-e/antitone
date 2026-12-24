@@ -103,26 +103,19 @@
     ],
     "cube_coordinate_factor": "formed shaper ordinate divided by 32",
     "print_reconstruction": "Interpolate printer-drive chart log XYZ under F8 with Bradford-adapted paper white. In Oklab, fit a neutral track and locally weighted chroma terms to the decoded and rendered printer drive; continue to the Display P3 boundary with a smooth radial shoulder.",
-    "inverse_reference": "Pinned OCIO 2.6.0 Display P3 100 nit ACES inverse to AP1 before response smoothing",
-    "dense_grid": 129,
-    "Gaussian": {
-      "sigma_dense_grid_steps": 0.5,
-      "radius_dense_grid_steps": 2,
-      "boundary": "difference-form odd reflection at lower code boundaries, constant upper extension",
-      "space": "AP1 volume over formed code coordinates"
-    },
+    "inverse_reference": "Pinned OCIO 2.6.0 Display P3 100 nit ACES inverse to AP1",
     "final_grid": 65,
-    "downsampling": "even nodes",
+    "sampling": "Direct evaluation at each uniform native code grid point, red axis fastest",
     "preparation_interpolation": "trilinear",
     "spatial_blur": false,
     "generator": "scripts/frontier/bake.py; caller-supplied parameter files, PD chart and CIE data",
     "asset_sha256": {
-      "density-standard.f32.z": "7fdf0f5f513c6ddf6f5964b9ce77424416dcf82e2dfc89a27ea00e9d2cf3ac8c",
-      "density-soft.f32.z": "135e0bcc1274d5ed13d9faa2840773e97ca966fb9a56a8fac6d190250ae774f3"
+      "density-standard.f32.z": "fe587215cf8a03dd10e034d49d44ad41478db70587dcff45baf64d4e054cb050",
+      "density-soft.f32.z": "a0e974d4dfebbaab51967600f8320c0158601facca9645fbb2b7fbe0134cd1a1"
     },
     "raw_samples_sha256": {
-      "standard": "dd5328c4c8ef94dee14466f551dda2ed47c1aff7c559f78e2dd7d0f76d3478fe",
-      "soft": "6a64ed168d15d3fc7215ff60c4d08f3574fd11b5b22189cf7757be8bb267aed0"
+      "standard": "f1239b510be414cb12cc17edc5953ad8411c02accc3424d87d6d5d62c0326b93",
+      "soft": "66f9079f02b5442899c3eb5e074de446dc1d20558fc3cda22969f13ed2d4845e"
     }
   }
 }
