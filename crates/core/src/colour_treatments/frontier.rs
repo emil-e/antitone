@@ -110,6 +110,9 @@ impl Selection {
             "AP1 response reconstructed from Fujifilm Frontier350/370 printer data and Frontier Print PD measurements. {input}; estimated Frontier bands, software density correction and shared native grey coordinates. Artistic rendering calibration, not a measured scanner or physical-print profile. {}",
             spektrafilm::ATTRIBUTION
         );
+        if self.negative.is_some() {
+            attribution.push_str(spektrafilm::FORMATION_ATTRIBUTION);
+        }
         if let Some(source) = self.negative.and_then(spektrafilm::Negative::source) {
             attribution.push_str(" Antitone reconstruction from ");
             attribution.push_str(source);

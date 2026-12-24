@@ -4,7 +4,7 @@
 //! https://github.com/andreavolpato/spektrafilm, revision below.
 //! See assets/spektrafilm/LICENSE-code.txt. Evaluated profiles/tables are
 //! CC BY-SA 4.0; see LICENSE-data.txt and CHANGELOG.txt in that directory.
-//! The direct-paper driver and application/LUT plumbing are Antitone additions.
+//! Antitone supplies spectral exposure, S4 development and the direct-paper driver.
 use super::{LutAsset, failure, require, storage::Provenance};
 use crate::Error;
 use glam::{DMat3, DVec3};
@@ -21,6 +21,7 @@ pub(super) use negative::{Formation, fingerprint as negative_fingerprint};
 
 pub const REVISION: &str = "3bb2c2d2801ff68b92019cf1dbcbb133d60832bc";
 pub const ATTRIBUTION: &str = "Derived from spektrafilm by Andrea Volpato, https://github.com/andreavolpato/spektrafilm. Profile/LUT data licensed CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/. Modified by Antitone contributors: nonspatial factorization, neutral calibration and inverse authoring DRT.";
+pub(super) const FORMATION_ATTRIBUTION: &str = " Spectral exposure adapted by Antitone from Paulo Cunha Martins - Alchemy Color (Athanor 2027), https://github.com/alchemy-color/athanor, via constrained material/light reconstruction and projection onto film sensitivities. CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/.";
 const EPSILON: f64 = 1e-10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,7 +84,7 @@ impl Selection {
     }
 
     pub fn provenance(self) -> Provenance {
-        let attribution = [
+        let mut attribution = [
             self.negative.and_then(Negative::source),
             data::labels().paper[self.paper.0].source.as_deref(),
         ]
@@ -95,6 +96,9 @@ impl Selection {
             attribution.push('.');
             attribution
         });
+        if self.negative.is_some() {
+            attribution.push_str(FORMATION_ATTRIBUTION);
+        }
         Provenance::Photochemical {
             negative: self.negative.map(|v| v.id().into()),
             paper: self.paper.id().into(),
@@ -145,7 +149,7 @@ fn fingerprint(direct: bool) -> &'static str {
             "spektrafilm-direct-paper-apd-v2"
         } else {
             hash.update(include_bytes!("spektrafilm/negative.rs"));
-            "spektrafilm-native-v1"
+            "spektrafilm-s4-v1"
         };
         format!("{model}:{}", hash.finalize().to_hex())
     })
@@ -156,29 +160,25 @@ fn matrix(rows: [[f64; 3]; 3]) -> DMat3 {
 }
 
 /// Source: model/density_curves.py. Endpoints extend constantly, as upstream.
-fn interpolate_exposure_to_density(
-    h: DVec3,
-    axis: &[f64],
-    curves: &[DVec3],
-    gamma: DVec3,
-) -> DVec3 {
-    DVec3::from_array(std::array::from_fn(|c| {
-        let x = h[c] * gamma[c];
-        let k = axis.partition_point(|&v| v <= x);
-        if k == 0 {
-            curves[0][c]
-        } else if k == axis.len() {
-            curves[k - 1][c]
-        } else {
-            let f = (x - axis[k - 1]) / (axis[k] - axis[k - 1]);
-            curves[k - 1][c] + (curves[k][c] - curves[k - 1][c]) * f
-        }
-    }))
+fn density_at(x: f64, axis: &[f64], curves: &[DVec3]) -> DVec3 {
+    let k = axis.partition_point(|&v| v <= x);
+    if k == 0 {
+        curves[0]
+    } else if k == axis.len() {
+        curves[k - 1]
+    } else {
+        let f = (x - axis[k - 1]) / (axis[k] - axis[k - 1]);
+        curves[k - 1] + (curves[k] - curves[k - 1]) * f
+    }
+}
+
+fn interpolate_exposure_to_density(h: DVec3, axis: &[f64], curves: &[DVec3]) -> DVec3 {
+    DVec3::from_array(std::array::from_fn(|c| density_at(h[c], axis, curves)[c]))
 }
 
 fn develop_print_morph(paper: &data::Paper, h: DVec3) -> DVec3 {
     // Curve morphing is evaluated upstream at build time; its effective graph is retained.
-    interpolate_exposure_to_density(h, &paper.log_exposure, &paper.density_curves, DVec3::ONE)
+    interpolate_exposure_to_density(h, &paper.log_exposure, &paper.density_curves)
 }
 
 struct Filming {

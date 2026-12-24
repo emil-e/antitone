@@ -4,9 +4,17 @@ This catalogue supplies camera-negative and print-media processing for Antitone'
 
 ## Data and execution
 
-The generator evaluates the upstream deterministic, nonspatial model. It exports characteristic curves and their DIR pre-correction, the donor/receiver matrix, windowed sensitivities, dye/base spectra, input-gamut remapping coordinates and enlarger calibration. Hanatos's spectral family is shared across stocks. Upstream profiles use stock-specific windows to [compensate for spectral reconstruction error](https://discuss.pixls.us/t/48209/634). The [exposure benchmark](../../scripts/film/README.md#check-reconstruction-independently-of-development) uses bare sensitivities when integrating measured spectra: applying the window there would also bias the reference. The chromaticity correction surface and additional camera UV/IR filters are disabled.
+The [source exporter](../../scripts/spektrafilm/export.py) evaluates Spektrafilm’s nonspatial model. Its Hanatos spectra, compensating sensitivity windows and DIR pre-corrections are retained for offline calibration and source comparisons. Cargo embeds the [formation catalogue](../formation/provenance.json) and paper readouts instead.
 
-The Rust [consumer](../../crates/core/src/colour_treatments/spektrafilm.rs) uses [paper-independent stock formation](../../crates/core/src/colour_treatments/spektrafilm/negative.rs), shared with Frontier, and constructs pair-specific spectral printing lookups on demand before sampling a final ACEScct/AP1 LUT. Installed data does not contain final LUTs for every combination. The current on-demand spectral printing grid is 33³; its cubic interpolation is an implementation choice checked against source evaluations.
+### Named colour negatives
+
+The [reconstruction](../../scripts/film/reconstruction.py) maps chromaticity to plausible incident light. It preserves XYZ sum and rolls off distance from the stock white beyond 92% of a smoothed boundary formed by broad spectral bands (22 nm standard deviation, centres 420–650 nm). This avoids forcing extreme colours into line spectra. The boundary doesn’t limit the wavelengths in the reconstructed light.
+
+One estimate starts from [Athanor 2027](https://github.com/alchemy-color/athanor/tree/826272ba372b018f3051003bfff7f5e53a2feefe), a measured-material reflectance prior. The other starts from the nearest daylight (D55 to 25,000 K), or the catalogue incandescent light for tungsten stocks. Both are adjusted multiplicatively to match the mapped XYZ. A Gaussian weight (σ 0.01 in CIE 1960 uv) favours the light estimate near its locus. This helps skies but cannot distinguish a similarly coloured surface from a light source.
+
+[Projection](../../scripts/film/formation.py) integrates the 81 bands against each stock’s unwindowed sensitivities, preserving its source exposure at 18% grey. The [baker](../../crates/core/src/colour_treatments/spektrafilm/negative.rs) interpolates a 192 × 192 table of three linear exposures, restores intensity and applies [S4 directional development](../../scripts/film/README.md#directional-training-observations). The interaction coefficients are empirical, shared across stocks; the characteristic curves, dyes and base remain stock-specific.
+
+Frontier and paper use the same developed dye amounts. Paper preparation projects them through the selected stock/medium calibration into a 33³ printing grid on demand. Cubic interpolation is checked against direct spectral evaluation. No final stock/medium cubes are installed.
 
 Each print medium has a sampled density-to-readout component combined with the pinned inverse authoring DRT. All media compress gamut directly in the same wide authoring reference, without a separate lightness rolloff. Neutral exposure calibration and final readout use this common finish. The component is not a measured scanner-device profile. The component stores ACEScct/AP1 coordinates; ordinary selected-output ACES still follows the accepted final LUT. End users need neither Python, an OCIO installation nor a compiler.
 
@@ -26,7 +34,7 @@ Source interpretation, photographic grading and existing grain remain upstream o
 
 [Reconstruction](../../scripts/spektrafilm/source_materials.py) recovers dye amounts from **net** Status M/A characteristic density by integrating transmission through the [densitometer spectral products](sources/densitometry.json). EXR 50D uses Kodak's separate minimum-density spectrum; both papers infer their base spectra from the sensitometric toes. Dye and base spectra extend constantly outside the plotted wavelengths; unplotted sensitivity contributes zero.
 
-Each fitted curve sums three normal cumulative distributions per dye, as in Spektrafilm. Kodak's EXR 50D chart ends before the shoulder, so the fit uses Vision3 50D to constrain layer proportions and guide layer spacing and width. Its highlight tail is modeled, not measured. Grey under the reference illuminant meets the chart's zero camera stop. EXR 50D uses Spektrafilm's shared DIR coefficients with curve pre-correction, without an optimized spectral window.
+Each fitted curve sums three normal cumulative distributions per dye, as in Spektrafilm. Kodak's EXR 50D chart ends before the shoulder, so the fit uses Vision3 50D to constrain layer proportions and guide layer spacing and width. Its highlight tail is modeled, not measured. Grey under the reference illuminant meets the chart's zero camera stop. EXR 50D’s source sensitivity is already unwindowed.
 
 The paper charts include shoulders, so their fits can vary each layer independently. Fujiflex uses laser-exposure sensitometry as an approximation for optical printing; Pro Image II uses the sheet's 0.5-second RA-4 Status A traces. Both use D50 viewing and model colour, not surface gloss or texture. Pairs involving a reconstruction fit neutral lamp filtration and print time with the shared enlarger. The provenance records fit residuals and pair calibrations.
 
@@ -48,7 +56,7 @@ The [independent controls](../../tests/fixtures/spektrafilm/README.md) check log
 
 ## Regeneration
 
-Normal Cargo builds and packages embed the versioned components here. Explicit upstream regeneration uses scientific Python and the upstream checkout, currently on macOS Apple Silicon.
+Explicit upstream regeneration uses scientific Python and the upstream checkout, currently on macOS Apple Silicon.
 
 Use an existing Python **3.14.6** interpreter and the normal [pinned OCIO setup](../../docs/build-and-run.md#build-and-run), or set `OCIO_PREFIX` to a compatible shared installation. The [build tool](../../scripts/spektrafilm/build.py) fetches the immutable source revision into `.cache/spektrafilm/upstream` and creates a local virtual environment from [hash-locked headless wheels](../../scripts/spektrafilm/requirements.lock). It does not install the upstream GUI or a system interpreter.
 
@@ -60,7 +68,7 @@ python3 scripts/spektrafilm/build.py check
 
 Generation requires a clean pinned upstream checkout and writes only a fresh candidate. The checker validates its producer and component digests before anything is copied into maintained assets. `--upstream` and `--python` allow reuse of an existing verified checkout or environment.
 
-Inspect the candidate and stage runtime `*.z`, `index.rs`, `selection.json` and `provenance.json` here, with `conformance.json` in [test fixtures](../../tests/fixtures/spektrafilm/). Then run the native/component GPU conformance tests before committing the components and fixtures together:
+Inspect the candidate and stage source `*.z`, `index.rs`, `selection.json` and `provenance.json` here, with `conformance.json` in [test fixtures](../../tests/fixtures/spektrafilm/). Then [rebuild the runtime catalogue](../../scripts/film/README.md#bake-named-negative-exposures) and run the native/component GPU conformance tests:
 
 ```sh
 cargo test --locked --release -p antitone --features gpu,raw,project,export,ocio-reference --lib colour_treatments::spektrafilm

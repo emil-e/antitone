@@ -4,7 +4,7 @@ use crate::{
 };
 
 #[test]
-#[ignore = "Set ANTITONE_PAPER_REFERENCE_ASSETS to the accepted 65³ paper assets in JSON"]
+#[ignore = "Set ANTITONE_PAPER_REFERENCE_ASSETS to the accepted 65³ smooth RGB paper assets in JSON"]
 fn production_paper_bakes_preserve_the_accepted_calibration() {
     let folder = std::path::PathBuf::from(
         std::env::var_os("ANTITONE_PAPER_REFERENCE_ASSETS").expect("accepted calibration assets"),
@@ -42,6 +42,12 @@ fn production_paper_bakes_preserve_the_accepted_calibration() {
             .unwrap();
         assert_eq!(actual.lut().size(), 65);
         assert_eq!(expected.lut().size(), actual.lut().size());
+        assert_eq!(
+            actual.lut().coordinates().contract(),
+            expected.lut().coordinates().contract(),
+            "{}: calibration nodes must represent the same input colours",
+            paper.id()
+        );
         assert_eq!(actual.lut().domain(), expected.lut().domain());
         let node_error = actual
             .lut()

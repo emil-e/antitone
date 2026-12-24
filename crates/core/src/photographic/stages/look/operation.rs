@@ -185,6 +185,7 @@ fn prewarm_calculation(coverage: bool) -> crate::evaluation::value::Operation {
         minimum: [0.; 4],
         maximum: [1.; 4],
         reciprocal: [1.; 4],
+        tone: [0.; 4],
         dimensions: [0, 2, 0, u32::from(coverage)],
     };
     calculation(
@@ -204,6 +205,7 @@ pub struct Lut {
     buffer: wgpu::Buffer,
     minimum: [f32; 3],
     maximum: [f32; 3],
+    tone: [f32; 4],
     size: u32,
     id: LutId,
 }
@@ -237,6 +239,7 @@ impl Lut {
             buffer,
             minimum,
             maximum,
+            tone: look.coordinates().tone(),
             size: look.size(),
             id: look.id(),
         }))
@@ -263,6 +266,7 @@ impl Lut {
                     0.
                 }
             }),
+            tone: self.tone,
             dimensions: [0, self.size, 0, u32::from(coverage)],
         }
     }
@@ -281,6 +285,7 @@ struct Parameters {
     minimum: [f32; 4],
     maximum: [f32; 4],
     reciprocal: [f32; 4],
+    tone: [f32; 4],
     dimensions: [u32; 4],
 }
 

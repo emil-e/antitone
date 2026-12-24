@@ -35,7 +35,7 @@ The optimizer balances the two metrics relative to their reference errors, penal
 
 ### Directional training observations
 
-S4 is a hypothesis for generating fitting data, not the development model for [named negatives](../../assets/spektrafilm/README.md). For each donor and receiver, sample the donor’s original density curve at the donor’s log₁₀ exposure (`a`) and at the receiver’s (`r`). Add the following shift to the receiver’s log₁₀ exposure, evaluating all terms at the original exposures:
+The directional training bank and [named negatives](../../assets/spektrafilm/README.md#named-colour-negatives) share the S4 development law. The fitted inversion matrices do not participate in named-negative exposure or development. For each donor and receiver, sample the donor’s original density curve at the donor’s log₁₀ exposure (`a`) and at the receiver’s (`r`). Add the following shift to the receiver’s log₁₀ exposure, evaluating all terms at the original exposures:
 
 - Red and green receivers: `(M / γ) (r − a) r / (r + 4a)`.
 - Blue receiver: `(M / γ) (r − a) r / (r + ½ max(a − r, 0))`.
@@ -61,6 +61,18 @@ Check the two derived files as a pair:
 - `frontier-density-rows.json` supplies `density_rows` in [positive.json](../../assets/frontier/positive.json), mapping balanced density offsets to the corrected scanner response.
 - [negative.json](../../assets/frontier/negative.json) stores the same bands and correction, with a scale derived from the positive gain and the nine stocks’ corrected neutral spans. Use catalogue dyes for these spans, not the empirical correction used to estimate the bands.
 
+## Bake named-negative exposures
+
+Use the numerical environment above, the [source export](../../assets/spektrafilm/README.md#regeneration) and the [pinned Athanor table](https://github.com/alchemy-color/athanor/blob/826272ba372b018f3051003bfff7f5e53a2feefe/tables/athanor2027_reflectance_xy_tc.npy). Supply the original profile directory and a headerless CSV at 380:5:780 nm. Its ten columns are wavelength, [CIE 1931 2° observer](https://files.cie.co.at/CIE_xyz_1931_2deg.csv) x̄/ȳ/z̄, D55, D65, Incandescent and CIE daylight basis S0/S1/S2. Take the last six columns from [Colour 0.4.7](https://github.com/colour-science/colour/tree/v0.4.7/colour/colorimetry/datasets) without normalizing or rounding: `DATA_ILLUMINANTS_CIE`, `DATA_LIGHT_SOURCES_NIST_TRADITIONAL` and `DATA_BASIS_FUNCTIONS_CIE_ILLUMINANT_D_SERIES`, respectively. Incandescent is the catalogue’s T, not illuminant A.
+
+```sh
+python -m scripts.film.formation --profiles .cache/spektrafilm/upstream/src/spektrafilm/data/profiles \
+  --material athanor2027_reflectance_xy_tc.npy --standards illumination.csv \
+  --output .cache/formation-candidate
+```
+
+[Generation](formation.py) verifies the table, numeric CSV and profiles by digest. Compare the candidate with [the installed files](../../assets/formation/provenance.json) before replacing them as a set. The catalogue shares identical exposure tables across pushed variants. Run the formation tests above, including the interpolation positivity check, and check both paper and Frontier controls after changes.
+
 ## Check reconstruction independently of development
 
 ```sh
@@ -69,4 +81,4 @@ python -m scripts.film.exposure samples.csv /path/to/profiles/kodak_gold_200.jso
 
 Supply one or more negative profiles from the [pinned source](../../assets/spektrafilm/README.md#regeneration), with a common reference illuminant. The headerless CSV has one row per wavelength (380–780 nm, 5 nm): nm, CIE 1931 2° x̄, ȳ, z̄, reference illuminant power, then one reflectance column per sample. Use separate files for material families so numerous similar spectra cannot hide a regression elsewhere.
 
-The [benchmark](exposure.py) integrates measured radiance directly against bare sensitivities. It also reduces that radiance to XYZ and reconstructs a spectrum, testing both the catalogue response and bare sensitivities. It matches each layer at a perfect diffuser and reports RMS and 95th-percentile absolute log₁₀ exposure error. Dividing by log₁₀(2) gives stops. Use this comparison to isolate reconstruction. Check development separately with separation and mixed-exposure wedges, and evaluate scanner response on already-developed negatives. Fitting exposure or colour to the same patches being scored can conceal the error under study.
+The [benchmark](exposure.py) integrates measured radiance directly against bare sensitivities. It also reduces that radiance to XYZ and compares the installed exposure tables (`formation`) with the Hanatos source model using windowed (`catalogue`) and bare sensitivities. It matches each layer at a perfect diffuser and reports RMS and 95th-percentile absolute log₁₀ exposure error. Dividing by log₁₀(2) gives stops. Use this comparison to isolate reconstruction. Check development separately with separation and mixed-exposure wedges, and evaluate scanner response on already-developed negatives. Fitting exposure or colour to the same patches being scored can conceal the error under study.

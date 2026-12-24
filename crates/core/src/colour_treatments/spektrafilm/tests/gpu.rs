@@ -4,7 +4,7 @@ mod direct;
 mod sampling;
 
 #[test]
-fn native_treatment_matches_source_and_reports_final_bake_approximation() {
+fn printing_matches_source_and_composed_stock_bakes_track_direct_evaluation() {
     pollster::block_on(async {
         let instance = crate::gpu::instance();
         let adapter = instance.request_adapter(&Default::default()).await.unwrap();
@@ -20,7 +20,7 @@ fn native_treatment_matches_source_and_reports_final_bake_approximation() {
         let mut scene = Vec::new();
         let mut expected = Vec::new();
         let mut baked_scene = Vec::new();
-        let mut baked_expected = Vec::new();
+        let mut direct_scene = Vec::new();
         let mut baked_count = 0;
         let mut contexts = Vec::new();
         let mut baked_contexts = Vec::new();
@@ -56,19 +56,24 @@ fn native_treatment_matches_source_and_reports_final_bake_approximation() {
                 None
             };
             assert_eq!(input.len(), targets.len());
-            for (input, target) in input.into_iter().zip(targets) {
-                let rgb = model
-                    .encoded(input)
-                    .unwrap()
-                    .map(crate::photographic::stages::look::decode);
+            let Input::Negative(film) = &model.input else {
+                unreachable!()
+            };
+            for ((input, target), dye) in input.into_iter().zip(targets).zip(case.film_density) {
+                // Spektrafilm's supplied dye coefficients isolate the printing,
+                // readout and inverse reference from Antitone's S4 formation.
+                let paper_h = film.printing.sample(dye);
+                let d = develop_print_morph(model.paper, paper_h);
+                let rgb = model.scanner.sample(d).map(decode);
                 let context = format!("{}: {input:?}", selection.name());
                 contexts.push(context.clone());
                 scene.push([rgb.x as f32, rgb.y as f32, rgb.z as f32, 1.]);
                 expected.push(target);
                 if let Some(asset) = &baked {
+                    let direct = model.encoded(input).unwrap().map(decode);
+                    direct_scene.push([direct.x as f32, direct.y as f32, direct.z as f32, 1.]);
                     let rgb = asset.lut().apply(input).unwrap();
                     baked_scene.push([rgb.x as f32, rgb.y as f32, rgb.z as f32, 1.]);
-                    baked_expected.push(target);
                     baked_contexts.push(context);
                 }
             }
@@ -112,15 +117,22 @@ fn native_treatment_matches_source_and_reports_final_bake_approximation() {
         let actual = reference
             .apply(&device, &queue, false, &baked_scene)
             .unwrap();
-        let maximum = errors(actual, baked_expected, &baked_contexts);
+        let direct = reference
+            .apply(&device, &queue, false, &direct_scene)
+            .unwrap();
+        let targets = direct
+            .into_iter()
+            .map(|p| DVec3::new(p[0] as f64, p[1] as f64, p[2] as f64))
+            .collect();
+        let maximum = errors(actual, targets, &baked_contexts);
         // Approximation diagnostics are not perceptual acceptance thresholds;
         // judge ordinary gradients through the intended target DRT and encoding.
         println!(
-            "{baked_count} provider-sized bakes against source, including tetrahedral resampling: maxRGB error {maximum}"
+            "{baked_count} provider-sized bakes against direct S4, including tetrahedral resampling: maxRGB error {maximum}"
         );
         assert!(
             maximum < 0.01,
-            "composed material/source approximation error {maximum}"
+            "composed material approximation error {maximum}"
         );
     });
 }

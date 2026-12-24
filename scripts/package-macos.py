@@ -155,6 +155,7 @@ def copy_spektrafilm_notices(notices):
         "provenance.json",
     ]:
         copy_notice(f"assets/spektrafilm/{name}", notices / "spektrafilm")
+    copy_notice("assets/formation/provenance.json", notices / "formation")
 
 
 def write_notices(resources):

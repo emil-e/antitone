@@ -155,9 +155,19 @@ class NoticeCollection(unittest.TestCase):
             for name, data in files.items():
                 (source / name).write_bytes(data)
             (source / "catalog.json.z").write_bytes(b"compiled material data")
+            formation = root / "assets/formation"
+            formation.mkdir()
+            (formation / "provenance.json").write_bytes(b'{"licence":"CC BY-SA 4.0"}')
+            (formation / "stock.f32.z").write_bytes(b"layer exposure data")
             output = root / "notices"
             with patch.object(packager, "ROOT", root):
                 packager.copy_spektrafilm_notices(output)
+            copied = output / "formation"
+            self.assertEqual(list(copied.iterdir()), [copied / "provenance.json"])
+            self.assertEqual(
+                (copied / "provenance.json").read_bytes(),
+                (formation / "provenance.json").read_bytes(),
+            )
             retained = output / "spektrafilm"
             self.assertEqual({path.name for path in retained.iterdir()}, set(files))
             for name, data in files.items():

@@ -14,6 +14,16 @@ fn at(v: vec3u) -> vec3f {
     return nodes[(v.z * p.dimensions.y + v.y) * p.dimensions.y + v.x].rgb;
 }
 
+fn smooth_rgb(value: vec3f) -> vec3f {
+    let d = value - p.tone.x;
+    let base = value + 0.5 * d * inverseSqrt(0.04 + d * d);
+    let ordinate = base + p.tone.y * sqrt(0.01 + value * value);
+    let x = (ordinate - p.tone.z) / p.tone.w;
+    let chroma = x - (x.r + x.g + x.b) / 3.;
+    let direction = chroma * inverseSqrt(0.0036 + dot(chroma, chroma));
+    return clamp(x + 0.4 * x * (1. - x) * direction, vec3f(0.), vec3f(1.));
+}
+
 fn look_pixel(pixel: vec4f) -> vec4f {
     if pixel.a < 0. {
         return vec4f(0.0, 0.0, 0.0, pixel.a);
@@ -32,11 +42,21 @@ fn look_pixel(pixel: vec4f) -> vec4f {
         );
     // Measure from the nearer endpoint so the full grid index doesn't
     // consume the low bits of the fractional coordinate on steep LUTs.
-    let low = value - p.minimum.xyz;
-    let high = p.maximum.xyz - value;
+    var low: vec3f;
+    var high: vec3f;
+    var scale: vec3f;
+    if p.tone.w > 0. {
+        low = smooth_rgb(value);
+        high = 1. - low;
+        scale = vec3f(1.);
+    } else {
+        low = value - p.minimum.xyz;
+        high = p.maximum.xyz - value;
+        scale = p.reciprocal.xyz;
+    }
     let upper = high < low;
     let last = p.dimensions.y - 1u;
-    let position = min(low, high) * p.reciprocal.xyz * f32(last);
+    let position = min(low, high) * scale * f32(last);
     let offset = vec3u(position);
     var cell = select(offset, vec3u(last - 1u) - offset, upper);
     let fraction = position - vec3f(offset);

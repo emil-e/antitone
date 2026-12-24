@@ -14,6 +14,10 @@
 *.wgsl text eol=lf
 
 # Component provenance hashes producer and payload bytes, including on Windows checkouts.
+/scripts/film/*.py text eol=lf
+/assets/formation/*.z -text
+/assets/formation/*.json text eol=lf
+/assets/formation/index.rs text eol=lf
 /scripts/spektrafilm/*.py text eol=lf
 /scripts/spektrafilm/requirements.lock text eol=lf
 /scripts/spektrafilm/direct-paper-requirements.txt text eol=lf

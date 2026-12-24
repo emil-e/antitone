@@ -1,0 +1,36 @@
+{
+  "source": "https://github.com/alchemy-color/athanor/tree/826272ba372b018f3051003bfff7f5e53a2feefe",
+  "credit": "Copyright \u00a9 2024\u20132026 Paulo Cunha Martins - Alchemy Color (Athanor 2027)",
+  "licence": "CC BY-SA 4.0 https://creativecommons.org/licenses/by-sa/4.0/",
+  "changes": "Adapted to stock white, broad-band gamut, constrained material and light mixture, projected through bare Spektrafilm sensitivities, grey anchored to the source catalogue.",
+  "reflectance_sha256": "cad1014ffcd85a538ec6ccfe9fb51deca47a7cec4aa7f02340238c67018b7723",
+  "standards_sha256": "5c5a29b50669f4cdd4b6dee78aced028b4e5b59b301c4410833d3040fc83a7c2",
+  "standards": "CIE 1931 2\u00b0 observer, D55/D65 and Incandescent (Colour 0.4.7), CIE daylight basis S0/S1/S2. 380\u2013780 nm in 5 nm steps.",
+  "spektrafilm_revision": "3bb2c2d2801ff68b92019cf1dbcbb133d60832bc",
+  "source_sha256": {
+    "assets/spektrafilm/provenance.json": "74b3f88f788a41ae3ff88ccb788a11805bfc39dc1ad1e738e5a6aabbdf2972ee",
+    "scripts/film/formation.py": "edfbae15ba1588ed5b756178c5ac9a9b1b2e65eb7ecce0306806cf2ae0efa9ff",
+    "scripts/film/spectra.py": "d0253509f14f23a1c44e1f0538f6fee02ffc0a1f4b7a86b7479af7fc52741d88",
+    "scripts/film/calibrate.py": "ac40cbf8a4cf1e6789e9de24db1215a34790b1785f8304d53bd3307428eedd75",
+    "scripts/film/reconstruction.py": "8a6636195a15114207c4ba0ebff69b96869eb37a9b8a4d7f591482ea54cfac99"
+  },
+  "files": {
+    "catalog.json.z": "e2c0f8f57783f2cabf488f66e03b737973898331444bf7e92d70b6bd03b9af46",
+    "fujifilm_c200.f32.z": "73f6024189b7c4c7c23e9166bbb72f735b0f85b97545cb71e3eec879ddc0ab64",
+    "fujifilm_pro_400h.f32.z": "4ca408bf61e14df177f43aa0301db2ebb76f94388fb8772fe3386db37862b360",
+    "fujifilm_xtra_400.f32.z": "9ddf69f2971a8e1336fba9e7fe427b364728491f2f8220bbd27b0f39b405f212",
+    "index.rs": "847fdb9accfdce097a5d8bbecd2a7888b6f38925de2e5a319cbe80e64305338f",
+    "kodak_ektar_100.f32.z": "6b774bf6873523dcf34649a0ba0124f6c436fd0243e10928f3876f9d27ab1d32",
+    "kodak_exr_50d_5245.f32.z": "487669f2833233077e25095fab6a933a7ab35a73cc5f69120bbe9ca3df174106",
+    "kodak_gold_200.f32.z": "1c14b86eed9b8ef08997f6f18376a3f06c380feae7416e9c28cb47553731379a",
+    "kodak_portra_160.f32.z": "f6f7541d9e9992f257682c36beab9fcae2d1c31898bfc045799c6d9ca9ac03ba",
+    "kodak_portra_400.f32.z": "c10b95d81883b3996c9b2b3b6837597978034cb4b5e6e15b1f03e00c5a20773e",
+    "kodak_portra_800.f32.z": "d36dae86001125ae86c65ad82ed24b9088d8e37527e85896500f4214cd70388d",
+    "kodak_ultramax_400.f32.z": "2e6837ca47f88c788ac914b2f97c2740a471377db01c1086204536f87ec894ee",
+    "kodak_verita_200d.f32.z": "8300643c4affdc59cb35b8d05b1c59e02955f881fae6605e56d17a6e43fe516a",
+    "kodak_vision3_200t.f32.z": "66fe3ae4e6370fcd304e374c1b2b49c1500af6f8180aacefda6f74a8e7b43c14",
+    "kodak_vision3_250d.f32.z": "4803c35b20a0793bc739929f85f1f443097fc71752ddabefcab930a44706a4a3",
+    "kodak_vision3_500t.f32.z": "79e5a7da9127cef7a54256e394f11fe266cbd44c85e0363b4fe5bff226e939ec",
+    "kodak_vision3_50d.f32.z": "bd68a34fc0ca3e3d5dd147515f538b3992fc29b4f273d08ca2fd662b3f91b8c3"
+  }
+}

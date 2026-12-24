@@ -210,6 +210,20 @@ fn retired_material_identity_opens_and_saves_without_catalogue_resolution() {
 }
 
 #[test]
+fn the_import_slot_cannot_silently_save_a_smooth_grid_as_a_uniform_cube() {
+    let mut project = Project::default();
+    let generated = antitone::colour_treatments::authoring::bake(
+        "Generated".into(),
+        3,
+        &std::sync::atomic::AtomicBool::new(false),
+        &|scene| Ok(scene.map(|v| v.clamp(0., 1.))),
+    )
+    .unwrap();
+    project.rendering.lut = Some(Arc::new(generated));
+    assert!(serde_json::to_value(project).is_err());
+}
+
+#[test]
 fn malformed_imports_and_obsolete_fields_are_rejected() {
     let mut project = Project::default();
     project.rendering.lut = Some(imported());

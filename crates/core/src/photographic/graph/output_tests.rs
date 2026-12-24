@@ -838,6 +838,54 @@ fn display_attachment_admission_checks_format_extent_and_complete_grid() {
     assert!(record(&output, bounds, [2, 1]).is_err());
 }
 
+#[cfg(all(feature = "project", feature = "ocio-reference"))]
+#[test]
+fn imported_and_generated_cubes_with_identical_nodes_have_distinct_coordinates_in_one_display() {
+    use crate::colour_treatments::{LutChain, authoring};
+    use glam::DVec3;
+    let generated = authoring::bake(
+        "Generated".into(),
+        2,
+        &std::sync::atomic::AtomicBool::new(false),
+        &|rgb| Ok(rgb.map(|v| if v > 0. { 0.625 } else { 0.125 })),
+    )
+    .unwrap();
+    let (min, max) = generated.lut().domain();
+    let uniform = Lut3D::new(2, min, max, generated.lut().nodes().to_vec()).unwrap();
+    let chain = LutChain {
+        lut: Some(Arc::new(LutAsset::new("Uniform".into(), Arc::new(uniform)))),
+        reproduction: Some(Arc::new(generated)),
+    };
+
+    let (device, queue, renderer) = crate::photographic::test_support::render_context();
+    let input = buffer(&device, &[[0.18, 0.18, 0.18, 8.]]);
+    let output = texture(&device, [1, 1], wgpu::TextureFormat::Rgba32Float);
+    let binding = render_reference(
+        &renderer,
+        &device,
+        supplied(&input, [1, 1, 0, 0]),
+        OutputTarget::Srgb,
+        &chain,
+        &output,
+    )
+    .unwrap();
+    let mut encoder = device.create_command_encoder(&Default::default());
+    binding.encode(&device, &mut encoder).unwrap();
+    queue.submit([encoder.finish()]);
+
+    // Uniform grey at 38/64 gives 0.421875 ACEScct. Evaluating the smooth
+    // neutral axis there gives 0.51187349, not the uniform axis's 0.59914.
+    let carrier = DVec3::splat(look::decode(0.125 + 0.5 * 0.5118734933736601));
+    let expected = crate::ocio::CpuRenderer::new(OutputTarget::Srgb)
+        .unwrap()
+        .render(&[carrier])
+        .unwrap();
+    let actual = read_texture(&device, &queue, &output);
+    for c in 0..3 {
+        assert!((actual[0][c] - expected[0][c]).abs() < 2e-5);
+    }
+}
+
 #[cfg(feature = "ocio-reference")]
 #[test]
 fn two_lut_operations_apply_in_declared_order_with_independent_bypass_and_shared_resources() {

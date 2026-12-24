@@ -4,10 +4,11 @@ import argparse
 from hashlib import sha256
 import json
 from pathlib import Path
+import zlib
 
 import numpy as np
 
-from .spectra import load_catalogue, sample_xyz
+from .spectra import load_catalogue, sample_table, sample_xyz
 
 
 def measurements(path):
@@ -40,7 +41,9 @@ def reconstruct(xyz, irradiance, remap):
     return np.stack([sample_xyz(row, remap, lookup) for row in xyz])
 
 
-def evaluate(directory, samples, profiles):
+def evaluate(directory, samples, profiles, formation):
+    runtime = json.loads(zlib.decompress((formation / "catalog.json.z").read_bytes()))
+    tables = {p["id"]: p["exposure_file"] for p in runtime["negative"]}
     catalogue, irradiance, remaps = load_catalogue(directory)
     stocks = {p["id"]: p for p in catalogue["negative"]}
     measured, xyz = measurements(samples)
@@ -65,6 +68,11 @@ def evaluate(directory, samples, profiles):
             name: exposure_error(measured, recovered, bare, response)
             for name, response in [("catalogue", stock["sensitivity"]), ("bare", bare)]
         }
+        data = zlib.decompress((formation / tables[path.stem]).read_bytes())
+        size = runtime["spectra_size"]
+        table = np.frombuffer(data, "<f4").reshape(size, size, 3)
+        projected = np.stack([sample_table(row, table) for row in xyz])
+        results[path.stem]["formation"] = exposure_error(measured, projected, bare, np.eye(3))
     return results
 
 
@@ -77,15 +85,16 @@ def main():
         "profiles", type=Path, nargs="+", help="pinned upstream negative JSON files"
     )
     parser.add_argument("--catalogue", type=Path, default=Path("assets/spektrafilm"))
+    parser.add_argument("--formation", type=Path, default=Path("assets/formation"))
     args = parser.parse_args()
     try:
         with np.errstate(divide="raise", invalid="raise", over="raise"):
-            results = evaluate(args.catalogue, args.samples, args.profiles)
+            results = evaluate(args.catalogue, args.samples, args.profiles, args.formation)
     except (ValueError, KeyError, OSError, FloatingPointError) as error:
         parser.error(str(error))
 
     print("log10 exposure error: RMS / 95th absolute, pooled over samples and layers")
-    for name in ("catalogue", "bare"):
+    for name in ("catalogue", "bare", "formation"):
         by_stock = {stock: scores[name] for stock, scores in results.items()}
         by_stock["pooled"] = np.concatenate(list(by_stock.values()))
         for stock, errors in by_stock.items():
