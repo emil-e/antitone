@@ -40,7 +40,7 @@ The [authoring tool](../../scripts/frontier/bake.py) retains each source shaper�
 
 To carry print colour into the display rendering, the tool fits the decoded printer response in Oklab. It separates the neutral track from the colour residuals and fits smooth local corrections across drive levels, giving weight to unclipped near-neutral samples and the outer surface. A radial shoulder approaches the Display P3 boundary. The inverse 100-nit Display P3 ACES transform yields the AP1 carrier. The print response retains its own black and grey tints, including stock-dependent floors; do not add a pedestal subtraction or neutral override.
 
-A separable Gaussian smooths a 129³ formed-code grid in AP1 with σ0.5 and radius 2. Odd reflection preserves lower endpoints; upper boundaries extend constantly. Even nodes form `density-standard.f32.z` and `density-soft.f32.z`, zlib-compressed 65³ little-endian float32 AP1/D60 samples, first axis fastest. Preparation samples them trilinearly on uniform native codes in `[0,1023]³`. This smoothing acts on colour coordinates, not neighbouring image pixels.
+The tool samples this response directly on a uniform 65³ grid of native codes in `[0,1023]³`. With trilinear interpolation during preparation, direct samples reproduced the fitted response more closely on photographic inputs than Gaussian-filtered samples. `density-standard.f32.z` and `density-soft.f32.z` store zlib-compressed little-endian float32 AP1/D60 samples, red axis fastest.
 
 ## Regenerate from supplied files
 
@@ -52,7 +52,7 @@ python scripts/frontier/bake.py /path/to/PARAM/imgp pd-chart0.txt pd-chart1.txt 
   CIE_xyz_1931_2deg.csv CIE_illum_FLs.csv .cache/frontier-response-candidate
 ```
 
-The command checks source digests, requires a fresh destination and compares the uncompressed samples against the catalogue. Run `python -m unittest discover -s scripts -p test_bake.py` in the same environment for synthetic interpolation, smoothing and gamut controls. It rebuilds the output volumes, not the input calibration. Source availability does not establish redistribution permission.
+The command checks source digests, requires a fresh destination and compares the uncompressed samples against the catalogue. Run `python -m unittest discover -s scripts -p test_bake.py` in the same environment for synthetic interpolation, sampling and gamut controls. It rebuilds the output volumes, not the input calibration. Source availability does not establish redistribution permission.
 
 ## Preparation and saved projects
 

@@ -13,30 +13,34 @@ class PrinterResponse(unittest.TestCase):
         import numpy as np
         from .bake import shaper
 
-        knots = np.linspace(0, 1023, 129)
+        knots = np.linspace(0, 1023, 65)
         raw = np.clip(np.arange(1024) - 27, 36, 960)
-        anchor = knots[50]
+        anchor = knots[25]
         output = 32 * shaper(raw, anchor)
         self.assertTrue((output[knots <= 63] == 36).all())
-        self.assertEqual(output[50], anchor - 27)
+        self.assertEqual(output[25], anchor - 27)
         self.assertTrue((np.diff(output) >= 0).all())
         self.assertGreater(output[-1], output[-2])
         self.assertLess(output[-1], 960)
 
-    def test_volume_smoothing_preserves_low_endpoint_and_affine_interior(self):
+    def test_response_samples_a_narrow_drive_peak_without_averaging_neighbours(self):
         import numpy as np
-        from .bake import smooth
+        from .bake import P3_XYZ, response, transform
 
-        volume = np.indices((9, 9, 9), dtype=float).transpose(1, 2, 3, 0)
-        volume[..., 1] = 4
-        volume[..., 2] **= 2
-        output = smooth(volume)
-        self.assertEqual(output.shape, (5, 5, 5, 3))
-        np.testing.assert_allclose(output[0, 0, 0], [0, 4, 0], atol=1e-14)
-        np.testing.assert_allclose(output[:4, 0, 0, 0], [0, 2, 4, 6], atol=1e-14)
-        self.assertTrue((output[..., 1] == 4).all())
-        self.assertGreater(output[1, 1, 1, 2], 4)
-        self.assertLess(output[-1, -1, -1, 0], 8)
+        shapers = np.tile(np.arange(1024, dtype="<u2"), (3, 1))
+        table = np.zeros((3, 32, 32, 32), dtype="u1")
+        table[..., 16] = 128
+        data = shapers.tobytes() + table.tobytes()
+
+        def print_xyz(drive):
+            return (drive / 255) @ P3_XYZ
+
+        payload = response(data, shapers.nbytes, 0, [400] * 3, print_xyz)
+        volume = np.frombuffer(payload, "<f4").reshape(65, 65, 65, 3)
+        # Red code 511.5 falls just short of the peak at printer coordinate 16.
+        level = (511.5 / 32 - 15) * 128 / 255
+        expected = transform(True, inverse=True)(np.full((1, 3), level))
+        np.testing.assert_allclose(volume[0, 0, 32], expected[0], atol=1e-6)
 
     def test_in_range_luminance_and_colour_direction_survive_radial_compression(self):
         import numpy as np

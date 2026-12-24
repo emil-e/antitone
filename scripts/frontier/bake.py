@@ -14,7 +14,7 @@ from scipy.interpolate import (
     CubicSpline,
     PchipInterpolator,
 )
-from scipy.ndimage import convolve1d, map_coordinates
+from scipy.ndimage import map_coordinates
 
 PROVENANCE = Path(__file__).resolve().parents[2] / "assets/frontier/provenance.json"
 
@@ -251,25 +251,10 @@ def shaper(raw, anchor):
     right = gaps[1:] + 2 * gaps[:-1]
     interior = (left + right) / (left / secant[:-1] + right / secant[1:])
     fit = CubicHermiteSpline(position, levels, np.r_[0, interior, secant[-1]])
-    x = np.linspace(0, 1023, 129)
+    x = np.linspace(0, 1023, 65)
     span = 960 - levels[-1]
     tail = 960 - span / (1 + secant[-1] * (x - position[-1]).clip(min=0) / span)
     return np.where(x >= position[-1], tail, fit(x.clip(position[0], position[-1]))) / 32
-
-
-def smooth(volume):
-    weights = np.exp(-2 * np.arange(-2, 3, dtype=float) ** 2)
-    weights /= sum(weights)
-    for axis in range(3):
-        line = np.moveaxis(volume, axis, 0)
-        result = convolve1d(line, weights, axis=0, mode="nearest")
-        # Odd reflection below the low endpoint; constant above the high endpoint.
-        first = line[0] - line[1]
-        second = line[0] - line[2]
-        result[0] += weights[1] * first + weights[0] * second
-        result[1] += weights[0] * first
-        volume = np.moveaxis(result, 0, axis)
-    return volume[::2, ::2, ::2].astype("<f4")
 
 
 def response(data, offset, bank, anchors, print_xyz):
@@ -278,7 +263,7 @@ def response(data, offset, bank, anchors, print_xyz):
     planes = np.frombuffer(data, "u1", count=3 * 32**3, offset=offset).reshape(3, 32, 32, 32)
     table = np.moveaxis(planes.astype(float), 0, -1)
     inverse = transform(True, inverse=True)
-    volume = np.empty((129, 129, 129, 3))
+    volume = np.empty((len(blue), len(green), len(red), 3), dtype="<f4")
     for start in range(0, len(blue), 8):
         slab = slice(start, start + 8)
         mesh = np.meshgrid(blue[slab], green, red, indexing="ij")
@@ -286,7 +271,7 @@ def response(data, offset, bank, anchors, print_xyz):
         volume[slab] = inverse(gamut(print_xyz(drive)))
     if not np.isfinite(volume).all() or volume.max() > 1024:
         raise ValueError("invalid reconstructed Frontier response")
-    return smooth(volume).tobytes()
+    return volume.tobytes()
 
 
 def main():
