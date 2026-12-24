@@ -41,7 +41,9 @@ Analyze reports when it uses shadows. Even a consistent shadow can retain dye: t
 
 Residual illumination or lens shading can make picture shadows transmit more light than the reference. The [guard](../crates/core/src/roll_analysis/gpu/fit/shadows.rs) works in scan space before inversion. At each original site, colour uses the largest channel ratio `scan / base`; B&W uses `sum(scan) / sum(base)`, matching how it combines light.
 
-Analyze takes the median of those ratios in each overlapping 3×3 patch wholly inside eligible picture support. A narrow shadow can count, but an isolated speck cannot. Of the medians above one and at most 1.25, the largest across the roll sets a common multiplier for all three base channels. Analyze adds a small safety margin, capped at 1.25. With no qualifying patch the reference stays unchanged.
+Analyze takes the median ratio in each overlapping 3×3 patch wholly inside eligible picture support. This admits narrow shadows but rejects isolated specks. The largest median above 1× and at most 2× across the roll sets a common multiplier for all three base channels. A small safety margin brings the multiplier no higher than 2×. With no qualifying patch the reference stays unchanged.
+
+The one-stop limit excludes much brighter leaks. Raising the shared base can lift blacks elsewhere; use [flat-field correction](flat-field.md) to compensate for spatial variation.
 
 ## 3. Fit channel gamma from the measured spans
 
