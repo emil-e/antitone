@@ -1,13 +1,19 @@
-use super::*;
-use crate::application::Task;
+use super::Display;
 use crate::{
-    application::test_support::{TestApplication, with_application},
+    Error,
+    application::{
+        Task, UiContext,
+        test_support::{TestApplication, with_application},
+    },
+    cancellation::Cancellation,
+    coverage::Coverage,
+    editor::{
+        Editor,
+        measurement::{self, testing},
+    },
     raw::Rect,
 };
-use crate::{
-    cancellation::Cancellation,
-    editor::measurement::{self, testing},
-};
+use futures_channel::oneshot;
 use std::{
     cell::Cell,
     rc::Rc,
@@ -19,6 +25,11 @@ use std::{
 };
 
 const LIMIT: Duration = Duration::from_secs(5);
+
+async fn pick(cx: &UiContext<'_, Editor>, display: Display) -> Option<Coverage> {
+    let (picker, ui) = cx.read(|editor| (editor.document.visit.picker.clone(), editor.context(cx)));
+    picker.pick(&ui, display).await
+}
 
 fn region(editor: &Editor) -> Coverage {
     let area = editor.document.view().area().unwrap();

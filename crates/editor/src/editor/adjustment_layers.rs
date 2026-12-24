@@ -57,7 +57,7 @@ struct Stack {
 }
 
 /// A picker can hold selection steady without keeping the visit open.
-/// The selected layer is still resolved against the stack at submission.
+/// The caller resolves the current stack when the pick returns.
 pub(super) struct HeldSelection {
     stack: Weak<Stack>,
     _lock: Rc<()>,

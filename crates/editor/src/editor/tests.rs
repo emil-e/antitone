@@ -100,8 +100,17 @@ impl Editor {
         let task = match case {
             PickerCase::Dmin => cx.spawn(calibration::pick_dmin),
             PickerCase::Gamma => cx.spawn(calibration::pick_gamma),
-            PickerCase::FilmWb => cx.spawn(white_balance::pick_film_baseline),
-            PickerCase::Wb => cx.spawn(white_balance::pick_layer),
+            PickerCase::FilmWb => {
+                let wb = self.white_balance();
+                self.context(cx)
+                    .spawn(async move |cx| wb.pick_film_baseline(&cx).await)
+            }
+            PickerCase::Wb => {
+                let wb = self.white_balance();
+                let selection = self.document.visit.adjustment_layers.hold_selection();
+                self.context(cx)
+                    .spawn(async move |cx| wb.pick_layer(&cx, selection).await)
+            }
         };
         self.retain_photo_interaction(task);
     }
@@ -568,7 +577,25 @@ fn closed_application_does_not_leave_a_pick_busy() {
 // Numerical measurement checks instead load coherent authored sources through production paths.
 impl Editor {
     pub(super) fn preview_picker(&mut self, kind: PickerCase) {
-        picking::preview(self, kind.display());
+        if self.prepare_tool() {
+            self.document.visit.picker.preview(kind.display());
+        }
+    }
+
+    pub(super) fn finish_pick(&mut self, cx: &UiContext<'_, Self>) {
+        if self.document.analysis_review().is_some() {
+            self.status
+                .set("Analysis review cancelled; grade unchanged");
+            self.end_analysis_review(cx);
+        } else if self.document.visit.picker.display().is_some() {
+            self.end_tool();
+        }
+    }
+
+    pub(super) fn apply_pick(&mut self, cx: &UiContext<'_, Self>) {
+        if self.has_hosted_tool() {
+            self.dispatch_tool(tool::Action::Primary, cx);
+        }
     }
 
     pub(super) fn test_pick(&self) -> Option<picking::Display> {

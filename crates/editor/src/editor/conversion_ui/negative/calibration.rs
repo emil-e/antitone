@@ -159,10 +159,10 @@ pub(in crate::editor) async fn pick_dmin(cx: UiContext<'_, Editor>) {
             editor.source_capture(),
         )
     });
-    let Some((region, captured)) = picker.pick(&ui, DMIN, move || source.capture()).await else {
+    let Some(region) = picker.pick(&ui, DMIN).await else {
         return;
     };
-    let Some((value, _)) = measure_reference(&cx, &ui, DMIN, region, captured).await else {
+    let Some((value, _)) = measure_reference(&cx, &ui, DMIN, region, source).await else {
         return;
     };
     cx.update(|editor| {
@@ -181,30 +181,26 @@ pub(in crate::editor) async fn pick_gamma(cx: UiContext<'_, Editor>) {
             editor.document.editing.reader(),
         )
     });
-    let Some((region, captured)) = picker
-        .pick(&ui, GAMMA, move || {
-            let project = reader.effective().map_err(|error| error.to_string())?;
-            let negative = project
-                .input
-                .negative_input()
-                .ok_or("Measure Dmin before picking gamma balance")?;
-            let light = negative
-                .illumination()
-                .ok_or("Gamma balance requires a colour negative")?;
-            Ok::<_, String>((source.capture()?, negative.calibration, light))
-        })
-        .await
-    else {
+    let Some(region) = picker.pick(&ui, GAMMA).await else {
         return;
     };
-    let (source, calibration, light) = match captured {
-        Ok(input) => input,
+    let project = match reader.effective() {
+        Ok(project) => project,
         Err(error) => {
-            ui.status(error);
+            ui.status(error.to_string());
             return;
         }
     };
-    let Some((patch, matrix)) = measure_reference(&cx, &ui, GAMMA, region, Ok(source)).await else {
+    let Some(negative) = project.input.negative_input() else {
+        ui.status("Measure Dmin before picking gamma balance");
+        return;
+    };
+    let Some(light) = negative.illumination() else {
+        ui.status("Gamma balance requires a colour negative");
+        return;
+    };
+    let calibration = negative.calibration;
+    let Some((patch, matrix)) = measure_reference(&cx, &ui, GAMMA, region, source).await else {
         return;
     };
     cx.update(|editor| {
@@ -222,20 +218,13 @@ async fn measure_reference(
     ui: &crate::editor::context::Context<'_>,
     display: Display,
     region: Coverage,
-    captured: Result<impl Future<Output = Result<source::Context, String>>, String>,
+    source: source::Capture,
 ) -> Option<(DVec3, glam::DMat3)> {
-    let source = match captured {
-        Ok(source) => source,
-        Err(error) => {
-            ui.status(error);
-            return None;
-        }
-    };
     let gpu = cx.read(|editor| editor.gpu.clone());
     #[cfg(test)]
     let gate = cx.read(|editor| editor.document.visit.measurement_gate.clone());
     measurement::run(ui, display.label, async move {
-        let context = source.await?;
+        let context = source.capture()?.await?;
         let field = context
             .correction
             .gpu()

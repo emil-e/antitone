@@ -3,6 +3,7 @@ use crate::editor::{
     Editor, UiContext,
     tool::{Action, Presentation, RollPreview},
     ui, viewer_ui,
+    white_balance::WhiteBalance,
 };
 
 impl Editor {
@@ -17,6 +18,18 @@ impl Editor {
         self.enter_tool_view();
         self.document.tools.end();
         true
+    }
+
+    pub(in crate::editor) fn white_balance(&self) -> WhiteBalance {
+        WhiteBalance {
+            picker: self.document.visit.picker.clone(),
+            viewer: self.document.view().handle(),
+            source: self.source_capture(),
+            writer: self.document.editing.writer(),
+            gpu: self.gpu.clone(),
+            #[cfg(test)]
+            gate: self.document.visit.measurement_gate.clone(),
+        }
     }
 
     pub(in crate::editor) fn enter_tool_view(&mut self) {
