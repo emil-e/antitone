@@ -208,7 +208,7 @@ fn vibrance_changes_muted_colours_more_without_rotating_hue_or_reordering_chroma
 #[test]
 fn standalone_vibrance_precedes_film_paper_and_both_display_targets() {
     use crate::{
-        colour_treatments::{LutChain, spektrafilm},
+        colour_treatments::{LutChain, colour_film},
         ocio::CpuRenderer,
         rendering::OutputTarget,
     };
@@ -226,8 +226,8 @@ fn standalone_vibrance_precedes_film_paper_and_both_display_targets() {
     };
     let input = buffer(&device, &pixels);
     let paper = Arc::new(
-        spektrafilm::Model::new(
-            spektrafilm::Selection {
+        colour_film::Model::new(
+            colour_film::Selection {
                 negative: None,
                 paper: Default::default(),
             },

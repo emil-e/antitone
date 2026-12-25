@@ -254,9 +254,11 @@ fn about_links_open_the_project_credits_and_notices_without_dismissing_the_panel
             assert!(link.right() < name.left() && name.y_range().contains(link.center().y));
             (link.left(), name.left())
         };
+        let columns = credit("Antitone ↗", "© Emil Sahlén");
+        assert_eq!(credit("spektrafilm ↗", "Andrea Volpato"), columns);
         assert_eq!(
-            credit("Antitone ↗", "© Emil Sahlén"),
-            credit("spektrafilm ↗", "Andrea Volpato"),
+            credit("Athanor 2027 ↗", "Paulo Cunha Martins · Alchemy Color"),
+            columns
         );
 
         let close = harness.get_by_role_and_label(Role::Button, "Close").rect();
@@ -270,6 +272,7 @@ fn about_links_open_the_project_credits_and_notices_without_dismissing_the_panel
                 "spektrafilm ↗",
                 "https://github.com/andreavolpato/spektrafilm",
             ),
+            ("Athanor 2027 ↗", "https://github.com/alchemy-color/athanor"),
             (
                 "Licenses and notices ↗",
                 "https://github.com/emil-e/antitone/blob/main/NOTICE.md",

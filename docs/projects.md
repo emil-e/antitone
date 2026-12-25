@@ -28,7 +28,7 @@ The optional `reproduction` record identifies a process and its catalogue IDs. B
 
 Open restores the selection. [Display calculations](colour-and-output.md#colour-treatments-precede-output-rendering) prepare it on demand, so model updates can change the appearance without changing the project. An unavailable treatment stays selected; the editor warns and previews without it. Display export requires an available treatment or resetting the section. Scene-linear export bypasses both colour treatments.
 
-Baked reproduction samples, preparation failures, the imported-LUT session list and GPU resources are working data. Preparing a saved reproduction does not dirty the project or enter history. [Standalone diagnostic LUTs](../crates/core/src/colour_treatments/storage.rs) keep upstream attribution alongside their samples; the [bake cache](../crates/core/src/colour_treatments/cache.rs) keys numeric results by process and parameters, provider revision, generator and grid.
+Baked reproduction samples, preparation failures, the imported-LUT session list and GPU resources are working data. Preparing a saved reproduction does not dirty the project or enter history. [Standalone diagnostic LUTs](../crates/core/src/colour_treatments/storage.rs) identify uniform or smooth RGB coordinates alongside their samples and attribution; the [bake cache](../crates/core/src/colour_treatments/cache.rs) keys numeric results by process and parameters, provider revision, generator, coordinate contract and grid.
 
 ## Source-owned adjustment layers
 

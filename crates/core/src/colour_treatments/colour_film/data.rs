@@ -8,20 +8,29 @@ use flate2::read::ZlibDecoder;
 use glam::DVec3;
 use serde::Deserialize;
 use std::{
-    collections::BTreeMap,
     io::Read,
     sync::{Arc, OnceLock},
 };
 
-include!("../../../../../assets/spektrafilm/index.rs");
+include!("../../../../../assets/formation/index.rs");
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Entry {
     pub id: String,
     pub name: String,
-    pub source: Option<String>,
+    source: Option<String>,
 }
+
+impl Entry {
+    pub(super) fn credit(&self) -> String {
+        match &self.source {
+            Some(source) => format!("{}: Antitone reconstruction from {source}.", self.name),
+            None => format!("{}: profile adapted from spektrafilm.", self.name),
+        }
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Labels {
@@ -36,7 +45,7 @@ pub(super) fn labels() -> &'static Labels {
         serde_json::from_str(include_str!(
             "../../../../../assets/spektrafilm/selection.json"
         ))
-        .expect("embedded spektrafilm labels")
+        .expect("embedded colour film labels")
     })
 }
 
@@ -45,16 +54,10 @@ pub(super) fn labels() -> &'static Labels {
 pub(super) struct Film {
     pub id: String,
     pub name: String,
-    pub illuminant: String,
+    pub exposure_file: String,
     pub matrix: [[f64; 3]; 3],
-    pub sensitivity: Vec<DVec3>,
     pub log_exposure: Vec<f64>,
     pub density_curves: Vec<DVec3>,
-    #[serde(rename = "pre_DIR_curves")]
-    pub pre_dir_curves: Vec<DVec3>,
-    #[serde(rename = "DIR_matrix")]
-    pub dir_matrix: [[f64; 3]; 3],
-    pub gamma: DVec3,
     pub dyes: Vec<DVec3>,
     pub base: Vec<f64>,
     pub support: Vec<bool>,
@@ -94,19 +97,21 @@ pub(super) struct Catalog {
     pub negative: Vec<Film>,
     pub paper: Vec<Paper>,
     pub pairs: Vec<Pair>,
-    pub remap: BTreeMap<String, String>,
     pub authoring_reference: [f64; 9],
     #[serde(rename = "print_gray_Y")]
     pub print_gray_y: f64,
-    pub source_profile_sha256: BTreeMap<String, String>,
 }
 
-pub(super) fn decompress(name: &str) -> Result<Vec<u8>, Error> {
-    let bytes = FILES
+pub(super) fn component(name: &str) -> Result<&'static [u8], Error> {
+    FILES
         .iter()
         .find(|(file, _)| *file == name)
         .map(|(_, bytes)| *bytes)
-        .ok_or_else(|| failure(format!("missing spektrafilm data: {name}")))?;
+        .ok_or_else(|| failure(format!("missing colour film data: {name}")))
+}
+
+pub(super) fn decompress(name: &str) -> Result<Vec<u8>, Error> {
+    let bytes = component(name)?;
     let mut result = Vec::new();
     ZlibDecoder::new(bytes)
         .take(32 * 1024 * 1024 + 1)
@@ -114,7 +119,7 @@ pub(super) fn decompress(name: &str) -> Result<Vec<u8>, Error> {
         .map_err(failure)?;
     require(
         result.len() <= 32 * 1024 * 1024,
-        "spektrafilm component exceeds data bound",
+        "colour film component exceeds data bound",
     )?;
     Ok(result)
 }
@@ -126,28 +131,27 @@ fn validate_curve(axis: &[f64], curves: &[DVec3]) -> Result<(), Error> {
             && axis.iter().all(|v| v.is_finite())
             && axis.windows(2).all(|v| v[1] > v[0])
             && curves.iter().all(|v| v.is_finite()),
-        "invalid spektrafilm characteristic curve",
+        "invalid colour film characteristic curve",
     )
 }
 
 pub(super) fn catalog() -> &'static Catalog {
     static CATALOG: OnceLock<Catalog> = OnceLock::new();
-    CATALOG.get_or_init(|| load_catalog().expect("validated embedded spektrafilm catalogue"))
+    CATALOG.get_or_init(|| load_catalog().expect("validated embedded colour film catalogue"))
 }
 
 fn load_catalog() -> Result<Catalog, Error> {
     let value: Catalog = serde_json::from_slice(&decompress("catalog.json.z")?).map_err(failure)?;
     require(
-        value.schema == 2
-            && value.revision == super::REVISION
+        value.schema == 3
+            && value.revision == super::SPEKTRAFILM_REVISION
             && value.wavelengths == 81
             && (4..=513).contains(&value.spectra_size)
             && (4..=129).contains(&value.scanner_size)
             && value.authoring_reference == crate::colour_treatments::authoring::REFERENCE
             && value.print_gray_y.is_finite()
-            && value.print_gray_y > 0.
-            && !value.source_profile_sha256.is_empty(),
-        "unsupported spektrafilm catalogue/reference",
+            && value.print_gray_y > 0.,
+        "unsupported colour film catalogue/reference",
     )?;
     let labels = labels();
     require(
@@ -162,28 +166,20 @@ fn load_catalog() -> Result<Catalog, Error> {
                 .iter()
                 .map(|v| (&v.id, &v.name))
                 .eq(value.paper.iter().map(|v| (&v.id, &v.name))),
-        "spektrafilm label/data mismatch",
+        "colour film label/data mismatch",
     )?;
     let w = value.wavelengths;
     for f in &value.negative {
         validate_curve(&f.log_exposure, &f.density_curves)?;
-        validate_curve(&f.log_exposure, &f.pre_dir_curves)?;
         require(
             f.dyes.len() == w
                 && f.base.len() == w
-                && f.sensitivity.len() == w
                 && f.support.len() == w
-                && f.dyes.iter().chain(&f.sensitivity).all(|v| v.is_finite())
+                && f.dyes.iter().all(|v| v.is_finite())
                 && f.base.iter().all(|v| v.is_finite())
-                && f.gamma.is_finite()
-                && f.gamma.min_element() > 0.
-                && f.matrix
-                    .iter()
-                    .chain(&f.dir_matrix)
-                    .flatten()
-                    .all(|v| v.is_finite())
-                && value.remap.contains_key(&f.illuminant),
-            "invalid spektrafilm negative data",
+                && f.matrix.iter().flatten().all(|v| v.is_finite())
+                && f.density_curves.iter().all(|d| d.min_element() >= 0.),
+            "invalid colour film negative data",
         )?;
     }
     for p in &value.paper {
@@ -193,7 +189,7 @@ fn load_catalog() -> Result<Catalog, Error> {
                 && p.scanner_max.is_finite()
                 && (p.scanner_max - p.scanner_min).min_element() > 0.
                 && p.positive_gray_log_h.is_finite(),
-            "invalid spektrafilm paper data",
+            "invalid colour film paper data",
         )?;
     }
     for pair in &value.pairs {
@@ -205,67 +201,35 @@ fn load_catalog() -> Result<Catalog, Error> {
                 && pair.print_exposure > 0.
                 && value.negative.iter().any(|f| f.id == pair.negative)
                 && value.paper.iter().any(|p| p.id == pair.paper),
-            "invalid spektrafilm printing calibration",
+            "invalid colour film printing calibration",
         )?;
     }
     require(
         value.pairs.len() == value.negative.len() * value.paper.len(),
-        "incomplete spektrafilm pair catalogue",
+        "incomplete colour film pair catalogue",
     )?;
     Ok(value)
 }
 
-pub(super) fn spectra() -> Result<&'static [f64], Error> {
-    static SPECTRA: OnceLock<Result<Vec<f64>, Error>> = OnceLock::new();
-    SPECTRA
-        .get_or_init(|| {
-            let bytes = decompress("irradiance_xy_tc.f16.z")?;
-            let c = catalog();
-            require(
-                bytes.len() == c.spectra_size * c.spectra_size * c.wavelengths * 2,
-                "invalid Hanatos spectral family shape",
-            )?;
-            let values = bytes
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|b| f64::from(half::f16::from_le_bytes([b[0], b[1]])))
-                .collect::<Vec<_>>();
-            require(
-                values.iter().all(|v| v.is_finite()),
-                "nonfinite Hanatos spectral family",
-            )?;
-            Ok(values)
-        })
-        .as_ref()
-        .map(Vec::as_slice)
-        .map_err(Clone::clone)
-}
-
-pub(super) fn coordinates(illuminant: &str) -> Result<Vec<[f64; 2]>, Error> {
-    let name = &catalog().remap[illuminant];
+pub(super) fn table(name: &str, count: usize) -> Result<Vec<DVec3>, Error> {
     let bytes = decompress(name)?;
     require(
-        bytes.len() == catalog().spectra_size.pow(2) * 16,
-        "invalid input-gamut coordinate count",
+        bytes.len() == count * 12,
+        "invalid three-channel table length",
     )?;
     let values = bytes
-        .as_chunks::<16>()
+        .as_chunks::<12>()
         .0
         .iter()
         .map(|b| {
-            [
-                f64::from_le_bytes(b[..8].try_into().unwrap()),
-                f64::from_le_bytes(b[8..].try_into().unwrap()),
-            ]
+            DVec3::from_array(std::array::from_fn(|c| {
+                f64::from(f32::from_le_bytes(b[c * 4..c * 4 + 4].try_into().unwrap()))
+            }))
         })
         .collect::<Vec<_>>();
     require(
-        values
-            .iter()
-            .flatten()
-            .all(|v| v.is_finite() && (0. ..=1.).contains(v)),
-        "invalid input-gamut coordinates",
+        values.iter().all(|v| v.is_finite()),
+        "nonfinite three-channel table",
     )?;
     Ok(values)
 }
@@ -274,26 +238,8 @@ pub(super) fn scanner(paper: &Paper) -> Result<Arc<CubicGrid>, Error> {
     paper
         .scanner
         .get_or_init(|| {
-            let bytes = decompress(&paper.scanner_file)?;
             let size = catalog().scanner_size;
-            require(
-                bytes.len() == size.pow(3) * 12,
-                "invalid spektrafilm scanner table length",
-            )?;
-            let values = bytes
-                .as_chunks::<12>()
-                .0
-                .iter()
-                .map(|b| {
-                    DVec3::from_array(std::array::from_fn(|c| {
-                        f64::from(f32::from_le_bytes(b[c * 4..c * 4 + 4].try_into().unwrap()))
-                    }))
-                })
-                .collect::<Vec<_>>();
-            require(
-                values.iter().all(|v| v.is_finite()),
-                "nonfinite spektrafilm scanner table",
-            )?;
+            let values = table(&paper.scanner_file, size.pow(3))?;
             Ok(Arc::new(CubicGrid {
                 size,
                 min: paper.scanner_min,

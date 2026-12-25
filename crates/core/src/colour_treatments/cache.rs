@@ -1,5 +1,7 @@
 //! Disposable bakes of catalogue treatments, keyed by their numeric inputs.
-use super::{LutAsset, decode_lut, encode_samples, failure, reproduction::Selection, require};
+use super::{
+    Coordinates, LutAsset, decode_lut, encode_samples, failure, reproduction::Selection, require,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -13,8 +15,6 @@ use std::{
 struct CachedBake {
     key: String,
     size: u32,
-    domain_min: [f32; 3],
-    domain_max: [f32; 3],
     content_id: String,
     samples: String,
 }
@@ -35,19 +35,19 @@ impl Cache {
     }
 
     fn key(selection: Selection, size: u32) -> Result<String, crate::Error> {
-        use super::spektrafilm;
+        use super::SPEKTRAFILM_REVISION;
         use std::borrow::Cow;
 
         let (revision, generator) = match selection {
-            Selection::ColourPrint(v) => (spektrafilm::REVISION, Cow::Borrowed(v.fingerprint())),
+            Selection::ColourPrint(v) => (SPEKTRAFILM_REVISION, Cow::Borrowed(v.fingerprint())),
             Selection::BlackAndWhitePrint(v) => {
-                (spektrafilm::REVISION, Cow::Borrowed(v.fingerprint()))
+                (SPEKTRAFILM_REVISION, Cow::Borrowed(v.fingerprint()))
             }
             Selection::Frontier(v) => (v.revision(), Cow::Owned(v.fingerprint())),
         };
         let bytes = serde_json::to_vec(&(
-            "bake-cache-v2",
-            super::CONTRACT,
+            "bake-cache-v3",
+            Coordinates::SmoothRgb.contract(),
             selection.record(),
             size,
             revision,
@@ -108,7 +108,7 @@ impl Cache {
             stored.key == key && stored.size == size,
             "cached LUT bake key mismatch",
         )?;
-        let lut = decode_lut(size, stored.domain_min, stored.domain_max, &stored.samples)?;
+        let lut = decode_lut(size, Coordinates::SmoothRgb, &stored.samples)?;
         require(
             lut.id().to_string() == stored.content_id,
             "cached LUT content identity mismatch",
@@ -125,12 +125,9 @@ impl Cache {
     fn store(&self, key: String, look: &LutAsset) -> Result<(), crate::Error> {
         let path = self.path(&key);
         let lut = look.lut();
-        let (domain_min, domain_max) = lut.domain();
         let stored = CachedBake {
             key,
             size: lut.size(),
-            domain_min,
-            domain_max,
             content_id: lut.id().to_string(),
             samples: encode_samples(lut).map_err(failure)?,
         };
@@ -188,7 +185,7 @@ impl Cache {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::colour_treatments::{frontier, monochrome, spektrafilm};
+    use crate::colour_treatments::{colour_film, frontier, monochrome};
 
     #[test]
     fn model_and_grid_key_bakes_without_carrying_attribution_or_display_names() {
@@ -204,7 +201,7 @@ mod tests {
             negative: None,
             variant: frontier::Variant::Standard,
         };
-        let colour = spektrafilm::Selection {
+        let colour = colour_film::Selection {
             negative: None,
             paper: Default::default(),
         };
@@ -237,14 +234,20 @@ mod tests {
         let cache = Cache::at(directory.path().into());
         let selection = Selection::BlackAndWhitePrint(monochrome::Paper::default().into());
         let key = Cache::key(selection, 3).unwrap();
-        let lut = std::sync::Arc::new(super::super::tests::identity(3));
-        let cached = LutAsset::new("Earlier catalogue name".into(), lut);
+        let cached = super::super::authoring::bake(
+            "Earlier catalogue name".into(),
+            3,
+            &AtomicBool::new(false),
+            &|scene| Ok(scene.map(crate::photographic::stages::look::encode)),
+        )
+        .unwrap();
         cache.store(key, &cached).unwrap();
 
         let warm = cache
             .prepare(selection, 3, &AtomicBool::new(false))
             .unwrap();
         assert_eq!(warm.name(), selection.name());
+        assert_eq!(warm.id(), cached.id());
         assert_eq!(warm.lut().nodes(), cached.lut().nodes());
         let cold = selection.bake(3, &AtomicBool::new(false)).unwrap();
         assert_ne!(
@@ -256,9 +259,9 @@ mod tests {
 
     #[test]
     fn frontier_cache_distinguishes_variants_and_absent_negative() {
-        let stock = spektrafilm::Negative::from_id("kodak_portra_400").unwrap();
+        let stock = colour_film::Negative::from_id("kodak_portra_400").unwrap();
         let mut keys = std::collections::HashSet::new();
-        let ektar = spektrafilm::Negative::from_id("kodak_ektar_100").unwrap();
+        let ektar = colour_film::Negative::from_id("kodak_ektar_100").unwrap();
         for negative in [None, Some(stock), Some(ektar)] {
             for variant in frontier::Variant::all() {
                 let selection = Selection::Frontier(frontier::Selection { negative, variant });

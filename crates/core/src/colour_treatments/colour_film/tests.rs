@@ -96,7 +96,7 @@ fn fixtures() -> Fixtures {
 #[test]
 fn source_evaluated_catalogue_has_every_selectable_pair_and_preserves_identity() {
     let f = fixtures();
-    assert_eq!(f.revision, REVISION);
+    assert_eq!(f.revision, SPEKTRAFILM_REVISION);
     let expected: std::collections::BTreeSet<_> = Negative::all()
         .flat_map(|n| Paper::all().map(move |p| (n.id().to_owned(), p.id().to_owned())))
         .collect();
@@ -122,12 +122,43 @@ fn source_evaluated_catalogue_has_every_selectable_pair_and_preserves_identity()
 }
 
 #[test]
-fn native_formation_and_spectral_projection_match_executed_upstream() {
+fn credits_distinguish_adapted_profiles_from_independent_reconstructions() {
+    let selection = Selection {
+        negative: Some(Negative::from_id("kodak_exr_50d_5245").unwrap()),
+        paper: Paper::default(),
+    };
+    let Provenance::Photochemical {
+        attribution,
+        generator,
+        ..
+    } = selection.provenance()
+    else {
+        panic!("expected a colour print");
+    };
+    assert!(generator.starts_with("antitone-colour-print-s4-v1:"));
+    assert!(attribution.contains("H-1-5245t"));
+    assert!(attribution.contains(&format!(
+        "{}: profile adapted from spektrafilm",
+        selection.paper.name()
+    )));
+    assert!(attribution.contains("Andrea Volpato") && attribution.contains("Paulo Cunha Martins"));
+
+    let direct = Selection {
+        negative: None,
+        paper: Paper::from_id("fujifilm_fujiflex").unwrap(),
+    };
+    let Provenance::Photochemical { attribution, .. } = direct.provenance() else {
+        panic!("expected a direct colour print");
+    };
+    assert!(attribution.contains("AF3-0172U6"));
+    assert!(!attribution.contains("Athanor"));
+}
+
+#[test]
+fn spectral_printing_from_supplied_dye_amounts_matches_executed_upstream() {
     let cases = fixtures().cases;
     let cancel = AtomicBool::new(false);
     let catalog = data::catalog();
-    let mut max_input: f64 = 0.;
-    let mut max_density: f64 = 0.;
     let mut max_projection: f64 = 0.;
     let mut max_approximation: f64 = 0.;
     for n in Negative::all() {
@@ -138,11 +169,7 @@ fn native_formation_and_spectral_projection_match_executed_upstream() {
                 .iter()
                 .find(|p| p.negative == case.negative && p.paper == case.paper)
                 .unwrap();
-            for (i, input) in case.input.iter().enumerate() {
-                let h = native.formation.expose(*input);
-                max_input = max_input.max((h - case.film_h[i]).abs().max_element());
-                let d = native.formation.density(*input);
-                max_density = max_density.max((d - case.film_density[i]).abs().max_element());
+            for (i, &d) in case.film_density.iter().enumerate() {
                 let ph = film_cmy_to_print_log_raw(native.formation.profile, pair, d);
                 max_projection = max_projection.max((ph - case.paper_h[i]).abs().max_element());
                 let paper = &catalog.paper[Paper::from_id(&case.paper).unwrap().0];
@@ -160,24 +187,43 @@ fn native_formation_and_spectral_projection_match_executed_upstream() {
         }
     }
     println!(
-        "source input {max_input}; development {max_density}; spectral projection {max_projection}; generated33 printing logH error {max_approximation}"
+        "spectral projection {max_projection}; generated33 printing logH error {max_approximation}"
     );
-    assert!(max_input < 1e-10);
-    assert!(max_density < 1e-10);
     assert!(max_projection < 1e-10);
     assert!(max_approximation < 1e-5);
 }
 
 #[test]
-fn exr_uses_shared_negative_dir_without_replacing_its_neutral_response() {
-    let cancel = AtomicBool::new(false);
-    let vision = Negative::from_id("kodak_vision3_50d").unwrap();
-    let shared = &data::catalog().negative[vision.0].dir_matrix;
-    assert!(shared[0][1] > 0.);
+fn equal_record_exposures_follow_every_neutral_knot_without_added_inhibition() {
+    for negative in Negative::all() {
+        let film = Formation::new(negative, &AtomicBool::new(false)).unwrap();
+        let profile = film.profile;
+        for (&h, &d) in profile.log_exposure.iter().zip(&profile.density_curves) {
+            assert_eq!(film.develop(DVec3::splat(h)), d, "{} at {h}", negative.id());
+        }
+        let case = fixtures()
+            .cases
+            .into_iter()
+            .find(|c| c.negative == negative.id())
+            .unwrap();
+        for (&input, &expected) in case.input.iter().zip(&case.film_h) {
+            if input.min_element() == input.max_element() {
+                let actual = film.expose(input);
+                assert!(
+                    (actual - expected).abs().max_element() < 1e-7,
+                    "{}: {input:?} {actual:?} {expected:?}",
+                    negative.id()
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn exr_preserves_the_datasheet_grey_placement() {
     let stock = Negative::from_id("kodak_exr_50d_5245").unwrap();
-    let formation = Formation::new(stock, &cancel).unwrap();
+    let formation = Formation::new(stock, &AtomicBool::new(false)).unwrap();
     let profile = formation.profile;
-    assert_eq!(&profile.dir_matrix, shared);
     for (&log_exposure, &fitted) in profile.log_exposure.iter().zip(&profile.density_curves) {
         let gray = DVec3::splat(0.18 * 10_f64.powf(log_exposure));
         let formed = formation.density(gray);
@@ -309,10 +355,10 @@ fn cancellation_and_baked_sample_order_are_explicit() {
     .unwrap();
     let asset = model.bake(5, &cancel).unwrap();
     let lut = asset.lut();
-    let (lo, hi) = lut.domain();
     for (r, g, b) in [(0, 0, 0), (4, 0, 0), (0, 4, 0), (0, 0, 4), (2, 3, 1)] {
-        let input = DVec3::new(r as f64, g as f64, b as f64)
-            .map(|v| decode(f64::from(lo[0]) + (f64::from(hi[0]) - f64::from(lo[0])) * v / 4.));
+        let input =
+            crate::colour_treatments::smooth::scene(DVec3::new(r as f64, g as f64, b as f64) / 4.)
+                .unwrap();
         let expected = model.encoded(input).unwrap();
         let actual = DVec3::from_array(lut.nodes()[(b * 5 + g) * 5 + r].map(f64::from));
         assert!((actual - expected).abs().max_element() < 2e-6);

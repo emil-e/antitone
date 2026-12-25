@@ -67,6 +67,11 @@ fn credits(ui: &mut egui::Ui) {
                     "https://github.com/andreavolpato/spektrafilm",
                     "Andrea Volpato",
                 ),
+                (
+                    "Athanor 2027",
+                    "https://github.com/alchemy-color/athanor",
+                    "Paulo Cunha Martins · Alchemy Color",
+                ),
             ] {
                 ExternalLink { label, url }.show(ui);
                 ui.label(ui::instrument_readout(author, 14.).strong());

@@ -152,6 +152,9 @@ New-Item -ItemType Directory -Force $spektrafilm | Out-Null
 foreach ($name in @('LICENSE-code.txt', 'LICENSE-data.txt', 'NOTICE-Academy-APD.txt', 'CHANGELOG.txt', 'provenance.json')) {
     Copy-Item (Join-Path $root "assets/spektrafilm/$name") (Join-Path $spektrafilm $name)
 }
+$formation = Join-Path $notices 'formation'
+New-Item -ItemType Directory -Force $formation | Out-Null
+Copy-Item (Join-Path $root 'assets/formation/provenance.json') $formation
 $papers = Join-Path $notices 'papers'
 $monochrome = Join-Path $notices 'monochrome'
 New-Item -ItemType Directory -Force $papers, $monochrome | Out-Null

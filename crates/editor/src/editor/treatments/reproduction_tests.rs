@@ -2,9 +2,9 @@ use super::*;
 use crate::{
     application::test_support::with_application,
     colour_treatments::{
+        colour_film::Negative,
         frontier::{self, Variant},
         reproduction::Selection,
-        spektrafilm::Negative,
     },
     editor::{history::Direction, tests::fixture},
 };

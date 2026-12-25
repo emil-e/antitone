@@ -22,7 +22,7 @@ For each reference stock, the software-corrected scanner Jacobian times the inve
 
 ## Selected colour stock
 
-The [stock adapter](../../crates/core/src/colour_treatments/frontier/negative.rs) shares [nominal exposure and development](../../crates/core/src/colour_treatments/spektrafilm/negative.rs) with colour film/paper processing. It integrates dye and base transmission against the [scanner bands](negative.json) over the profile’s supported wavelengths, relative to zero exposure. Apply the row-normalized software correction to optical density, **after** integration:
+The [stock adapter](../../crates/core/src/colour_treatments/frontier/negative.rs) shares [nominal exposure and development](../../crates/core/src/colour_treatments/colour_film/negative.rs) with colour film/paper processing. It integrates dye and base transmission against the [scanner bands](negative.json) over the profile’s supported wavelengths, relative to zero exposure. Apply the row-normalized software correction to optical density, **after** integration:
 
 ```text
 D = correction_rows × (−log10(relative transmission))
@@ -56,4 +56,4 @@ The command checks source digests, requires a fresh destination and compares the
 
 ## Preparation and saved projects
 
-[Shared preparation](../../crates/core/src/colour_treatments/authoring.rs) samples the complete process into a uniform 65³ ACEScct/AP1 creative LUT. Interpolation approximates the analytic response, especially at weak-record transitions and on strongly signed colours. [Projects](../../docs/projects.md#save-colour-treatment-choices) store the variant and optional stock ID. All providers use the same GPU tetrahedral operation, followed by ordinary [selected-output ACES](../../docs/colour-and-output.md#colour-treatments-precede-output-rendering). [Controls](../../tests/fixtures/frontier/README.md) distinguish source-model correspondence, creative-cube execution and standalone LUT storage.
+[Shared preparation](../../crates/core/src/colour_treatments/authoring.rs) samples the complete process into a 65³ ACEScct/AP1 creative LUT with [smooth RGB input coordinates](../../docs/colour-and-output.md#colour-treatments-precede-output-rendering). Interpolation approximates the analytic response, especially at weak-record transitions and on strongly signed colours. [Projects](../../docs/projects.md#save-colour-treatment-choices) store the variant and optional stock ID. All providers use the same GPU tetrahedral operation, followed by ordinary [selected-output ACES](../../docs/colour-and-output.md#colour-treatments-precede-output-rendering). [Controls](../../tests/fixtures/frontier/README.md) distinguish source-model correspondence, creative-cube execution and standalone LUT storage.

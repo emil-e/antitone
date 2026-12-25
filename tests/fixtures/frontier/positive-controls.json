@@ -1,5 +1,5 @@
 {
-  "provenance": "Independent NumPy evaluation of unit-white inverse K records, 6% reciprocal continuation, shared reference-negative density relative to scene grey through inverse K density and density matrix derived from the shared Frontier bands and software correction. AP1 controls use the reconstructed Fuji print response. Cube identities use the uniform ACEScct grid.",
+  "provenance": "Independent NumPy evaluation of unit-white inverse K records, 6% reciprocal continuation, shared reference-negative density relative to scene grey through inverse K density and density matrix derived from the shared Frontier bands and software correction. AP1 controls use the reconstructed Fuji print response. Cube identities use the smooth RGB authoring grid.",
   "inputs": [
     [0.0, 0.0, 0.0],
     [0.18000000715255737, 0.18000000715255737, 0.18000000715255737],
@@ -1588,29 +1588,33 @@
         [1022.8187930330582, 1022.8483448025769, 1022.8306514216831],
         [1022.8237812868158, 1022.8521578391213, 1022.8351283801704]
       ],
-      "lut_identity": "88c9fa8acb8637620f9fcba2ef6bf6473b4a05dbc9fbf2a0f4a8807784a924c3",
+      "lut_identity": "8c33cc8563a61c7d905f0da193d951c61738ac336d3b5e7eba7744fe41e1e48e",
       "baked_black_controls": [
         {
           "input": [0.0, 0.0, 0.0],
-          "encoded": [0.13970072968534292, 0.12012141223923395, 0.10788852299039692]
+          "encoded": [0.13969749531060394, 0.12011888789822212, 0.10788591132806886]
         },
         {
           "input": [-0.01, -0.01, -0.01],
           "encoded": [0.13969451189041138, 0.12011655420064926, 0.1078834980726242]
+        },
+        {
+          "input": [-0.010289, 0.01379815, 0.02189772],
+          "encoded": [0.18002950890039915, 0.16887375026033552, 0.1646696317268236]
         }
       ],
       "grey_ap1": [0.18150566263417817, 0.18129075446483495, 0.1810347319719503],
       "srgb": [
         [221, 106, 70],
-        [9707, 9278, 9188],
+        [9553, 9020, 9032],
         [22999, 22977, 22963],
-        [42011, 40545, 39951]
+        [42040, 40467, 39955]
       ],
       "display_p3": [
         [200, 110, 75],
-        [9632, 9293, 9203],
+        [9460, 9038, 9040],
         [22995, 22978, 22965],
-        [41755, 40595, 40030]
+        [41766, 40520, 40029]
       ]
     },
     "frontier_soft": {
@@ -2115,29 +2119,33 @@
         [1022.8089260518352, 1022.8682560111588, 1022.8636964182859],
         [1022.8139904877614, 1022.8711452388471, 1022.8667031643239]
       ],
-      "lut_identity": "dd9805aa0a635615a960d693d625760c552f95ee159226dc99d451a2b67ed5d8",
+      "lut_identity": "b7ae2800bf691654fad661fad812ccc2c35df69c311f3c2bed2af35c0f3c008c",
       "baked_black_controls": [
         {
           "input": [0.0, 0.0, 0.0],
-          "encoded": [0.2397854440066554, 0.23784619571809476, 0.24191720498039732]
+          "encoded": [0.2397850259422063, 0.237845625039184, 0.2419165875504731]
         },
         {
           "input": [-0.01, -0.01, -0.01],
-          "encoded": [0.23978462815284732, 0.2378451079130173, 0.24191603064537048]
+          "encoded": [0.2397846281528473, 0.23784510791301727, 0.24191603064537048]
+        },
+        {
+          "input": [-0.010289, 0.01379815, 0.02189772],
+          "encoded": [0.24364850314306685, 0.24675173489724767, 0.25450594261091813]
         }
       ],
       "grey_ap1": [0.17984146066999135, 0.18009974554368155, 0.18002039247419127],
       "srgb": [
         [3022, 2843, 3113],
-        [10789, 11177, 11194],
+        [10733, 11104, 11116],
         [22867, 22891, 22885],
-        [37925, 38130, 39003]
+        [37975, 38245, 39187]
       ],
       "display_p3": [
         [2991, 2849, 3092],
-        [10859, 11165, 11186],
+        [10800, 11092, 11109],
         [22871, 22890, 22885],
-        [37961, 38124, 38923]
+        [38023, 38236, 39099]
       ]
     }
   }

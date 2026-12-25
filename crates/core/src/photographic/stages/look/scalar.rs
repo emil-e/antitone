@@ -8,19 +8,11 @@ use glam::DVec3;
 impl Lut3D {
     /// Double-precision tetrahedral reference with component-wise input clipping.
     pub fn sample_encoded(&self, input: DVec3) -> Result<DVec3, Error> {
-        let input = input.to_array();
-        let (min, max) = self.domain();
+        require(input.is_finite(), "nonfinite ACEScct look input")?;
         let size = self.size();
-        let mut cell = [0; 3];
-        let mut fraction = [0.; 3];
-        for c in 0..3 {
-            let lo = f64::from(min[c]);
-            let hi = f64::from(max[c]);
-            require(input[c].is_finite(), "nonfinite ACEScct look input")?;
-            let position = (input[c].clamp(lo, hi) - lo) / (hi - lo) * f64::from(size - 1);
-            cell[c] = (position as u32).min(size - 2);
-            fraction[c] = position - f64::from(cell[c]);
-        }
+        let position = self.coordinates().position(input) * f64::from(size - 1);
+        let mut cell = position.to_array().map(|p| (p as u32).min(size - 2));
+        let fraction = position - DVec3::from_array(cell.map(f64::from));
         let at = |p: [u32; 3]| {
             DVec3::from_array(
                 self.nodes()[((p[2] * size + p[1]) * size + p[0]) as usize].map(f64::from),
@@ -40,13 +32,8 @@ impl Lut3D {
 
     pub fn apply(&self, linear_ap1: DVec3) -> Result<DVec3, Error> {
         require(linear_ap1.is_finite(), "nonfinite scene-linear look input")?;
-        let (min, max) = self.domain();
         // A finite negative AP1 value can overflow ACEScct's linear branch.
-        // Clip the encoded result before admission; nonfinite source values still reject.
-        let encoded = linear_ap1.map(encode).clamp(
-            DVec3::from_array(min.map(f64::from)),
-            DVec3::from_array(max.map(f64::from)),
-        );
+        let encoded = linear_ap1.map(|x| encode(x).max(f64::MIN));
         let output = self.sample_encoded(encoded)?.map(decode);
         require(output.is_finite(), "nonfinite scene-linear look output")?;
         Ok(output)

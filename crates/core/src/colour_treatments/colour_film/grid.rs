@@ -40,13 +40,3 @@ impl CubicGrid {
         result
     }
 }
-
-pub(super) fn bilinear(values: &[DVec3], size: usize, tc: [f64; 2]) -> DVec3 {
-    let position = tc.map(|x| x.clamp(0., 1.) * (size - 1) as f64);
-    let cell = position.map(|x| (x as usize).min(size - 2));
-    let f = [position[0] - cell[0] as f64, position[1] - cell[1] as f64];
-    let a = values[cell[0] * size + cell[1]].lerp(values[cell[0] * size + cell[1] + 1], f[1]);
-    let b = values[(cell[0] + 1) * size + cell[1]]
-        .lerp(values[(cell[0] + 1) * size + cell[1] + 1], f[1]);
-    a.lerp(b, f[0])
-}

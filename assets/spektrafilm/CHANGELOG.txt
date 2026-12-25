@@ -10,8 +10,11 @@ Antitone modifications:
 - Retain the source camera-negative and printing-media names.
 - Factor characteristic curves, DIR/pre-correction, spectral sensitivities,
   dye/base spectra, input-gamut coordinates and enlarger calibration.
-- Share the Hanatos input spectral family rather than installing a full
-  camera-negative exposure LUT for every stock.
+- Retain the Hanatos and DIR source model for offline calibration. For
+  named colour negatives, project Athanor 2027 material and illuminant
+  estimates through unwindowed sensitivities, preserving grey exposure.
+  Apply S4 directional development to the original characteristic curves.
+  See formation/provenance.json for projection credits and modifications.
 - Calibrate print time on a controlled neutral AP1 0.18 to viewed XYZ Y=0.1
   through the common authoring-reference finish.
   This is a rendering convention, not a photographic or stock-fidelity fit.
@@ -24,7 +27,7 @@ Antitone modifications:
   observation of the same reference records with its own neutral calibration.
 - Use common p3rec50 authoring-reference gamut compression without a
   separate lightness rolloff for every medium, in calibration and final readout.
-- Bake new treatments on the shared 65-cubed float32 authoring grid.
+- Bake new treatments on the shared 65-cubed float32 grid with smooth RGB coordinates.
 - Generate compact source conformance observations for native tests.
 
 No source photograph, publisher artwork, Python runtime, grain/halation

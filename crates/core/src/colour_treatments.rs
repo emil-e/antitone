@@ -1,6 +1,5 @@
 //! Immutable numeric colour treatments; provenance is separate from execution.
 use crate::{Error, photographic::stages::look::decode};
-#[cfg(test)]
 use glam::DVec3;
 use std::sync::Arc;
 mod chain;
@@ -10,6 +9,8 @@ pub use chain::Treatments;
 
 #[cfg(feature = "project")]
 pub mod authoring;
+#[cfg(feature = "project")]
+pub mod colour_film;
 #[cfg(feature = "project")]
 pub mod frontier;
 #[cfg(feature = "project")]
@@ -23,7 +24,10 @@ pub mod reproduction;
 #[cfg(feature = "project")]
 mod sampling;
 #[cfg(feature = "project")]
-pub mod spektrafilm;
+mod smooth;
+
+#[cfg(feature = "project")]
+const SPEKTRAFILM_REVISION: &str = "3bb2c2d2801ff68b92019cf1dbcbb133d60832bc";
 
 #[cfg(all(test, feature = "project", feature = "gpu"))]
 pub(crate) mod reference;
@@ -73,11 +77,63 @@ impl std::fmt::Display for LutId {
     }
 }
 
+/// Numeric sampling contract, independent of the author and the chain slot.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Coordinates {
+    Uniform {
+        min: [f32; 3],
+        max: [f32; 3],
+    },
+    #[cfg(feature = "project")]
+    SmoothRgb,
+}
+
+impl Coordinates {
+    fn contract(self) -> &'static str {
+        match self {
+            Self::Uniform { .. } => CONTRACT,
+            #[cfg(feature = "project")]
+            Self::SmoothRgb => smooth::CONTRACT,
+        }
+    }
+
+    fn domain(self) -> ([f32; 3], [f32; 3]) {
+        match self {
+            Self::Uniform { min, max } => (min, max),
+            #[cfg(feature = "project")]
+            Self::SmoothRgb => (
+                [authoring::DOMAIN_MIN as f32; 3],
+                [authoring::domain_max() as f32; 3],
+            ),
+        }
+    }
+
+    pub(crate) fn position(self, input: DVec3) -> DVec3 {
+        match self {
+            Self::Uniform { min, max } => {
+                let lo = DVec3::from_array(min.map(f64::from));
+                let hi = DVec3::from_array(max.map(f64::from));
+                (input.clamp(lo, hi) - lo) / (hi - lo)
+            }
+            #[cfg(feature = "project")]
+            Self::SmoothRgb => smooth::position(input),
+        }
+    }
+
+    #[cfg(feature = "gpu")]
+    pub(crate) fn tone(self) -> [f32; 4] {
+        match self {
+            Self::Uniform { .. } => [0.; 4],
+            #[cfg(feature = "project")]
+            Self::SmoothRgb => smooth::tone_parameters(),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Lut3D {
     size: u32,
-    min: [f32; 3],
-    max: [f32; 3],
+    coordinates: Coordinates,
     nodes: Arc<[[f32; 3]]>,
     id: LutId,
 }
@@ -89,12 +145,22 @@ impl PartialEq for Lut3D {
 }
 
 impl Lut3D {
+    /// Uniform ACEScct input axes, as for imported .cube files.
     pub fn new(
         size: u32,
         min: [f32; 3],
         max: [f32; 3],
         nodes: Vec<[f32; 3]>,
     ) -> Result<Self, Error> {
+        Self::with_coordinates(size, Coordinates::Uniform { min, max }, nodes)
+    }
+
+    fn with_coordinates(
+        size: u32,
+        coordinates: Coordinates,
+        nodes: Vec<[f32; 3]>,
+    ) -> Result<Self, Error> {
+        let (min, max) = coordinates.domain();
         require(
             (2..=MAX_GRID_SIZE).contains(&size),
             "unsupported 3D LUT size (expected 2–129)",
@@ -122,7 +188,7 @@ impl Lut3D {
             "LUT output cannot be decoded to finite scene-linear float32",
         )?;
         let mut hash = blake3::Hasher::new();
-        hash.update(CONTRACT.as_bytes());
+        hash.update(coordinates.contract().as_bytes());
         hash.update(&size.to_le_bytes());
         for v in min.iter().chain(max.iter()).chain(nodes.iter().flatten()) {
             hash.update(&v.to_le_bytes());
@@ -130,8 +196,7 @@ impl Lut3D {
         let id = LutId(*hash.finalize().as_bytes());
         Ok(Self {
             size,
-            min,
-            max,
+            coordinates,
             nodes: nodes.into(),
             id,
         })
@@ -146,7 +211,11 @@ impl Lut3D {
     }
 
     pub fn domain(&self) -> ([f32; 3], [f32; 3]) {
-        (self.min, self.max)
+        self.coordinates.domain()
+    }
+
+    pub(crate) fn coordinates(&self) -> Coordinates {
+        self.coordinates
     }
 
     pub fn nodes(&self) -> &[[f32; 3]] {
@@ -463,7 +532,8 @@ mod tests {
         let a = identity(2);
         let mut data = a.nodes().to_vec();
         data[0][0] += 0.001;
-        let b = Lut3D::new(2, a.min, a.max, data).unwrap();
+        let (min, max) = a.domain();
+        let b = Lut3D::new(2, min, max, data).unwrap();
         assert_ne!(a.id(), b.id());
         assert_ne!(a.id(), identity(3).id());
         let asset = LutAsset::new("one".into(), Arc::new(a.clone()));

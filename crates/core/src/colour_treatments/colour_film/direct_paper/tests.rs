@@ -1,7 +1,7 @@
 use super::*;
 use crate::colour_treatments::{
     authoring,
-    spektrafilm::{Model, Paper, Selection},
+    colour_film::{Model, Paper, Selection},
     storage::Provenance,
 };
 use crate::processing::characteristic::Reference;
@@ -50,7 +50,7 @@ fn selecting_paper_only_bakes_the_direct_driver_with_a_neutral_pivot() {
         else {
             panic!("expected a paper-only asset");
         };
-        assert!(generator.starts_with("spektrafilm-direct-paper-apd-v2:"));
+        assert!(generator.starts_with("antitone-direct-paper-apd-v2:"));
 
         for level in [0.001, 0.01, 0.09, 0.18, 0.36, 1., 4.] {
             let neutral = DVec3::splat(level);

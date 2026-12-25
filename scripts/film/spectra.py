@@ -38,6 +38,25 @@ def mitchell(distance):
 def sample_xyz(xyz, remap, lookup):
     """Interpolate either spectra or their linear projections on film layers."""
     size = len(remap)
+
+    def remapped(i, j):
+        a, b = remap[i, j].clip(0, 1) * (size - 1)
+        ia, ib = min(int(a), size - 2), min(int(b), size - 2)
+        lo = lookup(ia, ib)
+        hi = lookup(ia + 1, ib)
+        left = lo + (lookup(ia, ib + 1) - lo) * (b - ib)
+        right = hi + (lookup(ia + 1, ib + 1) - hi) * (b - ib)
+        return left + (right - left) * (a - ia)
+
+    return interpolate(xyz, size, remapped)
+
+
+def sample_table(xyz, table):
+    """The projected stock table already incorporates the input gamut mapping."""
+    return interpolate(xyz, len(table), lambda i, j: table[i, j])
+
+
+def interpolate(xyz, size, sample):
     total = sum(xyz)
     x, y = xyz[0] / total, xyz[1] / total
     u, v = np.clip([(1 - x) ** 2, y / max(1 - x, 1e-10)], 0, 1) * (size - 1)
@@ -46,20 +65,11 @@ def sample_xyz(xyz, remap, lookup):
     def reflect(i):
         return min(abs(i), 2 * (size - 1) - i)
 
-    def sample(i, j):
-        a, b = remap[reflect(i), reflect(j)].clip(0, 1) * (size - 1)
-        ia, ib = min(int(a), size - 2), min(int(b), size - 2)
-        lo = lookup(ia, ib)
-        hi = lookup(ia + 1, ib)
-        left = lo + (lookup(ia, ib + 1) - lo) * (b - ib)
-        right = hi + (lookup(ia + 1, ib + 1) - hi) * (b - ib)
-        return left + (right - left) * (a - ia)
-
     weighted = []
     for i in range(-1, 3):
         for j in range(-1, 3):
             weight = mitchell(float(u) - iu - i) * mitchell(float(v) - iv - j)
-            weighted.append((sample(iu + i, iv + j), weight))
+            weighted.append((sample(reflect(iu + i), reflect(iv + j)), weight))
     norm = sum(weight for _, weight in weighted)
     # Python 3.12's compensated float sum matters for the fitted scanner curvature.
     return np.array(

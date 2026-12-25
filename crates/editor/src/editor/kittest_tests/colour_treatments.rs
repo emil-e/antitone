@@ -1,5 +1,5 @@
 use super::*;
-use crate::colour_treatments::spektrafilm::{Negative, Paper, Selection};
+use crate::colour_treatments::colour_film::{Negative, Paper, Selection};
 use crate::editor::treatments::testing::Gate;
 use crate::platform::menu::Action;
 

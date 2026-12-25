@@ -44,7 +44,7 @@ fn prepared_frontier_preserves_the_accepted_appearance() {
     for row in expected["groups"].as_array().unwrap() {
         let negative = match row["stock"].as_str().unwrap() {
             "none" => None,
-            id => Some(spektrafilm::Negative::from_id(id).unwrap()),
+            id => Some(colour_film::Negative::from_id(id).unwrap()),
         };
         let variant = Variant::from_id(row["variant"].as_str().unwrap()).unwrap();
         let selection = Selection { negative, variant };

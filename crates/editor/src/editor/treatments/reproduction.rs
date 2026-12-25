@@ -1,8 +1,7 @@
 use super::*;
 use crate::colour_treatments::{
-    frontier, monochrome,
+    colour_film, frontier, monochrome,
     reproduction::{Reproduction, Selection},
-    spektrafilm,
 };
 
 impl Editor {
@@ -157,11 +156,11 @@ impl Process {
             Some(
                 Reproduction::ColourPrint { negative, .. }
                 | Reproduction::Frontier { negative, .. },
-            ) => negative.as_deref().and_then(spektrafilm::Negative::from_id),
+            ) => negative.as_deref().and_then(colour_film::Negative::from_id),
             _ => None,
         };
         match self {
-            Self::ColourPrint => Selection::ColourPrint(spektrafilm::Selection {
+            Self::ColourPrint => Selection::ColourPrint(colour_film::Selection {
                 negative,
                 paper: Default::default(),
             }),
@@ -180,7 +179,7 @@ impl Process {
 fn parameters(ui: &mut egui::Ui, record: &Reproduction) -> Option<Selection> {
     match record {
         Reproduction::ColourPrint { negative, paper } => {
-            use spektrafilm::{Negative, Paper};
+            use colour_film::{Negative, Paper};
             let mut stock = negative.as_deref().and_then(Negative::from_id);
             let mut medium = Paper::from_id(paper);
             let stock_changed = choose_stock(
@@ -192,7 +191,7 @@ fn parameters(ui: &mut egui::Ui, record: &Reproduction) -> Option<Selection> {
             );
             let paper_changed = choose_medium(ui, "Paper", &mut medium, Paper::all(), Paper::name);
             (stock_changed || paper_changed).then(|| {
-                Selection::ColourPrint(spektrafilm::Selection {
+                Selection::ColourPrint(colour_film::Selection {
                     negative: stock,
                     paper: medium.unwrap_or_default(),
                 })
@@ -228,8 +227,8 @@ fn parameters(ui: &mut egui::Ui, record: &Reproduction) -> Option<Selection> {
             })
         }
         Reproduction::Frontier { negative, variant } => {
+            use colour_film::Negative;
             use frontier::Variant;
-            use spektrafilm::Negative;
             let mut stock = negative.as_deref().and_then(Negative::from_id);
             let mut response = Variant::from_id(variant);
             let stock_changed = choose_stock(

@@ -99,7 +99,7 @@ fn saturation_vibrance_with_film_paper_samples() {
     });
     let paper = std::sync::Arc::new(
         antitone::colour_treatments::reproduction::Selection::from(
-            antitone::colour_treatments::spektrafilm::Selection {
+            antitone::colour_treatments::colour_film::Selection {
                 negative: None,
                 paper: Default::default(),
             },

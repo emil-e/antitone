@@ -1,0 +1,125 @@
+{
+  "source": "https://github.com/alchemy-color/athanor/tree/826272ba372b018f3051003bfff7f5e53a2feefe",
+  "credit": "Copyright \u00a9 2024\u20132026 Paulo Cunha Martins - Alchemy Color (Athanor 2027)",
+  "licence": "CC BY-SA 4.0 https://creativecommons.org/licenses/by-sa/4.0/",
+  "changes": "Adapted to stock white, broad-band gamut, constrained material and light mixture, projected through unwindowed stock sensitivities and grey anchored to the source catalogue.",
+  "reflectance_sha256": "cad1014ffcd85a538ec6ccfe9fb51deca47a7cec4aa7f02340238c67018b7723",
+  "standards_sha256": "5c5a29b50669f4cdd4b6dee78aced028b4e5b59b301c4410833d3040fc83a7c2",
+  "standards": "CIE 1931 2\u00b0 observer, D55/D65 and Incandescent (Colour 0.4.7), CIE daylight basis S0/S1/S2. 380\u2013780 nm in 5 nm steps.",
+  "spektrafilm_revision": "3bb2c2d2801ff68b92019cf1dbcbb133d60832bc",
+  "profiles": "Antitone adapts profiles from Andrea Volpato's spektrafilm (https://github.com/andreavolpato/spektrafilm, CC BY-SA 4.0) and reconstructs additional materials from the cited publications. Profile hashes identify upstream inputs, not the resulting renderings.",
+  "materials": {
+    "negative": {
+      "fujifilm_c200": {
+        "spektrafilm_profile_sha256": "30db07d88090aadc62e03d18c2c51f67a20a1673390c69f99933b7ed5406d2c8"
+      },
+      "fujifilm_pro_400h": {
+        "spektrafilm_profile_sha256": "da1be731ab79fb5535c43042494fa7298c942179abb68270b928aa012c629b31"
+      },
+      "fujifilm_xtra_400": {
+        "spektrafilm_profile_sha256": "5f2a3642c7c8db5e750d7366c34b47d24b89ad78d2abe41da4b5282fd4286e58"
+      },
+      "kodak_ektar_100": {
+        "spektrafilm_profile_sha256": "60acbd46c75005771569eafb97f534a4495e9d4e1e9c1e419b90cea2676ec7cf"
+      },
+      "kodak_exr_50d_5245": {
+        "antitone_reconstruction": "EASTMAN H-1-5245t, May 2003 (ECN-2), https://125px.com/docs/motionpicture/kodak/5245.pdf"
+      },
+      "kodak_gold_200": {
+        "spektrafilm_profile_sha256": "aa8a0c1c7851fface3752f968cdf6c6d74a26fc9756a4460d3155d2382506b7c"
+      },
+      "kodak_portra_160": {
+        "spektrafilm_profile_sha256": "1bc9b65a6940f3a4381e8d14d0ac43594aff9495051992ce4d7408e761549992"
+      },
+      "kodak_portra_400": {
+        "spektrafilm_profile_sha256": "b5cdc73dbec8f462f488bca70bedf23fd13ce79969c0457e8ac2a2565d92bf5d"
+      },
+      "kodak_portra_800": {
+        "spektrafilm_profile_sha256": "5b0c6e861c6273a2ecdf552525e80738037918e650a0dc206e095acfd02f8b43"
+      },
+      "kodak_portra_800_push1": {
+        "spektrafilm_profile_sha256": "dac9cbcd2442442d9dee90bd2d6a28dcc4b996635dcac0b44ac8ecd32c4b3a4f"
+      },
+      "kodak_portra_800_push2": {
+        "spektrafilm_profile_sha256": "5ee01e4a00c157721738314313a43b46fcd5dae62ed3a7e4730f9054b66f6282"
+      },
+      "kodak_ultramax_400": {
+        "spektrafilm_profile_sha256": "248b78bdcc4fdbe864e30f193f900059ecd98cbdb276c88ad8f6f5b520137901"
+      },
+      "kodak_verita_200d": {
+        "spektrafilm_profile_sha256": "5d71a3f544721a71cfa0b0671ce1b5eda6dc1e6a09273810793d4bc821b272fc"
+      },
+      "kodak_vision3_200t": {
+        "spektrafilm_profile_sha256": "4a28f049fd6bad67be98efdb058b413c6b3c022e2932b357b346d902c4c393c8"
+      },
+      "kodak_vision3_250d": {
+        "spektrafilm_profile_sha256": "9ab85c8627c0533beb925b747e441e93beabe9e98c2429695b0a53866b56fcc7"
+      },
+      "kodak_vision3_500t": {
+        "spektrafilm_profile_sha256": "d7beca68bf16db88dbb7373fd13a6a1150a57a911a54bb0309a760a6f9883329"
+      },
+      "kodak_vision3_50d": {
+        "spektrafilm_profile_sha256": "fd426abc9de911682080db222020978dee4e8df7ca939bfcd5c9d0f6df249fa1"
+      }
+    },
+    "paper": {
+      "fujifilm_crystal_archive_typeii": {
+        "spektrafilm_profile_sha256": "0db98e5b8e2ed5248696e62bc39b7f21459a8812d64049b1275d7be995af873b"
+      },
+      "fujifilm_fujiflex": {
+        "antitone_reconstruction": "Fujifilm AF3-0172U6, October 2019 (RA-4RT), https://asset.fujifilm.com/www/us/files/2020-02/bb9863e9f2584c3d59a8ab302e7e5d11/FUJIFLEX_AF3-0172U4.pdf"
+      },
+      "kodak_2383": {
+        "spektrafilm_profile_sha256": "eb7fdfa3b75a909bf5c400802f7401160c8017ed1ac3e8e0d1c8448d56fbe184"
+      },
+      "kodak_2393": {
+        "spektrafilm_profile_sha256": "b564aece5e9fe43a5c7878d661a8c260c9f73a647a55899596c78487c79678dc"
+      },
+      "kodak_ektacolor_edge": {
+        "spektrafilm_profile_sha256": "5db23694d478c35cc0f96d42f94da79e552b2f8eb0853767449a24ac0f0f890e"
+      },
+      "kodak_endura_premier": {
+        "spektrafilm_profile_sha256": "fd37807d61eb730cda54e85d36640e35a0f8da58666bfc6aa83db888b2e364c2"
+      },
+      "kodak_portra_endura": {
+        "spektrafilm_profile_sha256": "e3bb6069e02d088d8080d38ce28035816038f62786e2aff9176bf4aeeb4820a0"
+      },
+      "kodak_pro_image_ii": {
+        "antitone_reconstruction": "Kodak E-4002, June 2008 (RA-4), https://125px.com/docs/paper/kodak/e4002.pdf"
+      },
+      "kodak_supra_endura": {
+        "spektrafilm_profile_sha256": "3a0928013effbb33e81acd01db426937faa3a12021a267c54b4d96e916286bd6"
+      },
+      "kodak_ultra_endura": {
+        "spektrafilm_profile_sha256": "319fa2514e9a6809fd09ce587c4f714effc035e7f9ebaeb3b55d9bc1b52c2a72"
+      }
+    }
+  },
+  "source_sha256": {
+    "assets/spektrafilm/provenance.json": "74b3f88f788a41ae3ff88ccb788a11805bfc39dc1ad1e738e5a6aabbdf2972ee",
+    "assets/spektrafilm/selection.json": "41df290dc8d68387c3a09da9adf52efb78756861519d5ddf8d2bb778b70eb3a0",
+    "scripts/film/formation.py": "5444c820ff38c9d92865cad4064b7a6f2a57c6c4891ddd1a9aa839cd61487dbd",
+    "scripts/film/spectra.py": "d0253509f14f23a1c44e1f0538f6fee02ffc0a1f4b7a86b7479af7fc52741d88",
+    "scripts/film/calibrate.py": "ac40cbf8a4cf1e6789e9de24db1215a34790b1785f8304d53bd3307428eedd75",
+    "scripts/film/reconstruction.py": "8a6636195a15114207c4ba0ebff69b96869eb37a9b8a4d7f591482ea54cfac99"
+  },
+  "files": {
+    "catalog.json.z": "e2c0f8f57783f2cabf488f66e03b737973898331444bf7e92d70b6bd03b9af46",
+    "fujifilm_c200.f32.z": "73f6024189b7c4c7c23e9166bbb72f735b0f85b97545cb71e3eec879ddc0ab64",
+    "fujifilm_pro_400h.f32.z": "4ca408bf61e14df177f43aa0301db2ebb76f94388fb8772fe3386db37862b360",
+    "fujifilm_xtra_400.f32.z": "9ddf69f2971a8e1336fba9e7fe427b364728491f2f8220bbd27b0f39b405f212",
+    "index.rs": "847fdb9accfdce097a5d8bbecd2a7888b6f38925de2e5a319cbe80e64305338f",
+    "kodak_ektar_100.f32.z": "6b774bf6873523dcf34649a0ba0124f6c436fd0243e10928f3876f9d27ab1d32",
+    "kodak_exr_50d_5245.f32.z": "487669f2833233077e25095fab6a933a7ab35a73cc5f69120bbe9ca3df174106",
+    "kodak_gold_200.f32.z": "1c14b86eed9b8ef08997f6f18376a3f06c380feae7416e9c28cb47553731379a",
+    "kodak_portra_160.f32.z": "f6f7541d9e9992f257682c36beab9fcae2d1c31898bfc045799c6d9ca9ac03ba",
+    "kodak_portra_400.f32.z": "c10b95d81883b3996c9b2b3b6837597978034cb4b5e6e15b1f03e00c5a20773e",
+    "kodak_portra_800.f32.z": "d36dae86001125ae86c65ad82ed24b9088d8e37527e85896500f4214cd70388d",
+    "kodak_ultramax_400.f32.z": "2e6837ca47f88c788ac914b2f97c2740a471377db01c1086204536f87ec894ee",
+    "kodak_verita_200d.f32.z": "8300643c4affdc59cb35b8d05b1c59e02955f881fae6605e56d17a6e43fe516a",
+    "kodak_vision3_200t.f32.z": "66fe3ae4e6370fcd304e374c1b2b49c1500af6f8180aacefda6f74a8e7b43c14",
+    "kodak_vision3_250d.f32.z": "4803c35b20a0793bc739929f85f1f443097fc71752ddabefcab930a44706a4a3",
+    "kodak_vision3_500t.f32.z": "79e5a7da9127cef7a54256e394f11fe266cbd44c85e0363b4fe5bff226e939ec",
+    "kodak_vision3_50d.f32.z": "bd68a34fc0ca3e3d5dd147515f538b3992fc29b4f273d08ca2fd662b3f91b8c3"
+  }
+}

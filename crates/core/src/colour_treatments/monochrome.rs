@@ -117,7 +117,7 @@ impl Selection {
         Provenance::Photochemical {
             negative: self.negative.map(|v| v.id().into()),
             paper: self.paper.id().into(),
-            revision: super::spektrafilm::REVISION.into(),
+            revision: super::SPEKTRAFILM_REVISION.into(),
             generator: self.fingerprint().into(),
             attribution: format!(
                 "Antitone reconstruction from {citation}. Neutral-silver model, not manufacturer-authored profiles. Nonspatial algorithms use spektrafilm by Andrea Volpato, https://github.com/andreavolpato/spektrafilm (GPLv3; assets/spektrafilm/LICENSE-code.txt). Own characteristic/sensitivity data; no colour-stock profile."

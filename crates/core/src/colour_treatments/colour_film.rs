@@ -1,11 +1,11 @@
-//! Native nonspatial spektrafilm evaluation and on-demand final LUT construction.
+//! Antitone colour-negative formation and colour printing. Frontier shares the negative model.
 //!
 //! Algorithm ports from spektrafilm by Andrea Volpato, GPLv3:
-//! https://github.com/andreavolpato/spektrafilm, revision below.
+//! https://github.com/andreavolpato/spektrafilm, pinned by `SPEKTRAFILM_REVISION`.
 //! See assets/spektrafilm/LICENSE-code.txt. Evaluated profiles/tables are
 //! CC BY-SA 4.0; see LICENSE-data.txt and CHANGELOG.txt in that directory.
-//! The direct-paper driver and application/LUT plumbing are Antitone additions.
-use super::{LutAsset, failure, require, storage::Provenance};
+//! Antitone supplies spectral exposure, S4 development and the direct-paper driver.
+use super::{LutAsset, SPEKTRAFILM_REVISION, failure, require, storage::Provenance};
 use crate::Error;
 use glam::{DMat3, DVec3};
 use std::sync::{
@@ -19,8 +19,17 @@ mod negative;
 use grid::CubicGrid;
 pub(super) use negative::{Formation, fingerprint as negative_fingerprint};
 
-pub const REVISION: &str = "3bb2c2d2801ff68b92019cf1dbcbb133d60832bc";
-pub const ATTRIBUTION: &str = "Derived from spektrafilm by Andrea Volpato, https://github.com/andreavolpato/spektrafilm. Profile/LUT data licensed CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/. Modified by Antitone contributors: nonspatial factorization, neutral calibration and inverse authoring DRT.";
+pub(super) const ATTRIBUTION: &str = concat!(
+    "Antitone adapts algorithms and data from spektrafilm by Andrea Volpato, ",
+    "https://github.com/andreavolpato/spektrafilm. Profile/LUT derivatives: CC BY-SA 4.0, ",
+    "https://creativecommons.org/licenses/by-sa/4.0/. ",
+    "Antitone modifications include nonspatial factorization, neutral calibration and inverse authoring DRT."
+);
+const FORMATION_ATTRIBUTION: &str = concat!(
+    " Antitone uses S4 development and projects reconstructed material and light spectra onto film sensitivities. ",
+    "Reflectance data adapted from Athanor 2027, © 2024–2026 Paulo Cunha Martins - Alchemy Color, ",
+    "https://github.com/alchemy-color/athanor (CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/)."
+);
 const EPSILON: f64 = 1e-10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,8 +47,9 @@ impl Negative {
     pub fn name(self) -> &'static str {
         &data::labels().negative[self.0].name
     }
-    pub(super) fn source(self) -> Option<&'static str> {
-        data::labels().negative[self.0].source.as_deref()
+    pub(super) fn attribution(self) -> String {
+        let profile = data::labels().negative[self.0].credit();
+        format!(" {profile}{FORMATION_ATTRIBUTION}")
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,7 +70,7 @@ impl Paper {
 }
 impl Default for Paper {
     fn default() -> Self {
-        Self::from_id("kodak_portra_endura").expect("canonical spektrafilm paper")
+        Self::from_id("kodak_portra_endura").expect("default colour paper")
     }
 }
 
@@ -83,22 +93,15 @@ impl Selection {
     }
 
     pub fn provenance(self) -> Provenance {
-        let attribution = [
-            self.negative.and_then(Negative::source),
-            data::labels().paper[self.paper.0].source.as_deref(),
-        ]
-        .into_iter()
-        .flatten()
-        .fold(ATTRIBUTION.to_owned(), |mut attribution, source| {
-            attribution.push_str(" Antitone reconstruction from ");
-            attribution.push_str(source);
-            attribution.push('.');
-            attribution
-        });
+        let paper = data::labels().paper[self.paper.0].credit();
+        let mut attribution = format!("{ATTRIBUTION} {paper}");
+        if let Some(stock) = self.negative {
+            attribution.push_str(&stock.attribution());
+        }
         Provenance::Photochemical {
             negative: self.negative.map(|v| v.id().into()),
             paper: self.paper.id().into(),
-            revision: REVISION.into(),
+            revision: SPEKTRAFILM_REVISION.into(),
             generator: self.fingerprint().into(),
             attribution,
         }
@@ -123,11 +126,11 @@ fn fingerprint(direct: bool) -> &'static str {
     value.get_or_init(|| {
         let mut hash = blake3::Hasher::new();
         for bytes in [
-            include_bytes!("spektrafilm.rs").as_slice(),
+            include_bytes!("colour_film.rs").as_slice(),
             include_bytes!("authoring.rs").as_slice(),
             include_bytes!("sampling.rs").as_slice(),
-            include_bytes!("spektrafilm/data.rs").as_slice(),
-            include_bytes!("spektrafilm/grid.rs").as_slice(),
+            include_bytes!("colour_film/data.rs").as_slice(),
+            include_bytes!("colour_film/grid.rs").as_slice(),
             include_bytes!("lookup.rs").as_slice(),
         ] {
             hash.update(bytes);
@@ -139,13 +142,13 @@ fn fingerprint(direct: bool) -> &'static str {
         let model = if direct {
             hash.update(include_bytes!("records.rs"));
             hash.update(include_bytes!("../processing/film_basis.rs"));
-            hash.update(include_bytes!("spektrafilm/direct_paper.rs"));
+            hash.update(include_bytes!("colour_film/direct_paper.rs"));
             hash.update(direct_paper::DEFINITION);
             hash.update(include_bytes!("../processing/characteristic.rs"));
-            "spektrafilm-direct-paper-apd-v2"
+            "antitone-direct-paper-apd-v2"
         } else {
-            hash.update(include_bytes!("spektrafilm/negative.rs"));
-            "spektrafilm-native-v1"
+            hash.update(include_bytes!("colour_film/negative.rs"));
+            "antitone-colour-print-s4-v1"
         };
         format!("{model}:{}", hash.finalize().to_hex())
     })
@@ -156,29 +159,25 @@ fn matrix(rows: [[f64; 3]; 3]) -> DMat3 {
 }
 
 /// Source: model/density_curves.py. Endpoints extend constantly, as upstream.
-fn interpolate_exposure_to_density(
-    h: DVec3,
-    axis: &[f64],
-    curves: &[DVec3],
-    gamma: DVec3,
-) -> DVec3 {
-    DVec3::from_array(std::array::from_fn(|c| {
-        let x = h[c] * gamma[c];
-        let k = axis.partition_point(|&v| v <= x);
-        if k == 0 {
-            curves[0][c]
-        } else if k == axis.len() {
-            curves[k - 1][c]
-        } else {
-            let f = (x - axis[k - 1]) / (axis[k] - axis[k - 1]);
-            curves[k - 1][c] + (curves[k][c] - curves[k - 1][c]) * f
-        }
-    }))
+fn density_at(x: f64, axis: &[f64], curves: &[DVec3]) -> DVec3 {
+    let k = axis.partition_point(|&v| v <= x);
+    if k == 0 {
+        curves[0]
+    } else if k == axis.len() {
+        curves[k - 1]
+    } else {
+        let f = (x - axis[k - 1]) / (axis[k] - axis[k - 1]);
+        curves[k - 1] + (curves[k] - curves[k - 1]) * f
+    }
+}
+
+fn interpolate_exposure_to_density(h: DVec3, axis: &[f64], curves: &[DVec3]) -> DVec3 {
+    DVec3::from_array(std::array::from_fn(|c| density_at(h[c], axis, curves)[c]))
 }
 
 fn develop_print_morph(paper: &data::Paper, h: DVec3) -> DVec3 {
     // Curve morphing is evaluated upstream at build time; its effective graph is retained.
-    interpolate_exposure_to_density(h, &paper.log_exposure, &paper.density_curves, DVec3::ONE)
+    interpolate_exposure_to_density(h, &paper.log_exposure, &paper.density_curves)
 }
 
 struct Filming {
@@ -278,10 +277,10 @@ impl Model {
         }
     }
     pub fn encoded(&self, rgb: DVec3) -> Result<DVec3, Error> {
-        require(rgb.is_finite(), "nonfinite spektrafilm input")?;
+        require(rgb.is_finite(), "nonfinite colour print input")?;
         let density = develop_print_morph(self.paper, self.paper_exposure(rgb));
         let value = self.scanner.sample(density);
-        require(value.is_finite(), "nonfinite spektrafilm output")?;
+        require(value.is_finite(), "nonfinite colour print output")?;
         Ok(value)
     }
     pub fn bake(&self, size: u32, cancel: &AtomicBool) -> Result<LutAsset, Error> {

@@ -1,5 +1,5 @@
 //! Project LUTs use the file's fixed working space, sampling rules and encoding.
-use crate::colour_treatments::{LutAsset, decode_lut, encode_samples};
+use crate::colour_treatments::{Coordinates, LutAsset, decode_lut, encode_samples};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::sync::Arc;
 
@@ -19,7 +19,15 @@ pub(super) fn serialize<S: Serializer>(
 ) -> Result<S::Ok, S::Error> {
     let encode = |asset: &LutAsset| -> Result<ImportedLut, S::Error> {
         let lut = asset.lut();
-        let (domain_min, domain_max) = lut.domain();
+        let Coordinates::Uniform {
+            min: domain_min,
+            max: domain_max,
+        } = lut.coordinates()
+        else {
+            return Err(serde::ser::Error::custom(
+                "a project import must use uniform ACEScct coordinates",
+            ));
+        };
         Ok(ImportedLut {
             name: asset.name().to_owned(),
             size: lut.size(),
@@ -41,8 +49,10 @@ pub(super) fn deserialize<'de, D: Deserializer<'de>>(
     let decode = |stored: ImportedLut| {
         decode_lut(
             stored.size,
-            stored.domain_min,
-            stored.domain_max,
+            Coordinates::Uniform {
+                min: stored.domain_min,
+                max: stored.domain_max,
+            },
             &stored.samples,
         )
         .map(|lut| Arc::new(LutAsset::new(stored.name, lut)))

@@ -1,5 +1,5 @@
 //! Frontier source model and provenance, resolved to the common LUT during preparation.
-use super::{LutAsset, authoring as baking, failure, require, spektrafilm, storage::Provenance};
+use super::{LutAsset, authoring as baking, colour_film, failure, require, storage::Provenance};
 use crate::Error;
 use glam::DVec3;
 use std::sync::{
@@ -43,7 +43,7 @@ impl Variant {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Selection {
-    pub negative: Option<spektrafilm::Negative>,
+    pub negative: Option<colour_film::Negative>,
     pub variant: Variant,
 }
 impl Selection {
@@ -80,7 +80,7 @@ impl Selection {
                 for source in [
                     include_bytes!("frontier/negative.rs").as_slice(),
                     negative::DEFINITION,
-                    spektrafilm::negative_fingerprint(stock).as_bytes(),
+                    colour_film::negative_fingerprint(stock).as_bytes(),
                 ] {
                     hash.update(source);
                 }
@@ -108,12 +108,10 @@ impl Selection {
         };
         let mut attribution = format!(
             "AP1 response reconstructed from Fujifilm Frontier350/370 printer data and Frontier Print PD measurements. {input}; estimated Frontier bands, software density correction and shared native grey coordinates. Artistic rendering calibration, not a measured scanner or physical-print profile. {}",
-            spektrafilm::ATTRIBUTION
+            colour_film::ATTRIBUTION
         );
-        if let Some(source) = self.negative.and_then(spektrafilm::Negative::source) {
-            attribution.push_str(" Antitone reconstruction from ");
-            attribution.push_str(source);
-            attribution.push('.');
+        if let Some(stock) = self.negative {
+            attribution.push_str(&stock.attribution());
         }
         Provenance::Renderer {
             renderer: self.variant.id().into(),
@@ -130,7 +128,7 @@ impl Selection {
         Ok(Self {
             negative: negative
                 .map(|id| {
-                    spektrafilm::Negative::from_id(id)
+                    colour_film::Negative::from_id(id)
                         .ok_or_else(|| unavailable("colour negative", id))
                 })
                 .transpose()?,

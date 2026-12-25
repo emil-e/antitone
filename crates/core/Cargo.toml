@@ -59,7 +59,7 @@ sha2 = { workspace = true, optional = true }
 [features]
 photo-inference = ["dep:antitone-dinov2", "dep:burn", "dep:burn-store", "dep:burn-onnx", "dep:sha2"]
 logging = ["dep:serde_json", "dep:tempfile"]
-project = ["antitone-source/metadata", "dep:serde", "dep:serde_json", "dep:tempfile", "dep:blake3", "dep:base64", "dep:flate2", "dep:libc", "dep:half", "dep:rayon", "glam/serde"]
+project = ["antitone-source/metadata", "dep:serde", "dep:serde_json", "dep:tempfile", "dep:blake3", "dep:base64", "dep:flate2", "dep:libc", "dep:rayon", "glam/serde"]
 raw = ["antitone-source/native", "dep:libc", "dep:blake3", "dep:image", "dep:lcms2"]
 dng-sdk = ["antitone-source/dng-sdk"]
 render = ["dep:lcms2"]

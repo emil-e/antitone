@@ -1,10 +1,10 @@
 use super::*;
 use crate::colour_treatments::{
+    colour_film::{Negative, Paper, Selection},
     monochrome::{
         Negative as MonochromeNegative, Paper as MonochromePaper, Selection as MonochromeSelection,
     },
     reproduction::Selection as ReproductionSelection,
-    spektrafilm::{Negative, Paper, Selection},
 };
 
 pub(super) fn capture_demo(harness: &mut Harness<'_, Editor>, directory: &Path, prefix: &str) {

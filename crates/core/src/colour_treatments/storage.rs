@@ -41,7 +41,7 @@ impl Provenance {
             } => {
                 // Standalone photochemical provenance doesn't distinguish print processes.
                 let negative = negative.as_deref();
-                spektrafilm::Selection::from_ids(negative, paper)
+                colour_film::Selection::from_ids(negative, paper)
                     .ok()
                     .map(Into::into)
                     .or_else(|| {
@@ -179,8 +179,7 @@ pub(crate) fn encode_samples(lut: &Lut3D) -> std::io::Result<String> {
 
 pub(crate) fn decode_lut(
     size: u32,
-    domain_min: [f32; 3],
-    domain_max: [f32; 3],
+    coordinates: Coordinates,
     samples: &str,
 ) -> Result<Arc<Lut3D>, Error> {
     require(
@@ -218,7 +217,7 @@ pub(crate) fn decode_lut(
             std::array::from_fn(|c| f32::from_le_bytes(p[c * 4..c * 4 + 4].try_into().unwrap()))
         })
         .collect();
-    Lut3D::new(size, domain_min, domain_max, nodes).map(Arc::new)
+    Lut3D::with_coordinates(size, coordinates, nodes).map(Arc::new)
 }
 
 impl Serialize for StandaloneLook {
@@ -226,7 +225,7 @@ impl Serialize for StandaloneLook {
         let lut = self.look.lut();
         let (domain_min, domain_max) = lut.domain();
         Embedded {
-            contract: CONTRACT.into(),
+            contract: lut.coordinates().contract().into(),
             name: self.look.name().to_owned(),
             origin: self.provenance.clone(),
             size: lut.size(),
@@ -246,17 +245,24 @@ impl<'de> Deserialize<'de> for StandaloneLook {
         let stored = Embedded::deserialize(deserializer)?;
         let load = || -> Result<StandaloneLook, Error> {
             require(
-                stored.contract == CONTRACT
-                    && stored.encoding == ENCODING
-                    && stored.input_range == input_range(),
-                "unsupported embedded LUT contract/encoding/input range policy",
+                stored.encoding == ENCODING && stored.input_range == input_range(),
+                "unsupported embedded LUT encoding/input range policy",
             )?;
-            let lut = decode_lut(
-                stored.size,
-                stored.domain_min,
-                stored.domain_max,
-                &stored.samples,
-            )?;
+            let coordinates = match stored.contract.as_str() {
+                CONTRACT => Coordinates::Uniform {
+                    min: stored.domain_min,
+                    max: stored.domain_max,
+                },
+                smooth::CONTRACT => {
+                    require(
+                        (stored.domain_min, stored.domain_max) == Coordinates::SmoothRgb.domain(),
+                        "incorrect smooth RGB input domain",
+                    )?;
+                    Coordinates::SmoothRgb
+                }
+                _ => return Err(failure("unsupported embedded LUT contract")),
+            };
+            let lut = decode_lut(stored.size, coordinates, &stored.samples)?;
             require(
                 stored.content_id == lut.id().to_string(),
                 "embedded LUT content identity mismatch",
@@ -399,12 +405,12 @@ mod tests {
 
     #[test]
     fn a_standalone_derived_lut_retains_attribution() {
-        let selection = super::super::spektrafilm::Selection {
+        let selection = super::super::colour_film::Selection {
             negative: None,
             paper: Default::default(),
         };
         let cancel = std::sync::atomic::AtomicBool::new(false);
-        let look = super::super::spektrafilm::Model::new(selection, &cancel)
+        let look = super::super::colour_film::Model::new(selection, &cancel)
             .unwrap()
             .bake(3, &cancel)
             .unwrap();
@@ -414,6 +420,12 @@ mod tests {
         assert!(credit.contains("Andrea Volpato") && credit.contains("CC BY-SA 4.0"));
         let restored: StandaloneLook = serde_json::from_value(wire.clone()).unwrap();
         assert_eq!(restored.look(), &look);
+        let mut mismatched = wire.clone();
+        mismatched["contract"] = CONTRACT.into();
+        assert!(serde_json::from_value::<StandaloneLook>(mismatched).is_err());
+        let mut mismatched = wire.clone();
+        mismatched["domain_min"] = serde_json::json!([0., 0., 0.]);
+        assert!(serde_json::from_value::<StandaloneLook>(mismatched).is_err());
         wire["origin"]
             .as_object_mut()
             .unwrap()

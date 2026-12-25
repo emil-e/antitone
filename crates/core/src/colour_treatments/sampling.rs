@@ -1,7 +1,8 @@
 //! Shared final-cube sampling; providers own the material response and provenance.
-use super::{Lut3D, authoring, failure, require};
+#[cfg(test)]
+use super::authoring;
+use super::{Coordinates, Lut3D, failure, require, smooth};
 use crate::Error;
-use crate::photographic::stages::look;
 use glam::DVec3;
 use std::sync::{
     Arc,
@@ -18,8 +19,7 @@ pub(super) fn bake(
         "unsupported material LUT grid",
     )?;
     let n = size as usize;
-    let lo = authoring::DOMAIN_MIN;
-    let step = (authoring::domain_max() - lo) / f64::from(size - 1);
+    let last = f64::from(size - 1);
     let workers = std::thread::available_parallelism()
         .map_or(1, usize::from)
         .min(4)
@@ -37,8 +37,8 @@ pub(super) fn bake(
                                 return Err(failure("look preparation cancelled"));
                             }
                             for r in 0..n {
-                                let rgb = DVec3::new(r as f64, g as f64, b as f64)
-                                    .map(|v| look::decode(lo + v * step));
+                                let index = DVec3::new(r as f64, g as f64, b as f64);
+                                let rgb = smooth::scene(index / last)?;
                                 values.push(sample(rgb)?.to_array().map(|v| v as f32));
                             }
                         }
@@ -55,10 +55,9 @@ pub(super) fn bake(
             })
             .collect::<Result<Vec<_>, Error>>()
     })?;
-    Ok(Arc::new(Lut3D::new(
+    Ok(Arc::new(Lut3D::with_coordinates(
         size,
-        [lo as f32; 3],
-        [authoring::domain_max() as f32; 3],
+        Coordinates::SmoothRgb,
         chunks.into_iter().flatten().collect(),
     )?))
 }
@@ -79,13 +78,12 @@ pub(super) fn assert_material_vertices(
             [authoring::domain_max() as f32; 3]
         )
     );
-    let step = (authoring::domain_max() - authoring::DOMAIN_MIN) / f64::from(n - 1);
+    let last = f64::from(n - 1);
     for b in [0, n / 3, n - 1] {
         for g in [0, n / 2, n - 1] {
             for r in [0, n / 4, n - 1] {
-                let input = DVec3::from_array(
-                    [r, g, b].map(|v| look::decode(authoring::DOMAIN_MIN + f64::from(v) * step)),
-                );
+                let index = DVec3::from_array([r, g, b].map(f64::from));
+                let input = smooth::scene(index / last).unwrap();
                 let expected = response(input).unwrap().to_array().map(|v| v as f32);
                 assert_eq!(lut.nodes()[((b * n + g) * n + r) as usize], expected);
             }

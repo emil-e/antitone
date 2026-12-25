@@ -32,7 +32,7 @@ fn fixed_exposure_stock_readout_and_authoring_match_independent_controls() {
         "../../../../../../tests/fixtures/frontier/negative-controls.json"
     ))
     .unwrap();
-    let expected: std::collections::BTreeSet<_> = spektrafilm::Negative::all()
+    let expected: std::collections::BTreeSet<_> = colour_film::Negative::all()
         .map(|stock| stock.id())
         .collect();
     let actual = fixture
@@ -44,7 +44,7 @@ fn fixed_exposure_stock_readout_and_authoring_match_independent_controls() {
     assert_eq!(fixture.inputs.len(), 49);
     let cancel = AtomicBool::new(false);
     for stock in fixture.stocks {
-        let negative = spektrafilm::Negative::from_id(&stock.id).unwrap();
+        let negative = colour_film::Negative::from_id(&stock.id).unwrap();
         let entry = Entry::new(negative, Variant::Standard, &cancel).unwrap();
         assert!((entry.grey - stock.grey_od).abs().max_element() < 2e-12);
         for (index, &input) in fixture.inputs.iter().enumerate() {
@@ -120,7 +120,7 @@ fn fixed_exposure_stock_readout_and_authoring_match_independent_controls() {
 
 #[test]
 fn exr_negative_has_exposure_and_color_response_in_both_frontier_variants() {
-    let negative = spektrafilm::Negative::from_id("kodak_exr_50d_5245").unwrap();
+    let negative = colour_film::Negative::from_id("kodak_exr_50d_5245").unwrap();
     let cancel = AtomicBool::new(false);
     for variant in Variant::all() {
         let selection = Selection {
@@ -139,7 +139,7 @@ fn exr_negative_has_exposure_and_color_response_in_both_frontier_variants() {
 
 #[test]
 fn corrected_density_has_diagonal_bank_slopes_and_keeps_native_grey() {
-    let stock = spektrafilm::Negative::from_id("kodak_portra_400").unwrap();
+    let stock = colour_film::Negative::from_id("kodak_portra_400").unwrap();
     for variant in Variant::all() {
         let entry = Entry::new(stock, variant, &AtomicBool::new(false)).unwrap();
         for axis in [DVec3::X, DVec3::Y, DVec3::Z] {
@@ -149,7 +149,7 @@ fn corrected_density_has_diagonal_bank_slopes_and_keeps_native_grey() {
             assert!((actual - expected).abs().max_element() < 1e-12);
         }
     }
-    for stock in spektrafilm::Negative::all() {
+    for stock in colour_film::Negative::all() {
         for variant in Variant::all() {
             let model = Model::new(
                 Selection {
@@ -175,7 +175,7 @@ fn corrected_density_has_diagonal_bank_slopes_and_keeps_native_grey() {
 #[test]
 fn stock_entries_share_readout_characterization_and_native_anchors() {
     let cancel = AtomicBool::new(false);
-    let portra = spektrafilm::Negative::from_id("kodak_portra_400").unwrap();
+    let portra = colour_film::Negative::from_id("kodak_portra_400").unwrap();
     for variant in Variant::all() {
         let reference = Entry::new(portra, variant, &cancel).unwrap();
         let positive = super::super::positive::Entry::new(variant).unwrap();
@@ -185,7 +185,7 @@ fn stock_entries_share_readout_characterization_and_native_anchors() {
                 .max_element()
                 < 1e-12
         );
-        for stock in spektrafilm::Negative::all() {
+        for stock in colour_film::Negative::all() {
             let selected = Entry::new(stock, variant, &cancel).unwrap();
             assert!(std::ptr::eq(reference.readout, selected.readout));
             assert_eq!(reference.readout.grey_codes, selected.readout.grey_codes);
@@ -204,7 +204,7 @@ fn stock_entries_share_readout_characterization_and_native_anchors() {
 
 #[test]
 fn bank_readouts_are_affine_with_the_recorded_neutral_slope_relationship() {
-    let stock = spektrafilm::Negative::from_id("kodak_portra_400").unwrap();
+    let stock = colour_film::Negative::from_id("kodak_portra_400").unwrap();
     let cancel = AtomicBool::new(false);
     let standard = Entry::new(stock, Variant::Standard, &cancel).unwrap();
     let soft = Entry::new(stock, Variant::Soft, &cancel).unwrap();
@@ -232,7 +232,7 @@ fn bank_readouts_are_affine_with_the_recorded_neutral_slope_relationship() {
 
 #[test]
 fn uniform_scanner_od_scaling_retains_centred_code_span_strength() {
-    for stock in spektrafilm::Negative::all() {
+    for stock in colour_film::Negative::all() {
         for variant in Variant::all() {
             let entry = Entry::new(stock, variant, &AtomicBool::new(false)).unwrap();
             for factor in [0.5, 2., 3.] {
@@ -276,7 +276,7 @@ fn catalogue_black_matches_independent_native_controls_without_an_output_overrid
         .unwrap();
     let mut blacks = Vec::new();
     for control in fixture.stocks {
-        let stock = spektrafilm::Negative::from_id(&control.id).unwrap();
+        let stock = colour_film::Negative::from_id(&control.id).unwrap();
         for variant in Variant::all() {
             let model = Model::new(
                 Selection {
@@ -327,7 +327,7 @@ fn catalogue_black_matches_independent_native_controls_without_an_output_overrid
 #[test]
 fn scanner_normalizes_base_flux_and_equalizes_corrected_midtone_spans() {
     let cancel = AtomicBool::new(false);
-    for stock in spektrafilm::Negative::all() {
+    for stock in colour_film::Negative::all() {
         let entry = Entry::new(stock, Variant::Standard, &cancel).unwrap();
         assert_eq!(entry.scanner.attenuation(entry.scanner.base), DVec3::ZERO);
         let mass = entry

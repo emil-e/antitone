@@ -13,7 +13,7 @@ Before changing application code, read [architecture](architecture.md) and [deve
 | What does the bare-light reference correct? | [Flat-field correction](flat-field.md) |
 | Where do image MTF and grain enter the picture? | [Film texture](processing.md#film-texture) |
 | How do display and scene-linear output differ? | [Colour and output](colour-and-output.md) |
-| How do reproduction processes work? | [Spektrafilm](../assets/spektrafilm/README.md), [independent B&W materials](../assets/papers/README.md) and [Frontier](../assets/frontier/README.md) |
+| How do reproduction processes work? | [Colour film and printing](../assets/spektrafilm/README.md), [independent B&W materials](../assets/papers/README.md) and [Frontier](../assets/frontier/README.md) |
 | Which pixels does a crop, pick or export represent? | [Geometry](geometry.md) |
 | How can features share film and picture locations? | [Spatial metadata](spatial-metadata.md) |
 | How do tools, workers and previews stay coherent? | [Editor](editor.md) |
