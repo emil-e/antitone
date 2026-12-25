@@ -1,7 +1,7 @@
 //! Compose the editor surfaces and arbitrate their input in one UI pass.
 
 use super::{
-    Editor, UiContext, menu, photo_grade, project_grade, scopes::Slot as ScopeSlot, ui, viewer_ui,
+    Editor, UiContext, menu, photo_panel, project_grade, scopes::Slot as ScopeSlot, ui, viewer_ui,
 };
 use crate::platform::menu::Action;
 use std::time::Duration;
@@ -11,11 +11,7 @@ mod tools;
 impl Editor {
     pub(in crate::editor) fn begin_control_pass(&mut self, interrupted: bool) {
         self.document.control.begin_pass(interrupted);
-        self.document.visit.grade_control.begin_pass(interrupted);
-        self.document
-            .visit
-            .adjustment_layers
-            .begin_pass(interrupted);
+        self.document.visit.panel.control.begin_pass(interrupted);
         self.begin_gamma_pass(interrupted);
     }
 
@@ -25,12 +21,9 @@ impl Editor {
         self.document.control.end_pass(released, &writer, &status);
         self.document
             .visit
-            .grade_control
+            .panel
+            .control
             .end_pass(released, &writer, &status);
-        self.document
-            .visit
-            .adjustment_layers
-            .end_pass(released, &status);
         self.end_gamma_pass(released);
     }
 
@@ -287,10 +280,7 @@ impl Editor {
         } else {
             None
         };
-        self.document
-            .visit
-            .adjustment_layers
-            .set_mask_blocker(reason);
+        self.document.visit.panel.layers.set_mask_blocker(reason);
     }
 
     pub(super) fn enter_mask_view(&mut self) {
@@ -299,33 +289,20 @@ impl Editor {
         self.inspector_tab = ui::InspectorTab::Photo;
     }
 
-    pub(super) fn adjustment_layer_controls(
-        &mut self,
-        ui: &mut egui::Ui,
-        cx: &UiContext<'_, Self>,
-    ) {
+    fn show_photo_panel(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) {
         let context = self.context(cx);
-        if self
+        let action = self
             .document
             .visit
-            .adjustment_layers
-            .show(ui, &context, &self.workspace_input)
-        {
-            self.enter_mask_view();
-        }
-        self.disable_blocked_workspace(ui);
-        let visit = &mut self.document.visit;
-        let pick = photo_grade::show(
-            ui,
-            &mut visit.grade_control,
-            visit.adjustment_layers.selected(),
-            &context.status_handle(),
-        );
-        if pick && self.prepare_tool() {
-            let task = self
-                .white_balance()
-                .start_layer(&context, &self.document.visit.adjustment_layers);
-            self.retain_photo_interaction(task);
+            .panel
+            .show(ui, &context, &self.workspace_input);
+        match action {
+            Some(photo_panel::Action::MaskInstalled) => self.enter_mask_view(),
+            Some(photo_panel::Action::PickWhiteBalance(selection)) if self.prepare_tool() => {
+                let task = self.white_balance().start_layer(&context, selection);
+                self.retain_photo_interaction(task);
+            }
+            _ => {}
         }
     }
 
@@ -384,7 +361,7 @@ impl Editor {
                 use ui::InspectorTab::{Conversion, Photo, Project, Rendering};
                 match self.inspector_tab {
                     Conversion => self.conversion_controls(ui, cx),
-                    Photo => self.adjustment_layer_controls(ui, cx),
+                    Photo => self.show_photo_panel(ui, cx),
                     Project => {
                         self.disable_blocked_workspace(ui);
                         project_grade::show(

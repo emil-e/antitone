@@ -1154,7 +1154,7 @@ fn collapsed_layers_keep_the_edited_mask_visible_through_grading_and_refinement(
         show_layers(&mut harness);
         for (index, name) in ["Sky", "Foreground"].into_iter().enumerate() {
             click(&mut harness, &format!("Edit {name}"));
-            if !harness.read(|editor| editor.document.visit.adjustment_layers.show_coverage()) {
+            if !harness.read(|editor| editor.document.visit.panel.layers.show_coverage()) {
                 click(&mut harness, "Mask overlay");
             }
             click(&mut harness, "Layers");
@@ -1201,7 +1201,7 @@ fn collapsed_layers_keep_the_edited_mask_visible_through_grading_and_refinement(
             });
             click(&mut harness, "Layers");
             assert!(canvas_handles(&harness) > 0);
-            harness.read(|editor| assert!(editor.document.visit.adjustment_layers.show_coverage()));
+            harness.read(|editor| assert!(editor.document.visit.panel.layers.show_coverage()));
         }
     });
 }

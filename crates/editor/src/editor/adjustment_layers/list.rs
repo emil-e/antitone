@@ -2,7 +2,9 @@ use super::{Layers, Target, mask::Kind};
 use crate::{
     Error,
     adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage},
-    editor::{context::Context, status, ui, workspace_input::WorkspaceInput},
+    editor::{
+        context::Context, editing::controls::Control, status, ui, workspace_input::WorkspaceInput,
+    },
     project::{AdjustmentLayerId, AdjustmentLayerRecord, AdjustmentLayers, SourceId},
 };
 
@@ -75,6 +77,7 @@ impl Layers {
         ui: &mut egui::Ui,
         cx: &Context<'_>,
         input: &WorkspaceInput,
+        control: &mut Control,
     ) -> bool {
         let source = self.stack.id();
         let available = self.list_available(input) && ui.is_enabled();
@@ -164,7 +167,7 @@ impl Layers {
                                 }
                             });
                         });
-                        self.mask_controls(body, available, cx);
+                        self.mask_controls(control, body, available, cx);
                     },
                 )
             })

@@ -123,7 +123,7 @@ fn unrelated_features_leave_the_tool_alive_until_its_moved_host_drops() {
             })
             .unwrap();
         app.update(|scope| {
-            assert!(!scope.visit.adjustment_layers.masking());
+            assert!(!scope.visit.panel.layers.masking());
             scope
                 .visit
                 .tools
@@ -134,7 +134,7 @@ fn unrelated_features_leave_the_tool_alive_until_its_moved_host_drops() {
         app.pump();
         app.update(|scope| {
             assert!(scope.crop_edit().is_none());
-            assert!(!scope.visit.adjustment_layers.masking());
+            assert!(!scope.visit.panel.layers.masking());
             assert!(scope.flat_edit().is_none());
             assert!(!scope.visit.crop.installation.dismiss());
             scope.dismiss_flat();

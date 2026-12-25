@@ -31,11 +31,7 @@ fn mixed_import_preserves_negative_and_the_active_workspace() {
         });
         let before = app.update(|editor| {
             editor.document.view().viewport_mut().zoom = Some(1.75);
-            editor
-                .document
-                .visit
-                .adjustment_layers
-                .set_show_coverage(true);
+            editor.document.visit.panel.layers.set_show_coverage(true);
             editor.document.capture()
         });
         app.enter(|editor, cx| editor.add_raws(vec![b.path().into()], cx));
@@ -47,7 +43,7 @@ fn mixed_import_preserves_negative_and_the_active_workspace() {
             assert_eq!(editor.document.accepted().project.sources.len(), 2);
             assert_eq!(editor.document.view().id(), Some(selected));
             assert_eq!(editor.document.view().viewport().zoom, Some(1.75));
-            assert!(editor.document.visit.adjustment_layers.show_coverage());
+            assert!(editor.document.visit.panel.layers.show_coverage());
             assert_eq!(
                 editor
                     .document
@@ -70,7 +66,7 @@ fn mixed_import_preserves_negative_and_the_active_workspace() {
         app.read(|editor| {
             assert_eq!(editor.document.accepted().project, before.project);
             assert_eq!(editor.document.view().id(), Some(selected));
-            assert!(editor.document.visit.adjustment_layers.show_coverage());
+            assert!(editor.document.visit.panel.layers.show_coverage());
             assert_eq!(
                 editor
                     .document

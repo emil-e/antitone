@@ -1,7 +1,7 @@
-use super::{Control, Layers, SelectedLayer};
+use super::{Layers, SelectedLayer};
 use crate::{
     adjustment_layers::AdjustmentLayerCoverage,
-    editor::{context::Context, status, ui},
+    editor::{context::Context, editing::controls::Control, status, ui},
 };
 
 impl SelectedLayer {
@@ -24,16 +24,9 @@ impl SelectedLayer {
 }
 
 impl Layers {
-    pub(in crate::editor) fn begin_pass(&mut self, interrupted: bool) {
-        self.control.begin_pass(interrupted);
-    }
-
-    pub(in crate::editor) fn end_pass(&mut self, released: bool, status: &status::Handle) {
-        self.control.end_pass(released, &self.stack.writer, status);
-    }
-
     pub(super) fn mask_controls(
         &mut self,
+        control: &mut Control,
         body: &mut ui::SectionBody<'_>,
         available: bool,
         cx: &Context<'_>,
@@ -59,7 +52,7 @@ impl Layers {
                     })
                     .inner;
                 selected.edit(
-                    &mut self.control, &status, response,
+                    control, &status, response,
                     |layer| layer.strength = strength,
                 );
 
@@ -74,7 +67,7 @@ impl Layers {
                         })
                         .inner;
                     selected.edit(
-                        &mut self.control, &status, response,
+                        control, &status, response,
                         |adjustment| {
                             if let AdjustmentLayerCoverage::Radial { feather: value, .. } = &mut adjustment.mask {
                                 *value = feather;

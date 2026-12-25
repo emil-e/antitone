@@ -7,8 +7,7 @@ mod tests;
 /// The photograph and all workspace interactions that retire on departure.
 pub(super) struct PhotoScope {
     view: PhotoView,
-    pub adjustment_layers: super::adjustment_layers::Layers,
-    pub grade_control: super::editing::controls::Control,
+    pub panel: super::photo_panel::PhotoPanel,
     pub tools: super::tool::ToolHost,
     pub crop: super::crop_editor::ManualCrop,
     pub repair: super::repair::ManualRepair,
@@ -36,8 +35,7 @@ impl PhotoScope {
             view,
             picker: Rc::new(super::picking::Picker::new(photo.clone(), tools.handle())),
             repair: super::repair::ManualRepair::new(photo.clone(), writer.clone(), tools.handle()),
-            adjustment_layers: super::adjustment_layers::Layers::new(photo, writer, tools.handle()),
-            grade_control: Default::default(),
+            panel: super::photo_panel::PhotoPanel::new(photo, writer, tools.handle()),
             tools,
             crop: Default::default(),
 
@@ -83,8 +81,7 @@ impl Editor {
         let visit = &self.document.visit;
         let viewport = self.document.view().viewport();
         // Temporary reference views retire gestures, not the selected layer's identity.
-        let selection =
-            (self.document.view().id() == source).then(|| visit.adjustment_layers.target());
+        let selection = (self.document.view().id() == source).then(|| visit.panel.layers.target());
 
         self.begin_visit(source);
         self.document.view().set_viewport(viewport);

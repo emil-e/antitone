@@ -8,7 +8,7 @@ use crate::{
         Activities, Document, canvas,
         context::Context,
         dialogs::Dialogs,
-        editing::session::Editing,
+        editing::{controls::Control, session::Editing},
         history::Direction::Undo,
         kittest_tests::offscreen_renderer,
         status::Status,
@@ -29,6 +29,7 @@ use std::{sync::Arc, time::Duration};
 
 struct Surface {
     layers: Layers,
+    control: Control,
     paint: Option<canvas::Paint>,
 }
 
@@ -98,6 +99,7 @@ fn the_layer_list_hosts_a_gradient_and_refinement_preserves_an_intervening_grade
 
         let surface = Surface {
             layers: Layers::new(viewer.handle(), editing.writer(), tools.clone()),
+            control: Control::default(),
             paint: None,
         };
 
@@ -117,14 +119,16 @@ fn the_layer_list_hosts_a_gradient_and_refinement_preserves_an_intervening_grade
                             input.pointer.primary_released(),
                         )
                     });
-                    surface.layers.begin_pass(interrupted);
+                    surface.control.begin_pass(interrupted);
                     egui::Panel::right("layers")
                         .exact_size(320.)
                         .show(ui, |ui| {
                             ui::inspector_spacing(ui);
-                            surface.layers.show(ui, &cx, &input);
+                            surface.layers.show(ui, &cx, &input, &mut surface.control);
                         });
-                    surface.layers.end_pass(released, &cx.status_handle());
+                    surface
+                        .control
+                        .end_pass(released, &editing.writer(), &cx.status_handle());
                     let (_, response) =
                         ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
                     let mut canvas = Canvas::new(ui, &response, None, OutputTarget::Srgb);

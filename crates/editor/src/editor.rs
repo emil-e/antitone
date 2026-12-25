@@ -81,6 +81,7 @@ mod adjustment_layers;
 pub mod external_edit;
 pub mod integrations;
 mod photo_grade;
+mod photo_panel;
 mod processing;
 mod treatments;
 mod white_balance;

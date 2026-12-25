@@ -1,10 +1,7 @@
 //! The layer stack, list and mask interaction for one photographic visit.
 use super::{
     Document,
-    editing::{
-        controls::Control,
-        session::{PhotoTarget, Writer},
-    },
+    editing::session::{PhotoTarget, Writer},
     status, tool, viewer,
 };
 use crate::{
@@ -46,7 +43,6 @@ pub(super) struct Layers {
     reorder: list::LayerReorder,
     deletion: Option<Task<()>>,
     selection_lock: Rc<()>,
-    control: Control,
 }
 
 /// Shared by the inspector and its installed tool. Neither owns the photograph.
@@ -94,7 +90,6 @@ impl Layers {
             reorder: Default::default(),
             deletion: None,
             selection_lock: Rc::new(()),
-            control: Control::default(),
         }
     }
 

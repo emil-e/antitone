@@ -52,7 +52,7 @@ impl Editor {
             Event::Finished { accepted } => {
                 self.canvas_frame = Default::default();
                 if accepted {
-                    self.document.visit.adjustment_layers.reset();
+                    self.document.visit.panel.layers.reset();
                     self.document.view().set_source(false);
                 }
             }

@@ -2,7 +2,7 @@
 use super::Editor;
 use super::{
     Balance, GpuHandles, SourceId,
-    adjustment_layers::{HeldSelection, Layers, Target},
+    adjustment_layers::{HeldSelection, Target},
     context::Context,
     editing::session::Writer,
     measurement,
@@ -50,7 +50,7 @@ impl LayerInput {
         Self::for_target(
             &editor.document.editing.reader(),
             editor.document.view().id().ok_or("No selected source")?,
-            editor.document.visit.adjustment_layers.target(),
+            editor.document.visit.panel.layers.target(),
         )
     }
 
@@ -123,10 +123,8 @@ impl WhiteBalance {
     pub(super) fn start_layer(
         self,
         cx: &Context<'_>,
-        layers: &Layers,
+        selection: HeldSelection,
     ) -> Option<crate::application::Task<()>> {
-        // Hold selection immediately, including the time before the picker first runs.
-        let selection = layers.hold_selection();
         cx.spawn(async move |cx| self.pick_layer(&cx, selection).await)
     }
 
