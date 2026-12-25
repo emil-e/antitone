@@ -1,6 +1,6 @@
 //! Reproduction settings retain catalogue IDs even when the current catalogue
 //! cannot resolve them into a renderable selection.
-use super::{LutAsset, frontier, monochrome, spektrafilm};
+use super::{LutAsset, colour_film, frontier, monochrome};
 use crate::Error;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::AtomicBool;
@@ -28,13 +28,13 @@ pub enum Reproduction {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Selection {
-    ColourPrint(spektrafilm::Selection),
+    ColourPrint(colour_film::Selection),
     BlackAndWhitePrint(monochrome::Selection),
     Frontier(frontier::Selection),
 }
 
-impl From<spektrafilm::Selection> for Selection {
-    fn from(value: spektrafilm::Selection) -> Self {
+impl From<colour_film::Selection> for Selection {
+    fn from(value: colour_film::Selection) -> Self {
         Self::ColourPrint(value)
     }
 }
@@ -79,7 +79,7 @@ impl Selection {
 
     pub fn bake(self, size: u32, cancel: &AtomicBool) -> Result<LutAsset, Error> {
         match self {
-            Self::ColourPrint(s) => spektrafilm::Model::new(s, cancel)?.bake(size, cancel),
+            Self::ColourPrint(s) => colour_film::Model::new(s, cancel)?.bake(size, cancel),
             Self::BlackAndWhitePrint(s) => monochrome::Model::new(s).bake(size, cancel),
             Self::Frontier(s) => frontier::Model::new(s, cancel)?.bake(size, cancel),
         }
@@ -107,7 +107,7 @@ impl Reproduction {
     pub fn resolve(&self) -> Result<Selection, Error> {
         match self {
             Self::ColourPrint { negative, paper } => {
-                spektrafilm::Selection::from_ids(negative.as_deref(), paper)
+                colour_film::Selection::from_ids(negative.as_deref(), paper)
                     .map(Selection::ColourPrint)
             }
             Self::BlackAndWhitePrint { negative, paper } => {
@@ -132,7 +132,7 @@ mod tests {
     #[test]
     fn frontier_resolves_each_variant_with_and_without_colour_stock() {
         for variant in frontier::Variant::all() {
-            for negative in std::iter::once(None).chain(spektrafilm::Negative::all().map(Some)) {
+            for negative in std::iter::once(None).chain(colour_film::Negative::all().map(Some)) {
                 let selection = Selection::Frontier(frontier::Selection { negative, variant });
                 assert_eq!(selection.record().resolve().unwrap(), selection);
             }
@@ -141,7 +141,7 @@ mod tests {
 
     #[test]
     fn resolution_never_switches_process_to_match_an_id() {
-        let colour = spektrafilm::Negative::all().next().unwrap().id();
+        let colour = colour_film::Negative::all().next().unwrap().id();
         let mono = monochrome::Negative::all().next().unwrap().id();
         for record in [
             Reproduction::ColourPrint {

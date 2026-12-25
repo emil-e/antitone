@@ -19,8 +19,18 @@ include!("../../../../../assets/formation/index.rs");
 pub(super) struct Entry {
     pub id: String,
     pub name: String,
-    pub source: Option<String>,
+    source: Option<String>,
 }
+
+impl Entry {
+    pub(super) fn credit(&self) -> String {
+        match &self.source {
+            Some(source) => format!("{}: Antitone reconstruction from {source}.", self.name),
+            None => format!("{}: profile adapted from spektrafilm.", self.name),
+        }
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Labels {
@@ -35,7 +45,7 @@ pub(super) fn labels() -> &'static Labels {
         serde_json::from_str(include_str!(
             "../../../../../assets/spektrafilm/selection.json"
         ))
-        .expect("embedded spektrafilm labels")
+        .expect("embedded colour film labels")
     })
 }
 
@@ -97,7 +107,7 @@ pub(super) fn component(name: &str) -> Result<&'static [u8], Error> {
         .iter()
         .find(|(file, _)| *file == name)
         .map(|(_, bytes)| *bytes)
-        .ok_or_else(|| failure(format!("missing spektrafilm data: {name}")))
+        .ok_or_else(|| failure(format!("missing colour film data: {name}")))
 }
 
 pub(super) fn decompress(name: &str) -> Result<Vec<u8>, Error> {
@@ -109,7 +119,7 @@ pub(super) fn decompress(name: &str) -> Result<Vec<u8>, Error> {
         .map_err(failure)?;
     require(
         result.len() <= 32 * 1024 * 1024,
-        "spektrafilm component exceeds data bound",
+        "colour film component exceeds data bound",
     )?;
     Ok(result)
 }
@@ -121,27 +131,27 @@ fn validate_curve(axis: &[f64], curves: &[DVec3]) -> Result<(), Error> {
             && axis.iter().all(|v| v.is_finite())
             && axis.windows(2).all(|v| v[1] > v[0])
             && curves.iter().all(|v| v.is_finite()),
-        "invalid spektrafilm characteristic curve",
+        "invalid colour film characteristic curve",
     )
 }
 
 pub(super) fn catalog() -> &'static Catalog {
     static CATALOG: OnceLock<Catalog> = OnceLock::new();
-    CATALOG.get_or_init(|| load_catalog().expect("validated embedded spektrafilm catalogue"))
+    CATALOG.get_or_init(|| load_catalog().expect("validated embedded colour film catalogue"))
 }
 
 fn load_catalog() -> Result<Catalog, Error> {
     let value: Catalog = serde_json::from_slice(&decompress("catalog.json.z")?).map_err(failure)?;
     require(
         value.schema == 3
-            && value.revision == super::REVISION
+            && value.revision == super::SPEKTRAFILM_REVISION
             && value.wavelengths == 81
             && (4..=513).contains(&value.spectra_size)
             && (4..=129).contains(&value.scanner_size)
             && value.authoring_reference == crate::colour_treatments::authoring::REFERENCE
             && value.print_gray_y.is_finite()
             && value.print_gray_y > 0.,
-        "unsupported spektrafilm catalogue/reference",
+        "unsupported colour film catalogue/reference",
     )?;
     let labels = labels();
     require(
@@ -156,7 +166,7 @@ fn load_catalog() -> Result<Catalog, Error> {
                 .iter()
                 .map(|v| (&v.id, &v.name))
                 .eq(value.paper.iter().map(|v| (&v.id, &v.name))),
-        "spektrafilm label/data mismatch",
+        "colour film label/data mismatch",
     )?;
     let w = value.wavelengths;
     for f in &value.negative {
@@ -169,7 +179,7 @@ fn load_catalog() -> Result<Catalog, Error> {
                 && f.base.iter().all(|v| v.is_finite())
                 && f.matrix.iter().flatten().all(|v| v.is_finite())
                 && f.density_curves.iter().all(|d| d.min_element() >= 0.),
-            "invalid spektrafilm negative data",
+            "invalid colour film negative data",
         )?;
     }
     for p in &value.paper {
@@ -179,7 +189,7 @@ fn load_catalog() -> Result<Catalog, Error> {
                 && p.scanner_max.is_finite()
                 && (p.scanner_max - p.scanner_min).min_element() > 0.
                 && p.positive_gray_log_h.is_finite(),
-            "invalid spektrafilm paper data",
+            "invalid colour film paper data",
         )?;
     }
     for pair in &value.pairs {
@@ -191,12 +201,12 @@ fn load_catalog() -> Result<Catalog, Error> {
                 && pair.print_exposure > 0.
                 && value.negative.iter().any(|f| f.id == pair.negative)
                 && value.paper.iter().any(|p| p.id == pair.paper),
-            "invalid spektrafilm printing calibration",
+            "invalid colour film printing calibration",
         )?;
     }
     require(
         value.pairs.len() == value.negative.len() * value.paper.len(),
-        "incomplete spektrafilm pair catalogue",
+        "incomplete colour film pair catalogue",
     )?;
     Ok(value)
 }

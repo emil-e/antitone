@@ -231,7 +231,7 @@ fn formation_selects_the_native_bank_without_an_output_black_override() {
     let cancel = AtomicBool::new(false);
     for negative in [None]
         .into_iter()
-        .chain(spektrafilm::Negative::all().map(Some))
+        .chain(colour_film::Negative::all().map(Some))
     {
         for variant in Variant::all() {
             let model = Model::new(Selection { negative, variant }, &cancel).unwrap();
@@ -282,7 +282,7 @@ fn density_source_interpolation_reproduces_nonseparable_affine_data() {
 
 #[test]
 fn both_input_adapters_use_the_same_native_response_revision() {
-    let portra = spektrafilm::Negative::from_id("kodak_portra_400");
+    let portra = colour_film::Negative::from_id("kodak_portra_400");
     for (variant, bytes) in [
         (
             Variant::Standard,

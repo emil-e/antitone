@@ -96,7 +96,7 @@ fn fixtures() -> Fixtures {
 #[test]
 fn source_evaluated_catalogue_has_every_selectable_pair_and_preserves_identity() {
     let f = fixtures();
-    assert_eq!(f.revision, REVISION);
+    assert_eq!(f.revision, SPEKTRAFILM_REVISION);
     let expected: std::collections::BTreeSet<_> = Negative::all()
         .flat_map(|n| Paper::all().map(move |p| (n.id().to_owned(), p.id().to_owned())))
         .collect();
@@ -119,6 +119,39 @@ fn source_evaluated_catalogue_has_every_selectable_pair_and_preserves_identity()
             assert_eq!(s.provenance().recorded_selection(), Some(s.into()));
         }
     }
+}
+
+#[test]
+fn credits_distinguish_adapted_profiles_from_independent_reconstructions() {
+    let selection = Selection {
+        negative: Some(Negative::from_id("kodak_exr_50d_5245").unwrap()),
+        paper: Paper::default(),
+    };
+    let Provenance::Photochemical {
+        attribution,
+        generator,
+        ..
+    } = selection.provenance()
+    else {
+        panic!("expected a colour print");
+    };
+    assert!(generator.starts_with("antitone-colour-print-s4-v1:"));
+    assert!(attribution.contains("H-1-5245t"));
+    assert!(attribution.contains(&format!(
+        "{}: profile adapted from spektrafilm",
+        selection.paper.name()
+    )));
+    assert!(attribution.contains("Andrea Volpato") && attribution.contains("Paulo Cunha Martins"));
+
+    let direct = Selection {
+        negative: None,
+        paper: Paper::from_id("fujifilm_fujiflex").unwrap(),
+    };
+    let Provenance::Photochemical { attribution, .. } = direct.provenance() else {
+        panic!("expected a direct colour print");
+    };
+    assert!(attribution.contains("AF3-0172U6"));
+    assert!(!attribution.contains("Athanor"));
 }
 
 #[test]

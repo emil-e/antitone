@@ -19,15 +19,33 @@ ATHANOR = "cad1014ffcd85a538ec6ccfe9fb51deca47a7cec4aa7f02340238c67018b7723"
 STANDARDS = "5c5a29b50669f4cdd4b6dee78aced028b4e5b59b301c4410833d3040fc83a7c2"
 
 
-def sensitivities(stock, profiles, hashes):
+def material_sources(catalogue):
+    labels = json.loads((SOURCE / "selection.json").read_bytes())
+    profiles = catalogue["source_profile_sha256"]
+
+    def origin(entry):
+        filename = entry["id"] + ".json"
+        if "source" in entry:
+            if filename in profiles:
+                raise ValueError(f"ambiguous profile origin: {filename}")
+            return {"antitone_reconstruction": entry["source"]}
+        return {"spektrafilm_profile_sha256": profiles[filename]}
+
+    return {
+        family: {entry["id"]: origin(entry) for entry in labels[family]}
+        for family in ("negative", "paper")
+    }
+
+
+def sensitivities(stock, profiles, origin):
     filename = stock["id"] + ".json"
-    if filename not in hashes:
+    if "antitone_reconstruction" in origin:
         # EXR uses the independently reconstructed, already unwindowed response.
         if stock["id"] != "kodak_exr_50d_5245":
             raise ValueError(f"unknown local film: {filename}")
         return np.asarray(stock["sensitivity"])
     source = (profiles / filename).read_bytes()
-    if sha256(source).hexdigest() != hashes[filename]:
+    if sha256(source).hexdigest() != origin["spektrafilm_profile_sha256"]:
         raise ValueError(f"expected pinned upstream profile: {filename}")
     log_s = np.asarray(json.loads(source)["data"]["log_sensitivity"], dtype=float)
     return 10 ** np.where(np.isnan(log_s), -np.inf, log_s)
@@ -56,11 +74,12 @@ def generate(profiles, material, standards, output):
         raise ValueError("expected a common chromaticity grid and spectral shape")
     output.mkdir(parents=True, exist_ok=False)
     lights = {name: reconstruct(inputs, prior, name) for name in remaps}
+    materials = material_sources(catalogue)
     tables = {}
     for stock in catalogue["negative"]:
         name = stock["illuminant"]
         grey = grey_exposure(stock, original, remaps[name])
-        response = sensitivities(stock, profiles, catalogue["source_profile_sha256"])
+        response = sensitivities(stock, profiles, materials["negative"][stock["id"]])
         table = project(stock, lights[name], response, grey)
         encoded = table.astype("<f4")
         if not (np.isfinite(encoded).all() and (encoded > 0).all()):
@@ -99,15 +118,18 @@ def generate(profiles, material, standards, output):
         "source": "https://github.com/alchemy-color/athanor/tree/826272ba372b018f3051003bfff7f5e53a2feefe",
         "credit": "Copyright © 2024–2026 Paulo Cunha Martins - Alchemy Color (Athanor 2027)",
         "licence": "CC BY-SA 4.0 https://creativecommons.org/licenses/by-sa/4.0/",
-        "changes": "Adapted to stock white, broad-band gamut, constrained material and light mixture, projected through bare Spektrafilm sensitivities, grey anchored to the source catalogue.",
+        "changes": "Adapted to stock white, broad-band gamut, constrained material and light mixture, projected through unwindowed stock sensitivities and grey anchored to the source catalogue.",
         "reflectance_sha256": ATHANOR,
         "standards_sha256": STANDARDS,
         "standards": "CIE 1931 2° observer, D55/D65 and Incandescent (Colour 0.4.7), CIE daylight basis S0/S1/S2. 380–780 nm in 5 nm steps.",
         "spektrafilm_revision": catalogue["revision"],
+        "profiles": "Antitone adapts profiles from Andrea Volpato's spektrafilm (https://github.com/andreavolpato/spektrafilm, CC BY-SA 4.0) and reconstructs additional materials from the cited publications. Profile hashes identify upstream inputs, not the resulting renderings.",
+        "materials": materials,
         "source_sha256": {
             str(p.relative_to(ROOT)): sha256(p.read_bytes()).hexdigest()
             for p in [
                 SOURCE / "provenance.json",
+                SOURCE / "selection.json",
                 *[
                     Path(__file__).with_name(k + ".py")
                     for k in ("formation", "spectra", "calibrate", "reconstruction")

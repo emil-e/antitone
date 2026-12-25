@@ -3,9 +3,9 @@ use antitone::{
     color::OutputTarget,
     colour_treatments::{
         Lut3D, LutAsset,
+        colour_film::{self, Negative, Paper},
         frontier::{self, Variant},
         reproduction::{Reproduction, Selection},
-        spektrafilm::{self, Negative, Paper},
         storage::StandaloneLook,
     },
     photographic::stages::{grain::GrainPreset, halation::HalationSettings},
@@ -118,10 +118,10 @@ fn reproduction_saves_only_the_process_and_catalogue_ids() {
     let paper = Paper::from_id("kodak_supra_endura").unwrap();
     let directory = tempfile::tempdir().unwrap();
     for (index, (selection, expected)) in [
-        (Selection::ColourPrint(spektrafilm::Selection { negative: stock, paper }), json!({
+        (Selection::ColourPrint(colour_film::Selection { negative: stock, paper }), json!({
             "process": "colour_print", "negative": "kodak_portra_400", "paper": "kodak_supra_endura"
         })),
-        (Selection::ColourPrint(spektrafilm::Selection { negative: None, paper }), json!({
+        (Selection::ColourPrint(colour_film::Selection { negative: None, paper }), json!({
             "process": "colour_print", "paper": "kodak_supra_endura"
         })),
         (Selection::BlackAndWhitePrint(antitone::colour_treatments::monochrome::Paper::default().into()), json!({

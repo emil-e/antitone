@@ -139,7 +139,7 @@ fn repaired_tiff_applies_the_scene_look_after_neutral_replacement_and_matches_sc
 
 #[test]
 fn every_colour_medium_paper_only_tiff_matches_scalar_for_both_outputs_without_another_negative() {
-    use antitone::colour_treatments::spektrafilm::{Model, Paper, Selection};
+    use antitone::colour_treatments::colour_film::{Model, Paper, Selection};
     for paper in Paper::all() {
         let selection = Selection {
             negative: None,

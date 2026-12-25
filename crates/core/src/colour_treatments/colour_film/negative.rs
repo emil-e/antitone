@@ -106,7 +106,7 @@ pub(in crate::colour_treatments) fn fingerprint(negative: Negative) -> &'static 
             .map(|profile| {
                 let mut hash = blake3::Hasher::new();
                 for source in [
-                    include_bytes!("../spektrafilm.rs").as_slice(),
+                    include_bytes!("../colour_film.rs").as_slice(),
                     include_bytes!("negative.rs").as_slice(),
                     include_bytes!("data.rs").as_slice(),
                     include_bytes!("grid.rs").as_slice(),

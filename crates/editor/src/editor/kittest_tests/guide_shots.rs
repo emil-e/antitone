@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    colour_treatments::spektrafilm::Paper, geometry::QuarterTurns, platform::menu::Action,
+    colour_treatments::colour_film::Paper, geometry::QuarterTurns, platform::menu::Action,
 };
 use std::path::Path;
 mod photochemical;

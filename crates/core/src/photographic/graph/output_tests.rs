@@ -53,7 +53,7 @@ fn frontier_baked_luts_compose_both_targets() {
     let input = buffer(&device, &pixels);
     for negative in [
         None,
-        crate::colour_treatments::spektrafilm::Negative::from_id("kodak_portra_400"),
+        crate::colour_treatments::colour_film::Negative::from_id("kodak_portra_400"),
     ] {
         for variant in Variant::all() {
             let name = format!("{}/{}", negative.map_or("none", |s| s.id()), variant.id());

@@ -44,9 +44,15 @@ clears the stock. **Undo** restores the whole previous selection.
 
 **Where the processes come from**
 
-- **Colour film and paper** use stock and paper data from Andrea Volpato's
-  [spektrafilm](../assets/spektrafilm/README.md). With **Simulated negative: None**, the
-  same paper data are used with a reference response instead of a named film stock.
+- **Colour film and paper** use [Antitone’s model](../assets/spektrafilm/README.md).
+  It builds on profiles and printing methods from Andrea Volpato’s
+  [spektrafilm](https://github.com/andreavolpato/spektrafilm) and adds materials
+  reconstructed from manufacturer publications. Antitone models exposure and
+  development differently, so the same stock and paper can look different in the
+  two applications. Simulated colour negatives use reflectance data from
+  [Athanor 2027](https://github.com/alchemy-color/athanor) by Paulo Cunha Martins
+  (Alchemy Color). With **Simulated negative: None**, the paper uses a reference
+  response instead of a named film stock.
 - **Black-and-white film and paper** come from [manufacturer publications](../assets/papers/README.md).
   Antitone reconstructs the film and paper response curves from those sources. The
   film names include the developer and time because the published curves are specific

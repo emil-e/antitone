@@ -10,6 +10,8 @@ pub use chain::Treatments;
 #[cfg(feature = "project")]
 pub mod authoring;
 #[cfg(feature = "project")]
+pub mod colour_film;
+#[cfg(feature = "project")]
 pub mod frontier;
 #[cfg(feature = "project")]
 mod lookup;
@@ -23,8 +25,9 @@ pub mod reproduction;
 mod sampling;
 #[cfg(feature = "project")]
 mod smooth;
+
 #[cfg(feature = "project")]
-pub mod spektrafilm;
+const SPEKTRAFILM_REVISION: &str = "3bb2c2d2801ff68b92019cf1dbcbb133d60832bc";
 
 #[cfg(all(test, feature = "project", feature = "gpu"))]
 pub(crate) mod reference;

@@ -35,13 +35,13 @@ impl Cache {
     }
 
     fn key(selection: Selection, size: u32) -> Result<String, crate::Error> {
-        use super::spektrafilm;
+        use super::SPEKTRAFILM_REVISION;
         use std::borrow::Cow;
 
         let (revision, generator) = match selection {
-            Selection::ColourPrint(v) => (spektrafilm::REVISION, Cow::Borrowed(v.fingerprint())),
+            Selection::ColourPrint(v) => (SPEKTRAFILM_REVISION, Cow::Borrowed(v.fingerprint())),
             Selection::BlackAndWhitePrint(v) => {
-                (spektrafilm::REVISION, Cow::Borrowed(v.fingerprint()))
+                (SPEKTRAFILM_REVISION, Cow::Borrowed(v.fingerprint()))
             }
             Selection::Frontier(v) => (v.revision(), Cow::Owned(v.fingerprint())),
         };
@@ -185,7 +185,7 @@ impl Cache {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::colour_treatments::{frontier, monochrome, spektrafilm};
+    use crate::colour_treatments::{colour_film, frontier, monochrome};
 
     #[test]
     fn model_and_grid_key_bakes_without_carrying_attribution_or_display_names() {
@@ -201,7 +201,7 @@ mod tests {
             negative: None,
             variant: frontier::Variant::Standard,
         };
-        let colour = spektrafilm::Selection {
+        let colour = colour_film::Selection {
             negative: None,
             paper: Default::default(),
         };
@@ -259,9 +259,9 @@ mod tests {
 
     #[test]
     fn frontier_cache_distinguishes_variants_and_absent_negative() {
-        let stock = spektrafilm::Negative::from_id("kodak_portra_400").unwrap();
+        let stock = colour_film::Negative::from_id("kodak_portra_400").unwrap();
         let mut keys = std::collections::HashSet::new();
-        let ektar = spektrafilm::Negative::from_id("kodak_ektar_100").unwrap();
+        let ektar = colour_film::Negative::from_id("kodak_ektar_100").unwrap();
         for negative in [None, Some(stock), Some(ektar)] {
             for variant in frontier::Variant::all() {
                 let selection = Selection::Frontier(frontier::Selection { negative, variant });

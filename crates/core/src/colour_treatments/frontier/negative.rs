@@ -4,7 +4,7 @@ use super::{
     readout::{self, Readout},
     require,
 };
-use crate::{Error, colour_treatments::spektrafilm};
+use crate::{Error, colour_treatments::colour_film};
 use glam::DVec3;
 use serde::Deserialize;
 use std::sync::{OnceLock, atomic::AtomicBool};
@@ -57,7 +57,7 @@ struct BandSample {
 }
 
 struct Scanner {
-    formation: spektrafilm::Formation,
+    formation: colour_film::Formation,
     definition: &'static Definition,
     base: DVec3,
     bands: Vec<BandSample>,
@@ -80,7 +80,7 @@ fn span_balance(span: DVec3) -> Result<DVec3, Error> {
 
 impl Entry {
     pub(super) fn new(
-        stock: spektrafilm::Negative,
+        stock: colour_film::Negative,
         variant: Variant,
         cancel: &AtomicBool,
     ) -> Result<Self, Error> {
@@ -112,8 +112,8 @@ impl Entry {
 }
 
 impl Scanner {
-    fn new(stock: spektrafilm::Negative, cancel: &AtomicBool) -> Result<Self, Error> {
-        let formation = spektrafilm::Formation::new(stock, cancel)?;
+    fn new(stock: colour_film::Negative, cancel: &AtomicBool) -> Result<Self, Error> {
+        let formation = colour_film::Formation::new(stock, cancel)?;
         let base = formation.density(DVec3::ZERO);
         let definition = Definition::get()?;
         let mut bands = Vec::new();

@@ -1,6 +1,8 @@
-# Spektrafilm-backed colour treatment
+# Colour film and printing
 
-This catalogue supplies camera-negative and print-media processing for Antitone's native colour-treatment baker. It uses spektrafilm by Andrea Volpato, pinned at `3bb2c2d2801ff68b92019cf1dbcbb133d60832bc`, retaining the upstream stock/media names alongside independently reconstructed materials. [Provenance](provenance.json), [modifications](CHANGELOG.txt), the [GPLv3 code license](LICENSE-code.txt) and [CC BY-SA data license](LICENSE-data.txt) accompany it. These component licenses remain in force alongside Antitone's GPL-3.0-only license.
+[Antitone’s model](../../crates/core/src/colour_treatments/colour_film.rs) builds on Andrea Volpato’s [spektrafilm](https://github.com/andreavolpato/spektrafilm/tree/3bb2c2d2801ff68b92019cf1dbcbb133d60832bc). It adapts material profiles and spectral printing algorithms, with its own exposure, development and print calibration. [Source comparisons](../../tests/fixtures/spektrafilm/README.md) test individual stages with supplied inputs, not equivalence of the finished photographs.
+
+The [material index](../formation/provenance.json) identifies each profile by its upstream file hash or the publication Antitone used to reconstruct it. The [source export](provenance.json) records the pinned revision, reconstruction fits and pair calibrations. See [modifications](CHANGELOG.txt), [GPLv3 code license](LICENSE-code.txt) and [CC BY-SA data license](LICENSE-data.txt). These terms remain in force alongside Antitone’s GPL-3.0-only license.
 
 ## Data and execution
 
@@ -10,19 +12,23 @@ The [source exporter](../../scripts/spektrafilm/export.py) evaluates Spektrafilm
 
 The [reconstruction](../../scripts/film/reconstruction.py) maps chromaticity to plausible incident light. It preserves XYZ sum and rolls off distance from the stock white beyond 92% of a smoothed boundary formed by broad spectral bands (22 nm standard deviation, centres 420–650 nm). This avoids forcing extreme colours into line spectra. The boundary doesn’t limit the wavelengths in the reconstructed light.
 
-One estimate starts from [Athanor 2027](https://github.com/alchemy-color/athanor/tree/826272ba372b018f3051003bfff7f5e53a2feefe), a measured-material reflectance prior. The other starts from the nearest daylight (D55 to 25,000 K), or the catalogue incandescent light for tungsten stocks. Both are adjusted multiplicatively to match the mapped XYZ. A Gaussian weight (σ 0.01 in CIE 1960 uv) favours the light estimate near its locus. This helps skies but cannot distinguish a similarly coloured surface from a light source.
+One estimate starts from the reflectance table fitted to measured materials in [Athanor 2027](https://github.com/alchemy-color/athanor/tree/826272ba372b018f3051003bfff7f5e53a2feefe) by Paulo Cunha Martins (Alchemy Color). The other starts from the nearest daylight (D55 to 25,000 K), or the catalogue incandescent light for tungsten stocks. Both are adjusted multiplicatively to match the mapped XYZ. A Gaussian weight (σ 0.01 in CIE 1960 uv) favours the light estimate near its locus. This helps skies but cannot distinguish a similarly coloured surface from a light source.
 
-[Projection](../../scripts/film/formation.py) integrates the 81 bands against each stock’s unwindowed sensitivities, preserving its source exposure at 18% grey. The [baker](../../crates/core/src/colour_treatments/spektrafilm/negative.rs) interpolates a 192 × 192 table of three linear exposures, restores intensity and applies [S4 directional development](../../scripts/film/README.md#directional-training-observations). The interaction coefficients are empirical, shared across stocks; the characteristic curves, dyes and base remain stock-specific.
+[Projection](../../scripts/film/formation.py) integrates the 81 bands against each stock’s unwindowed sensitivities, preserving its source exposure at 18% grey. The [baker](../../crates/core/src/colour_treatments/colour_film/negative.rs) interpolates a 192 × 192 table of three linear exposures, restores intensity and applies [S4 directional development](../../scripts/film/README.md#directional-training-observations). The interaction coefficients are empirical, shared across stocks; the characteristic curves, dyes and base remain stock-specific.
 
 Frontier and paper use the same developed dye amounts. Paper preparation projects them through the selected stock/medium calibration into a 33³ printing grid on demand. Cubic interpolation is checked against direct spectral evaluation. No final stock/medium cubes are installed.
 
 Each print medium has a sampled density-to-readout component combined with the pinned inverse authoring DRT. All media compress gamut directly in the same wide authoring reference, without a separate lightness rolloff. Neutral exposure calibration and final readout use this common finish. The component is not a measured scanner-device profile. The component stores ACEScct/AP1 coordinates; ordinary selected-output ACES still follows the accepted final LUT. End users need neither Python, an OCIO installation nor a compiler.
 
-The camera-negative entry contains colour-negative profiles; printing media include papers and printing-film profiles. With a selected negative, the driver uses that stock's formation and spectral projection with a pair-specific neutral print calibration. With **Simulated negative: None**, the driver uses direct paper exposure.
+Printing media include papers and printing films. With **Simulated negative: None**, the driver uses direct paper exposure.
 
 Only final numeric LUTs execute on photographic pixels. Treatments use the shared 65³ float32 authoring grid; explicit bake dimensions remain available for diagnostics.
 
 Source interpretation, photographic grading and existing grain remain upstream of this treatment. The [output guide](../../docs/colour-and-output.md) owns selection and viewing, and [project storage](../../docs/projects.md#save-colour-treatment-choices) owns saved material selections.
+
+## Reading the evidence
+
+A profile is a model, even when it comes from a manufacturer’s chart. Compare like quantities: published Status M or A densities are instrument readings, while the development curves specify amounts in a fitted dye basis. Recombine dyes and base and integrate transmission with the specified instrument response before comparing densities. The material/light mixture is an assumption about the scene. The shared S4 coefficients are empirical estimates; grey exposure and print time are calibration choices.
 
 ## Independently reconstructed colour materials
 
@@ -40,7 +46,7 @@ The paper charts include shoulders, so their fits can vary each layer independen
 
 ## Positive input records
 
-With **Simulated negative: None**, the [direct driver](../../crates/core/src/colour_treatments/spektrafilm/direct_paper.rs) starts from graded AP1, independently of how the positive was acquired. The [build](../../crates/core/src/colour_treatments/records.rs) inverts the [matrix pair](../../crates/core/src/processing/film_basis.rs) used to interpret scans. It reconstructs balanced reference densities, not the original negative’s spectrum.
+With **Simulated negative: None**, the [direct driver](../../crates/core/src/colour_treatments/colour_film/direct_paper.rs) starts from graded AP1, independently of how the positive was acquired. The [build](../../crates/core/src/colour_treatments/records.rs) inverts the [matrix pair](../../crates/core/src/processing/film_basis.rs) used to interpret scans. It reconstructs balanced reference densities, not the original negative’s spectrum.
 
 Apply inverse `K_TO_AP1` to get record exposures, protect weak records, then apply the [default colour characteristic](../../docs/processing.md#metered-grey-and-the-reference-negative). Inverse `K_DENSITY` maps the offsets from grey back to balanced density. This reverses an ungraded default inversion where the characteristic is analytic and no records need protection. Paper retains the fitted white; [Frontier](../frontier/README.md#positive-input) normalizes both inverse matrices to unit white for its neutral calibration.
 
@@ -71,7 +77,7 @@ Generation requires a clean pinned upstream checkout and writes only a fresh can
 Inspect the candidate and stage source `*.z`, `index.rs`, `selection.json` and `provenance.json` here, with `conformance.json` in [test fixtures](../../tests/fixtures/spektrafilm/). Then [rebuild the runtime catalogue](../../scripts/film/README.md#bake-named-negative-exposures) and run the native/component GPU conformance tests:
 
 ```sh
-cargo test --locked --release -p antitone --features gpu,raw,project,export,ocio-reference --lib colour_treatments::spektrafilm
+cargo test --locked --release -p antitone --features gpu,raw,project,export,ocio-reference --lib colour_treatments::colour_film
 python3 -m unittest discover -s scripts -p 'test_*.py'
 ```
 

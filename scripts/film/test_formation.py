@@ -19,6 +19,28 @@ class Formation(unittest.TestCase):
                 with self.subTest(path=path):
                     self.assertEqual(sha256((directory / path).read_bytes()).hexdigest(), digest)
 
+    def test_each_material_credits_its_profile_or_publication(self):
+        directory = ROOT / "assets/spektrafilm"
+        source = json.loads(zlib.decompress((directory / "catalog.json.z").read_bytes()))
+        manifest = json.loads((PACKED / "provenance.json").read_bytes())
+        self.assertEqual(manifest["spektrafilm_revision"], source["revision"])
+        for family in ("negative", "paper"):
+            origins = manifest["materials"][family]
+            self.assertEqual(set(origins), {entry["id"] for entry in source[family]})
+            for material, origin in origins.items():
+                with self.subTest(material=material):
+                    filename = material + ".json"
+                    trace = directory / "sources" / filename
+                    if trace.exists():
+                        readings = json.loads(trace.read_bytes())
+                        self.assertIn(readings["publication"], origin["antitone_reconstruction"])
+                        self.assertIn(readings["url"], origin["antitone_reconstruction"])
+                    else:
+                        self.assertEqual(
+                            origin["spektrafilm_profile_sha256"],
+                            source["source_profile_sha256"][filename],
+                        )
+
     def test_runtime_keeps_source_curves_and_receiver_calibration(self):
         def read(directory):
             return json.loads(zlib.decompress((directory / "catalog.json.z").read_bytes()))

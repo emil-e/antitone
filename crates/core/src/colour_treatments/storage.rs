@@ -41,7 +41,7 @@ impl Provenance {
             } => {
                 // Standalone photochemical provenance doesn't distinguish print processes.
                 let negative = negative.as_deref();
-                spektrafilm::Selection::from_ids(negative, paper)
+                colour_film::Selection::from_ids(negative, paper)
                     .ok()
                     .map(Into::into)
                     .or_else(|| {
@@ -405,12 +405,12 @@ mod tests {
 
     #[test]
     fn a_standalone_derived_lut_retains_attribution() {
-        let selection = super::super::spektrafilm::Selection {
+        let selection = super::super::colour_film::Selection {
             negative: None,
             paper: Default::default(),
         };
         let cancel = std::sync::atomic::AtomicBool::new(false);
-        let look = super::super::spektrafilm::Model::new(selection, &cancel)
+        let look = super::super::colour_film::Model::new(selection, &cancel)
             .unwrap()
             .bake(3, &cancel)
             .unwrap();

@@ -22,7 +22,7 @@ For each reference stock, the software-corrected scanner Jacobian times the inve
 
 ## Selected colour stock
 
-The [stock adapter](../../crates/core/src/colour_treatments/frontier/negative.rs) shares [nominal exposure and development](../../crates/core/src/colour_treatments/spektrafilm/negative.rs) with colour film/paper processing. It integrates dye and base transmission against the [scanner bands](negative.json) over the profile’s supported wavelengths, relative to zero exposure. Apply the row-normalized software correction to optical density, **after** integration:
+The [stock adapter](../../crates/core/src/colour_treatments/frontier/negative.rs) shares [nominal exposure and development](../../crates/core/src/colour_treatments/colour_film/negative.rs) with colour film/paper processing. It integrates dye and base transmission against the [scanner bands](negative.json) over the profile’s supported wavelengths, relative to zero exposure. Apply the row-normalized software correction to optical density, **after** integration:
 
 ```text
 D = correction_rows × (−log10(relative transmission))
