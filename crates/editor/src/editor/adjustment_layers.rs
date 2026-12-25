@@ -1,7 +1,10 @@
 //! The layer stack, list and mask interaction for one photographic visit.
 use super::{
     Document,
-    editing::{controls::Control, session::Writer},
+    editing::{
+        controls::Control,
+        session::{PhotoTarget, Writer},
+    },
     status, tool, viewer,
 };
 use crate::{
@@ -27,11 +30,13 @@ pub(super) enum Target {
     Layer(AdjustmentLayerId),
 }
 
-#[derive(Clone, Copy)]
+/// The displayed adjustment and the authority to edit that same layer on this visit.
 pub(super) struct SelectedLayer {
     pub photo: SourceId,
     pub id: AdjustmentLayerId,
     pub adjustment: AdjustmentLayer,
+    writer: Writer,
+    target: PhotoTarget,
 }
 
 pub(super) struct Layers {
@@ -128,6 +133,8 @@ impl Layers {
             photo,
             id,
             adjustment: row.adjustment,
+            writer: self.stack.writer.clone(),
+            target: self.stack.viewer.edit_target(),
         })
     }
 

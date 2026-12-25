@@ -2,7 +2,7 @@
 use super::Editor;
 use super::{
     Balance, GpuHandles, SourceId,
-    adjustment_layers::{HeldSelection, Target},
+    adjustment_layers::{HeldSelection, Layers, Target},
     context::Context,
     editing::session::Writer,
     measurement,
@@ -120,7 +120,17 @@ impl WhiteBalance {
         }
     }
 
-    pub(super) async fn pick_layer(self, cx: &Context<'_>, selection: HeldSelection) {
+    pub(super) fn start_layer(
+        self,
+        cx: &Context<'_>,
+        layers: &Layers,
+    ) -> Option<crate::application::Task<()>> {
+        // Hold selection immediately, including the time before the picker first runs.
+        let selection = layers.hold_selection();
+        cx.spawn(async move |cx| self.pick_layer(&cx, selection).await)
+    }
+
+    async fn pick_layer(self, cx: &Context<'_>, selection: HeldSelection) {
         let Some(region) = self.picker.pick(cx, LAYER).await else {
             return;
         };

@@ -96,8 +96,7 @@ fn exercise(display: super::Display) {
         with_application((), |app| {
             let cx = Context::new(app.access().executor(), &activities, &dialogs, &status);
             let task = if display == super::LAYER {
-                let selection = layers.hold_selection();
-                cx.spawn(async move |cx| wb.pick_layer(&cx, selection).await)
+                wb.start_layer(&cx, &layers)
             } else {
                 cx.spawn(async move |cx| wb.pick_film_baseline(&cx).await)
             }

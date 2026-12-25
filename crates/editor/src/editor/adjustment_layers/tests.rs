@@ -14,6 +14,21 @@ use crate::{
 };
 
 impl Editor {
+    pub(in crate::editor) fn photo_control(
+        &mut self,
+        response: ui::ControlResponse,
+        write: impl FnOnce(&mut AdjustmentLayer),
+    ) {
+        let visit = &mut self.document.visit;
+        let selected = visit.adjustment_layers.selected().expect("selected layer");
+        selected.edit(
+            &mut visit.grade_control,
+            &self.status.handle(),
+            response,
+            write,
+        );
+    }
+
     pub(in crate::editor) fn selected_adjustment_layer_settings(&self) -> Option<GradeSettings> {
         let Target::Layer(id) = self.adjustment_layer_target() else {
             return None;

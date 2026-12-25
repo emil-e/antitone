@@ -432,6 +432,8 @@ fn wb_target_is_locked_while_open_and_cancel_allows_a_new_layer_pick_without_old
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
             editor.begin_test_picker(PickerCase::Wb, cx);
+            editor.select_adjustment_layer(Target::Layer(second));
+            assert_eq!(editor.adjustment_layer_target(), Target::Layer(first));
         });
         app.pump();
         app.update(|editor| {

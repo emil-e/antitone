@@ -1,8 +1,27 @@
-use super::{Layers, SelectedLayer};
+use super::{Control, Layers, SelectedLayer};
 use crate::{
     adjustment_layers::AdjustmentLayerCoverage,
     editor::{context::Context, status, ui},
 };
+
+impl SelectedLayer {
+    pub(in crate::editor) fn edit(
+        &self,
+        control: &mut Control,
+        status: &status::Handle,
+        response: ui::ControlResponse,
+        write: impl FnOnce(&mut crate::adjustment_layers::AdjustmentLayer),
+    ) {
+        control.layer(
+            &self.writer,
+            self.target.clone(),
+            (self.photo, self.id),
+            status,
+            response,
+            write,
+        );
+    }
+}
 
 impl Layers {
     pub(in crate::editor) fn begin_pass(&mut self, interrupted: bool) {
@@ -19,18 +38,13 @@ impl Layers {
         available: bool,
         cx: &Context<'_>,
     ) {
-        let Some(SelectedLayer {
-            photo,
-            id,
-            adjustment,
-        }) = self.selected()
-        else {
+        let Some(selected) = self.selected() else {
             return;
         };
-        let control_id = ("mask-input", Some(photo), super::Target::Layer(id));
+        let id = selected.id;
+        let adjustment = selected.adjustment;
+        let control_id = ("mask-input", Some(selected.photo), super::Target::Layer(id));
         let status = cx.status_handle();
-        let writer = &self.stack.writer;
-        let target = self.stack.viewer.edit_target();
         body.parameters(|ui| {
             ui.push_id(control_id, |ui| {
                 let mut strength = adjustment.strength;
@@ -44,8 +58,8 @@ impl Layers {
                             .edit
                     })
                     .inner;
-                self.control.layer(
-                    writer, target.clone(), (photo, id), &status, response,
+                selected.edit(
+                    &mut self.control, &status, response,
                     |layer| layer.strength = strength,
                 );
 
@@ -59,8 +73,8 @@ impl Layers {
                                 .edit
                         })
                         .inner;
-                    self.control.layer(
-                        writer, target, (photo, id), &status, response,
+                    selected.edit(
+                        &mut self.control, &status, response,
                         |adjustment| {
                             if let AdjustmentLayerCoverage::Radial { feather: value, .. } = &mut adjustment.mask {
                                 *value = feather;

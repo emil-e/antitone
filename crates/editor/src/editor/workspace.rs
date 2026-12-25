@@ -1,6 +1,8 @@
 //! Compose the editor surfaces and arbitrate their input in one UI pass.
 
-use super::{Editor, UiContext, menu, project_grade, scopes::Slot as ScopeSlot, ui, viewer_ui};
+use super::{
+    Editor, UiContext, menu, photo_grade, project_grade, scopes::Slot as ScopeSlot, ui, viewer_ui,
+};
 use crate::platform::menu::Action;
 use std::time::Duration;
 
@@ -311,7 +313,20 @@ impl Editor {
         {
             self.enter_mask_view();
         }
-        self.photo_grade_controls(ui, cx);
+        self.disable_blocked_workspace(ui);
+        let visit = &mut self.document.visit;
+        let pick = photo_grade::show(
+            ui,
+            &mut visit.grade_control,
+            visit.adjustment_layers.selected(),
+            &context.status_handle(),
+        );
+        if pick && self.prepare_tool() {
+            let task = self
+                .white_balance()
+                .start_layer(&context, &self.document.visit.adjustment_layers);
+            self.retain_photo_interaction(task);
+        }
     }
 
     pub(super) fn inspector_contents(

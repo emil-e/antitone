@@ -105,12 +105,9 @@ impl Editor {
                 self.context(cx)
                     .spawn(async move |cx| wb.pick_film_baseline(&cx).await)
             }
-            PickerCase::Wb => {
-                let wb = self.white_balance();
-                let selection = self.document.visit.adjustment_layers.hold_selection();
-                self.context(cx)
-                    .spawn(async move |cx| wb.pick_layer(&cx, selection).await)
-            }
+            PickerCase::Wb => self
+                .white_balance()
+                .start_layer(&self.context(cx), &self.document.visit.adjustment_layers),
         };
         self.retain_photo_interaction(task);
     }
