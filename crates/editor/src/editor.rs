@@ -57,6 +57,7 @@ mod ui;
 use crate::photo_acquisition::NativePhoto;
 use crate::project::{Source, SourceId};
 use document::Document;
+mod file_picker;
 mod files;
 use files::FileAction;
 #[cfg(test)]
@@ -174,8 +175,7 @@ pub struct Editor {
     menus: menu::Menus,
     panel: Option<panels::Panel>,
     welcome: bool,
-    #[cfg(test)]
-    picker_results: files::PickerResults,
+    file_picker: file_picker::FilePicker,
     scopes: Scopes,
     fullscreen: Option<Fullscreen>,
     canvas_frame: canvas::Frame,
@@ -379,8 +379,7 @@ impl Editor {
             menus: menu::Menus::default(),
             panel: None,
             welcome: false,
-            #[cfg(test)]
-            picker_results: Default::default(),
+            file_picker: file_picker::FilePicker::new(workspace_input.clone()),
             treatments: Default::default(),
             status: "Add scans to begin".into(),
             activities: Activities::new(workspace_input.clone()),
@@ -508,6 +507,10 @@ impl Editor {
 impl host::App for Editor {
     const INITIAL_WINDOW_SIZE: winit::dpi::LogicalSize<f64> =
         winit::dpi::LogicalSize::new(1100.0, 800.0);
+
+    fn set_dialog_parent(&mut self, window: std::sync::Weak<winit::window::Window>) {
+        self.file_picker.parent = window;
+    }
 
     fn document_title(&self) -> Option<host::DocumentTitle> {
         let name = self

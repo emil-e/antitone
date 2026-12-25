@@ -12,6 +12,7 @@ mod reproduction;
 
 #[derive(Default)]
 pub(super) struct LutState {
+    picker: Option<crate::application::Task<()>>,
     pub pending: Option<Operation>,
 }
 

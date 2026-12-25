@@ -63,6 +63,48 @@ fn choose(harness: &mut Harness<'_, Editor>, name: &str, value: &str) {
 }
 
 #[test]
+fn folder_picker_owns_escape_and_only_a_selection_changes_the_export_draft() {
+    fixture_editor(|mut harness, directory| {
+        open(&mut harness);
+        let chosen = directory.path().join("prints");
+        std::fs::create_dir(&chosen).unwrap();
+        for destination in [None, Some(chosen)] {
+            let (send, receive) = futures_channel::oneshot::channel();
+            harness.update(|editor| {
+                editor.file_picker.folder = Some(Box::pin(async { receive.await.unwrap() }));
+            });
+            harness.get_by_label("Choose…").click();
+            harness.step();
+            harness.key_press(egui::Key::Escape);
+            harness.step();
+            harness.read(|editor| {
+                assert!(editor.file_picker.folder.is_none());
+                let form = editor.document.export.form.as_ref().unwrap();
+                assert_eq!(form.draft.folder, directory.path());
+                assert!(editor.workspace_input.is_blocked());
+            });
+            let expected = destination
+                .clone()
+                .unwrap_or_else(|| directory.path().to_owned());
+            send.send(destination).unwrap();
+            harness.step();
+            harness.try_run_realtime().unwrap();
+            harness.read(|editor| {
+                let form = editor.document.export.form.as_ref().unwrap();
+                assert_eq!(form.draft.folder, expected);
+                assert_eq!(
+                    editor.preferences.export_folder.as_deref(),
+                    Some(directory.path())
+                );
+            });
+        }
+        harness.key_press(egui::Key::Escape);
+        harness.step();
+        harness.read(|editor| assert!(editor.file_command_available()));
+    });
+}
+
+#[test]
 fn export_blocks_photo_navigation_until_the_form_is_dismissed() {
     fixture_editor(|mut harness, _| {
         let active = harness.read(|editor| editor.document.view().id());

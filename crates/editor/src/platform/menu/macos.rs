@@ -158,7 +158,7 @@ impl Drop for NativeMenu {
 }
 
 /// Native file panels have an AppKit responder, not an egui text control. Swap only
-/// Edit while a synchronous panel runs its nested event loop, then restore our bridge.
+/// Edit while the panel is open, then restore our bridge.
 pub(crate) struct NativeDialogEditing {
     item: objc2::rc::Retained<objc2_app_kit::NSMenuItem>,
     previous: objc2::rc::Retained<objc2_app_kit::NSMenu>,

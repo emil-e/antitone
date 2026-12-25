@@ -45,15 +45,16 @@ impl Editor {
     fn flat_controls(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) {
         let correction = self.display_correction(&cx.executor());
         let context = self.context(cx);
-        if self.document.flat.show(ui, &correction, &context)
-            && let Some(path) = crate::platform::menu::with_native_dialog(|| {
-                rfd::FileDialog::new()
-                    .set_title("Bare light · same lens, focus, aperture and light · without film")
-                    .add_filter("Camera RAW files", super::files::RAW_EXTENSIONS)
-                    .pick_file()
-            })
+        if let Some(choice) =
+            self.document
+                .flat
+                .show(ui, &correction, &mut self.file_picker, &context)
         {
-            self.begin_flat_edit(path, None, cx);
+            self.document.flat.reference_picker = cx.spawn(move |cx| async move {
+                if let Some(path) = choice.await {
+                    cx.update(|editor| editor.begin_flat_edit(path, None, &cx));
+                }
+            });
         }
     }
 

@@ -449,11 +449,7 @@ fn save_command_respects_shared_preparation_input_without_retiring_consumers_or_
                         .application_menu_state()
                         .enabled(crate::platform::menu::Action::Save)
                 );
-                editor.file_action(
-                    crate::editor::files::FileAction::Save,
-                    &egui::Context::default(),
-                    cx,
-                );
+                editor.file_action(crate::editor::files::FileAction::Save, cx);
                 assert!(!editor.document.write.pending() && !editor.document.files.pending());
                 assert!(editor.document.spatial.preparing());
                 accepted
@@ -502,11 +498,7 @@ fn save_after_finishing_the_consumer_reports_real_file_failure_without_losing_ac
                 editor.document.accepted().project.source_ids().collect(),
                 cx,
             );
-            editor.file_action(
-                crate::editor::files::FileAction::Save,
-                &egui::Context::default(),
-                cx,
-            );
+            editor.file_action(crate::editor::files::FileAction::Save, cx);
             assert!(!editor.document.write.pending());
         });
         app.pump();

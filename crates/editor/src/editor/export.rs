@@ -149,6 +149,7 @@ pub(super) enum Scope {
 
 pub(super) struct Form {
     pub draft: Draft,
+    folder_picker: Option<crate::application::Task<Option<PathBuf>>>,
     _workspace: workspace_input::WorkspaceBlock,
 }
 
@@ -156,8 +157,37 @@ impl Form {
     pub fn new(draft: Draft, input: &workspace_input::WorkspaceInput) -> Self {
         Self {
             draft,
+            folder_picker: None,
             _workspace: input.block(),
         }
+    }
+
+    fn choose_destination(
+        &mut self,
+        picker: &mut file_picker::FilePicker,
+        cx: &context::Context<'_>,
+    ) {
+        let choice = picker.pick_folder(cx, "Export destination", &self.draft.folder);
+        self.folder_picker = cx.spawn(async move |cx| {
+            let folder = choice.await;
+            cx.request_repaint();
+            folder
+        });
+    }
+
+    fn update_folder_picker(&mut self) -> bool {
+        let Some(task) = &mut self.folder_picker else {
+            return false;
+        };
+        let Some(choice) = task.get_mut() else {
+            return true;
+        };
+        if let Some(folder) = choice.take() {
+            self.draft.folder = folder;
+            self.draft.error = None;
+        }
+        self.folder_picker = None;
+        false
     }
 }
 
@@ -268,6 +298,7 @@ impl Editor {
         cx: &UiContext<'_, Self>,
     ) {
         if let Some(mut modal) = self.document.export.form.take() {
+            let choosing = modal.update_folder_picker();
             let draft = &mut modal.draft;
             let selected = self.export_ids(Scope::Selected).len();
             let all = self.export_ids(Scope::All).len();
@@ -282,15 +313,19 @@ impl Editor {
                 if count == 1 { "photo" } else { "photos" }
             );
             let actions = [
-                ui::DialogAction::new(FormAction::Cancel, "Cancel", ui::DialogRole::Cancel),
+                ui::DialogAction::new(FormAction::Cancel, "Cancel", ui::DialogRole::Cancel)
+                    .enabled(!choosing),
                 ui::DialogAction::new(FormAction::Export, &export, ui::DialogRole::Primary)
-                    .enabled(count > 0 && !draft.folder.as_os_str().is_empty()),
+                    .enabled(!choosing && count > 0 && !draft.folder.as_os_str().is_empty()),
             ];
             let (choose_folder, action) = ui::Dialog::new(&actions)
                 .wide()
                 .initial_focus(FormAction::Cancel)
-                .escape(escape, FormAction::Cancel)
+                .escape(escape && !choosing, FormAction::Cancel)
                 .show(context, egui::Id::new("export-photos"), |ui| {
+                    if choosing {
+                        ui.disable();
+                    }
                     form::show(ui, draft, selected, all)
                 });
             if action == Some(FormAction::Cancel) {
@@ -302,7 +337,8 @@ impl Editor {
                 context.request_repaint();
             }
             if choose_folder {
-                form::choose_destination(draft);
+                let context = self.context(cx);
+                modal.choose_destination(&mut self.file_picker, &context);
             } else if action == Some(FormAction::Export) && !scope_changed {
                 if draft.collision == Collision::Replace {
                     self.request_export_replacement(modal, cx);

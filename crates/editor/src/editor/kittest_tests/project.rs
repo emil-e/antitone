@@ -204,7 +204,8 @@ fn dropping_scans_on_welcome_adds_the_raw_paths_as_one_undoable_batch() {
     editor_harness(|mut harness, _| {
         harness.update(|editor| {
             editor.show_startup_welcome();
-            editor.picker_results.scans = Some(Box::new(|| panic!("drop opened a picker")));
+            editor.file_picker.files =
+                Some(Box::pin(async move { panic!("drop opened a picker") }));
         });
         harness.input_mut().hovered_files.push(egui::HoveredFile {
             path: Some(first.clone()),
@@ -368,7 +369,7 @@ fn empty_viewer_add_scans_respects_modal_input_and_imports_the_first_photo() {
         }
 
         let block = harness.update(|editor| {
-            editor.picker_results.scans = Some(Box::new(|| None));
+            editor.file_picker.files = Some(Box::pin(async move { None }));
             editor.workspace_input.block()
         });
         harness.step();
@@ -379,28 +380,29 @@ fn empty_viewer_add_scans_respects_modal_input_and_imports_the_first_photo() {
             button.click_accesskit();
         }
         harness.step();
-        harness.read(|editor| assert!(editor.picker_results.scans.is_some()));
+        harness.read(|editor| assert!(editor.file_picker.files.is_some()));
 
         drop(block);
         harness.step();
         click_viewer(&harness);
         harness.step();
         harness.read(|editor| {
-            assert!(editor.picker_results.scans.is_none());
+            assert!(editor.file_picker.files.is_none());
             assert!(editor.document.accepted().project.sources.is_empty());
             assert!(!editor.document.dirty());
         });
 
+        wait_for(&mut harness, Editor::file_command_available);
         // A roll can become empty while still in Lightbox mode.
         let scan = fixture("patches.dng");
         harness.update(|editor| {
             editor.set_view_mode(viewer_ui::Mode::Lightbox);
-            editor.picker_results.scans = Some(Box::new(|| Some(vec![scan])));
+            editor.file_picker.files = Some(Box::pin(async move { Some(vec![scan]) }));
         });
         harness.step();
         click_viewer(&harness);
         harness.step();
-        harness.read(|editor| assert!(editor.picker_results.scans.is_none()));
+        harness.read(|editor| assert!(editor.file_picker.files.is_none()));
         wait_opened_photo(&mut harness);
         harness.read(|editor| {
             assert!(editor.document.dirty());
@@ -432,13 +434,18 @@ fn filmstrip_add_scans_keeps_the_active_photo_and_ignores_duplicates() {
             )
         });
         let chosen = vec![first.clone(), added.clone(), added.clone()];
-        harness.update(|editor| editor.picker_results.scans = Some(Box::new(|| Some(chosen))));
+        harness.update(|editor| {
+            editor.file_picker.files = Some(Box::pin(async move { Some(chosen) }))
+        });
         harness
             .get_by_role_and_label(egui::accesskit::Role::Button, "Add Scans…")
             .click();
         harness.step();
-        harness.read(|editor| assert!(editor.picker_results.scans.is_none()));
-        wait_for(&mut harness, |editor| editor.document.importing.is_none());
+        harness.read(|editor| assert!(editor.file_picker.files.is_none()));
+        wait_for(&mut harness, |editor| {
+            editor.document.accepted().project.sources.len() == 2
+                && editor.document.importing.is_none()
+        });
         harness.try_run_realtime().unwrap();
         harness.read(|editor| {
             assert_eq!(editor.document.accepted().project.sources.len(), 2);

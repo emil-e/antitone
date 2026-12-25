@@ -174,7 +174,8 @@ impl host::App for MenuApp {
                         .unwrap()
                         .isEnabled()
                 );
-                menu::with_native_dialog(|| {
+                {
+                    let _dialog = menu::native_dialog();
                     let native = submenu("Edit");
                     assert!(native.autoenablesItems());
                     let copy = native.itemWithTitle(ns_string!("Copy")).unwrap();
@@ -201,7 +202,7 @@ impl host::App for MenuApp {
                         );
                         assert!(command.target().is_none());
                     }
-                });
+                }
                 assert_eq!(
                     submenu("Edit"),
                     bridged,

@@ -39,7 +39,7 @@ fn successful_new_or_open_retires_a_running_search_without_accepting_or_waiting_
                 if open {
                     editor.guard_transition(Transition::Open(next.clone()), cx);
                 } else {
-                    editor.file_action(FileAction::New, &egui::Context::default(), cx);
+                    editor.file_action(FileAction::New, cx);
                 }
             });
             app.run_until(Duration::from_secs(15), |editor| {
@@ -114,7 +114,7 @@ fn cancelled_departure_or_failed_open_preserves_the_search_and_it_can_still_acce
                         cx,
                     );
                 } else {
-                    editor.file_action(FileAction::New, &egui::Context::default(), cx);
+                    editor.file_action(FileAction::New, cx);
                 }
             });
             app.run_until(Duration::from_secs(15), |editor| editor.dialogs.is_open());
@@ -164,7 +164,7 @@ fn close_approves_before_search_cleanup_and_application_retirement_withdraws_pub
             for action in [Action::Close, Action::Quit] {
                 assert!(editor.application_menu_state().enabled(action));
             }
-            editor.file_action(FileAction::Close, &egui::Context::default(), cx);
+            editor.file_action(FileAction::Close, cx);
             assert!(editor.allow_close && !editor.document.files.pending());
             assert!(!editor.document.write.pending());
         });

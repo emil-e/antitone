@@ -66,17 +66,6 @@ fn destination(ui: &mut egui::Ui, folder: &Path) -> bool {
     .inner
 }
 
-pub(super) fn choose_destination(draft: &mut Draft) {
-    let mut picker = rfd::FileDialog::new().set_title("Export destination");
-    if !draft.folder.as_os_str().is_empty() {
-        picker = picker.set_directory(&draft.folder);
-    }
-    if let Some(folder) = crate::platform::menu::with_native_dialog(|| picker.pick_folder()) {
-        draft.folder = folder;
-        draft.error = None;
-    }
-}
-
 fn output(ui: &mut egui::Ui, draft: &mut Draft) {
     ui.add_space(8.);
     ui.strong("Output");

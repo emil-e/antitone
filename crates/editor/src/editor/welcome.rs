@@ -59,8 +59,8 @@ impl Editor {
                 self.welcome = false;
                 super::ui::surrender_keyboard_focus(context);
             }
-            Choice::File(command) => self.file_action(command, context, cx),
-            Choice::Recent(path) => self.request_open_project(Some(path), context, cx),
+            Choice::File(command) => self.file_action(command, cx),
+            Choice::Recent(path) => self.request_open_project(path, cx),
             Choice::Guide => context.open_url(egui::OpenUrl::new_tab(GETTING_STARTED_GUIDE)),
         }
         if !self.welcome {

@@ -63,6 +63,8 @@ Antitone is a Rust application with native RAW bridges and wgpu. The boundaries 
 
 The [host](../crates/editor/src/platform/host.rs) owns the UI thread. [Application tasks](../crates/editor/src/application.rs) advance outside painting. Task handles own cancellation and expose completed outputs. `Executor` schedules work and requests repaint without access to the application model. Task completion alone does not repaint; `UiContext` updates notify after releasing the model borrow.
 
+Features that need a [file picker](../crates/editor/src/editor/file_picker.rs) receive it separately. The feature owns what happens after selection; the picker reserves input until dismissal even if the feature goes away. On macOS it presents a sheet attached to the host window, avoiding a nested event loop that could re-enter winit’s callback.
+
 The editor’s cloneable [Context](../crates/editor/src/editor/context.rs) combines `Executor` with weak handles for dialogs, activities and status. A workflow can keep it across awaits without retaining the presenters or gaining access to `Editor`. Pass photographic inputs and services separately: [measurement](../crates/editor/src/editor/measurement.rs), for example, takes the work to run alongside the context that supplies cancellation and feedback.
 
 Capture operation inputs and edit targets at the relevant action. Where a workflow needs the application model, use short `UiContext` transactions around awaits. Validate candidates before promotion; accepted edits and their history form one transaction. Never hold an Editor or UI borrow across an await, or perform RAW development, GPU waits or file IO in a paint callback. Shutdown destroys pending futures before retiring host/GPU state.

@@ -38,44 +38,6 @@ pub(super) fn is_raw_path(path: &std::path::Path) -> bool {
     })
 }
 
-#[cfg(test)]
-type FixturePicker<T> = Option<Box<dyn FnOnce() -> Option<T>>>;
-
-#[cfg(test)]
-#[derive(Default)]
-pub(super) struct PickerResults {
-    pub project: FixturePicker<PathBuf>,
-    pub scans: FixturePicker<Vec<PathBuf>>,
-}
-
-impl Editor {
-    fn pick_project(&mut self) -> Option<PathBuf> {
-        #[cfg(test)]
-        if let Some(result) = self.picker_results.project.take() {
-            return result();
-        }
-        crate::platform::menu::with_native_dialog(|| {
-            rfd::FileDialog::new()
-                .set_title("Open Antitone Project")
-                .add_filter("Antitone project", &["antitone", "json"])
-                .pick_file()
-        })
-    }
-
-    fn pick_scans(&mut self) -> Option<Vec<PathBuf>> {
-        #[cfg(test)]
-        if let Some(result) = self.picker_results.scans.take() {
-            return result();
-        }
-        crate::platform::menu::with_native_dialog(|| {
-            rfd::FileDialog::new()
-                .set_title("Add Scans")
-                .add_filter("RAW files", RAW_EXTENSIONS)
-                .pick_files()
-        })
-    }
-}
-
 fn project_save_name(path: Option<&std::path::Path>) -> String {
     let mut name = path
         .and_then(|path| path.file_name())
@@ -343,40 +305,62 @@ impl Editor {
             .map(|task| Pending { closing, task });
     }
 
-    fn save_destination(&self, save_as: bool) -> Option<Destination> {
-        if !save_as && let Some(path) = self.document.accepted().path.clone() {
-            return Some(Destination {
-                path,
-                policy: crate::project::Save::Replace,
-                confirm_replace: false,
-            });
-        }
-        let name = project_save_name(self.document.accepted().path.as_deref());
-        let mut dialog = rfd::FileDialog::new()
-            .set_title("Save Antitone project")
-            .set_file_name(name)
-            .add_filter("Antitone project", &["antitone"]);
-        if let Some(parent) = project_save_directory(&self.document.accepted()) {
-            dialog = dialog.set_directory(parent);
-        }
-        let path = crate::platform::menu::with_native_dialog(|| dialog.save_file())?;
-        let exists = path.exists();
+    fn current_destination(&self) -> Option<Destination> {
         Some(Destination {
-            confirm_replace: exists && self.document.accepted().path.as_ref() != Some(&path),
-            policy: if exists {
-                crate::project::Save::Replace
-            } else {
-                crate::project::Save::New
-            },
-            path,
+            path: self.document.accepted().path.clone()?,
+            policy: crate::project::Save::Replace,
+            confirm_replace: false,
         })
     }
 
+    fn pick_destination<'s>(
+        &mut self,
+        cx: &context::Context<'s>,
+    ) -> impl Future<Output = Option<Destination>> + use<'s> {
+        let document = self.document.accepted();
+        let current = document.path.clone();
+        let choice = self.file_picker.save_file(
+            cx,
+            "Save Antitone project",
+            "Antitone project",
+            &["antitone"],
+            project_save_name(current.as_deref()),
+            project_save_directory(&document),
+        );
+        async move {
+            let path = choice.await?;
+            let exists = path.exists();
+            Some(Destination {
+                confirm_replace: exists && current.as_ref() != Some(&path),
+                policy: if exists {
+                    crate::project::Save::Replace
+                } else {
+                    crate::project::Save::New
+                },
+                path,
+            })
+        }
+    }
+
     fn save_dialog(&mut self, save_as: bool, cx: &UiContext<'_, Self>) {
-        let Some(destination) = self.save_destination(save_as) else {
+        if !save_as && let Some(destination) = self.current_destination() {
+            self.save_destination_action(destination, None, cx);
             return;
-        };
-        self.save_destination_action(destination, None, cx);
+        }
+        let choice = self.pick_destination(&self.context(cx));
+        self.document.files.action = cx
+            .spawn(move |cx| async move {
+                if let Some(destination) = choice.await {
+                    cx.update(|editor| {
+                        editor.document.files.action = None;
+                        editor.save_destination_action(destination, None, &cx);
+                    });
+                }
+            })
+            .map(|task| Pending {
+                closing: false,
+                task,
+            });
     }
 
     pub(super) fn save_destination_action(
@@ -427,47 +411,56 @@ impl Editor {
         !self.document.files.pending() && self.document_command_available()
     }
 
-    pub(super) fn request_open_project(
-        &mut self,
-        path: Option<PathBuf>,
-        context: &egui::Context,
-        cx: &UiContext<'_, Self>,
-    ) {
-        if !self.file_command_available() {
-            return;
-        }
-
-        // A cancelled picker releases input synchronously. Don't open it again
-        // for a competing Open request already dispatched in this frame.
-        let frame = context.cumulative_frame_nr();
-        let id = egui::Id::new(("open-project-request", context.viewport_id()));
-        let claimed = context.data_mut(|data| {
-            if data.get_temp::<u64>(id) == Some(frame) {
-                return false;
-            }
-            data.insert_temp(id, frame);
-            true
-        });
-        if claimed && let Some(path) = path.or_else(|| self.pick_project()) {
+    pub(super) fn request_open_project(&mut self, path: PathBuf, cx: &UiContext<'_, Self>) {
+        if self.file_command_available() {
             self.guard_transition(Transition::Open(path), cx);
         }
     }
 
-    pub(super) fn file_action(
-        &mut self,
-        action: FileAction,
-        context: &egui::Context,
-        cx: &UiContext<'_, Self>,
-    ) {
+    pub(super) fn file_action(&mut self, action: FileAction, cx: &UiContext<'_, Self>) {
+        if !self.file_command_available() {
+            return;
+        }
         match action {
-            FileAction::Open => self.request_open_project(None, context, cx),
-            _ if !self.file_command_available() => {}
+            FileAction::Open => {
+                let choice = self.file_picker.pick_file(
+                    &self.context(cx),
+                    "Open Antitone Project",
+                    "Antitone project",
+                    &["antitone", "json"],
+                );
+                self.document.files.action = cx
+                    .spawn(move |cx| async move {
+                        if let Some(path) = choice.await {
+                            cx.update(|editor| {
+                                editor.document.files.action = None;
+                                editor.request_open_project(path, &cx);
+                            });
+                        }
+                    })
+                    .map(|task| Pending {
+                        closing: false,
+                        task,
+                    });
+            }
             FileAction::New => self.guard_transition(Transition::New, cx),
             FileAction::Close => self.guard_transition(Transition::Close, cx),
             FileAction::Add => {
-                if let Some(paths) = self.pick_scans() {
-                    self.add_raws(paths, cx);
-                }
+                let choice = self.file_picker.pick_files(
+                    &self.context(cx),
+                    "Add Scans",
+                    "RAW files",
+                    RAW_EXTENSIONS,
+                );
+                self.document.importing = cx.spawn(move |cx| async move {
+                    let paths = choice.await;
+                    cx.update(|editor| {
+                        editor.document.importing = None;
+                        if let Some(paths) = paths {
+                            editor.add_raws(paths, &cx);
+                        }
+                    });
+                });
             }
             FileAction::Save => self.save_dialog(false, cx),
             FileAction::SaveAs => self.save_dialog(true, cx),
@@ -498,8 +491,7 @@ async fn guarded_transition(cx: &UiContext<'_, Editor>, transition: Transition) 
         match response.await {
             Ok(DialogChoice::Alternative) => {}
             Ok(DialogChoice::Confirm) => {
-                let destination = cx.update(|editor| editor.save_destination(false)).flatten();
-                let Some(destination) = destination else {
+                let Some(destination) = save_changes_destination(cx, &context).await else {
                     return;
                 };
                 match save_to(cx, destination).await {
@@ -513,6 +505,16 @@ async fn guarded_transition(cx: &UiContext<'_, Editor>, transition: Transition) 
         finish_transition(cx, transition).await;
         return;
     }
+}
+
+async fn save_changes_destination(
+    cx: &UiContext<'_, Editor>,
+    context: &context::Context<'_>,
+) -> Option<Destination> {
+    if let Some(destination) = cx.read(Editor::current_destination) {
+        return Some(destination);
+    }
+    cx.update(|editor| editor.pick_destination(context))?.await
 }
 
 async fn finish_transition(cx: &UiContext<'_, Editor>, transition: Transition) {

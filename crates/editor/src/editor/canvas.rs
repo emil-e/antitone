@@ -303,7 +303,7 @@ impl Editor {
         controls.painter().galley(caption_pos, caption, ink);
 
         if response.clicked() {
-            self.file_action(FileAction::Add, ui.ctx(), cx);
+            self.file_action(FileAction::Add, cx);
         }
     }
 }
