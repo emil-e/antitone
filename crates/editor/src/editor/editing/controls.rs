@@ -64,6 +64,24 @@ impl Control {
         }
     }
 
+    pub(in crate::editor) fn project(
+        &mut self,
+        writer: &Writer,
+        status: &status::Handle,
+        response: ui::ControlResponse,
+        label: &'static str,
+        change: impl FnOnce(&mut crate::project::Project) -> Result<(), Error>,
+    ) {
+        let Some(mut edit) = self.begin(response, writer, status, || writer.edit(label)) else {
+            return;
+        };
+        if let Err(error) = edit.try_update(change) {
+            status.set(format!("Edit rejected: {error}"));
+            return;
+        }
+        self.finish(edit, response, writer, status);
+    }
+
     pub(in crate::editor) fn layer(
         &mut self,
         writer: &Writer,

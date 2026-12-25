@@ -1,6 +1,6 @@
 //! Compose the editor surfaces and arbitrate their input in one UI pass.
 
-use super::{Editor, UiContext, menu, scopes::Slot as ScopeSlot, ui, viewer_ui};
+use super::{Editor, UiContext, menu, project_grade, scopes::Slot as ScopeSlot, ui, viewer_ui};
 use crate::platform::menu::Action;
 use std::time::Duration;
 
@@ -370,7 +370,15 @@ impl Editor {
                 match self.inspector_tab {
                     Conversion => self.conversion_controls(ui, cx),
                     Photo => self.adjustment_layer_controls(ui, cx),
-                    Project => self.project_grade_controls(ui),
+                    Project => {
+                        self.disable_blocked_workspace(ui);
+                        project_grade::show(
+                            ui,
+                            &mut self.document.control,
+                            &self.document.editing.writer(),
+                            &self.status.handle(),
+                        );
+                    }
                     Rendering => self.rendering_controls(ui, cx),
                 }
             });
