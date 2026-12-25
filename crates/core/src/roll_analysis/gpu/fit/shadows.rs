@@ -9,8 +9,9 @@ use glam::DVec3;
 const MIN_REBATE_SITES: usize = 64;
 pub(super) const SIDE: usize = 3;
 pub(super) const PATCH: usize = SIDE * SIDE;
-// Do not let a grossly discrepant patch set the black point for an entire roll.
-const MAX_SCALE: f64 = 1.25;
+// Allow one stop of falloff between the picture and rebate. Reject larger
+// discrepancies rather than letting a bright leak set black for the roll.
+const MAX_SCALE: f64 = 2.;
 
 pub(super) fn rebate_reference<'a>(
     samples: impl Iterator<Item = &'a DVec3> + Clone,
@@ -316,8 +317,9 @@ mod tests {
                 .unwrap()
         };
         assert_eq!(scale(1.), 1.);
-        assert_eq!(scale(1.2499), 1.25);
-        assert_eq!(scale(1.25), 1.25);
-        assert_eq!(scale(1.2501), 1.);
+        assert_eq!(scale(1.5), 1.5005);
+        assert_eq!(scale(1.9999), 2.);
+        assert_eq!(scale(2.), 2.);
+        assert_eq!(scale(2.0001), 1.);
     }
 }
