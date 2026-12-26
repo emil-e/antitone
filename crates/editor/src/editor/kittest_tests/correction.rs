@@ -13,7 +13,12 @@ fn show_bypass(harness: &mut Harness<'_, Editor>) {
     harness.try_run_realtime().unwrap();
 }
 
-fn pick_patch(harness: &mut Harness<'_, Editor>, action: &str, area: Rect) {
+fn pick_patch(harness: &mut Harness<'_, Editor>, case: PickerCase, area: Rect) {
+    let action = match case {
+        PickerCase::Dmin => "Pick Dmin (film base)",
+        PickerCase::Gamma => calibration::GAMMA_PICK_LABEL,
+        PickerCase::FilmWb | PickerCase::Wb => "Pick neutral for white balance",
+    };
     let role = egui::accesskit::Role::Button;
     scroll_to_control(harness, role, action);
     harness.get_by_role_and_label(role, action).click();
@@ -22,7 +27,7 @@ fn pick_patch(harness: &mut Harness<'_, Editor>, action: &str, area: Rect) {
     draw_region(harness, area);
     harness.get_by_label("Apply").click();
     harness.step();
-    wait_interaction(harness);
+    wait_pick(harness, case);
     harness.read(|editor| assert!(editor.test_pick().is_none(), "{}", editor.status));
 }
 
@@ -399,7 +404,7 @@ fn preview_bypass_does_not_change_picks_exports_or_saved_correction() {
         draw_region(&mut harness, [24, 24, 16, 16].into());
         harness.get_by_label("Apply").click();
         harness.step();
-        wait_interaction(&mut harness);
+        wait_pick(&mut harness, PickerCase::Dmin);
         harness.read(|editor| {
             // The authored Dmin tile is 3000 above black at a 4031 white level.
             let expected = 1.2 * 3000. / 4031.;
@@ -1040,7 +1045,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
             .iter()
             .max_by(|a, b| a.1.element_sum().total_cmp(&b.1.element_sum()))
             .expect("usable corrected patches");
-        pick_patch(&mut harness, "Pick Dmin (film base)", dmin.0);
+        pick_patch(&mut harness, PickerCase::Dmin, dmin.0);
         harness.read(|editor| {
             let actual = editor.dmin().expect("measured corrected camera RGB");
             assert!((actual - dmin.1).abs().max_element() / dmin.1.abs().max_element() < 2e-6);
@@ -1077,7 +1082,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
             .click();
         harness.step();
         harness.try_run_realtime().unwrap();
-        pick_patch(&mut harness, calibration::GAMMA_PICK_LABEL, region);
+        pick_patch(&mut harness, PickerCase::Gamma, region);
         harness.read(|editor| {
             let negative = editor.input().negative_input().unwrap();
             let actual = negative.gamma_balance().offsets().unwrap().exp();
@@ -1140,7 +1145,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
             .find(|(_, wb)| (wb.warmth - photo.wb.warmth).hypot(wb.tint - photo.wb.tint) > 0.05)
             .expect("corrected patch requiring a visible change to photo WB");
         stage(&mut harness, "Photo");
-        pick_patch(&mut harness, "Pick neutral for white balance", region);
+        pick_patch(&mut harness, PickerCase::Wb, region);
         harness.read(|editor| {
             let actual = editor.photo_settings().wb;
             assert!(

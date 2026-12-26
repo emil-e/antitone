@@ -96,6 +96,12 @@ impl PhotoView {
 }
 
 impl PhotoHandle {
+    pub(in crate::editor) fn show_positive(&self) {
+        if let Some(state) = self.0.upgrade() {
+            PhotoView(state).set_source(false);
+        }
+    }
+
     pub(in crate::editor) fn showing_source(&self) -> bool {
         self.0
             .upgrade()

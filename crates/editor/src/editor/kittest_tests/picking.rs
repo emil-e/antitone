@@ -50,7 +50,7 @@ fn positive_remains_available_after_repicking_film_base() {
         h.get_by_role_and_label(egui::accesskit::Role::Button, "Apply")
             .click();
         h.step();
-        wait_interaction(h);
+        wait_pick(h, PickerCase::Dmin);
     }
 
     workflow::calibrated_workflow(|mut h, _, _directory| {

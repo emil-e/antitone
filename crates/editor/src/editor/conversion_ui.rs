@@ -3,13 +3,24 @@ use super::{
     ui::{self, SectionHeader},
 };
 
-use crate::processing::{FilmBaseline, FilmNoiseReduction, InputSettings};
+use crate::{
+    application::Task,
+    processing::{FilmBaseline, FilmNoiseReduction, InputSettings},
+};
 
 mod film;
 mod geometry;
 pub(super) mod negative;
 
 const CONTROL_LABEL: &str = "Conversion settings";
+
+/// These measurements belong to the visit whose pixels were picked.
+#[derive(Default)]
+pub(super) struct Picks {
+    pub dmin: Option<Task<()>>,
+    pub gamma: Option<Task<()>>,
+    pub white_balance: Option<Task<()>>,
+}
 
 impl Editor {
     pub(super) fn conversion_controls(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) {
@@ -95,12 +106,16 @@ impl Editor {
         for response in responses {
             self.film_baseline_control(response, |baseline| baseline.wb = wb);
         }
-        if pick && self.prepare_tool() {
-            let wb = self.white_balance();
-            self.retain_photo_interaction(
-                self.context(cx)
-                    .spawn(async move |cx| wb.pick_film_baseline(&cx).await),
-            );
+        if pick {
+            self.start_film_balance(cx);
+        }
+    }
+
+    pub(super) fn start_film_balance(&mut self, cx: &UiContext<'_, Self>) {
+        self.document.visit.conversion.white_balance =
+            self.white_balance().start_film(&self.context(cx));
+        if self.document.visit.conversion.white_balance.is_none() {
+            self.status.set("Application stopped");
         }
     }
 

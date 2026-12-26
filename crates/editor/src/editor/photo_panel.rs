@@ -1,22 +1,19 @@
-//! The Photo inspector for one visit. Canvas and workspace transitions belong to its host.
+//! The Photo inspector and its interactions for one visit.
 use super::{
-    adjustment_layers::{HeldSelection, Layers},
+    adjustment_layers::Layers,
     context::Context,
     editing::{controls::Control, session::Writer},
     photo_grade,
     tool::Tools,
     viewer::PhotoHandle,
+    white_balance::WhiteBalance,
     workspace_input::WorkspaceInput,
 };
 
 pub(super) struct PhotoPanel {
     pub layers: Layers,
     pub control: Control,
-}
-
-pub(super) enum Action {
-    MaskInstalled,
-    PickWhiteBalance(HeldSelection),
+    white_balance: Option<crate::application::Task<()>>,
 }
 
 impl PhotoPanel {
@@ -24,6 +21,7 @@ impl PhotoPanel {
         Self {
             layers: Layers::new(photo, writer, tools),
             control: Control::default(),
+            white_balance: None,
         }
     }
 
@@ -32,8 +30,9 @@ impl PhotoPanel {
         ui: &mut egui::Ui,
         cx: &Context<'_>,
         input: &WorkspaceInput,
-    ) -> Option<Action> {
-        let installed = self.layers.show(ui, cx, input, &mut self.control);
+        balance: WhiteBalance,
+    ) {
+        self.layers.show(ui, cx, input, &mut self.control);
 
         // A layer command can reserve input or change selection in this pass.
         if input.is_blocked() {
@@ -46,10 +45,24 @@ impl PhotoPanel {
             &cx.status_handle(),
         );
         if pick {
-            Some(Action::PickWhiteBalance(self.layers.hold_selection()))
-        } else {
-            installed.then_some(Action::MaskInstalled)
+            self.pick_white_balance(cx, balance);
         }
+    }
+
+    pub(super) fn pick_white_balance(&mut self, cx: &Context<'_>, balance: WhiteBalance) {
+        self.white_balance = balance.start_layer(cx, self.layers.hold_selection());
+        if self.white_balance.is_none() {
+            cx.status_handle().set("Application stopped");
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn white_balance_task(&self) -> Option<&crate::application::Task<()>> {
+        self.white_balance.as_ref()
+    }
+
+    pub(super) fn cancel_white_balance(&mut self) {
+        self.white_balance = None;
     }
 }
 
@@ -61,9 +74,12 @@ mod tests {
         editor::{
             Activities, Document,
             adjustment_layers::Target,
+            correction,
             dialogs::Dialogs,
             editing::session::Editing,
             history::Direction::Undo,
+            picking::Picker,
+            source,
             status::Status,
             tool::ToolHost,
             ui::{self, test_support::pointer},
@@ -85,14 +101,15 @@ mod tests {
         let host = ToolHost::default();
         let panel = PhotoPanel::new(viewer.handle(), editing.writer(), host.handle());
         let original = panel.layers.selected().unwrap();
-        let app = Application::new(|| {}, || {});
+        let mut app = Application::new(|| {}, || {});
         let input = WorkspaceInput::default();
         let activities = Activities::new(input.clone());
         let dialogs = Dialogs::new(input.clone());
         let status = Status::default();
         let cx = Context::new(app.executor(), &activities, &dialogs, &status);
         let visible = Cell::new(true);
-        let action = Cell::new(None);
+        let picker = std::rc::Rc::new(Picker::new(viewer.handle(), host.handle()));
+        let correction = correction::State::default();
         let mut h = Harness::builder()
             .with_size(egui::vec2(340., 950.))
             .build_ui_state(
@@ -105,9 +122,20 @@ mod tests {
                     panel.control.begin_pass(ui.input(ui::control_interrupted));
                     if visible.get() {
                         ui::inspector_spacing(ui);
-                        if let Some(request) = panel.show(ui, &cx, &input) {
-                            action.set(Some(request));
-                        }
+                        let balance = WhiteBalance {
+                            picker: picker.clone(),
+                            viewer: viewer.handle(),
+                            source: source::Capture::new(
+                                viewer.handle(),
+                                editing.reader(),
+                                None,
+                                correction.handle(None),
+                            ),
+                            writer: editing.writer(),
+                            gpu: None,
+                            gate: None,
+                        };
+                        panel.show(ui, &cx, &input, balance);
                     }
                     let released = ui.input(|input| input.pointer.primary_released());
                     panel
@@ -171,13 +199,13 @@ mod tests {
 
         h.get_by_label("Pick neutral for white balance").click();
         h.step();
-        let Some(Action::PickWhiteBalance(selection)) = action.take() else {
-            panic!("expected a white balance pick");
-        };
+        assert_eq!(picker.display(), Some(crate::editor::white_balance::LAYER));
         h.get_by_label("Global").click();
         h.step();
-        assert_eq!(selection.target(), Target::Layer(id));
-        drop(selection);
+        assert_eq!(h.state().layers.target(), Target::Layer(id));
+        host.end();
+        app.drive();
+        assert!(!host.occupied());
         h.run_steps(40); // A double-click would start renaming.
         h.get_by_label("Global").click();
         h.step();

@@ -42,7 +42,8 @@ impl Editor {
     // to the old conversion lose their right to publish.
     pub(in crate::editor) fn retire_film_measurements(&mut self) {
         self.document.gamma_pivot.retire_gesture();
-        self.document.visit.interaction_action = None;
+        self.document.visit.conversion = Default::default();
+        self.document.visit.panel.cancel_white_balance();
         self.document.auto_orient = None;
     }
 
@@ -149,5 +150,41 @@ impl Editor {
         }
         self.retire_film_measurements();
         self.commit_control(edit, response);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        application::test_support::with_application,
+        coverage::Coverage,
+        editor::{PickerCase, tests::authored_fixture},
+    };
+
+    #[test]
+    fn changing_material_retires_submitted_calibration_and_open_layer_wb_in_the_same_visit() {
+        let mut editor = authored_fixture(&["patches.dng"]);
+        editor.set_dmin(Some(glam::DVec3::splat(0.25)));
+        let visit = editor.visit_lifetime();
+        with_application(editor, |app| {
+            app.enter(|editor, cx| {
+                editor.start_dmin_pick(cx);
+                let patch = Coverage::rectangle(editor.document.view().area().unwrap());
+                editor.set_test_pick_region(Some(patch));
+                editor.apply_pick(cx);
+                assert!(!editor.picking());
+                editor.begin_test_picker(PickerCase::Wb, cx);
+                assert!(editor.picking());
+                editor.switch_material(Material::BlackAndWhite {}).unwrap();
+            });
+            app.pump();
+            app.read(|editor| {
+                assert!(visit.is_live());
+                assert!(!editor.picking() && !editor.measurement_pending());
+                assert!(editor.picker_task(PickerCase::Dmin).is_none());
+                assert!(editor.picker_task(PickerCase::Wb).is_none());
+            });
+        });
     }
 }

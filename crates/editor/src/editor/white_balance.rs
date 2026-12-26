@@ -106,18 +106,21 @@ enum Sample {
 }
 
 impl WhiteBalance {
-    pub(super) async fn pick_film_baseline(self, cx: &Context<'_>) {
-        let Some(region) = self.picker.pick(cx, FILM_BASELINE).await else {
-            return;
-        };
-        let input = film_wb_input(&self.viewer).map(Sample::Film);
-        let Some(value) = self.measure(cx, FILM_BASELINE, region, input).await else {
-            return;
-        };
-        match set_film_white_balance(&self.writer, value) {
-            Ok(()) => cx.status("Film white balance applied"),
-            Err(error) => cx.status(error),
-        }
+    pub(super) fn start_film(self, cx: &Context<'_>) -> Option<crate::application::Task<()>> {
+        let pick = self.picker.pick(cx, FILM_BASELINE);
+        cx.spawn(async move |cx| {
+            let Some(region) = pick.await else {
+                return;
+            };
+            let input = film_wb_input(&self.viewer).map(Sample::Film);
+            let Some(value) = self.measure(&cx, FILM_BASELINE, region, input).await else {
+                return;
+            };
+            match set_film_white_balance(&self.writer, value) {
+                Ok(()) => cx.status("Film white balance applied"),
+                Err(error) => cx.status(error),
+            }
+        })
     }
 
     pub(super) fn start_layer(
@@ -125,28 +128,28 @@ impl WhiteBalance {
         cx: &Context<'_>,
         selection: HeldSelection,
     ) -> Option<crate::application::Task<()>> {
-        cx.spawn(async move |cx| self.pick_layer(&cx, selection).await)
-    }
+        let pick = self.picker.pick(cx, LAYER);
+        cx.spawn(async move |cx| {
+            let Some(region) = pick.await else {
+                return;
+            };
+            let Some(photo) = self.viewer.id() else {
+                return;
+            };
+            let target = selection.target();
+            drop(selection);
 
-    async fn pick_layer(self, cx: &Context<'_>, selection: HeldSelection) {
-        let Some(region) = self.picker.pick(cx, LAYER).await else {
-            return;
-        };
-        let Some(photo) = self.viewer.id() else {
-            return;
-        };
-        let target = selection.target();
-        drop(selection);
-
-        let photo_target = self.viewer.edit_target();
-        let input = LayerInput::for_target(&self.writer.reader(), photo, target).map(Sample::Layer);
-        let Some(value) = self.measure(cx, LAYER, region, input).await else {
-            return;
-        };
-        match apply_layer_balance(&self.writer, photo_target, value, (photo, target)) {
-            Ok(()) => cx.status("Wb neutral correction applied"),
-            Err(error) => cx.status(error),
-        }
+            let photo_target = self.viewer.edit_target();
+            let input =
+                LayerInput::for_target(&self.writer.reader(), photo, target).map(Sample::Layer);
+            let Some(value) = self.measure(&cx, LAYER, region, input).await else {
+                return;
+            };
+            match apply_layer_balance(&self.writer, photo_target, value, (photo, target)) {
+                Ok(()) => cx.status("Wb neutral correction applied"),
+                Err(error) => cx.status(error),
+            }
+        })
     }
 
     async fn measure(

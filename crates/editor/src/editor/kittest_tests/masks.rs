@@ -308,6 +308,35 @@ fn creation_popup_escape_and_repair_keep_canvas_ownership_unambiguous() {
 }
 
 #[test]
+fn photo_tools_leave_lightbox_but_only_masks_switch_to_the_positive() {
+    workflow::calibrated_workflow(|mut h, _, _directory| {
+        click(&mut h, "View source");
+        h.key_press(egui::Key::G);
+        h.step();
+        h.read(|editor| {
+            assert!(editor.showing_lightbox() && editor.document.view().showing_source())
+        });
+        picking::open(&mut h, PickerCase::Wb);
+        h.read(|editor| {
+            assert!(editor.picking() && !editor.showing_lightbox());
+            assert!(editor.document.view().showing_source());
+        });
+        h.key_press(egui::Key::Escape);
+        h.step();
+        h.key_press(egui::Key::G);
+        h.step();
+        h.read(|editor| {
+            assert!(editor.showing_lightbox() && editor.document.view().showing_source())
+        });
+        arm(&mut h, false);
+        h.read(|editor| {
+            assert!(editor.creating_mask() && !editor.showing_lightbox());
+            assert!(!editor.document.view().showing_source());
+        });
+    });
+}
+
+#[test]
 fn armed_creation_suspends_outside_photo_and_resumes_without_consuming_an_id() {
     workflow::calibrated_workflow(|mut h, _, _directory| {
         for radial in [false, true] {

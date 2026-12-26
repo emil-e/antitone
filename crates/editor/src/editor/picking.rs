@@ -95,8 +95,7 @@ impl Picker {
         &self,
         display: Display,
     ) -> Option<(tool::Installation, oneshot::Receiver<Coverage>)> {
-        // A delayed request must not displace a newer interaction.
-        if !self.tools.vacant() || !self.viewer.is_live() {
+        if !self.viewer.is_live() {
             return None;
         }
         let (submit, selected) = oneshot::channel();
@@ -119,18 +118,29 @@ impl Picker {
         Some((installed, selected))
     }
 
-    pub(super) async fn pick(&self, cx: &Context<'_>, display: Display) -> Option<Coverage> {
-        if !cx.input_available() {
-            return None;
-        }
-        let (installation, selected) = self.install(display)?;
-        let _lease = InteractionLease {
-            installation,
-            cx: cx.clone(),
+    /// Install now so a later executor turn cannot displace a newer tool.
+    /// Dropping the returned future withdraws only this installation.
+    pub(super) fn pick<'s>(
+        &self,
+        cx: &Context<'s>,
+        display: Display,
+    ) -> impl Future<Output = Option<Coverage>> + use<'s> {
+        let request = if cx.input_available() {
+            self.install(display).map(|(installation, selected)| {
+                cx.request_repaint();
+                let lease = InteractionLease {
+                    installation,
+                    cx: cx.clone(),
+                };
+                (lease, selected)
+            })
+        } else {
+            None
         };
-
-        cx.request_repaint();
-        selected.await.ok()
+        async move {
+            let (_lease, selected) = request?;
+            selected.await.ok()
+        }
     }
 }
 

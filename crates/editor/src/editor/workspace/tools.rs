@@ -11,6 +11,7 @@ impl Editor {
         !self.workspace_input.is_blocked()
     }
 
+    #[cfg(test)]
     pub(in crate::editor) fn prepare_tool(&mut self) -> bool {
         if !self.tool_start_available() {
             return false;
@@ -33,7 +34,6 @@ impl Editor {
     }
 
     pub(in crate::editor) fn enter_tool_view(&mut self) {
-        self.document.visit.interaction_action = None;
         self.set_view_mode(viewer_ui::Mode::Photo);
         self.canvas_frame = Default::default();
     }

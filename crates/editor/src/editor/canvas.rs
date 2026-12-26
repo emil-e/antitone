@@ -181,6 +181,9 @@ impl Editor {
     ) -> super::thumbnails::ThumbnailProvider {
         use viewer_ui::Mode;
 
+        if self.has_hosted_tool() && self.showing_lightbox() {
+            self.set_view_mode(Mode::Photo);
+        }
         let bar_zoom = self.show_viewer_bar(ui, cx);
         let fullscreen = self.fullscreen.is_some();
         let empty = self.document.accepted().project.sources.is_empty();

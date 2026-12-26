@@ -377,7 +377,7 @@ fn viewer_tools_use_widget_drafts_cancel_and_apply_at_both_layouts() {
                 harness.get_by_label("Apply").click();
                 harness.step();
                 harness.read(|editor| assert!(!editor.has_hosted_tool()));
-                wait_interaction(&mut harness);
+                wait_pick(&mut harness, kind);
                 harness.read(|editor| assert!(editor.test_pick().is_none(), "{}", editor.status));
                 let mut expected = before;
                 if kind == PickerCase::Dmin {

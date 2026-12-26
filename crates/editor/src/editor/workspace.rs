@@ -1,8 +1,6 @@
 //! Compose the editor surfaces and arbitrate their input in one UI pass.
 
-use super::{
-    Editor, UiContext, menu, photo_panel, project_grade, scopes::Slot as ScopeSlot, ui, viewer_ui,
-};
+use super::{Editor, UiContext, menu, project_grade, scopes::Slot as ScopeSlot, ui, viewer_ui};
 use crate::platform::menu::Action;
 use std::time::Duration;
 
@@ -273,37 +271,11 @@ impl Editor {
     }
 
     pub(super) fn update_mask_access(&self) {
-        let reason = if self.inspector_tab != ui::InspectorTab::Photo {
-            Some("Return to Photo to edit the gradient.")
-        } else if self.document.view().showing_source() {
-            Some("Switch to the positive view to edit the gradient.")
-        } else {
-            None
-        };
-        self.document.visit.panel.layers.set_mask_blocker(reason);
-    }
-
-    pub(super) fn enter_mask_view(&mut self) {
-        self.enter_tool_view();
-        self.document.view().set_source(false);
-        self.inspector_tab = ui::InspectorTab::Photo;
-    }
-
-    fn show_photo_panel(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) {
-        let context = self.context(cx);
-        let action = self
-            .document
+        self.document
             .visit
             .panel
-            .show(ui, &context, &self.workspace_input);
-        match action {
-            Some(photo_panel::Action::MaskInstalled) => self.enter_mask_view(),
-            Some(photo_panel::Action::PickWhiteBalance(selection)) if self.prepare_tool() => {
-                let task = self.white_balance().start_layer(&context, selection);
-                self.retain_photo_interaction(task);
-            }
-            _ => {}
-        }
+            .layers
+            .update_mask_access(self.inspector_tab == ui::InspectorTab::Photo);
     }
 
     pub(super) fn inspector_contents(
@@ -361,7 +333,16 @@ impl Editor {
                 use ui::InspectorTab::{Conversion, Photo, Project, Rendering};
                 match self.inspector_tab {
                     Conversion => self.conversion_controls(ui, cx),
-                    Photo => self.show_photo_panel(ui, cx),
+                    Photo => {
+                        let context = self.context(cx);
+                        let balance = self.white_balance();
+                        self.document.visit.panel.show(
+                            ui,
+                            &context,
+                            &self.workspace_input,
+                            balance,
+                        );
+                    }
                     Project => {
                         self.disable_blocked_workspace(ui);
                         project_grade::show(

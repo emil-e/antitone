@@ -33,8 +33,8 @@ impl Editor {
     ) {
         body.lead_action(|ui| self.analyze_roll_control(ui, cx, dmin.is_none()));
         let pick = body.controls(|ui| dmin_control(ui, dmin, can_pick));
-        if pick && self.prepare_tool() {
-            self.retain_photo_interaction(cx.spawn(pick_dmin));
+        if pick {
+            self.start_dmin_pick(cx);
         }
     }
 
@@ -151,66 +151,67 @@ fn reference_swatch(rgb: DVec3) -> egui::Color32 {
     egui::Rgba::from_rgb(display.x, display.y, display.z).into()
 }
 
-pub(in crate::editor) async fn pick_dmin(cx: UiContext<'_, Editor>) {
-    let (picker, ui, source) = cx.read(|editor| {
-        (
-            editor.document.visit.picker.clone(),
-            editor.context(&cx),
-            editor.source_capture(),
-        )
-    });
-    let Some(region) = picker.pick(&ui, DMIN).await else {
-        return;
-    };
-    let Some((value, _)) = measure_reference(&cx, &ui, DMIN, region, source).await else {
-        return;
-    };
-    cx.update(|editor| {
-        if let Err(error) = set_dmin(editor, value) {
-            editor.status.set(error);
+impl Editor {
+    pub(in crate::editor) fn start_dmin_pick(&mut self, cx: &UiContext<'_, Self>) {
+        let ui = self.context(cx);
+        let pick = self.document.visit.picker.pick(&ui, DMIN);
+        self.document.visit.conversion.dmin = cx.spawn(move |cx| async move {
+            let Some(region) = pick.await else { return };
+            let source = cx.read(Editor::source_capture);
+            let Some((value, _)) = measure_reference(&cx, &ui, DMIN, region, source).await else {
+                return;
+            };
+            cx.update(|editor| {
+                if let Err(error) = set_dmin(editor, value) {
+                    editor.status.set(error);
+                }
+            });
+        });
+        if self.document.visit.conversion.dmin.is_none() {
+            self.status.set("Application stopped");
         }
-    });
-}
+    }
 
-pub(in crate::editor) async fn pick_gamma(cx: UiContext<'_, Editor>) {
-    let (picker, ui, source, reader) = cx.read(|editor| {
-        (
-            editor.document.visit.picker.clone(),
-            editor.context(&cx),
-            editor.source_capture(),
-            editor.document.editing.reader(),
-        )
-    });
-    let Some(region) = picker.pick(&ui, GAMMA).await else {
-        return;
-    };
-    let project = match reader.effective() {
-        Ok(project) => project,
-        Err(error) => {
-            ui.status(error.to_string());
-            return;
+    pub(in crate::editor) fn start_gamma_pick(&mut self, cx: &UiContext<'_, Self>) {
+        let ui = self.context(cx);
+        let pick = self.document.visit.picker.pick(&ui, GAMMA);
+        self.document.visit.conversion.gamma = cx.spawn(move |cx| async move {
+            let Some(region) = pick.await else { return };
+            let (source, reader) =
+                cx.read(|editor| (editor.source_capture(), editor.document.editing.reader()));
+            let project = match reader.effective() {
+                Ok(project) => project,
+                Err(error) => {
+                    ui.status(error.to_string());
+                    return;
+                }
+            };
+            let Some(negative) = project.input.negative_input() else {
+                ui.status("Measure Dmin before picking gamma balance");
+                return;
+            };
+            let Some(light) = negative.illumination() else {
+                ui.status("Gamma balance requires a colour negative");
+                return;
+            };
+            let calibration = negative.calibration;
+            let Some((patch, matrix)) = measure_reference(&cx, &ui, GAMMA, region, source).await
+            else {
+                return;
+            };
+            cx.update(|editor| {
+                let result = query::span_balance(patch, calibration, light, matrix)
+                    .map_err(|error| error.to_string())
+                    .and_then(|balance| set_gamma_balance(editor, calibration.dmin, balance));
+                if let Err(error) = result {
+                    editor.status.set(format!("Pick rejected: {error}"));
+                }
+            });
+        });
+        if self.document.visit.conversion.gamma.is_none() {
+            self.status.set("Application stopped");
         }
-    };
-    let Some(negative) = project.input.negative_input() else {
-        ui.status("Measure Dmin before picking gamma balance");
-        return;
-    };
-    let Some(light) = negative.illumination() else {
-        ui.status("Gamma balance requires a colour negative");
-        return;
-    };
-    let calibration = negative.calibration;
-    let Some((patch, matrix)) = measure_reference(&cx, &ui, GAMMA, region, source).await else {
-        return;
-    };
-    cx.update(|editor| {
-        let result = query::span_balance(patch, calibration, light, matrix)
-            .map_err(|error| error.to_string())
-            .and_then(|balance| set_gamma_balance(editor, calibration.dmin, balance));
-        if let Err(error) = result {
-            editor.status.set(format!("Pick rejected: {error}"));
-        }
-    });
+    }
 }
 
 async fn measure_reference(

@@ -345,7 +345,7 @@ fn scan_geometry_wand_applies_an_undoable_photo_turn_only_after_dmin() {
         // Stay inside the authored film-base swatch, away from its ramps.
         draw_region(&mut h, [24, 24, 16, 16].into());
         click_action(&mut h, "Apply");
-        wait_interaction(&mut h);
+        wait_pick(&mut h, PickerCase::Dmin);
         h.read(|editor| {
             assert!(editor.calibration().is_some());
             assert!(editor.document.analysis_operation().is_none());

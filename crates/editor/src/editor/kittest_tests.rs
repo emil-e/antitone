@@ -746,18 +746,12 @@ fn wait_for(harness: &mut Harness<'_, Editor>, done: impl Fn(&Editor) -> bool) {
 }
 
 // Wait for the launched action, not the end of a UI mode or a gap between activities.
-fn wait_interaction(harness: &mut Harness<'_, Editor>) {
-    assert!(
-        harness.read(|editor| editor.document.visit.interaction_action.is_some()),
-        "fixture must launch a real action"
-    );
+fn wait_pick(harness: &mut Harness<'_, Editor>, case: PickerCase) {
     wait_for(harness, |editor| {
         editor
-            .document
-            .visit
-            .interaction_action
-            .as_ref()
-            .is_some_and(|task| task.is_finished())
+            .picker_task(case)
+            .expect("fixture must launch the pick")
+            .is_finished()
     });
 }
 

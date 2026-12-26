@@ -70,7 +70,8 @@ impl Editor {
                 .layers
                 .begin_mask(kind, id, &self.status.handle())
         {
-            self.enter_mask_view();
+            self.inspector_tab = ui::InspectorTab::Photo;
+            self.enter_tool_view();
         }
     }
 

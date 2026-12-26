@@ -505,8 +505,22 @@ fn wb_target_is_locked_while_open_and_cancel_allows_a_new_layer_pick_without_old
 }
 
 #[test]
-fn a_completed_wb_result_applies_to_its_captured_layer_after_selection_changes() {
-    use crate::{adjustment_layers::AdjustmentLayer, editor::adjustment_layers::Target};
+fn submitted_wb_survives_crop_and_a_selection_change_during_measurement() {
+    check_submitted_wb(NextTool::Crop);
+}
+
+#[test]
+fn submitted_wb_keeps_its_layer_when_another_mask_opens_before_resumption() {
+    check_submitted_wb(NextTool::OtherMask);
+}
+
+enum NextTool {
+    Crop,
+    OtherMask,
+}
+
+fn check_submitted_wb(next: NextTool) {
+    use crate::{adjustment_layers::AdjustmentLayerCoverage, geometry::SourcePoint};
     let file = crate::raw_fixture::bayer_dng_with_rgb([350, 600, 450]);
     let mut editor = crate::editor::tests::authored_fixture(&[file.path().to_str().unwrap()]);
     editor = crate::editor::tests::accepted_input(editor, InputSettings::Digital {});
@@ -539,7 +553,16 @@ fn a_completed_wb_result_applies_to_its_captured_layer_after_selection_changes()
         .adjustment_layers
         .as_mut()
         .unwrap()
-        .add("Other".into(), AdjustmentLayer::global(other))
+        .add(
+            "Other".into(),
+            AdjustmentLayer {
+                mask: AdjustmentLayerCoverage::Linear {
+                    start: SourcePoint([8., 8.]),
+                    end: SourcePoint([40., 40.]),
+                },
+                ..AdjustmentLayer::global(other)
+            },
+        )
         .unwrap();
     editor.select_adjustment_layer(Target::Layer(first));
     let area = editor.document.view().area().unwrap();
@@ -570,10 +593,19 @@ fn a_completed_wb_result_applies_to_its_captured_layer_after_selection_changes()
         app.enter(|editor, cx| {
             editor.set_test_pick_region(Some(region));
             editor.apply_pick(cx);
+            match next {
+                NextTool::Crop => editor.begin_crop(),
+                NextTool::OtherMask => {
+                    editor.begin_linear_mask(Some(second));
+                    assert_eq!(editor.adjustment_layer_target(), Target::Layer(second));
+                }
+            }
         });
         let worker = gate.next(app);
         app.update(|editor| {
-            editor.select_adjustment_layer(Target::Layer(second));
+            if matches!(next, NextTool::Crop) {
+                editor.select_adjustment_layer(Target::Layer(second));
+            }
             assert_eq!(editor.adjustment_layer_target(), Target::Layer(second));
         });
         worker.run();
@@ -581,6 +613,10 @@ fn a_completed_wb_result_applies_to_its_captured_layer_after_selection_changes()
             !editor.measurement_pending()
         });
         app.read(|editor| {
+            match next {
+                NextTool::Crop => assert!(editor.cropping()),
+                NextTool::OtherMask => assert!(editor.masking()),
+            }
             assert_eq!(editor.adjustment_layer_target(), Target::Layer(second));
             assert_eq!(editor.photo_settings(), other);
             let document = editor.document.accepted();

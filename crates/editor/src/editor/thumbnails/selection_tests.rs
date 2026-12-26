@@ -471,7 +471,7 @@ fn filmstrip_departure_retires_each_picker_without_accepting_a_measurement() {
                 );
                 assert_eq!(editor.document.active_index(), Some(0));
                 assert!(editor.test_pick().is_none());
-                assert!(editor.document.visit.interaction_action.is_none());
+                assert!(editor.picker_task(pick).is_none());
                 assert!(!editor.measurement_pending());
                 assert!(editor.document.view().loading());
                 assert!(editor.document.visit.selection_timing.is_some());

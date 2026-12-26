@@ -298,10 +298,7 @@ fn failed_open_keeps_a_picker_waiting_but_successful_new_retires_its_continuatio
             assert!(editor.test_pick().is_none());
             assert!(
                 editor
-                    .document
-                    .visit
-                    .interaction_action
-                    .as_ref()
+                    .picker_task(crate::editor::PickerCase::Dmin)
                     .is_none_or(|task| task.is_finished())
             );
             assert!(editor.document.accepted().project.sources.is_empty());

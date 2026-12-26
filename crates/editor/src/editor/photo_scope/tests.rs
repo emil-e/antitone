@@ -114,7 +114,7 @@ fn source_navigation_retires_measurement_independently_of_photographic_validatio
             editor.set_gamma(0.);
             editor.browse_photo(next, cx);
         });
-        app.read(|editor| assert!(editor.document.visit.interaction_action.is_none()));
+        app.read(|editor| assert!(editor.picker_task(PickerCase::Dmin).is_none()));
         app.pump();
         app.read(|editor| {
             assert!(!view.is_live());

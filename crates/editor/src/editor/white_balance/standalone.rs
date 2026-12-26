@@ -98,7 +98,7 @@ fn exercise(display: super::Display) {
             let task = if display == super::LAYER {
                 wb.start_layer(&cx, layers.hold_selection())
             } else {
-                cx.spawn(async move |cx| wb.pick_film_baseline(&cx).await)
+                wb.start_film(&cx)
             }
             .unwrap();
             app.pump();

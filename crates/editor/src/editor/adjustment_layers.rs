@@ -57,9 +57,10 @@ struct Stack {
     mask_blocker: Cell<Option<&'static str>>,
 }
 
-/// A picker can hold selection steady without keeping the visit open.
-/// The caller resolves the current stack when the pick returns.
+/// Keep the layer identity as well as the list lock: a successor tool can
+/// select another layer before the picker’s caller resumes.
 pub(super) struct HeldSelection {
+    target: Target,
     stack: Weak<Stack>,
     _lock: Rc<()>,
 }
@@ -68,7 +69,8 @@ impl HeldSelection {
     pub(super) fn target(&self) -> Target {
         self.stack
             .upgrade()
-            .map_or(Target::None, |stack| stack.target())
+            .filter(|stack| stack.viewer.is_live())
+            .map_or(Target::None, |_| self.target)
     }
 }
 
@@ -103,6 +105,7 @@ impl Layers {
 
     pub(super) fn hold_selection(&self) -> HeldSelection {
         HeldSelection {
+            target: self.target(),
             stack: Rc::downgrade(&self.stack),
             _lock: self.selection_lock.clone(),
         }
@@ -148,8 +151,14 @@ impl Layers {
         self.masks.active().is_some()
     }
 
-    pub(super) fn set_mask_blocker(&self, reason: Option<&'static str>) {
-        self.stack.mask_blocker.set(reason);
+    pub(super) fn update_mask_access(&self, photo_tab: bool) {
+        self.stack.mask_blocker.set(if !photo_tab {
+            Some("Return to Photo to edit the gradient.")
+        } else if self.stack.viewer.showing_source() {
+            Some("Switch to the positive view to edit the gradient.")
+        } else {
+            None
+        });
     }
 
     fn mask_available(&self) -> bool {
@@ -168,7 +177,11 @@ impl Layers {
         id: Option<AdjustmentLayerId>,
         status: &status::Handle,
     ) -> bool {
-        self.mask_available() && self.masks.begin(&self.stack, &self.tools, kind, id, status)
+        if !self.mask_available() || !self.masks.begin(&self.stack, &self.tools, kind, id, status) {
+            return false;
+        }
+        self.stack.viewer.show_positive();
+        true
     }
 
     fn mask_target(&self) -> Option<AdjustmentLayerId> {

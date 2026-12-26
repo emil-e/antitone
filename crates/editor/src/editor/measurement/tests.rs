@@ -216,7 +216,7 @@ fn cancellation_before_the_picker_resumes_does_not_acquire_measurement_inputs() 
             assert!(!editor.picking());
         });
         app.update(|editor| {
-            editor.document.visit.interaction_action = None;
+            editor.document.visit.conversion.dmin = None;
             editor.document.view().set_loaded(None);
         });
         app.pump();
@@ -375,7 +375,7 @@ fn cancelling_a_running_measurement_retains_its_source_until_physical_cleanup() 
         });
         let call = gate.next(app);
         app.update(|editor| {
-            editor.document.visit.interaction_action = None;
+            editor.document.visit.conversion.dmin = None;
             editor.document.view().set_loaded(None);
         });
         app.pump();

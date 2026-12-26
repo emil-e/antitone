@@ -94,23 +94,29 @@ impl PickerCase {
 
 impl Editor {
     pub(super) fn begin_test_picker(&mut self, case: PickerCase, cx: &UiContext<'_, Self>) {
-        if !self.prepare_tool() {
+        if !self.tool_start_available() {
             return;
         }
-        let task = match case {
-            PickerCase::Dmin => cx.spawn(calibration::pick_dmin),
-            PickerCase::Gamma => cx.spawn(calibration::pick_gamma),
-            PickerCase::FilmWb => {
+        match case {
+            PickerCase::Dmin => self.start_dmin_pick(cx),
+            PickerCase::Gamma => self.start_gamma_pick(cx),
+            PickerCase::FilmWb => self.start_film_balance(cx),
+            PickerCase::Wb => {
                 let wb = self.white_balance();
-                self.context(cx)
-                    .spawn(async move |cx| wb.pick_film_baseline(&cx).await)
+                let context = self.context(cx);
+                self.document.visit.panel.pick_white_balance(&context, wb);
             }
-            PickerCase::Wb => self.white_balance().start_layer(
-                &self.context(cx),
-                self.document.visit.panel.layers.hold_selection(),
-            ),
-        };
-        self.retain_photo_interaction(task);
+        }
+    }
+
+    pub(super) fn picker_task(&self, case: PickerCase) -> Option<&crate::application::Task<()>> {
+        let visit = &self.document.visit;
+        match case {
+            PickerCase::Dmin => visit.conversion.dmin.as_ref(),
+            PickerCase::Gamma => visit.conversion.gamma.as_ref(),
+            PickerCase::FilmWb => visit.conversion.white_balance.as_ref(),
+            PickerCase::Wb => visit.panel.white_balance_task(),
+        }
     }
 }
 

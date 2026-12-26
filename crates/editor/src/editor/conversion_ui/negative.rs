@@ -103,8 +103,8 @@ impl Editor {
             return;
         }
         let [pivot, pick] = tools.unwrap_or_default();
-        if pick && self.prepare_tool() {
-            self.retain_photo_interaction(cx.spawn(calibration::pick_gamma));
+        if pick {
+            self.start_gamma_pick(cx);
         }
         if pivot {
             self.toggle_gamma_pivot();

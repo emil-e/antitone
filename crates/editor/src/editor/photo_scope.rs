@@ -20,7 +20,7 @@ pub(super) struct PhotoScope {
 
     #[cfg(test)]
     pub measurement_gate: Option<super::measurement::testing::Gate>,
-    pub interaction_action: Option<crate::application::Task<()>>,
+    pub conversion: super::conversion_ui::Picks,
 }
 
 impl PhotoScope {
@@ -46,7 +46,7 @@ impl PhotoScope {
 
             #[cfg(test)]
             measurement_gate: None,
-            interaction_action: None,
+            conversion: Default::default(),
         }
     }
 }
@@ -58,13 +58,6 @@ impl DocumentScope {
 }
 
 impl Editor {
-    pub(super) fn retain_photo_interaction(&mut self, task: Option<crate::application::Task<()>>) {
-        if task.is_none() {
-            self.status.set("Application stopped");
-        }
-        self.document.visit.interaction_action = task;
-    }
-
     #[cfg(test)]
     pub(super) fn visit_lifetime(&self) -> super::viewer::PhotoHandle {
         self.document.view().handle()

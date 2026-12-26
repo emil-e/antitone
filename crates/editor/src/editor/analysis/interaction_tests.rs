@@ -50,7 +50,6 @@ fn tool_entry_replaces_the_owned_interaction_without_accepting_its_draft() {
         app.enter(|editor, cx| {
             editor.request_analysis(cx);
             assert!(editor.document.analysis.is_active());
-            assert!(editor.document.visit.interaction_action.is_none());
             assert!(!editor.picking());
             assert!(editor.mask_preview_geometry().is_none());
             let reference = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
