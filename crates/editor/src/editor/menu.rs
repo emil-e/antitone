@@ -238,7 +238,7 @@ impl Editor {
         cx: &UiContext<'_, Self>,
     ) {
         if let Some(file) = command.file {
-            self.file_action(file, context, cx);
+            self.file_action(file, cx);
         } else if self.menu_targets_text(command.action) {
             // Menu clicks arrive after text widgets have rendered.
             self.menus.pending.push_front(command.action);

@@ -849,9 +849,11 @@ fn loaded_luts_can_be_compared_after_deleting_files_without_persisting_the_sessi
                 }
             }
             std::fs::write(&file, cube).unwrap();
-            harness.enter(|editor, cx| {
-                editor.select_treatment(treatments::Source::Imported(file.clone()), cx)
+            let chosen = file.clone();
+            harness.update(|editor| {
+                editor.file_picker.file = Some(Box::pin(async move { Some(chosen) }))
             });
+            choose(&mut harness, "Load LUT…");
             paint_until(&mut harness, |editor| {
                 positive_ready(editor) && editor.treatments.loaded.len() == index + 1
             });

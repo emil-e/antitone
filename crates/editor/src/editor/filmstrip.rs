@@ -74,7 +74,7 @@ fn show_preview(
         editor.sort_photos(sort, cx);
     }
     if actions.add_scans {
-        editor.file_action(FileAction::Add, ui.ctx(), cx);
+        editor.file_action(FileAction::Add, cx);
     }
     thumbnails
 }

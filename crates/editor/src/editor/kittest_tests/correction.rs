@@ -857,9 +857,15 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
             &harness.render().unwrap(),
             "correction-choose-reference-offscreen",
         );
-        // The reference chooser itself remains native acceptance; use its resulting path.
-        harness.enter(|editor, cx| editor.begin_flat_edit(reference.clone(), None, cx));
-        wait_for(&mut harness, |e| !e.interaction_blocked());
+        let chosen = reference.clone();
+        harness
+            .update(|editor| editor.file_picker.file = Some(Box::pin(async move { Some(chosen) })));
+        harness
+            .get_by_role_and_label(role, "Choose reference…")
+            .click();
+        wait_for(&mut harness, |e| {
+            e.document.flat_edit().is_some() && !e.interaction_blocked()
+        });
         wait_settled(&mut harness);
         let geometry = harness.read(|editor| editor.canvas_frame.layout.unwrap().0);
         let original = harness.read(|editor| editor.test_pick_region().unwrap());

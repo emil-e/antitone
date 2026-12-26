@@ -86,15 +86,16 @@ fn picker_cancellation_keeps_welcome_and_successful_import_enters_the_workspace(
     editor_harness(|mut harness, _| {
         harness.update(|editor| {
             editor.show_startup_welcome();
-            editor.picker_results.project = Some(Box::new(|| None));
-            editor.picker_results.scans = Some(Box::new(|| None));
+            editor.file_picker.file = Some(Box::pin(async move { None }));
+            editor.file_picker.files = Some(Box::pin(async move { None }));
         });
         wait_welcome_layout(&mut harness);
         harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::O);
         harness.step();
+        wait_for(&mut harness, Editor::file_command_available);
         harness.read(|editor| {
             assert!(
-                editor.picker_results.project.is_none(),
+                editor.file_picker.file.is_none(),
                 "Open shortcut reached the picker"
             );
             assert!(!editor.workspace_input.is_blocked());
@@ -103,9 +104,10 @@ fn picker_cancellation_keeps_welcome_and_successful_import_enters_the_workspace(
         harness.update(host::App::native_menu_installed);
         harness.update(|editor| host::App::menu_action(editor, Action::AddScans));
         harness.step();
+        wait_for(&mut harness, Editor::file_command_available);
         harness.read(|editor| {
             assert!(
-                editor.picker_results.scans.is_none(),
+                editor.file_picker.files.is_none(),
                 "native command reached the picker"
             );
             assert!(!editor.workspace_input.is_blocked());
@@ -114,7 +116,9 @@ fn picker_cancellation_keeps_welcome_and_successful_import_enters_the_workspace(
         });
 
         let scan = fixture("patches.dng");
-        harness.update(|editor| editor.picker_results.scans = Some(Box::new(|| Some(vec![scan]))));
+        harness.update(|editor| {
+            editor.file_picker.files = Some(Box::pin(async move { Some(vec![scan]) }))
+        });
         harness
             .get_by_role_and_label(Role::Button, "Add Scans…")
             .click();
@@ -130,13 +134,13 @@ fn picker_cancellation_keeps_welcome_and_successful_import_enters_the_workspace(
 }
 
 #[test]
-fn cancelled_welcome_open_does_not_block_menu_add_scans_in_the_same_frame() {
+fn welcome_open_reserves_input_before_a_competing_menu_command() {
     editor_harness(|mut harness, _| {
         harness.update(|editor| {
             editor.show_startup_welcome();
             host::App::native_menu_installed(editor);
-            editor.picker_results.project = Some(Box::new(|| None));
-            editor.picker_results.scans = Some(Box::new(|| None));
+            editor.file_picker.file = Some(Box::pin(async move { None }));
+            editor.file_picker.files = Some(Box::pin(async move { None }));
         });
         wait_welcome_layout(&mut harness);
 
@@ -147,8 +151,8 @@ fn cancelled_welcome_open_does_not_block_menu_add_scans_in_the_same_frame() {
             .click_accesskit();
         harness.step();
         harness.read(|editor| {
-            assert!(editor.picker_results.project.is_none());
-            assert!(editor.picker_results.scans.is_none());
+            assert!(editor.file_picker.file.is_none());
+            assert!(editor.file_picker.files.is_some());
             assert!(editor.welcome);
         });
     });
@@ -161,8 +165,8 @@ fn menu_open_rechecks_availability_after_welcome_starts_an_import() {
         harness.update(|editor| {
             editor.show_startup_welcome();
             host::App::native_menu_installed(editor);
-            editor.picker_results.project = Some(Box::new(|| None));
-            editor.picker_results.scans = Some(Box::new(|| Some(vec![scan])));
+            editor.file_picker.file = Some(Box::pin(async move { None }));
+            editor.file_picker.files = Some(Box::pin(async move { Some(vec![scan]) }));
         });
         wait_welcome_layout(&mut harness);
 
@@ -172,12 +176,12 @@ fn menu_open_rechecks_availability_after_welcome_starts_an_import() {
             .click_accesskit();
         harness.step();
         harness.read(|editor| {
-            assert!(editor.document.importing.is_some());
-            assert!(editor.picker_results.project.is_some());
+            assert!(editor.file_picker.files.is_none());
+            assert!(editor.file_picker.file.is_some());
         });
         wait_for(&mut harness, |editor| !editor.welcome);
         harness.read(|editor| {
-            assert!(editor.picker_results.project.is_some());
+            assert!(editor.file_picker.file.is_some());
             assert!(!editor.document.accepted().project.sources.is_empty());
         });
     });
@@ -203,7 +207,7 @@ fn welcome_open_button_and_native_menu_use_the_same_guarded_open() {
         for native in [false, true] {
             let chosen = path.clone();
             harness.update(|editor| {
-                editor.picker_results.project = Some(Box::new(|| Some(chosen)));
+                editor.file_picker.file = Some(Box::pin(async move { Some(chosen) }));
             });
             if native {
                 harness.update(host::App::native_menu_installed);
@@ -218,7 +222,7 @@ fn welcome_open_button_and_native_menu_use_the_same_guarded_open() {
             });
             wait_dialog_layout(&mut harness);
             harness.read(|editor| {
-                assert!(editor.picker_results.project.is_none());
+                assert!(editor.file_picker.file.is_none());
                 assert_eq!(editor.document.accepted().project, before);
                 assert!(!editor.application_menu_state().enabled(Action::Open));
             });
@@ -288,8 +292,9 @@ fn failed_recent_open_leaves_welcome_and_success_enters_the_workspace() {
                 preferences::Store::open(preferences.clone(), defaults).unwrap();
             editor.apply_preferences(restored);
             editor.preference_store = Some(store);
-            editor.picker_results.project =
-                Some(Box::new(|| panic!("a recent row must bypass the picker")));
+            editor.file_picker.file = Some(Box::pin(async move {
+                panic!("a recent row must bypass the picker")
+            }));
             editor.show_startup_welcome();
         });
         wait_welcome_layout(&mut harness);

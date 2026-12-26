@@ -233,13 +233,22 @@ impl State {
     }
 }
 
-/// Route Edit to native responders while a synchronous file panel owns input.
-pub fn with_native_dialog<T>(show: impl FnOnce() -> T) -> T {
+/// Route Edit to native responders and protect quit negotiation for the panel's lifetime.
+#[must_use]
+pub struct NativeDialog {
     #[cfg(target_os = "macos")]
-    let _termination = super::termination::native_modal();
+    _editing: Option<native::NativeDialogEditing>,
     #[cfg(target_os = "macos")]
-    let _editing = native::NativeDialogEditing::new();
-    show()
+    _termination: super::termination::NativeModal,
+}
+
+pub fn native_dialog() -> NativeDialog {
+    NativeDialog {
+        #[cfg(target_os = "macos")]
+        _editing: native::NativeDialogEditing::new(),
+        #[cfg(target_os = "macos")]
+        _termination: super::termination::native_modal(),
+    }
 }
 
 #[cfg(target_os = "macos")]

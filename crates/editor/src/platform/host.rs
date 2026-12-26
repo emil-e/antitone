@@ -79,6 +79,7 @@ pub trait App: Sized {
         winit::dpi::LogicalSize::new(720.0, 320.0);
 
     fn ui(&mut self, ui: &mut egui::Ui, access: &UiContext<'_, Self>);
+    fn set_dialog_parent(&mut self, _window: std::sync::Weak<Window>) {}
     fn document_title(&self) -> Option<DocumentTitle> {
         None
     }
@@ -338,11 +339,12 @@ impl<
             let gpu = pollster::block_on(Gpu::new(window.clone()))?;
             let access = self.application.access(self.app);
             let prepared = (|| -> Result<_> {
-                let app = self.create.take().expect("initialize once")(
+                let mut app = self.create.take().expect("initialize once")(
                     &gpu.device,
                     &gpu.queue,
                     access.clone(),
                 )?;
+                app.set_dialog_parent(Arc::downgrade(&window));
                 *self.app.borrow_mut() = Some(app);
                 let termination = if access.read(App::quit_state).is_some() {
                     let proxy = self.proxy.clone();

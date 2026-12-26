@@ -291,9 +291,8 @@ impl host::App for NativeApp {
                 record(&self.marker, "fullscreen");
             }
             if self.mode == Mode::NativeModal {
-                antitone_editor::platform::menu::with_native_dialog(|| {
-                    application().terminate(None)
-                });
+                let _dialog = antitone_editor::platform::menu::native_dialog();
+                application().terminate(None);
                 assert_eq!(
                     self.requests, 0,
                     "native modal owns input and cannot accept an editor quit request"

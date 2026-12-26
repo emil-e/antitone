@@ -1,8 +1,12 @@
 #[cfg(test)]
 use super::*;
 use super::{
-    ActivityOptions, activity, canvas, context::Context, correction, dialogs,
-    editing::session::Writer, picking, tool, ui, viewer, viewer_ui,
+    ActivityOptions, activity, canvas,
+    context::Context,
+    correction, dialogs,
+    editing::session::Writer,
+    file_picker::{Choice, FilePicker},
+    picking, tool, ui, viewer, viewer_ui,
 };
 use crate::{
     Error,
@@ -31,6 +35,7 @@ pub(super) struct FlatField {
     settings: viewer::ViewingSettings,
     tools: tool::Tools,
     installation: tool::Installation,
+    pub(super) reference_picker: Option<Task<()>>,
     changes: Rc<Changes>,
     bypass: std::sync::Weak<crate::flat_field::FlatField>,
     #[cfg(test)]
@@ -60,6 +65,7 @@ impl FlatField {
             settings,
             tools,
             installation: Default::default(),
+            reference_picker: None,
             changes: Rc::new(Changes {
                 writer,
                 publisher,
@@ -117,17 +123,15 @@ impl FlatField {
         }
     }
 
-    /// Returns true when the workspace should present its file chooser.
-    pub(super) fn show(
+    pub(super) fn show<'s>(
         &mut self,
         ui: &mut egui::Ui,
         correction: &correction::Resources,
-        cx: &Context<'_>,
-    ) -> bool {
+        picker: &mut FilePicker,
+        cx: &Context<'s>,
+    ) -> Option<Choice<'s, PathBuf>> {
         let editing = self.active();
-        let Some(project) = self.project() else {
-            return false;
-        };
+        let project = self.project()?;
         let settings = project.input.flat_field();
         let configured = settings.is_some();
         let available = self.tools.is_live() && cx.input_available();
@@ -199,7 +203,14 @@ impl FlatField {
         if action.reset {
             self.clear(cx);
         }
-        choose
+        choose.then(|| {
+            picker.pick_file(
+                cx,
+                "Bare light · same lens, focus, aperture and light · without film",
+                "Camera RAW files",
+                super::files::RAW_EXTENSIONS,
+            )
+        })
     }
 
     pub(super) fn open(

@@ -94,8 +94,8 @@ extern "C-unwind" fn should_terminate(
         return NSApplicationTerminateReply::TerminateNow;
     }
     if !request.pending.get() && NATIVE_MODAL_DEPTH.with(|depth| depth.get() > 0) {
-        // A synchronous file panel holds winit's handler borrow. Do not start a
-        // second deferred modal wait whose editor decision cannot run until it returns.
+        // A file sheet owns input. Decline a new quit request without
+        // disturbing a pending quit that is itself choosing a save destination.
         return NSApplicationTerminateReply::TerminateCancel;
     }
     if !request.pending.replace(true) {

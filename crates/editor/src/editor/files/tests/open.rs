@@ -57,34 +57,33 @@ fn saved(directory: &Path) -> Document {
 }
 
 #[test]
-fn cancelled_open_rejects_another_open_in_the_same_frame_but_allows_a_retry() {
+fn open_reserves_input_through_cancellation_then_allows_a_retry() {
     with_application(Editor::state(), |app| {
-        let context = egui::Context::default();
-        context
-            .run_ui(Default::default(), |_| {
-                app.enter(|editor, cx| {
-                    editor.picker_results.project = Some(Box::new(|| None));
-                    editor.file_action(FileAction::Open, &context, cx);
-                    assert!(editor.picker_results.project.is_none());
-                    assert!(editor.file_command_available());
-
-                    // Try both a second picker and a recent project without a picker.
-                    editor.picker_results.project = Some(Box::new(|| None));
-                    editor.file_action(FileAction::Open, &context, cx);
-                    editor.request_open_project(Some("recent.antitone".into()), &context, cx);
-                    assert!(editor.picker_results.project.is_some());
-                    assert!(!editor.document.files.pending());
-                });
-            })
-            .drop_without_applying_deltas();
-        context
-            .run_ui(Default::default(), |_| {
-                app.enter(|editor, cx| {
-                    editor.file_action(FileAction::Open, &context, cx);
-                    assert!(editor.picker_results.project.is_none());
-                });
-            })
-            .drop_without_applying_deltas();
+        let (send, receive) = futures_channel::oneshot::channel();
+        app.enter(|editor, cx| {
+            editor.file_picker.file = Some(Box::pin(async { receive.await.unwrap() }));
+            editor.file_action(FileAction::Open, cx);
+            assert!(editor.file_picker.file.is_none());
+            assert!(!editor.file_command_available());
+            editor.file_picker.file = Some(Box::pin(async { None }));
+            editor.file_action(FileAction::Open, cx);
+            assert!(editor.file_picker.file.is_some());
+        });
+        app.pump();
+        app.enter(|editor, cx| {
+            editor.request_open_project("recent.antitone".into(), cx);
+            assert!(!editor.document.files.opening());
+            assert!(!editor.file_command_available());
+        });
+        send.send(None).unwrap();
+        app.pump();
+        app.enter(|editor, cx| {
+            assert!(editor.file_command_available());
+            editor.file_action(FileAction::Open, cx);
+            assert!(editor.file_picker.file.is_none());
+        });
+        app.pump();
+        app.read(|editor| assert!(editor.file_command_available()));
     });
 }
 

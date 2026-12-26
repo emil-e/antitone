@@ -95,17 +95,19 @@ impl Editor {
         if clear {
             self.clear_lut();
         }
-        if import
-            && let Some(path) = crate::platform::menu::with_native_dialog(|| {
-                rfd::FileDialog::new()
-                    .set_title("Load ACEScct / AP1 LUT")
-                    .add_filter("3D LUT", &["cube"])
-                    .pick_file()
-            })
-        {
-            choice = Some(Source::Imported(path));
-        }
-        if let Some(source) = choice {
+        if import {
+            let choice = self.file_picker.pick_file(
+                &self.context(cx),
+                "Load ACEScct / AP1 LUT",
+                "3D LUT",
+                &["cube"],
+            );
+            self.document.lut.picker = cx.spawn(move |cx| async move {
+                if let Some(path) = choice.await {
+                    cx.update(|editor| editor.select_treatment(Source::Imported(path), &cx));
+                }
+            });
+        } else if let Some(source) = choice {
             self.select_treatment(source, cx);
         }
     }
