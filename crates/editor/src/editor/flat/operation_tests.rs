@@ -307,47 +307,50 @@ fn reference_proposal_and_correction_finish_without_backend_or_paint_and_keep_wo
 }
 
 #[test]
-fn correction_acquisition_rejects_an_existing_edit_without_retiring_it_or_its_reference_tool() {
+fn applying_a_correction_replaces_a_preview_but_previews_no_unprepared_map() {
     with_application(editor(), |app| {
         begin(app, "bare-light.dng");
         wait(app);
-        let (before, mut edit) = app.update(|e| {
-            let before = e.document.accepted().project.clone();
-            (before, e.edit_project("Existing edit").unwrap())
-        });
+        let before = app.read(|e| e.document.accepted().project.clone());
+        let edit = app.read(Editor::preview_exposure);
         apply(app);
         app.read(|e| {
-            assert!(
-                e.document.flat_edit().is_some(),
-                "rejected Apply retains the reference"
-            );
-            assert!(!e.document.flat.applying());
-            assert!(
-                e.document
-                    .editing
-                    .project_preview()
-                    .same_edit(&edit.preview())
-            );
-            assert!(!e.document.editing.document_preview().active());
+            assert!(e.document.flat_edit().is_none());
+            assert!(e.document.flat.applying());
+            assert!(e.commit_project(edit).is_err());
+            assert_eq!(e.document.project_snapshot(), before);
             assert_eq!(e.document.accepted().project, before);
             assert!(e.history_label(history::Direction::Undo).is_none());
-            assert!(!e.dialogs.is_open());
         });
-        edit.update(|project| project.input.film_baseline_mut().unwrap().exposure = 0.25)
-            .unwrap();
-        app.update(|e| e.commit_project(edit).unwrap());
-        apply(app);
         wait(app);
         app.read(|e| {
             assert!(e.correction().prepared().is_some(), "{}", e.status);
-            assert_eq!(
-                e.document.accepted().project.input.film_baseline().exposure,
-                0.25
-            );
+            assert_eq!(e.document.accepted().project.grade, before.grade);
             assert_eq!(
                 e.history_label(history::Direction::Undo),
                 Some("Correction")
             );
+        });
+    });
+}
+
+#[test]
+fn a_superseded_correction_publishes_neither_the_map_nor_its_resources() {
+    with_application(editor(), |app| {
+        begin(app, "bare-light.dng");
+        wait(app);
+        apply(app);
+        let expected = app.read(|e| {
+            let edit = e.preview_exposure();
+            e.commit_project(edit).unwrap();
+            e.document.accepted().project.clone()
+        });
+        wait(app);
+        app.read(|e| {
+            assert_eq!(e.document.accepted().project, expected);
+            assert!(e.correction().prepared().is_none());
+            assert!(!e.dialogs.is_open());
+            assert_eq!(e.history_label(history::Direction::Undo), Some("Exposure"));
         });
     });
 }
@@ -371,7 +374,7 @@ fn accepted_correction_outlives_tool_dismissal_before_and_after_its_first_poll()
                 assert_eq!(editor.document.accepted().project, before);
                 assert_eq!(editor.document.project_snapshot(), before);
                 assert!(editor.correction().prepared().is_none());
-                assert!(editor.edit_project("Overlapping edit").is_err());
+                assert!(!editor.document_command_available());
                 assert_eq!(
                     editor.history_label(history::Direction::Undo),
                     Some("Import photos")

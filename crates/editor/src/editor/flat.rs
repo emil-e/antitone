@@ -420,7 +420,7 @@ impl Changes {
         cache: Option<Arc<correction::Cache>>,
         cx: &Context<'s>,
     ) -> Result<(), Error> {
-        // Reserve the edit on Apply, but never preview an unprepared map.
+        // Acquire on Apply, but never preview an unprepared map.
         let writer = self.writer.clone();
         let mut edit = writer.edit("Correction")?;
         let publisher = self.publisher.clone();
@@ -431,6 +431,9 @@ impl Changes {
             let result = async {
                 let settings = proposal.await?;
                 let resources = prepare(settings.as_ref(), cache).await?;
+                if !writer.owns(&edit) {
+                    return Ok(false);
+                }
                 edit.try_update(|project| {
                     let field = project.input.flat_field_mut().ok_or(
                         Error::InvalidParameter("flat-field correction requires Film input"),
@@ -441,13 +444,14 @@ impl Changes {
                 .map_err(|error| error.to_string())?;
                 writer.commit(edit).map_err(|error| error.to_string())?;
                 publisher.publish(resources);
-                Ok::<_, String>(())
+                Ok::<_, String>(true)
             }
             .await;
 
             drop(activity);
             match result {
-                Ok(()) => cx.status(
+                Ok(false) => cx.status("Correction superseded by another edit"),
+                Ok(true) => cx.status(
                     "Project ready. Flat-field changes keep Dmin RGB; re-pick film base for this setup.",
                 ),
                 Err(error) => {

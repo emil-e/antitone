@@ -88,23 +88,23 @@ impl Picker {
 
     #[cfg(test)]
     pub(super) fn preview(&self, display: Display) {
-        drop(self.install(display).unwrap());
+        self.install(display, |_| {}).unwrap();
     }
 
     fn install(
         &self,
         display: Display,
-    ) -> Option<(tool::Installation, oneshot::Receiver<Coverage>)> {
+        submit: impl FnOnce(Coverage) + 'static,
+    ) -> Option<tool::Installation> {
         if !self.viewer.is_live() {
             return None;
         }
-        let (submit, selected) = oneshot::channel();
         let tool = Rc::new(RefCell::new(PickTool {
             viewer: self.viewer.clone(),
             display,
             region: None,
             drag: AreaDrag::default(),
-            submit: Some(submit),
+            submit: Some(Box::new(submit)),
             installation: Default::default(),
         }));
         let installed = self.tools.install_shared(tool.clone())?;
@@ -115,7 +115,7 @@ impl Picker {
             display,
             fixture: Rc::downgrade(&tool),
         }));
-        Some((installed, selected))
+        Some(installed)
     }
 
     /// Install now so a later executor turn cannot displace a newer tool.
@@ -125,20 +125,33 @@ impl Picker {
         cx: &Context<'s>,
         display: Display,
     ) -> impl Future<Output = Option<Coverage>> + use<'s> {
-        let request = if cx.input_available() {
-            self.install(display).map(|(installation, selected)| {
+        self.pick_with(cx, display, std::convert::identity)
+    }
+
+    /// Capture what belongs to submission itself, before the next executor turn.
+    pub(super) fn pick_with<'s, T: 'static, F: FnOnce(Coverage) -> T + 'static>(
+        &self,
+        cx: &Context<'s>,
+        display: Display,
+        capture: F,
+    ) -> impl Future<Output = Option<T>> + use<'s, T, F> {
+        let (submit, selected) = oneshot::channel();
+        let lease = if cx.input_available() {
+            self.install(display, move |region| {
+                let _ = submit.send(capture(region));
+            })
+            .map(|installation| {
                 cx.request_repaint();
-                let lease = InteractionLease {
+                InteractionLease {
                     installation,
                     cx: cx.clone(),
-                };
-                (lease, selected)
+                }
             })
         } else {
             None
         };
         async move {
-            let (_lease, selected) = request?;
+            let _lease = lease?;
             selected.await.ok()
         }
     }
@@ -162,7 +175,7 @@ struct PickTool {
     display: Display,
     region: Option<Coverage>,
     drag: AreaDrag,
-    submit: Option<oneshot::Sender<Coverage>>,
+    submit: Option<Box<dyn FnOnce(Coverage)>>,
     installation: tool::Installation,
 }
 
@@ -172,7 +185,7 @@ impl PickTool {
             && self.installation.dismiss()
             && let Some(submit) = self.submit.take()
         {
-            let _ = submit.send(region);
+            submit(region);
         }
     }
 }

@@ -358,25 +358,26 @@ fn import_and_loaded_reselection_need_no_original_file_and_failures_preserve_the
 }
 
 #[test]
-fn a_completed_look_rejects_overlap_without_waiting_or_changing_its_owner() {
+fn choosing_a_lut_does_not_acquire_an_edit_until_the_asset_is_ready() {
     let (e, scheduler) = editor();
     with_application(e, |app| {
-        let predecessor = app.enter(|editor, _| editor.edit_project("Existing").unwrap());
-        let before = app.read(|editor| editor.document.accepted().project.clone());
-        app.enter(|editor, cx| editor.select_treatment(Source::Loaded(asset(0.7)), cx));
+        let control = app.read(Editor::preview_exposure);
+        let chosen = asset(0.7);
+        let call = app.update(testing::Gate::install);
+        app.enter(|editor, cx| editor.select_treatment(Source::Loaded(chosen.clone()), cx));
+        let work = call.next(app);
+        app.read(|editor| editor.commit_project(control).unwrap());
+        let mut expected = app.read(|editor| editor.document.accepted().project.clone());
+        expected.rendering.lut = Some(chosen);
+        work.finish();
         app.run_until(Duration::from_secs(5), |editor| {
             editor.document.lut.pending.is_none()
         });
         app.read(|editor| {
             assert!(editor.activities.view().is_none());
-            assert_eq!(editor.document.accepted().project, before);
-            assert!(
-                editor.dialogs.is_open(),
-                "the rejected publication is reported"
-            );
+            assert_eq!(editor.document.accepted().project, expected);
+            assert!(!editor.dialogs.is_open());
         });
-        assert!(predecessor.preview().active());
-        drop(predecessor);
     });
     scheduler.close();
 }

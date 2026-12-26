@@ -328,7 +328,7 @@ fn history_retains_batch_proposals_and_apply_validates_the_restored_crops() {
 }
 
 #[test]
-fn apply_respects_a_live_grade_edit_and_preserves_it_after_commit() {
+fn apply_replaces_an_unfinished_grade_without_accepting_it() {
     let (mut editor, _files) = super::tests::fixture();
     let before = editor.document.accepted().project.clone();
     let photo = before.sources[0].id;
@@ -340,17 +340,11 @@ fn apply_respects_a_live_grade_edit_and_preserves_it_after_commit() {
         .update(|project| project.grade.exposure = exposure)
         .unwrap();
 
-    editor.finish_auto_crop(true);
-    assert!(editor.document.auto_crop.reviewing());
-    assert_eq!(editor.document.accepted().project, before);
     assert_eq!(editor.document.project_snapshot().grade.exposure, exposure);
-    assert_eq!(editor.history_label(history::Direction::Undo), None);
-
-    editor.commit_project(grade).unwrap();
     editor.finish_auto_crop(true);
     assert!(!editor.document.auto_crop.active());
+    assert!(editor.commit_project(grade).is_err());
     let mut expected = before;
-    expected.grade.exposure = exposure;
     expected.source_mut(photo).unwrap().crop = Some(proposal);
     assert_eq!(editor.document.accepted().project, expected);
     assert_eq!(

@@ -705,7 +705,7 @@ fn draft_preview_preserves_accepted_history_and_metadata_edits_commit_directly()
 }
 
 #[test]
-fn a_layer_action_rejects_overlap_then_records_its_own_edit_after_completion() {
+fn a_layer_action_replaces_an_unfinished_grade_and_records_only_its_own_change() {
     let mut editor = controller();
     let original = editor.document.accepted().project.clone();
     let source = editor.document.view().id().unwrap();
@@ -723,30 +723,7 @@ fn a_layer_action_rejects_overlap_then_records_its_own_edit_after_completion() {
                 .unwrap();
         })
         .unwrap();
-    let mut first_accepted = original.clone();
-    let layers = first_accepted
-        .source_mut(source)
-        .unwrap()
-        .adjustment_layers
-        .as_mut()
-        .unwrap();
-    layers
-        .edit(layers.records()[0].id, |layer| layer.grade.exposure = 0.75)
-        .unwrap();
-    assert!(
-        editor
-            .edit_adjustment_layers(|layers| {
-                layers
-                    .rename(layers.records()[0].id, "Rejected".into())
-                    .unwrap();
-                Ok(())
-            })
-            .is_err()
-    );
-    assert!(previous.preview().active());
-    assert_eq!(editor.document.accepted().project, original);
-    assert!(editor.document.editing.history().undo.is_empty());
-    editor.commit_project(previous).unwrap();
+    assert_eq!(editor.photo_settings().exposure, 0.75);
     editor
         .edit_adjustment_layers(|layers| {
             layers
@@ -755,16 +732,9 @@ fn a_layer_action_rejects_overlap_then_records_its_own_edit_after_completion() {
             Ok(())
         })
         .unwrap();
-    {
-        let history = editor.document.editing.history();
-        assert_eq!(history.undo.len(), 2);
-        assert_eq!(history.undo[0].before, original);
-        assert_eq!(history.undo[0].after, first_accepted);
-        assert_eq!(history.undo[1].before, first_accepted);
-    }
-    assert_eq!(editor.photo_settings().exposure, 0.75);
-    editor = accept_history(editor, Direction::Undo);
-    assert_eq!(editor.document.accepted().project, first_accepted);
+    assert!(editor.commit_project(previous).is_err());
+    assert_eq!(editor.document.editing.history().undo.len(), 1);
+    assert_eq!(editor.photo_settings().exposure, 0.);
     editor = accept_history(editor, Direction::Undo);
     assert_eq!(editor.document.accepted().project, original);
 }
@@ -1132,7 +1102,7 @@ fn a_live_project_or_document_edit_rejects_history_without_retiring_the_owner() 
             assert_eq!(editor.document.editing.history().depths(), (1, 0));
             drop(edit);
         } else {
-            let edit = editor.edit_project("Held project").unwrap();
+            let edit = editor.preview_exposure();
             let preview = edit.preview();
             editor.restore_history(Direction::Undo, &UiContext::render_only());
             assert!(preview.active());

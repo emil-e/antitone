@@ -644,7 +644,7 @@ fn a_no_net_gamma_gesture_preserves_redo_and_replay_restores_the_exact_pair() {
 }
 
 #[test]
-fn a_released_gamma_result_cannot_displace_a_new_live_adjustment() {
+fn a_released_gamma_result_supersedes_a_live_preview_without_accepting_it() {
     let (_file, editor) = setup();
     with_application(editor, |app| {
         let gate = measurement::testing::Gate::after_work();
@@ -659,19 +659,22 @@ fn a_released_gamma_result_cannot_displace_a_new_live_adjustment() {
         solve.run();
         settle(app);
         app.read(|editor| {
-            assert!(
-                editor
-                    .status
-                    .get()
-                    .contains("finish or cancel the current edit")
+            assert!(editor.commit_project(exposure).is_err());
+            let accepted = editor.history_snapshot();
+            assert_eq!(accepted.input.gamma(), 0.8);
+            assert_eq!(accepted.grade, before.grade);
+            assert_eq!(editor.document.project_snapshot(), accepted);
+            assert_eq!(
+                editor.history_label(Direction::Undo),
+                Some("Gamma & balance")
             );
+            editor
+                .document
+                .editing
+                .restore(Direction::Undo)
+                .unwrap()
+                .unwrap();
             assert_eq!(editor.history_snapshot(), before);
-            assert_eq!(editor.document.project_snapshot().grade.exposure, 0.75);
-            editor.commit_project(exposure).unwrap();
-            let mut expected = before;
-            expected.grade.exposure = 0.75;
-            assert_eq!(editor.history_snapshot(), expected);
-            assert_eq!(editor.history_label(Direction::Undo), Some("Exposure"));
         });
     });
 }

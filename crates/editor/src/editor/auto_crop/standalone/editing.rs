@@ -129,8 +129,7 @@ fn preview_follows_the_drag_and_atomic_crop_acceptance_preserves_the_single_expo
                     .action(Action::Primary, &album.context(cx));
             })
         };
-        apply(app);
-        assert!(crop.active(), "a live exposure owns the edit");
+        assert!(crop.active());
         adjust(vec![egui::Event::PointerMoved(end)]);
         let last = reader.photograph(target).unwrap();
         assert!(last.grade.layers()[0].grade.exposure > first.grade.layers()[0].grade.exposure);

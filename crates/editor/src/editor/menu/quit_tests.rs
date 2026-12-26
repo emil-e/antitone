@@ -148,7 +148,7 @@ fn a_clean_system_quit_approves_without_saving_again() {
 fn blocked_system_quit_preserves_live_edits_and_existing_decisions() {
     for gate in 0..4 {
         let (mut editor, context) = initialized();
-        let edit = (gate == 1).then(|| editor.edit_project("Held edit").unwrap());
+        let edit = (gate == 1).then(|| editor.preview_exposure());
         match gate {
             0 => editor.set_test_busy(true),
             1 => {}

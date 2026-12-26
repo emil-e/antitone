@@ -984,29 +984,24 @@ fn orientation_is_source_owned_and_restored_without_changing_grade_on_load() {
 }
 
 #[test]
-fn input_rejects_a_conflicting_photo_edit_without_retiring_it_or_changing_accepted_values() {
+fn input_confirmation_replaces_a_photo_edit_without_changing_accepted_values() {
     let mut editor = fixture();
     editor.set_test_photo_settings(|photo| photo.exposure = 7.123456789012345);
     let before = editor.document.accepted().project.clone();
     let active = editor.visit_lifetime();
     with_application(editor, |app| {
         app.enter(|editor, cx| {
-            let edit = editor.edit_photo("Active photo edit").unwrap();
-            let owner = edit.preview();
+            let mut edit = editor.edit_photo("Active photo edit").unwrap();
+            edit.update(|project| project.grade.exposure = 1.).unwrap();
             editor.request_input(crate::processing::InputSettings::Digital {}, cx);
-            assert!(editor.document.editing.project_preview().same_edit(&owner));
-            assert!(
-                editor.editing(),
-                "a rejected request must not cancel its conflicting owner"
-            );
-            assert!(!editor.document.write.pending());
-            assert!(!editor.dialogs.is_open());
+            assert!(editor.dialogs.is_open());
+            assert!(editor.commit_project(edit).is_err());
+            assert_eq!(editor.document.project_snapshot(), before);
             assert_eq!(editor.document.accepted().project, before);
             assert!(active.is_live());
             assert_eq!(editor.photo_settings().exposure, 7.123456789012345);
             assert!(editor.document.dirty());
-            drop(edit);
-            assert!(!editor.editing());
+            editor.dialogs.answer_for_test("Cancel");
         });
     });
 }

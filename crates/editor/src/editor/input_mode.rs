@@ -15,7 +15,9 @@ impl Editor {
     }
 
     pub(super) fn request_input(&mut self, target: InputSettings, cx: &UiContext<'_, Self>) {
-        if target.is_negative() == self.document.accepted().project.input.is_negative() {
+        if self.workspace_input.is_blocked()
+            || target.is_negative() == self.document.accepted().project.input.is_negative()
+        {
             return;
         }
         let edit = match self.edit_project("Input stage") {

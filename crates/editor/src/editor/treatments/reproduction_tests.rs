@@ -109,16 +109,18 @@ fn a_deferred_device_failure_warns_and_previews_the_import_without_rewriting_his
 }
 
 #[test]
-fn a_reproduction_edit_does_not_displace_a_live_control() {
+fn a_reproduction_edit_supersedes_a_preview_without_accepting_it() {
     let mut editor = fixture();
     let before = editor.document.accepted().project.clone();
-    let edit = editor.edit_project("Live control").unwrap();
+    let edit = editor.preview_exposure();
     let selection = Selection::BlackAndWhitePrint(
         crate::colour_treatments::monochrome::Paper::default().into(),
     );
     editor.select_reproduction(Some(selection));
-    assert_eq!(editor.document.accepted().project, before);
-    assert!(edit.preview().active());
-    assert!(editor.dialogs.is_open());
-    assert!(editor.history_label(Direction::Undo).is_none());
+    assert!(editor.commit_project(edit).is_err());
+    let mut expected = before;
+    expected.rendering.reproduction = Some(selection.record());
+    assert_eq!(editor.document.accepted().project, expected);
+    assert!(!editor.dialogs.is_open());
+    assert_eq!(editor.history_label(Direction::Undo), Some("Reproduction"));
 }

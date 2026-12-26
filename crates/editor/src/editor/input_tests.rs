@@ -196,11 +196,12 @@ fn map_only_switch_owns_one_edit_across_confirmation_and_cancel_is_lossless() {
         app.read(|editor| {
             assert!(editor.dialogs.is_open());
             assert_eq!(editor.document.accepted().project, before);
-            assert!(editor.editing());
+            assert!(editor.workspace_input.is_blocked());
+            assert!(editor.document.editing.project_preview().active());
+            assert!(!editor.editing());
             assert!(editor.history_label(history::Direction::Undo).is_none());
         });
         app.update(|editor| {
-            assert!(editor.edit_document("Competing edit").is_err());
             editor.dialogs.answer_for_test("Cancel");
         });
         app.run_until(Duration::from_secs(5), |editor| {

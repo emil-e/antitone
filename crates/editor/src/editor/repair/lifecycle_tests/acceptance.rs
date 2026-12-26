@@ -431,34 +431,38 @@ fn pending_strokes_complete_independently_without_overriding_manual_selection() 
 }
 
 #[test]
-fn older_search_can_accept_its_repair_but_cannot_steal_selection_from_a_newer_stroke() {
-    with_search(editor(), |app, gate| {
-        let a = app.enter(|e, cx| queue(e, [80, 80], cx));
-        let first = gate.next(app);
-        let b = app.enter(|e, cx| queue(e, [100, 100], cx));
-        let second = gate.next(app);
-        second.complete(Ok(SearchOutcome::Candidate([20, 0])));
-        app.run_until(Duration::from_secs(5), |e| {
-            e.pending_repair_strokes().len() == 1
+fn both_searches_publish_in_either_order_and_the_newer_stroke_keeps_selection() {
+    for newest_first in [true, false] {
+        with_search(editor(), |app, gate| {
+            let a = app.enter(|e, cx| queue(e, [80, 80], cx));
+            let first = gate.next(app);
+            let b = app.enter(|e, cx| queue(e, [100, 100], cx));
+            let second = gate.next(app);
+            let (early, late) = if newest_first {
+                (second, first)
+            } else {
+                (first, second)
+            };
+            early.complete(Ok(SearchOutcome::Candidate([20, 0])));
+            app.run_until(Duration::from_secs(5), |e| {
+                e.pending_repair_strokes().len() == 1
+            });
+            let selected = app.read(Editor::selected_repair);
+            late.complete(Ok(SearchOutcome::Candidate([20, 0])));
+            settled(app);
+            app.read(|e| {
+                let document = e.document.accepted();
+                let repairs = document.repairs(a.photo.id).unwrap().repairs();
+                assert_eq!(repairs.len(), 3);
+                assert!(repairs.iter().any(|r| r.mask == a.mask));
+                if newest_first {
+                    assert_eq!(e.selected_repair(), selected);
+                }
+                let newest = repairs.iter().find(|r| r.mask == b.mask).unwrap();
+                assert_eq!(e.selected_repair(), Some(newest.id));
+            });
         });
-        let selected = app.read(Editor::selected_repair);
-        first.complete(Ok(SearchOutcome::Candidate([20, 0])));
-        settled(app);
-        app.read(|e| {
-            let document = e.document.accepted();
-            let repairs = document.repairs(a.photo.id).unwrap().repairs();
-            assert!(repairs.iter().any(|r| r.mask == a.mask));
-            assert_eq!(e.selected_repair(), selected);
-            assert_eq!(
-                repairs
-                    .iter()
-                    .find(|r| Some(r.id) == selected)
-                    .unwrap()
-                    .mask,
-                b.mask
-            );
-        });
-    });
+    }
 }
 
 #[test]

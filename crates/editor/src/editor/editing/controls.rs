@@ -1,7 +1,11 @@
-//! An inspector gesture owns its draft until release. Numeric text remains
-//! widget-local: a completed field needs only one instantaneous edit.
+//! An inspector gesture previews until release or replacement. Numeric text
+//! remains widget-local: a completed field needs only one instantaneous edit.
 
-use super::{Editor, ProjectEdit, session::Writer, ui};
+use super::{
+    Editor, ProjectEdit,
+    session::{PhotoTarget, Writer},
+    ui,
+};
 use crate::Error;
 use crate::editor::status;
 
@@ -20,12 +24,23 @@ impl Control {
         response: ui::ControlResponse,
         writer: &Writer,
         status: &status::Handle,
-        start: impl FnOnce() -> Result<ProjectEdit, Error>,
+        label: &'static str,
+        target: Option<PhotoTarget>,
     ) -> Option<ProjectEdit> {
         let slot = &mut self.0;
         if let Some(gesture) = slot.as_mut().filter(|gesture| gesture.id == response.id) {
             if response.cancelled || !response.enabled {
                 *slot = None;
+                return None;
+            }
+            // Keep recognizing the rest of a displaced press without starting
+            // another edit or letting its release commit over the successor.
+            if !writer.owns(&gesture.edit) {
+                if response.active {
+                    gesture.seen = true;
+                } else {
+                    *slot = None;
+                }
                 return None;
             }
             if response.active && !response.changed {
@@ -43,7 +58,7 @@ impl Control {
         if !response.enabled || response.cancelled || !response.changed {
             return None;
         }
-        start().ok()
+        writer.begin(label, target).ok()
     }
 
     fn finish(
@@ -72,7 +87,7 @@ impl Control {
         label: &'static str,
         change: impl FnOnce(&mut crate::project::Project) -> Result<(), Error>,
     ) {
-        let Some(mut edit) = self.begin(response, writer, status, || writer.edit(label)) else {
+        let Some(mut edit) = self.begin(response, writer, status, label, None) else {
             return;
         };
         if let Err(error) = edit.try_update(change) {
@@ -85,15 +100,14 @@ impl Control {
     pub(in crate::editor) fn layer(
         &mut self,
         writer: &Writer,
-        target: super::session::PhotoTarget,
+        target: PhotoTarget,
         (source, layer): (crate::project::SourceId, crate::project::AdjustmentLayerId),
         status: &status::Handle,
         response: ui::ControlResponse,
         write: impl FnOnce(&mut crate::adjustment_layers::AdjustmentLayer),
     ) {
-        let Some(mut edit) = self.begin(response, writer, status, || {
-            writer.edit_photo("Photo settings", target)
-        }) else {
+        let Some(mut edit) = self.begin(response, writer, status, "Photo settings", Some(target))
+        else {
             return;
         };
         let result = edit.try_update(|project| -> Result<(), Error> {
@@ -129,6 +143,7 @@ impl Control {
         // A release in that very pass still completes the last visible adjustment.
         if let Some(gesture) = self.0.take_if(|gesture| !gesture.seen)
             && released
+            && writer.owns(&gesture.edit)
         {
             accept(writer, gesture.edit, status);
         }
@@ -151,7 +166,7 @@ impl Editor {
         let status = self.status.handle();
         self.document
             .control
-            .begin(response, &writer, &status, || writer.edit(label))
+            .begin(response, &writer, &status, label, None)
     }
 
     pub(in crate::editor) fn commit_control(
@@ -172,6 +187,69 @@ impl Editor {
 mod tests {
     use super::*;
     use crate::editor::{history::Direction, tests::fixture};
+
+    #[test]
+    fn a_new_control_replaces_the_preview_and_the_old_press_cannot_reclaim_it() {
+        let editor = fixture();
+        let writer = editor.document.editing.writer();
+        let status = editor.status.handle();
+        let mut first = Control::default();
+        let mut second = Control::default();
+        let drag = |id| ui::ControlResponse {
+            active: true,
+            ..ui::ControlResponse::action(egui::Id::new(id), true)
+        };
+        let exposure = drag("exposure");
+        let colour = drag("colour");
+        let original = editor.document.accepted();
+        first.project(&writer, &status, exposure, "Exposure", |project| {
+            project.grade.exposure = 1.;
+            Ok(())
+        });
+        assert_eq!(editor.document.project_snapshot().grade.exposure, 1.);
+        second.project(&writer, &status, colour, "Colour", |project| {
+            project.grade.wb.warmth = 0.3;
+            Ok(())
+        });
+        let preview = editor.document.project_snapshot();
+        assert_eq!(preview.grade.exposure, original.project.grade.exposure);
+        assert_eq!(preview.grade.wb.warmth, 0.3);
+        assert_eq!(editor.document.accepted().project, original.project);
+        first.project(&writer, &status, exposure, "Exposure", |_| {
+            panic!("revoked motion")
+        });
+        second.project(
+            &writer,
+            &status,
+            ui::ControlResponse {
+                active: false,
+                changed: false,
+                ..colour
+            },
+            "Colour",
+            |_| panic!("stationary release"),
+        );
+        first.project(
+            &writer,
+            &status,
+            ui::ControlResponse {
+                active: false,
+                ..exposure
+            },
+            "Exposure",
+            |_| panic!("revoked release"),
+        );
+        assert_eq!(editor.document.accepted().project, preview);
+        assert_eq!(editor.history_label(Direction::Undo), Some("Colour"));
+        editor
+            .document
+            .editing
+            .restore(Direction::Undo)
+            .unwrap()
+            .unwrap();
+        assert_eq!(editor.document.accepted().project, original.project);
+        assert_eq!(editor.history_label(Direction::Undo), None);
+    }
 
     #[test]
     fn hiding_the_owner_drops_the_draft_unless_the_same_pass_released_it() {

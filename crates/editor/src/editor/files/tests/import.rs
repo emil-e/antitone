@@ -476,7 +476,7 @@ fn import_acquisition_does_not_displace_another_edit_and_holds_authority_until_p
     let directory = tempfile::tempdir().unwrap();
     let photo = copy_photo(directory.path(), "photo.dng");
     let e = authored_fixture(&[]);
-    let edit = e.edit_project("Other edit").unwrap();
+    let edit = e.preview_exposure();
     let hold = crate::background::testing::pause();
     with_application(e, |app| {
         app.enter(|e, cx| e.add_raws(vec![photo.clone()], cx));

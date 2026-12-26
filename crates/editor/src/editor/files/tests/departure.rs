@@ -312,7 +312,7 @@ fn live_edit_and_input_reservation_reject_direct_departure_without_retiring_thei
     for reserved in [false, true] {
         let editor = ready();
         let before = editor.document.accepted().project.clone();
-        let edit = (!reserved).then(|| editor.edit_project("Held edit").unwrap());
+        let edit = (!reserved).then(|| editor.preview_exposure());
         let block = reserved.then(|| editor.workspace_input.block());
         with_application(editor, |app| {
             for action in [FileAction::New, FileAction::Open, FileAction::Close] {

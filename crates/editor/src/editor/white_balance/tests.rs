@@ -39,7 +39,6 @@ fn film_balance_publishes_to_the_live_photograph_without_a_workspace() {
             0.
         );
     }
-    assert!(set_film_white_balance(&writer, balance).is_err());
     writer.commit(drag).unwrap();
     set_film_white_balance(&writer, balance).unwrap();
     let graded = reader.photograph(id).unwrap();

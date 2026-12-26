@@ -26,22 +26,44 @@ use std::{rc::Rc, time::Duration};
 
 #[derive(Clone, Copy)]
 enum Finish {
-    Apply,
+    Apply(f64),
+    EditBeforeResume,
+    EditDuringMeasurement,
     Cancel,
     Revisit,
 }
 
 #[test]
 fn film_balance_measures_current_light_and_requires_the_original_visit() {
-    exercise(super::FILM_BASELINE);
+    exercise(
+        super::FILM_BASELINE,
+        &[Finish::Apply(0.), Finish::Cancel, Finish::Revisit],
+    );
 }
 
 #[test]
 fn layer_balance_measures_current_light_and_requires_the_original_visit() {
-    exercise(super::LAYER);
+    exercise(
+        super::LAYER,
+        &[Finish::Cancel, Finish::Revisit, Finish::Apply(0.)],
+    );
 }
 
-fn exercise(display: super::Display) {
+#[test]
+fn submission_precedes_resumption_and_a_new_edit_revokes_either_balance_pick() {
+    for display in [super::LAYER, super::FILM_BASELINE] {
+        exercise(
+            display,
+            &[
+                Finish::Apply(0.75),
+                Finish::EditBeforeResume,
+                Finish::EditDuringMeasurement,
+            ],
+        );
+    }
+}
+
+fn exercise(display: super::Display, finishes: &[Finish]) {
     // Keep the cast inside the narrower Photo WB range as well as Film's.
     let file = crate::raw_fixture::bayer_dng_with_rgb([7400, 8000, 8400]);
     let mut document = Document::default();
@@ -64,7 +86,7 @@ fn exercise(display: super::Display) {
         evaluation: crate::evaluation::Context::new(device, Default::default()),
         queue: queue.clone(),
     };
-    for finish in [Finish::Apply, Finish::Cancel, Finish::Revisit] {
+    for &finish in finishes {
         let editing = Editing::new(document.clone()).unwrap();
         let mut viewer = Browser::new(editing.reader(), Default::default(), None);
         viewer.reset(Some(photo));
@@ -104,35 +126,52 @@ fn exercise(display: super::Display) {
             app.pump();
             assert_eq!(picker.display(), Some(display));
             picker.set_region(Some(patch));
-            tools.action(Action::Primary, &cx);
-            assert!(!host.occupied());
-            assert!(!activities.has_modal());
-
-            // Apply has delivered coverage but the caller has not resumed yet.
+            // An open picker owns the canvas, not the next edit.
             let writer = editing.writer();
             let mut edit = writer.edit("Film base").unwrap();
             edit.update(|project| project.set_dmin(Some([0.25; 3])))
                 .unwrap();
             writer.commit(edit).unwrap();
+            let exposure = |ev| {
+                let mut edit = writer.edit("Exposure").unwrap();
+                edit.update(|project| project.input.film_baseline_mut().unwrap().exposure = ev)
+                    .unwrap();
+                writer.commit(edit).unwrap();
+            };
+            if let Finish::Apply(ev) = finish {
+                exposure(ev);
+            }
+            tools.action(Action::Primary, &cx);
+            assert!(!host.occupied());
+            assert!(!activities.has_modal());
+            assert!(!editing.busy());
+
+            if matches!(finish, Finish::EditBeforeResume) {
+                exposure(0.75);
+                app.pump();
+                assert!(task.is_finished() && !activities.has_modal());
+                assert_eq!(editing.label(Direction::Undo), Some("Exposure"));
+                return;
+            }
             let worker = gate.next(app);
             assert!(activities.has_modal());
-
-            let mut edit = writer.edit("Exposure").unwrap();
-            edit.update(|project| project.input.film_baseline_mut().unwrap().exposure = 0.75)
-                .unwrap();
-            writer.commit(edit).unwrap();
-            let before = editing.accepted();
             match finish {
-                Finish::Apply => {}
+                Finish::Apply(_) => {}
+                Finish::EditBeforeResume => unreachable!(),
+                Finish::EditDuringMeasurement => {
+                    exposure(0.75);
+                    assert!(!worker.cancelled.is_cancelled());
+                }
                 Finish::Cancel => activities.view().unwrap().request_cancel(),
                 Finish::Revisit => viewer.reset(Some(photo)),
             }
+            let before = editing.accepted();
             worker.run();
             app.run_until(Duration::from_secs(10), |_| task.is_finished());
             assert!(!activities.has_modal());
-            if matches!(finish, Finish::Apply) {
+            if let Finish::Apply(ev) = finish {
                 let recipe = viewer.photograph().unwrap();
-                assert_eq!(recipe.baseline.exposure, 0.75);
+                assert_eq!(recipe.baseline.exposure, ev);
                 let light =
                     crate::scan::ImageSource::from_recipe(&ready.developed, &recipe.neutral)
                         .unwrap()
@@ -149,6 +188,9 @@ fn exercise(display: super::Display) {
                 editing.restore(Direction::Undo).unwrap().unwrap();
             }
             assert_eq!(editing.accepted().project, before.project);
+            if matches!(finish, Finish::EditDuringMeasurement) {
+                assert_eq!(editing.label(Direction::Undo), Some("Exposure"));
+            }
         });
     }
     loader.close();

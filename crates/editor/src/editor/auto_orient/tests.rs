@@ -170,12 +170,11 @@ fn a_roll_prediction_survives_browsing_and_a_crop_draft() {
 }
 
 #[test]
-fn a_live_project_edit_keeps_exclusive_edit_authority() {
+fn automatic_turns_replace_uncommitted_orientation_without_accepting_it() {
     let mut editor = fixture();
     let shown = editor.document.view().id().unwrap();
     *editor.photo_orientation_mut() = Orientation::default();
     let before = editor.document.accepted().project.clone();
-    let prior_undo = editor.history_label(Direction::Undo);
     let turn = Orientation {
         turns: QuarterTurns::One,
         ..Orientation::default()
@@ -192,25 +191,12 @@ fn a_live_project_edit_keeps_exclusive_edit_authority() {
             .unwrap();
         reply.send(Ok(HashMap::from([(shown, turn)]))).unwrap();
         app.run_until(LIMIT, |editor| editor.document.auto_orient.is_none());
-        app.read(|editor| {
-            assert_eq!(editor.document.accepted().project, before);
-            assert_eq!(editor.history_label(Direction::Undo), prior_undo);
-            assert!(
-                editor
-                    .status
-                    .get()
-                    .contains("finish or cancel the current edit")
-            );
-        });
-        app.update(|editor| editor.commit_project(edit).unwrap());
+        app.read(|editor| assert!(editor.commit_project(edit).is_err()));
         app.read(|editor| {
             let mut expected = before.clone();
-            expected.source_mut(shown).unwrap().orientation = Some(manual_turn);
+            expected.source_mut(shown).unwrap().orientation = Some(turn);
             assert_eq!(editor.document.accepted().project, expected);
-            assert_eq!(
-                editor.history_label(Direction::Undo),
-                Some("Manual orientation")
-            );
+            assert_eq!(editor.history_label(Direction::Undo), Some("Auto Orient"));
         });
     });
 }
