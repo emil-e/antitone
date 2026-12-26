@@ -744,12 +744,12 @@ impl tool::Tool for RepairTool {
         canvas.ui.add_enabled_ui(!panning, |ui| {
             interaction.interact(ui, canvas.response, layout, cx);
         });
-        let displayed = if viewer.showing_source() {
-            viewer.paint(canvas, layout.view(), &cx.executor())
-        } else {
-            let photograph = interaction.photograph();
-            viewer.paint_photograph(canvas, layout.view(), photograph, &cx.executor())
-        };
+        let displayed = viewer.paint_with_positive(
+            canvas,
+            layout.view(),
+            || interaction.photograph(),
+            &cx.executor(),
+        );
         interaction.paint_overlays(canvas.ui, layout, canvas_pointer);
         if canvas_pointer
             && canvas.ui.is_enabled()

@@ -585,7 +585,11 @@ fn check_submitted_wb(next: NextTool) {
         .unwrap();
     assert_ne!(expected, editor.photo_settings().wb);
     let gate = testing::Gate::after_work();
-    editor.document.visit.measurement_gate = Some(gate.clone());
+    editor
+        .document
+        .visit
+        .measurement_gate
+        .replace(Some(gate.clone()));
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| editor.begin_test_picker(PickerCase::Wb, cx));
         app.pump();
@@ -812,7 +816,11 @@ fn completed_wb_measurement_cannot_publish_after_cancellation_photo_or_document_
             .unwrap();
         assert_ne!(would_apply, editor.photo_settings().wb);
         let gate = testing::Gate::after_work();
-        editor.document.visit.measurement_gate = Some(gate.clone());
+        editor
+            .document
+            .visit
+            .measurement_gate
+            .replace(Some(gate.clone()));
         crate::application::test_support::with_application(editor, |app| {
             app.enter(|editor, cx| {
                 editor.begin_test_picker(crate::editor::PickerCase::Wb, cx);

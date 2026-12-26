@@ -23,7 +23,6 @@ fn relative_editor() -> (Editor, tempfile::TempDir, PathBuf) {
         .into(),
     );
     editor.document.view().set_source(false);
-    editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     let source = editor.document.view().id().unwrap();
     {
         let mut document = editor.document.fixture();

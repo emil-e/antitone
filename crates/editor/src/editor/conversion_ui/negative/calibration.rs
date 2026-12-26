@@ -223,7 +223,7 @@ async fn measure_reference(
 ) -> Option<(DVec3, glam::DMat3)> {
     let gpu = cx.read(|editor| editor.gpu.clone());
     #[cfg(test)]
-    let gate = cx.read(|editor| editor.document.visit.measurement_gate.clone());
+    let gate = cx.read(|editor| editor.document.visit.measurement_gate.borrow().clone());
     measurement::run(ui, display.label, async move {
         let context = source.capture()?.await?;
         let field = context

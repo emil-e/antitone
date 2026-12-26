@@ -184,6 +184,7 @@ pub struct Editor {
     treatments: treatments::Session,
     status: status::Status,
     workspace_input: workspace_input::WorkspaceInput,
+    widgets: ui::Widgets,
     activities: Activities,
     #[cfg(test)]
     fixture_activity: Option<Activity>,
@@ -284,7 +285,11 @@ impl Editor {
         let cache = editor.document.cache.clone();
         let acquisition = crate::acquisition::Acquisition::new(sources.clone(), cache, disk);
         editor.source_backend = Some(sources);
-        editor.document.set_acquisition(Some(acquisition.clone()));
+        editor.document.set_services(
+            Some(acquisition.clone()),
+            editor.gpu.clone(),
+            editor.correction_cache(),
+        );
         editor.document.thumbnails =
             Thumbnails::new(display, acquisition, hardware.thumbnail_bytes());
         editor.set_cache_limits(hardware.defaults());
@@ -293,8 +298,12 @@ impl Editor {
     }
 
     fn replacement(&self, document: Document) -> DocumentScope {
-        self.document
-            .replacement(document, self.source_backend.clone())
+        self.document.replacement(
+            document,
+            self.source_backend.clone(),
+            self.gpu.clone(),
+            self.correction_cache(),
+        )
     }
 
     fn install_project(&mut self, document: Document) {
@@ -344,7 +353,8 @@ impl Editor {
         let acquisition = backend.map(|backend| {
             crate::acquisition::Acquisition::new(backend, self.document.cache.clone(), disk)
         });
-        self.document.set_acquisition(acquisition);
+        self.document
+            .set_services(acquisition, self.gpu.clone(), self.correction_cache());
     }
 
     fn initialize_viewer(&mut self, renderer: Arc<crate::rendering::preview::PreviewRenderer>) {
@@ -388,6 +398,7 @@ impl Editor {
             fixture_activity: None,
             dialogs: dialogs::Dialogs::new(workspace_input.clone()),
             workspace_input,
+            widgets: ui::Widgets::default(),
 
             inspector_tab: ui::InspectorTab::default(),
             preferences,

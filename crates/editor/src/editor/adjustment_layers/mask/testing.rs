@@ -57,9 +57,6 @@ impl Editor {
     }
 
     pub(in crate::editor) fn mask_preview_source(&self) -> Option<Source> {
-        if self.inspector_tab != crate::editor::ui::InspectorTab::Photo {
-            return None;
-        }
         let project = self.document.project_snapshot();
         let source = project.source(self.document.view().id()?).ok()?;
         self.mask_edit()?.borrow().preview_source(source)
@@ -90,11 +87,6 @@ impl Editor {
     }
 
     pub(in crate::editor) fn paint_mask(&self, ui: &egui::Ui, layout: CanvasLayout) {
-        if self.document.view().showing_source()
-            || self.inspector_tab != crate::editor::ui::InspectorTab::Photo
-        {
-            return;
-        }
         if let Some(edit) = self.mask_edit() {
             edit.borrow().paint(
                 ui,

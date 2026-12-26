@@ -1,24 +1,28 @@
 use super::{Layers, SelectedLayer};
-use crate::{
-    adjustment_layers::AdjustmentLayerCoverage,
-    editor::{context::Context, editing::controls::Control, status, ui},
-};
+use crate::{adjustment_layers::AdjustmentLayerCoverage, editor::ui};
 
 impl SelectedLayer {
     pub(in crate::editor) fn edit(
         &self,
-        control: &mut Control,
-        status: &status::Handle,
+        pass: &ui::Pass<'_>,
         response: ui::ControlResponse,
         write: impl FnOnce(&mut crate::adjustment_layers::AdjustmentLayer),
     ) {
-        control.layer(
+        pass.project_control(
             &self.writer,
-            self.target.clone(),
-            (self.photo, self.id),
-            status,
             response,
-            write,
+            "Photo settings",
+            Some(self.target.clone()),
+            |project| {
+                project
+                    .source_mut(self.photo)?
+                    .adjustment_layers
+                    .as_mut()
+                    .ok_or(crate::Error::InvalidParameter(
+                        "selected layer is unavailable",
+                    ))?
+                    .edit(self.id, write)
+            },
         );
     }
 }
@@ -26,10 +30,9 @@ impl SelectedLayer {
 impl Layers {
     pub(super) fn mask_controls(
         &mut self,
-        control: &mut Control,
+        pass: &ui::Pass<'_>,
         body: &mut ui::SectionBody<'_>,
         available: bool,
-        cx: &Context<'_>,
     ) {
         let Some(selected) = self.selected() else {
             return;
@@ -37,7 +40,7 @@ impl Layers {
         let id = selected.id;
         let adjustment = selected.adjustment;
         let control_id = ("mask-input", Some(selected.photo), super::Target::Layer(id));
-        let status = cx.status_handle();
+        let cx = &pass.cx;
         body.parameters(|ui| {
             ui.push_id(control_id, |ui| {
                 let mut strength = adjustment.strength;
@@ -52,7 +55,7 @@ impl Layers {
                     })
                     .inner;
                 selected.edit(
-                    control, &status, response,
+                    pass, response,
                     |layer| layer.strength = strength,
                 );
 
@@ -67,7 +70,7 @@ impl Layers {
                         })
                         .inner;
                     selected.edit(
-                        control, &status, response,
+                        pass, response,
                         |adjustment| {
                             if let AdjustmentLayerCoverage::Radial { feather: value, .. } = &mut adjustment.mask {
                                 *value = feather;

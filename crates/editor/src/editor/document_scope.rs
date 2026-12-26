@@ -16,7 +16,6 @@ mod spatial_tests;
 pub(super) struct DocumentScope {
     pub thumbnails: super::Thumbnails,
     pub editing: Editing,
-    pub control: super::editing::controls::Control,
     pub gamma_pivot: super::conversion_ui::negative::gamma_pivot::State,
 
     pub roll_selection: super::RollSelection,
@@ -42,6 +41,7 @@ pub(super) struct DocumentScope {
     pub sampling_inputs: SamplingInputs,
     pub photo_analysis: super::photo_analysis::Analysis,
 
+    measurements: super::measurement::Services,
     viewer: super::viewer::Viewer,
     pub visit: PhotoScope,
     pub write: super::save::State,
@@ -53,7 +53,17 @@ pub(super) struct DocumentScope {
 }
 
 impl DocumentScope {
-    pub(super) fn set_acquisition(&mut self, acquisition: Option<crate::acquisition::Acquisition>) {
+    pub(super) fn set_services(
+        &mut self,
+        acquisition: Option<crate::acquisition::Acquisition>,
+        gpu: Option<super::GpuHandles>,
+        cache: Option<Arc<super::correction::Cache>>,
+    ) {
+        self.measurements.install(
+            self.correction.handle(cache),
+            acquisition.as_ref().map(|a| a.photos.sources.clone()),
+            gpu,
+        );
         self.viewer.set_acquisition(acquisition.clone());
         self.acquisition = acquisition;
     }
@@ -67,13 +77,22 @@ impl DocumentScope {
         let (view, result) = self
             .viewer
             .select(id, self.view().fresh_preview(), executor, arrived);
-        self.visit = PhotoScope::new(&self.tools, view, self.editing.writer());
+        self.visit = self.photo_scope(view);
         result
     }
 
     pub(super) fn reset_view(&mut self, id: Option<SourceId>) {
         let view = self.viewer.visit(id, self.view().fresh_preview());
-        self.visit = PhotoScope::new(&self.tools, view, self.editing.writer());
+        self.visit = self.photo_scope(view);
+    }
+
+    fn photo_scope(&self, view: super::viewer::PhotoView) -> PhotoScope {
+        PhotoScope::new(
+            &self.tools,
+            view,
+            self.editing.writer(),
+            self.measurements.clone(),
+        )
     }
 
     pub(super) fn active_index(&self) -> Option<usize> {
@@ -88,13 +107,22 @@ impl DocumentScope {
         &self,
         state: Document,
         backend: Option<Arc<dyn crate::source::SourceProvider>>,
+        gpu: Option<super::GpuHandles>,
+        corrections: Option<Arc<super::correction::Cache>>,
     ) -> Self {
         let disk = self
             .acquisition
             .as_ref()
             .and_then(|a| a.proxies.samples().disk())
             .cloned();
-        let mut next = Self::new(state, self.view().fresh_preview(), backend, disk);
+        let mut next = Self::new(
+            state,
+            self.view().fresh_preview(),
+            backend,
+            disk,
+            gpu,
+            corrections,
+        );
         next.thumbnails = self.thumbnails.for_document(
             #[cfg(test)]
             next.cache.clone(),
@@ -196,7 +224,7 @@ impl DocumentScope {
 
 impl From<Document> for DocumentScope {
     fn from(state: Document) -> Self {
-        Self::new(state, Default::default(), None, None)
+        Self::new(state, Default::default(), None, None, None, None)
     }
 }
 
@@ -206,6 +234,8 @@ impl DocumentScope {
         preview: super::canvas::preview::PhotoPreview,
         backend: Option<Arc<dyn crate::source::SourceProvider>>,
         disk: Option<crate::source::source_proxies::disk::DiskCache>,
+        gpu: Option<super::GpuHandles>,
+        corrections: Option<Arc<super::correction::Cache>>,
     ) -> Self {
         let cache = Arc::new(crate::source::PixelCache::new(0));
         let tools = super::tool::ToolHost::default();
@@ -233,13 +263,17 @@ impl DocumentScope {
             super::analysis::Analyze::new(viewer.handle(), editing.writer(), tools.handle());
         let auto_crop =
             super::auto_crop::AutoCrop::new(viewer.handle(), editing.writer(), tools.handle());
-        let visit = PhotoScope::new(&tools, view, editing.writer());
+        let measurements = super::measurement::Services::new(
+            correction.handle(corrections),
+            acquisition.as_ref().map(|a| a.photos.sources.clone()),
+            gpu,
+        );
+        let visit = PhotoScope::new(&tools, view, editing.writer(), measurements.clone());
         Self {
             #[cfg(test)]
             thumbnails: super::Thumbnails::for_sources(cache.clone()),
             #[cfg(not(test))]
             thumbnails: Default::default(),
-            control: Default::default(),
 
             correction,
             flat,
@@ -264,6 +298,7 @@ impl DocumentScope {
             photo_analysis: Default::default(),
 
             editing,
+            measurements,
             viewer,
             acquisition,
             cache,

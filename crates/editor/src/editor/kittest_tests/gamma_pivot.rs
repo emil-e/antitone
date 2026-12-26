@@ -917,90 +917,107 @@ fn solved_gamma_previews_the_pair_until_the_slider_releases() {
 }
 
 #[test]
-fn hiding_gamma_controls_preserves_their_independent_calculation() {
-    tools::calibrated_harness(|mut h| {
-        stage(&mut h, "Conversion");
-        let before = h.read(|editor| editor.document.accepted().project.clone());
-        let (point, solve) = hold_gamma_slider(&mut h);
-        h.read(|editor| {
-            assert!(
-                !editor.editing(),
-                "waiting for the first solve does not reserve an edit"
-            );
-            assert!(editor.document.gamma_pivot.calculating());
-            assert_ne!(
-                editor.document.gamma_pivot.requested_gamma().unwrap(),
-                (before.input.gamma(), before.input.gamma_balance())
-            );
-            assert_eq!(editor.document.project_snapshot().input, before.input);
-            assert_eq!(
-                editor.document.project_snapshot().input.film_baseline(),
-                before.input.film_baseline()
-            );
-            assert_eq!(editor.document.accepted().project, before);
-        });
-        // Queued kittest events each paint a frame; this boundary needs one input pass.
-        h.input_mut().events.extend([
-            egui::Event::PointerButton {
+fn only_a_release_received_by_the_gamma_control_submits_its_calculation() {
+    for release_before_hiding in [false, true] {
+        tools::calibrated_harness(|mut h| {
+            stage(&mut h, "Conversion");
+            let before = h.read(|editor| editor.document.accepted().project.clone());
+            let (point, solve) = hold_gamma_slider(&mut h);
+            h.read(|editor| {
+                assert!(
+                    !editor.editing(),
+                    "waiting for the first solve does not reserve an edit"
+                );
+                assert!(editor.document.gamma_pivot.calculating());
+                assert_ne!(
+                    editor.document.gamma_pivot.requested_gamma().unwrap(),
+                    (before.input.gamma(), before.input.gamma_balance())
+                );
+                assert_eq!(editor.document.project_snapshot().input, before.input);
+                assert_eq!(
+                    editor.document.project_snapshot().input.film_baseline(),
+                    before.input.film_baseline()
+                );
+                assert_eq!(editor.document.accepted().project, before);
+            });
+            h.input_mut().events.push(egui::Event::PointerButton {
                 pos: point,
                 button: egui::PointerButton::Primary,
                 pressed: false,
                 modifiers: egui::Modifiers::NONE,
-            },
-            egui::Event::Key {
-                key: egui::Key::F,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers: egui::Modifiers::NONE,
-            },
-            egui::Event::Key {
-                key: egui::Key::F,
-                physical_key: None,
-                pressed: false,
-                repeat: false,
-                modifiers: egui::Modifiers::NONE,
-            },
-        ]);
-        h.step();
-        h.read(|editor| {
-            assert!(
-                editor.fullscreen.is_some(),
-                "the real hide-controls action must run"
-            );
-            assert!(!editor.editing());
-            assert!(editor.document.gamma_pivot.calculating());
-            assert!(
-                editor
-                    .application_menu_state()
-                    .enabled(crate::platform::menu::Action::Save)
-            );
-            assert_eq!(editor.document.accepted().project, before);
+            });
+            if release_before_hiding {
+                h.step();
+            }
+            // Otherwise fullscreen hides the inspector in the release pass itself.
+            h.input_mut().events.extend([
+                egui::Event::Key {
+                    key: egui::Key::F,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                },
+                egui::Event::Key {
+                    key: egui::Key::F,
+                    physical_key: None,
+                    pressed: false,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ]);
+            h.step();
+            h.read(|editor| {
+                assert!(
+                    editor.fullscreen.is_some(),
+                    "the real hide-controls action must run"
+                );
+                assert!(!editor.editing());
+                assert_eq!(
+                    editor.document.gamma_pivot.calculating(),
+                    release_before_hiding
+                );
+                assert!(
+                    editor
+                        .application_menu_state()
+                        .enabled(crate::platform::menu::Action::Save)
+                );
+                assert_eq!(editor.document.accepted().project, before);
+            });
+            if !release_before_hiding {
+                wait_for(&mut h, |_| solve.cancelled.is_cancelled());
+                let completed = solve.completed.clone();
+                solve.run();
+                completed.wait(&mut h.application);
+                h.step();
+                h.read(|editor| assert_eq!(editor.document.accepted().project, before));
+                return;
+            }
+            assert!(!solve.cancelled.is_cancelled());
+            solve.run();
+            wait_gamma(&mut h);
+            let accepted = h.read(|editor| {
+                assert_ne!(editor.document.accepted().project.input, before.input);
+                assert_ne!(
+                    editor.document.accepted().project.input.film_baseline().wb,
+                    before.input.film_baseline().wb
+                );
+                editor.document.accepted().project.clone()
+            });
+            h.key_press(egui::Key::F);
+            h.step();
+            h.read(|editor| assert!(!editor.fullscreen_requested()));
+            h.update(|editor| editor.fullscreen_changed(false));
+            h.try_run_realtime().unwrap();
+            h.read(|editor| {
+                assert!(editor.fullscreen.is_none());
+                assert!(!editor.editing());
+                assert_eq!(
+                    editor.document.accepted().project,
+                    accepted,
+                    "showing the controls preserves the completed result"
+                );
+            });
         });
-        assert!(!solve.cancelled.is_cancelled());
-        solve.run();
-        wait_gamma(&mut h);
-        let accepted = h.read(|editor| {
-            assert_ne!(editor.document.accepted().project.input, before.input);
-            assert_ne!(
-                editor.document.accepted().project.input.film_baseline().wb,
-                before.input.film_baseline().wb
-            );
-            editor.document.accepted().project.clone()
-        });
-        h.key_press(egui::Key::F);
-        h.step();
-        h.read(|editor| assert!(!editor.fullscreen_requested()));
-        h.update(|editor| editor.fullscreen_changed(false));
-        h.try_run_realtime().unwrap();
-        h.read(|editor| {
-            assert!(editor.fullscreen.is_none());
-            assert!(!editor.editing());
-            assert_eq!(
-                editor.document.accepted().project,
-                accepted,
-                "showing the controls preserves the completed result"
-            );
-        });
-    });
+    }
 }

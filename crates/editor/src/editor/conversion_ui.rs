@@ -112,8 +112,12 @@ impl Editor {
     }
 
     pub(super) fn start_film_balance(&mut self, cx: &UiContext<'_, Self>) {
-        self.document.visit.conversion.white_balance =
-            self.white_balance().start_film(&self.context(cx));
+        self.document.visit.conversion.white_balance = self
+            .document
+            .visit
+            .balance
+            .clone()
+            .start_film(&self.context(cx));
         if self.document.visit.conversion.white_balance.is_none() {
             self.status.set("Application stopped");
         }

@@ -8,7 +8,7 @@ use crate::{
         Activities, Document, canvas,
         context::Context,
         dialogs::Dialogs,
-        editing::{controls::Control, session::Editing},
+        editing::session::Editing,
         history::Direction::Undo,
         kittest_tests::offscreen_renderer,
         status::Status,
@@ -29,7 +29,7 @@ use std::{sync::Arc, time::Duration};
 
 struct Surface {
     layers: Layers,
-    control: Control,
+    widgets: ui::Widgets,
     paint: Option<canvas::Paint>,
 }
 
@@ -52,6 +52,45 @@ fn hold_drag(h: &mut Harness<'_, Surface>, start: egui::Pos2, end: egui::Pos2) {
 fn pointer_button(h: &mut Harness<'_, Surface>, point: egui::Pos2, pressed: bool) {
     h.input_mut().events.extend(pointer(point, pressed));
     h.step();
+}
+
+#[test]
+fn replacing_the_stack_retires_the_old_selection_and_its_private_state() {
+    let mut document = Document::default();
+    let photo = document
+        .register(crate::project::Source::new("one.dng".into()))
+        .unwrap();
+    let editing = Editing::new(document).unwrap();
+    let mut viewer = Browser::new(editing.reader(), Default::default(), None);
+    viewer.reset(Some(photo));
+    let host = ToolHost::default();
+    let mut layers = Layers::new(viewer.handle(), editing.writer(), host.handle());
+    let original = layers.selected().unwrap().id;
+    layers.begin_layer_rename(original);
+    layers.set_show_coverage(true);
+    assert!(layers.stack.rename.borrow().is_some());
+
+    let writer = editing.writer();
+    let before = editing.accepted();
+    let replacement = before
+        .ids
+        .layer(before.project.source(photo).unwrap())
+        .unwrap();
+    assert_ne!(replacement, original);
+    let mut edit = writer.edit("Replace layers").unwrap();
+    edit.update(|project| {
+        project.source_mut(photo).unwrap().adjustment_layers =
+            Some(AdjustmentLayers::with_global_id(replacement, Default::default()).unwrap());
+    })
+    .unwrap();
+    writer.commit(edit).unwrap();
+
+    assert_eq!(layers.selected().unwrap().id, replacement);
+    assert!(!layers.show_coverage());
+    assert!(layers.stack.rename.borrow().is_none());
+    editing.restore(Undo).unwrap().unwrap();
+    assert_eq!(layers.selected().unwrap().id, original);
+    assert!(layers.stack.rename.borrow().is_none());
 }
 
 #[test]
@@ -99,7 +138,7 @@ fn the_layer_list_hosts_a_gradient_and_refinement_preserves_an_intervening_grade
 
         let surface = Surface {
             layers: Layers::new(viewer.handle(), editing.writer(), tools.clone()),
-            control: Control::default(),
+            widgets: ui::Widgets::default(),
             paint: None,
         };
 
@@ -113,22 +152,13 @@ fn the_layer_list_hosts_a_gradient_and_refinement_preserves_an_intervening_grade
                         ui.ctx().request_repaint();
                         return;
                     }
-                    let (interrupted, released) = ui.input(|input| {
-                        (
-                            ui::control_interrupted(input),
-                            input.pointer.primary_released(),
-                        )
-                    });
-                    surface.control.begin_pass(interrupted);
                     egui::Panel::right("layers")
                         .exact_size(320.)
                         .show(ui, |ui| {
+                            let pass = surface.widgets.pass(cx.clone(), &input);
                             ui::inspector_spacing(ui);
-                            surface.layers.show(ui, &cx, &input, &mut surface.control);
+                            surface.layers.show(ui, &pass);
                         });
-                    surface
-                        .control
-                        .end_pass(released, &editing.writer(), &cx.status_handle());
                     let (_, response) =
                         ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
                     let mut canvas = Canvas::new(ui, &response, None, OutputTarget::Srgb);
@@ -157,6 +187,7 @@ fn the_layer_list_hosts_a_gradient_and_refinement_preserves_an_intervening_grade
         let source = |pos| layout.composition.frame_to_source(layout.frame_point(pos));
         let full = layout.image.center() - egui::vec2(80., 0.);
         let fade = layout.image.center() + egui::vec2(80., 0.);
+        viewer.set_source(true);
         hold_drag(&mut h, full, fade);
         assert_eq!(editing.accepted().project, globals.project);
         pointer_button(&mut h, fade, false);
@@ -180,6 +211,23 @@ fn the_layer_list_hosts_a_gradient_and_refinement_preserves_an_intervening_grade
         let moved = full + egui::vec2(0., 64.);
         hold_drag(&mut h, full, moved);
         assert_eq!(adjustment(), original);
+
+        app.run_until(Duration::from_secs(30), |_| {
+            !viewer.preview().fallback.pending()
+        });
+        h.step();
+        h.render().unwrap();
+        let paint = h.state().paint.as_ref().unwrap();
+        assert!(
+            paint
+                .displayed
+                .as_ref()
+                .unwrap()
+                .view()
+                .capture()
+                .is_inspection()
+        );
+        viewer.set_source(false);
 
         // A separate writer edits the same layer while the canvas owns only geometry.
         let writer = editing.writer();

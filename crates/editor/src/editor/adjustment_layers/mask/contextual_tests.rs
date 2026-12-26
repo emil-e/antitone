@@ -1,7 +1,6 @@
 use super::*;
 
 fn start(editor: &mut Editor) -> AdjustmentLayerId {
-    editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     let source = editor.document.view().id().unwrap();
     let id = editor
         .document

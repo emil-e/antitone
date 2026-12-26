@@ -51,6 +51,7 @@ impl Failures {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct Handle {
     entry: Weak<RefCell<Entry>>,
     cache: Option<Arc<Cache>>,

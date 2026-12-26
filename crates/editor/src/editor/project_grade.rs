@@ -1,14 +1,6 @@
-use super::{
-    editing::{controls::Control, session::Writer},
-    status, ui,
-};
+use super::{editing::session::Writer, ui};
 
-pub(super) fn show(
-    ui: &mut egui::Ui,
-    control: &mut Control,
-    writer: &Writer,
-    status: &status::Handle,
-) {
+pub(super) fn show(ui: &mut egui::Ui, pass: &ui::Pass<'_>, writer: &Writer) {
     let Ok(project) = writer.reader().effective() else {
         return;
     };
@@ -20,7 +12,7 @@ pub(super) fn show(
         picker: None,
     };
     controls.show(ui, |response, change| {
-        control.project(writer, status, response, "Project grade", |project| {
+        pass.project_control(writer, response, "Project grade", None, |project| {
             change(&mut project.grade);
             project.grade.validate()?;
             Ok(())
@@ -32,7 +24,7 @@ pub(super) fn show(
 mod tests {
     use super::*;
     use crate::editor::{
-        Document, editing::session::Editing, history::Direction, ui::test_support::pointer,
+        Document, editing::session::Editing, history::Direction, status, ui::test_support::pointer,
     };
     use egui::accesskit::Role;
     use egui_kittest::{
@@ -46,7 +38,7 @@ mod tests {
         let editing = Editing::new(Document::default()).unwrap();
         let writer = editing.writer();
         let status = status::Status::default();
-        let mut control = Control::default();
+        let widgets = ui::Widgets::default();
         let enabled = Cell::new(true);
         let mut h = Harness::builder()
             .with_size(egui::vec2(340., 900.))
@@ -60,10 +52,8 @@ mod tests {
                 if !enabled.get() {
                     ui.disable();
                 }
-                control.begin_pass(ui.input(ui::control_interrupted));
-                show(ui, &mut control, &writer, &status.handle());
-                let released = ui.input(|input| input.pointer.primary_released());
-                control.end_pass(released, &writer, &status.handle());
+                let pass = widgets.test_pass(&status);
+                show(ui, &pass, &writer);
             });
 
         let initial = editing.accepted();

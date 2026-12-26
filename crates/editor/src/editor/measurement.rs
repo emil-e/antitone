@@ -8,6 +8,61 @@ pub(super) mod testing;
 #[cfg(test)]
 mod tests;
 
+/// Installed services can arrive after the initial visit. Capture their current
+/// handles only when the measurement starts, not on each inspector pass.
+#[derive(Clone)]
+pub(super) struct Services(std::rc::Rc<std::cell::RefCell<Resources>>);
+
+struct Resources {
+    correction: correction::Handle,
+    sources: Option<Arc<dyn crate::source::SourceProvider>>,
+    gpu: Option<GpuHandles>,
+}
+
+impl Services {
+    pub(super) fn new(
+        correction: correction::Handle,
+        sources: Option<Arc<dyn crate::source::SourceProvider>>,
+        gpu: Option<GpuHandles>,
+    ) -> Self {
+        Self(std::rc::Rc::new(std::cell::RefCell::new(Resources {
+            correction,
+            sources,
+            gpu,
+        })))
+    }
+
+    pub(super) fn install(
+        &self,
+        correction: correction::Handle,
+        sources: Option<Arc<dyn crate::source::SourceProvider>>,
+        gpu: Option<GpuHandles>,
+    ) {
+        self.0.replace(Resources {
+            correction,
+            sources,
+            gpu,
+        });
+    }
+
+    pub(super) fn inputs(
+        &self,
+        photo: viewer::PhotoHandle,
+        reader: editing::session::Reader,
+    ) -> (source::Capture, Option<GpuHandles>) {
+        let resources = self.0.borrow();
+        (
+            source::Capture::new(
+                photo,
+                reader,
+                resources.sources.clone(),
+                resources.correction.clone(),
+            ),
+            resources.gpu.clone(),
+        )
+    }
+}
+
 pub(super) fn query_gpu(capture: Option<&GpuHandles>) -> Result<&GpuHandles, Error> {
     capture.ok_or_else(|| Error::Gpu("image-query services unavailable".into()))
 }

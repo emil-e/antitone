@@ -43,7 +43,7 @@ impl Editor {
     pub(in crate::editor) fn retire_film_measurements(&mut self) {
         self.document.gamma_pivot.retire_gesture();
         self.document.visit.conversion = Default::default();
-        self.document.visit.panel.cancel_white_balance();
+        self.document.visit.picker.dismiss();
         self.document.auto_orient = None;
     }
 
@@ -183,7 +183,7 @@ mod tests {
                 assert!(visit.is_live());
                 assert!(!editor.picking() && !editor.measurement_pending());
                 assert!(editor.picker_task(PickerCase::Dmin).is_none());
-                assert!(editor.picker_task(PickerCase::Wb).is_none());
+                assert!(editor.picker_task(PickerCase::Wb).unwrap().is_finished());
             });
         });
     }

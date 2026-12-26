@@ -308,7 +308,7 @@ fn creation_popup_escape_and_repair_keep_canvas_ownership_unambiguous() {
 }
 
 #[test]
-fn photo_tools_leave_lightbox_but_only_masks_switch_to_the_positive() {
+fn photo_tools_leave_lightbox_without_switching_away_from_source() {
     workflow::calibrated_workflow(|mut h, _, _directory| {
         click(&mut h, "View source");
         h.key_press(egui::Key::G);
@@ -331,61 +331,67 @@ fn photo_tools_leave_lightbox_but_only_masks_switch_to_the_positive() {
         arm(&mut h, false);
         h.read(|editor| {
             assert!(editor.creating_mask() && !editor.showing_lightbox());
-            assert!(!editor.document.view().showing_source());
+            assert!(editor.document.view().showing_source());
         });
     });
 }
 
 #[test]
-fn armed_creation_suspends_outside_photo_and_resumes_without_consuming_an_id() {
+fn gradients_remain_editable_across_tabs_and_views() {
     workflow::calibrated_workflow(|mut h, _, _directory| {
+        click(&mut h, "View source");
         for radial in [false, true] {
-            let before = h.read(|editor| editor.document.accepted().project.clone());
             arm(&mut h, radial);
-            for name in ["Conversion", "Rendering"] {
-                stage(&mut h, name);
-                h.get_by_label("Return to Photo to edit the gradient.");
-                if name == "Rendering" {
-                    assert!(
-                        !h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "LUT")
-                            .accesskit_node()
-                            .is_disabled()
-                    );
-                }
-                let image = h.read(|editor| editor.canvas_frame.layout.unwrap().0.image);
-                drag(
-                    &mut h,
-                    image.center() - egui::vec2(30., 30.),
-                    image.center() + egui::vec2(30., 30.),
-                );
-                h.read(|editor| assert_eq!(editor.document.accepted().project, before));
-                h.read(|editor| {
-                    assert!(editor.creating_mask() && !editor.mask_dragging());
-                    assert!(editor.mask_preview_source().is_none());
-                });
-            }
-            stage(&mut h, "Photo");
-            click(&mut h, "View source");
-            h.get_by_label("Switch to the positive view to edit the gradient.");
-            h.read(|editor| {
-                assert!(editor.creating_mask() && editor.document.view().showing_source())
-            });
-            click(&mut h, "View source");
+            stage(&mut h, "Conversion");
             let image = h.read(|editor| editor.canvas_frame.layout.unwrap().0.image);
             drag(
                 &mut h,
                 image.center() - egui::vec2(30., 30.),
                 image.center() + egui::vec2(30., 30.),
             );
-            h.read(|editor| {
-                assert!(
-                    editor.masking() && !editor.creating_mask() && !editor.mask_dragging(),
-                    "{}",
-                    editor.status
-                )
+            workflow::wait_settled(&mut h);
+            let original = h.read(|editor| {
+                assert!(editor.document.view().showing_source());
+                assert!(editor.masking() && !editor.creating_mask());
+                accepted_mask(editor)
             });
-            let layers = h.read(adjustment_layers::layers);
-            assert_eq!(layers.records().len(), if radial { 3 } else { 2 });
+
+            if !h.read(|editor| editor.document.visit.panel.layers.show_coverage()) {
+                click(&mut h, "Mask overlay");
+            }
+            stage(&mut h, "Rendering");
+            for source in [false, true] {
+                click(&mut h, "View source");
+                workflow::wait_settled(&mut h);
+                let canvas = h.read(|editor| {
+                    let painted = editor.canvas_frame.displayed.as_ref().unwrap();
+                    assert_eq!(painted.view().capture().is_inspection(), source);
+                    editor.canvas_frame.layout.unwrap().0.canvas
+                });
+                assert!(adjustment_layers::canvas_handles(&h) > 0);
+                assert!(
+                    h.inner.output().shapes.iter().any(|shape| {
+                        let egui::Shape::Mesh(mesh) = &shape.shape else {
+                            return false;
+                        };
+                        shape.clip_rect == canvas
+                            && mesh.vertices.iter().any(|v| v.color.a() == 0)
+                            && mesh.vertices.iter().any(|v| v.color.a() > 0)
+                    }),
+                    "coverage overlay missing (radial={radial}, source={source})"
+                );
+            }
+            let start = h.read(|editor| adjustment_layers::mask_center(editor, original));
+            let end = start + egui::vec2(20., 15.);
+            hold_drag(&mut h, start, end);
+            let preview = h.read(|editor| {
+                assert_eq!(accepted_mask(editor), original);
+                editor.mask_preview_geometry().unwrap()
+            });
+            assert_ne!(preview, original);
+            pointer(&mut h, end, false);
+            assert_eq!(h.read(accepted_mask), preview);
+            click(&mut h, "Done");
         }
     });
 }

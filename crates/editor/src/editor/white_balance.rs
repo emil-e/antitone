@@ -10,7 +10,6 @@ use super::{
     },
     measurement,
     picking::{Display, Picker},
-    source,
     viewer::PhotoHandle,
 };
 use crate::{
@@ -96,11 +95,10 @@ impl LayerInput {
 pub(super) struct WhiteBalance {
     pub picker: Rc<Picker>,
     pub viewer: PhotoHandle,
-    pub source: source::Capture,
     pub writer: Writer,
-    pub gpu: Option<GpuHandles>,
+    pub services: measurement::Services,
     #[cfg(test)]
-    pub gate: Option<measurement::testing::Gate>,
+    pub gate: Rc<std::cell::RefCell<Option<measurement::testing::Gate>>>,
 }
 
 enum Sample {
@@ -132,7 +130,10 @@ impl WhiteBalance {
         }
     }
 
-    pub(super) fn start_film(self, cx: &Context<'_>) -> Option<crate::application::Task<()>> {
+    pub(super) fn start_film(
+        self: Rc<Self>,
+        cx: &Context<'_>,
+    ) -> Option<crate::application::Task<()>> {
         let pick = self.pick(cx, FILM_BASELINE, None);
         cx.spawn(async move |cx| {
             let Some(patch) = pick.await else {
@@ -150,7 +151,7 @@ impl WhiteBalance {
     }
 
     pub(super) fn start_layer(
-        self,
+        self: Rc<Self>,
         cx: &Context<'_>,
         selection: HeldSelection,
     ) -> Option<crate::application::Task<()>> {
@@ -187,17 +188,21 @@ impl WhiteBalance {
         if !self.writer.owns(&edit) {
             return None;
         }
+        #[cfg(test)]
+        let gate = self.gate.borrow().clone();
         let value = measurement::run(cx, display.label, async move {
             let input = input?;
-            let context = self.source.capture()?.await?;
+            let (source, gpu) = self
+                .services
+                .inputs(self.viewer.clone(), self.writer.reader());
+            let context = source.capture()?.await?;
             let field = context
                 .correction
                 .gpu()
                 .map_err(|error| error.to_string())?;
-            let gpu = self.gpu.clone();
             measurement::query(
                 #[cfg(test)]
-                self.gate.clone(),
+                gate,
                 move |cancelled| {
                     let gpu = measurement::query_gpu(gpu.as_ref())?;
                     let source = &context.source;

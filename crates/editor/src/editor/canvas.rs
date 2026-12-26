@@ -37,7 +37,6 @@ impl Editor {
         zoom: Option<Zoom>,
         cx: &UiContext<'_, Self>,
     ) -> Option<CanvasLayout> {
-        self.update_mask_access();
         let zoom = zoom.or_else(|| {
             self.canvas_frame
                 .preserve_anchor

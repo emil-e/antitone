@@ -21,12 +21,8 @@ impl Editor {
     ) {
         let visit = &mut self.document.visit;
         let selected = visit.panel.layers.selected().expect("selected layer");
-        selected.edit(
-            &mut visit.panel.control,
-            &self.status.handle(),
-            response,
-            write,
-        );
+        let pass = self.test_pass();
+        selected.edit(&pass, response, write);
     }
 
     pub(in crate::editor) fn selected_adjustment_layer_settings(&self) -> Option<GradeSettings> {
@@ -70,7 +66,6 @@ impl Editor {
                 .layers
                 .begin_mask(kind, id, &self.status.handle())
         {
-            self.inspector_tab = ui::InspectorTab::Photo;
             self.enter_tool_view();
         }
     }

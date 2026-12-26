@@ -66,7 +66,6 @@ fn linear_gestures_inverse_map_composition_and_allow_off_image_geometry() {
 fn collapsing_an_existing_gradient_preserves_the_mask_and_history() {
     pollster::block_on(async {
         let (mut editor, _, _) = processing::tests::fixture().await;
-        editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
         let source = editor.document.view().id().unwrap();
         for (index, kind) in [(0, Kind::Linear), (1, Kind::Radial)] {
             let id = editor
@@ -127,7 +126,6 @@ fn collapsing_an_existing_gradient_preserves_the_mask_and_history() {
 fn linear_paint_reverses_effective_endpoints_and_arrow_with_invert_and_coverage_is_ui_only() {
     pollster::block_on(async {
         let (mut editor, _, _) = processing::tests::fixture().await;
-        editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
         let id = editor
             .document
             .accepted()
@@ -210,7 +208,6 @@ fn linear_paint_reverses_effective_endpoints_and_arrow_with_invert_and_coverage_
 fn cancelling_mask_gesture_discards_preview_without_resetting_the_selected_layer() {
     pollster::block_on(async {
         let (mut editor, _, _) = processing::tests::fixture().await;
-        editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
         let id = editor
             .document
             .accepted()

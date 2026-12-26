@@ -82,7 +82,6 @@ pub(super) fn finish(
 
 impl tool::Tool for MaskTool {
     fn presentation(&self) -> tool::Presentation {
-        let blocker = self.stack.mask_blocker.get();
         let edit = self.edit.borrow();
         tool::Presentation {
             identity: self.identity(),
@@ -92,13 +91,11 @@ impl tool::Tool for MaskTool {
                 tool::Actions::Done
             },
             warning: edit.error.clone(),
-            guidance: blocker.or_else(|| {
-                edit.creating().then_some(match edit.kind {
-                    Kind::Linear => "Drag from full effect to zero effect.",
-                    Kind::Radial => "Drag outward from the centre.",
-                })
+            guidance: edit.creating().then_some(match edit.kind {
+                Kind::Linear => "Drag from full effect to zero effect.",
+                Kind::Radial => "Drag outward from the centre.",
             }),
-            help: blocker.unwrap_or_else(|| match (edit.creating(), edit.kind) {
+            help: match (edit.creating(), edit.kind) {
                 (true, Kind::Linear) => {
                     "Drag from full effect toward the fade. Release to create the layer."
                 }
@@ -106,7 +103,7 @@ impl tool::Tool for MaskTool {
                     "Drag outward from the centre. Release to create the layer."
                 }
                 (false, kind) => kind.help(),
-            }),
+            },
             navigation_help: None,
             fit_label: "Fit",
             inspection: Default::default(),
@@ -143,8 +140,7 @@ impl tool::Tool for MaskTool {
                 input.pointer.interact_pos(),
             )
         });
-        let active = self.stack.mask_blocker.get().is_none();
-        let allowed = active && canvas.ui.is_enabled() && !cx.has_modal();
+        let allowed = canvas.ui.is_enabled() && !cx.has_modal();
         let captured = self.edit.borrow().dragging();
         if captured && (!allowed || !down && !released) {
             self.edit.borrow_mut().cancel_gesture();
@@ -199,21 +195,16 @@ impl tool::Tool for MaskTool {
                 );
             }
         }
-        let displayed = if active {
-            viewer.paint_photograph(canvas, layout.view(), self.photograph(), &cx.executor())
-        } else {
-            viewer.paint(canvas, layout.view(), &cx.executor())
-        };
-        if active {
-            self.edit.borrow().paint(
-                canvas.ui,
-                layout,
-                selected_mask(&self.stack),
-                self.stack.show_coverage.get(),
-            );
-            if interested && !panning && !space && canvas.response.hovered() {
-                canvas.ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
-            }
+        let displayed =
+            viewer.paint_with_positive(canvas, layout.view(), || self.photograph(), &cx.executor());
+        self.edit.borrow().paint(
+            canvas.ui,
+            layout,
+            selected_mask(&self.stack),
+            self.stack.show_coverage.get(),
+        );
+        if interested && !panning && !space && canvas.response.hovered() {
+            canvas.ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
         }
         Some(canvas::Paint { layout, displayed })
     }

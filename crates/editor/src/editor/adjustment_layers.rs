@@ -54,7 +54,6 @@ struct Stack {
     rename_focus: Cell<bool>,
     reveal: Cell<bool>,
     show_coverage: Cell<bool>,
-    mask_blocker: Cell<Option<&'static str>>,
 }
 
 /// Keep the layer identity as well as the list lock: a successor tool can
@@ -85,7 +84,6 @@ impl Layers {
                 rename_focus: Cell::default(),
                 reveal: Cell::default(),
                 show_coverage: Cell::default(),
-                mask_blocker: Cell::default(),
             }),
             tools,
             masks: Default::default(),
@@ -93,14 +91,6 @@ impl Layers {
             deletion: None,
             selection_lock: Rc::new(()),
         }
-    }
-
-    pub(super) fn reset(&mut self) {
-        *self = Self::new(
-            self.stack.viewer.clone(),
-            self.stack.writer.clone(),
-            self.tools.clone(),
-        );
     }
 
     pub(super) fn hold_selection(&self) -> HeldSelection {
@@ -151,24 +141,8 @@ impl Layers {
         self.masks.active().is_some()
     }
 
-    pub(super) fn update_mask_access(&self, photo_tab: bool) {
-        self.stack.mask_blocker.set(if !photo_tab {
-            Some("Return to Photo to edit the gradient.")
-        } else if self.stack.viewer.showing_source() {
-            Some("Switch to the positive view to edit the gradient.")
-        } else {
-            None
-        });
-    }
-
     fn mask_available(&self) -> bool {
-        self.tools.is_live()
-            && self.stack.id().is_some()
-            && self.stack.viewer.area().is_some()
-            && self
-                .stack
-                .accepted()
-                .is_ok_and(|document| document.project.input.ready())
+        self.tools.is_live() && self.stack.id().is_some() && self.stack.viewer.area().is_some()
     }
 
     fn begin_mask(
@@ -177,11 +151,7 @@ impl Layers {
         id: Option<AdjustmentLayerId>,
         status: &status::Handle,
     ) -> bool {
-        if !self.mask_available() || !self.masks.begin(&self.stack, &self.tools, kind, id, status) {
-            return false;
-        }
-        self.stack.viewer.show_positive();
-        true
+        self.mask_available() && self.masks.begin(&self.stack, &self.tools, kind, id, status)
     }
 
     fn mask_target(&self) -> Option<AdjustmentLayerId> {
@@ -222,16 +192,20 @@ impl Stack {
         let layers = source
             .and_then(|id| accepted.project.source(id).ok())
             .and_then(|source| source.adjustment_layers.as_ref());
-        let selected = self
-            .current
-            .get()
-            .filter(|(selected_source, id)| {
-                Some(*selected_source) == source
-                    && layers.is_some_and(|layers| layers.get(*id).is_some())
-            })
-            .or_else(|| Some((source?, layers?.records().last()?.id)));
-        self.current.set(selected);
-        selected.map_or(Target::None, |(_, id)| Target::Layer(id))
+        if let Some((photo, id)) = self.current.get() {
+            if Some(photo) == source && layers.is_some_and(|layers| layers.get(id).is_some()) {
+                return Target::Layer(id);
+            }
+            // The selected row disappeared, possibly with the whole stack.
+            self.rename.take();
+            self.rename_focus.set(false);
+            self.show_coverage.set(false);
+        }
+        let fallback = layers
+            .and_then(|layers| layers.records().last())
+            .map(|row| row.id);
+        self.current.set(source.zip(fallback));
+        fallback.map_or(Target::None, Target::Layer)
     }
 
     fn select(&self, target: Target) {

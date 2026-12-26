@@ -7,24 +7,6 @@ use std::time::Duration;
 mod tools;
 
 impl Editor {
-    pub(in crate::editor) fn begin_control_pass(&mut self, interrupted: bool) {
-        self.document.control.begin_pass(interrupted);
-        self.document.visit.panel.control.begin_pass(interrupted);
-        self.begin_gamma_pass(interrupted);
-    }
-
-    pub(in crate::editor) fn end_control_pass(&mut self, released: bool) {
-        let writer = self.document.editing.writer();
-        let status = self.status.handle();
-        self.document.control.end_pass(released, &writer, &status);
-        self.document
-            .visit
-            .panel
-            .control
-            .end_pass(released, &writer, &status);
-        self.end_gamma_pass(released);
-    }
-
     pub(super) fn draw_ui(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) {
         let context = ui.ctx().clone();
         self.activities.set_context(&context);
@@ -63,23 +45,7 @@ impl Editor {
         let panel_escape_available = !popup_was_open
             && !(self.menus.text_focused && ui.input(|input| input.key_pressed(egui::Key::Escape)));
 
-        let (interrupted, released) = ui.input(|input| {
-            let arrows = [
-                egui::Key::ArrowUp,
-                egui::Key::ArrowDown,
-                egui::Key::ArrowLeft,
-                egui::Key::ArrowRight,
-            ];
-            let released = input.pointer.primary_released()
-                || arrows.iter().any(|key| input.key_released(*key));
-            (
-                ui::control_interrupted(input),
-                released
-                    && !input.pointer.primary_down()
-                    && !arrows.iter().any(|key| input.key_down(*key)),
-            )
-        });
-        self.begin_control_pass(interrupted);
+        let pass = self.widgets.pass(self.context(cx), &self.workspace_input);
         self.update_fullscreen(&context);
         let command = self.take_menu_command(ui);
         if self.interaction_blocked() {
@@ -103,10 +69,10 @@ impl Editor {
 
         self.workspace_status(ui);
         if self.welcome {
-            self.end_control_pass(released);
+            drop(pass);
             self.show_welcome(ui, panel_escape_available, cx);
         } else {
-            self.show_workspace(ui, command, released, cx);
+            self.show_workspace(ui, command, pass, cx);
         }
         let text_focused = context.text_edit_focused();
         context.data_mut(|data| data.insert_temp(text_focus_id, text_focused));
@@ -144,13 +110,13 @@ impl Editor {
         &mut self,
         ui: &mut egui::Ui,
         command: Option<menu::Command>,
-        released: bool,
+        pass: ui::Pass<'_>,
         cx: &UiContext<'_, Self>,
     ) {
         let strip_demand = self.show_filmstrip(ui, cx);
         self.disable_blocked_workspace(ui);
-        let scope_slot = self.show_inspector(ui, cx);
-        self.end_control_pass(released);
+        let scope_slot = self.show_inspector(ui, cx, &pass);
+        drop(pass);
         self.correction_feedback();
         if !self.input().ready() {
             self.document.view().set_source(true);
@@ -258,7 +224,12 @@ impl Editor {
         }
     }
 
-    fn show_inspector(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) -> Option<ScopeSlot> {
+    fn show_inspector(
+        &mut self,
+        ui: &mut egui::Ui,
+        cx: &UiContext<'_, Self>,
+        pass: &ui::Pass<'_>,
+    ) -> Option<ScopeSlot> {
         if self.fullscreen.is_some() {
             return None;
         }
@@ -266,24 +237,16 @@ impl Editor {
         egui::Panel::right("controls")
             .default_size(360.)
             .min_size(270.)
-            .show(ui, |ui| self.inspector_contents(ui, cx))
+            .show(ui, |ui| self.inspector_contents(ui, cx, pass))
             .inner
-    }
-
-    pub(super) fn update_mask_access(&self) {
-        self.document
-            .visit
-            .panel
-            .layers
-            .update_mask_access(self.inspector_tab == ui::InspectorTab::Photo);
     }
 
     pub(super) fn inspector_contents(
         &mut self,
         ui: &mut egui::Ui,
         cx: &UiContext<'_, Self>,
+        pass: &ui::Pass<'_>,
     ) -> Option<ScopeSlot> {
-        self.update_mask_access();
         ui::inspector_spacing(ui);
         // The inspector column width is authoritative; content must not widen the panel.
         let inspector_width = ui.available_width();
@@ -333,24 +296,10 @@ impl Editor {
                 use ui::InspectorTab::{Conversion, Photo, Project, Rendering};
                 match self.inspector_tab {
                     Conversion => self.conversion_controls(ui, cx),
-                    Photo => {
-                        let context = self.context(cx);
-                        let balance = self.white_balance();
-                        self.document.visit.panel.show(
-                            ui,
-                            &context,
-                            &self.workspace_input,
-                            balance,
-                        );
-                    }
+                    Photo => self.document.visit.panel.show(ui, pass),
                     Project => {
                         self.disable_blocked_workspace(ui);
-                        project_grade::show(
-                            ui,
-                            &mut self.document.control,
-                            &self.document.editing.writer(),
-                            &self.status.handle(),
-                        );
+                        project_grade::show(ui, pass, &self.document.editing.writer());
                     }
                     Rendering => self.rendering_controls(ui, cx),
                 }

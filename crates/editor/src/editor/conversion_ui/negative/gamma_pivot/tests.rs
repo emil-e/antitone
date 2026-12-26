@@ -230,7 +230,7 @@ fn a_gesture_keeps_its_photo_but_the_next_uses_the_new_selection() {
                 editor.document.accepted().project.input.film_baseline().wb,
                 expected_first
             );
-            assert!(editor.document.gamma_pivot.gesture.is_none());
+            assert!(editor.document.gamma_pivot.active.upgrade().is_none());
         });
 
         let expected_second = expected(app, 0.8);
@@ -243,7 +243,7 @@ fn a_gesture_keeps_its_photo_but_the_next_uses_the_new_selection() {
                 editor.document.accepted().project.input.film_baseline().wb,
                 expected_second
             );
-            assert!(editor.document.gamma_pivot.gesture.is_none());
+            assert!(editor.document.gamma_pivot.active.upgrade().is_none());
         });
     });
 }
@@ -446,16 +446,53 @@ fn bypass_is_uncompensated_and_a_locked_gesture_returns_exactly_to_its_start() {
 }
 
 #[test]
+fn hiding_a_held_gamma_control_withdraws_its_preview_and_cancels_the_next_solve() {
+    let (_file, editor) = setup();
+    with_application(editor, |app| {
+        let before = app.read(|editor| editor.history_snapshot());
+        propose(app, 0.85, true);
+        settle(app);
+        let gate = measurement::testing::Gate::after_work();
+        app.update(|editor| editor.document.gamma_pivot.edit_gate = Some(gate.clone()));
+        propose(app, 0.9, true);
+        let solve = gate.next(app);
+        app.update(|editor| {
+            assert!(editor.editing());
+            drop(editor.test_pass());
+            assert!(!editor.editing());
+            assert!(!editor.document.gamma_pivot.calculating());
+            assert_eq!(editor.document.project_snapshot(), before);
+        });
+        app.pump();
+        assert!(solve.cancelled.is_cancelled());
+        let completed = solve.completed.clone();
+        solve.run();
+        completed.wait(app);
+        app.pump();
+        app.read(|editor| assert_eq!(editor.history_snapshot(), before));
+    });
+}
+
+#[test]
 fn interruption_discards_a_solved_preview_and_does_not_cancel_an_already_submitted_edit() {
     let (_file, editor) = setup();
     with_application(editor, |app| {
         let before = app.read(|editor| editor.history_snapshot());
         propose(app, 0.9, true);
         settle(app);
-        app.update(|editor| {
+        let cancel = |editor: &mut Editor, cx: &UiContext<'_, Editor>| {
+            editor.gamma_control(
+                ControlResponse {
+                    cancelled: true,
+                    ..ControlResponse::action(egui::Id::new("test-document-field"), false)
+                },
+                cx,
+                |_, _| panic!("cancelled control"),
+            );
+        };
+        app.enter(|editor, cx| {
             assert!(editor.editing());
-            editor.begin_control_pass(true);
-            editor.end_control_pass(true);
+            cancel(editor, cx);
             assert!(!editor.editing());
             assert_eq!(editor.document.project_snapshot(), before);
             assert_eq!(editor.history_snapshot(), before);
@@ -465,10 +502,7 @@ fn interruption_discards_a_solved_preview_and_does_not_cancel_an_already_submitt
         app.update(|editor| editor.document.gamma_pivot.edit_gate = Some(gate.clone()));
         propose(app, 0.8, false);
         let solve = gate.next(app);
-        app.update(|editor| {
-            editor.begin_control_pass(true);
-            editor.end_control_pass(false);
-        });
+        app.enter(cancel);
         assert!(!solve.cancelled.is_cancelled());
         solve.run();
         settle(app);
@@ -525,38 +559,44 @@ fn stale_gamma_completion_and_invalid_gamma_leave_accepted_state_unchanged() {
         app.enter(|editor, _| {
             assert_eq!(editor.history_snapshot(), before);
             assert!(editor.document.gamma_pivot.enabled());
-            assert!(editor.document.gamma_pivot.gesture.is_none());
+            assert!(editor.document.gamma_pivot.active.upgrade().is_none());
         });
     });
 }
 
 #[test]
 fn completed_gamma_work_cannot_publish_to_a_replacement_document() {
-    let (_file, editor) = setup();
-    with_application(editor, |app| {
-        let before = app.enter(|editor, _| editor.history_snapshot());
-        let gate = measurement::testing::Gate::after_work();
-        app.update(|editor| editor.document.gamma_pivot.edit_gate = Some(gate.clone()));
-        propose(app, 0.9, false);
-        let late = gate.next(app);
-        app.update(|editor| {
-            let saved = editor.document.capture();
-            editor.document = editor.replacement(saved);
-            editor.status.set("replacement document");
+    for held in [true, false] {
+        let (_file, editor) = setup();
+        with_application(editor, |app| {
+            let before = app.enter(|editor, _| editor.history_snapshot());
+            let gate = measurement::testing::Gate::after_work();
+            app.update(|editor| editor.document.gamma_pivot.edit_gate = Some(gate.clone()));
+            propose(app, 0.9, held);
+            let late = gate.next(app);
+            app.update(|editor| {
+                let saved = editor.document.capture();
+                editor.document = editor.replacement(saved);
+                editor.status.set("replacement document");
+            });
+            app.pump();
+            assert!(late.cancelled.is_cancelled());
+            let completed = late.completed.clone();
+            late.run();
+            completed.wait(app);
+            app.pump();
+            if held {
+                propose(app, 0.85, true);
+                propose(app, 0.8, false);
+            }
+            app.read(|editor| {
+                assert_eq!(editor.document.accepted().project, before);
+                assert!(editor.document.gamma_pivot.enabled());
+                assert!(editor.document.gamma_pivot.active.upgrade().is_none());
+                assert_eq!(editor.status.get(), "replacement document");
+            });
         });
-        app.pump();
-        assert!(late.cancelled.is_cancelled());
-        let completed = late.completed.clone();
-        late.run();
-        completed.wait(app);
-        app.pump();
-        app.read(|editor| {
-            assert_eq!(editor.document.accepted().project, before);
-            assert!(editor.document.gamma_pivot.enabled());
-            assert!(editor.document.gamma_pivot.gesture.is_none());
-            assert_eq!(editor.status.get(), "replacement document");
-        });
-    });
+    }
 }
 
 #[test]

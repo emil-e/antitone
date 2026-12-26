@@ -1123,7 +1123,7 @@ fn white_balance_picker_targets_masked_partial_strength_layers() {
     });
 }
 
-fn canvas_handles(harness: &Harness<'_, Editor>) -> usize {
+pub(super) fn canvas_handles(harness: &Harness<'_, Editor>) -> usize {
     let canvas = harness.read(|editor| editor.canvas_frame.layout.unwrap().0.canvas);
     harness
         .inner
@@ -1134,7 +1134,7 @@ fn canvas_handles(harness: &Harness<'_, Editor>) -> usize {
         .count()
 }
 
-fn mask_center(editor: &Editor, mask: AdjustmentLayerCoverage) -> egui::Pos2 {
+pub(super) fn mask_center(editor: &Editor, mask: AdjustmentLayerCoverage) -> egui::Pos2 {
     let point = match mask {
         AdjustmentLayerCoverage::Linear { start, end } => {
             SourcePoint([(start.0[0] + end.0[0]) / 2., (start.0[1] + end.0[1]) / 2.])

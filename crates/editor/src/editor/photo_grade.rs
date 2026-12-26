@@ -1,12 +1,11 @@
 //! Photo grading consumes the current layer, independently of the Layers panel.
-use super::{adjustment_layers::SelectedLayer, editing::controls::Control, status, ui};
+use super::{adjustment_layers::SelectedLayer, ui};
 
 /// Returns whether the user requested a white balance pick.
 pub(super) fn show(
     ui: &mut egui::Ui,
-    control: &mut Control,
+    pass: &ui::Pass<'_>,
     selected: Option<SelectedLayer>,
-    status: &status::Handle,
 ) -> bool {
     let adjustment = selected.as_ref().map(|layer| layer.adjustment);
     let editable =
@@ -22,7 +21,7 @@ pub(super) fn show(
     ui.push_id(id, |ui| {
         controls.show(ui, |response, change| {
             if let Some(layer) = &selected {
-                layer.edit(control, status, response, |layer| change(&mut layer.grade));
+                layer.edit(pass, response, |layer| change(&mut layer.grade));
             }
         })
     })
@@ -36,7 +35,7 @@ mod tests {
         adjustment_layers::AdjustmentLayer,
         editor::{
             Document, adjustment_layers::Layers, editing::session::Editing, history::Direction,
-            tool::ToolHost, viewer::Browser,
+            status, tool::ToolHost, viewer::Browser,
         },
         grade::GradeSettings,
         project::Source,
@@ -65,7 +64,7 @@ mod tests {
         let host = ToolHost::default();
         let layers = Layers::new(viewer.handle(), editing.writer(), host.handle());
         let status = status::Status::default();
-        let mut control = Control::default();
+        let widgets = ui::Widgets::default();
         let picks = Cell::new(0);
         let mut h = Harness::builder()
             .with_size(egui::vec2(340., 900.))
@@ -76,12 +75,10 @@ mod tests {
                     return;
                 }
                 ui::inspector_spacing(ui);
-                control.begin_pass(ui.input(ui::control_interrupted));
-                if show(ui, &mut control, layers.selected(), &status.handle()) {
+                let pass = widgets.test_pass(&status);
+                if show(ui, &pass, layers.selected()) {
                     picks.set(picks.get() + 1);
                 }
-                let released = ui.input(|input| input.pointer.primary_released());
-                control.end_pass(released, &editing.writer(), &status.handle());
             });
 
         let before = editing.accepted();

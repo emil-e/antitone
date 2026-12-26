@@ -1,7 +1,7 @@
 use super::{
     ControlResponse, ParameterRow, SectionTool,
     icons::Icon,
-    interaction::{control_active, drag_cancelled},
+    interaction::{control_active, control_cancelled},
 };
 use crate::color::{Balance, FILM_WB_LIMIT, ap1_to_cones, opponent, opponent_coordinates};
 use egui::{Color32, Response, Ui};
@@ -134,6 +134,8 @@ fn wheel_size(available: f32) -> f32 {
     (available * 0.22).clamp(58., 76.)
 }
 
+type WheelDrags = egui::cache::FramePublisher<egui::Id, WheelDrag>;
+
 #[derive(Clone, Copy, Default)]
 struct WheelDrag {
     /// Pointer position of the last applied motion; only new travel becomes a delta, so an
@@ -203,11 +205,14 @@ fn wheel(ui: &mut Ui, kind: ColorControl, value: &mut Balance, size: f32) -> (Re
         egui::Stroke::new(1., ui.visuals().weak_text_color()),
     );
 
-    let drag_id = response.id.with("wheel-drag");
-    let mut drag = ui
-        .ctx()
-        .data_mut(|data| data.remove_temp::<WheelDrag>(drag_id));
-    let cancelled = drag_cancelled(ui, &response);
+    let mut drag = ui.memory_mut(|memory| {
+        memory
+            .caches
+            .cache::<WheelDrags>()
+            .get(&response.id)
+            .copied()
+    });
+    let cancelled = control_cancelled(ui, &response);
     let enabled = response.enabled() && !cancelled;
     let pointer_down = enabled && response.is_pointer_button_down_on();
 
@@ -246,7 +251,7 @@ fn wheel(ui: &mut Ui, kind: ColorControl, value: &mut Balance, size: f32) -> (Re
     }
 
     if pointer_down && let Some(drag) = drag {
-        ui.ctx().data_mut(|data| data.insert_temp(drag_id, drag));
+        ui.memory_mut(|memory| memory.caches.cache::<WheelDrags>().set(response.id, drag));
     }
 
     if response.double_clicked() {

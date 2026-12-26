@@ -18,8 +18,9 @@ pub(super) struct PhotoScope {
     pub return_notice: Option<String>,
     pub picker: Rc<super::picking::Picker>,
 
+    pub balance: Rc<super::white_balance::WhiteBalance>,
     #[cfg(test)]
-    pub measurement_gate: Option<super::measurement::testing::Gate>,
+    pub measurement_gate: Rc<std::cell::RefCell<Option<super::measurement::testing::Gate>>>,
     pub conversion: super::conversion_ui::Picks,
 }
 
@@ -28,14 +29,31 @@ impl PhotoScope {
         host: &super::tool::ToolHost,
         view: PhotoView,
         writer: super::editing::session::Writer,
+        services: super::measurement::Services,
     ) -> Self {
         let tools = host.another_scope();
         let photo = view.handle();
+        let picker = Rc::new(super::picking::Picker::new(photo.clone(), tools.handle()));
+        let layers =
+            super::adjustment_layers::Layers::new(photo.clone(), writer.clone(), tools.handle());
+        #[cfg(test)]
+        let measurement_gate = Rc::new(std::cell::RefCell::default());
+        let balance = Rc::new(super::white_balance::WhiteBalance {
+            picker: picker.clone(),
+            viewer: photo.clone(),
+            writer: writer.clone(),
+            services,
+            #[cfg(test)]
+            gate: measurement_gate.clone(),
+        });
         Self {
             view,
-            picker: Rc::new(super::picking::Picker::new(photo.clone(), tools.handle())),
-            repair: super::repair::ManualRepair::new(photo.clone(), writer.clone(), tools.handle()),
-            panel: super::photo_panel::PhotoPanel::new(photo, writer, tools.handle()),
+            picker,
+            repair: super::repair::ManualRepair::new(photo, writer, tools.handle()),
+            panel: super::photo_panel::PhotoPanel::new(layers, balance.clone()),
+            #[cfg(test)]
+            measurement_gate,
+            balance,
             tools,
             crop: Default::default(),
 
@@ -44,8 +62,6 @@ impl PhotoScope {
             selection_timing: None,
             return_notice: None,
 
-            #[cfg(test)]
-            measurement_gate: None,
             conversion: Default::default(),
         }
     }

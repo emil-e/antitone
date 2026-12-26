@@ -2,9 +2,7 @@ use super::{Layers, Target, mask::Kind};
 use crate::{
     Error,
     adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage},
-    editor::{
-        context::Context, editing::controls::Control, status, ui, workspace_input::WorkspaceInput,
-    },
+    editor::{context::Context, status, ui, workspace_input::WorkspaceInput},
     project::{AdjustmentLayerId, AdjustmentLayerRecord, AdjustmentLayers, SourceId},
 };
 
@@ -71,13 +69,9 @@ impl Layers {
         self.stack.id().is_some() && !input.is_blocked()
     }
 
-    pub(in crate::editor) fn show(
-        &mut self,
-        ui: &mut egui::Ui,
-        cx: &Context<'_>,
-        input: &WorkspaceInput,
-        control: &mut Control,
-    ) {
+    pub(in crate::editor) fn show(&mut self, ui: &mut egui::Ui, pass: &ui::Pass<'_>) {
+        let cx = &pass.cx;
+        let input = &pass.input;
         let source = self.stack.id();
         let available = self.list_available(input) && ui.is_enabled();
         self.reorder.update(ui.ctx(), available);
@@ -165,7 +159,7 @@ impl Layers {
                                 }
                             });
                         });
-                        self.mask_controls(control, body, available, cx);
+                        self.mask_controls(pass, body, available);
                     },
                 )
             })

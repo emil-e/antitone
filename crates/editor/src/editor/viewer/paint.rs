@@ -96,12 +96,6 @@ impl PhotoView {
 }
 
 impl PhotoHandle {
-    pub(in crate::editor) fn show_positive(&self) {
-        if let Some(state) = self.0.upgrade() {
-            PhotoView(state).set_source(false);
-        }
-    }
-
     pub(in crate::editor) fn showing_source(&self) -> bool {
         self.0
             .upgrade()
@@ -109,11 +103,17 @@ impl PhotoHandle {
     }
 
     pub(in crate::editor) fn request(&self) -> Result<PhotographRequest, Error> {
+        self.request_with(|| self.photograph())
+    }
+
+    fn request_with(
+        &self,
+        positive: impl FnOnce() -> Result<ImageRecipe, Error>,
+    ) -> Result<PhotographRequest, Error> {
         if self.showing_source() {
             self.source_request()
         } else {
-            self.photograph()
-                .map(|recipe| PhotographRequest::Recipe(Arc::new(recipe)))
+            positive().map(|recipe| PhotographRequest::Recipe(Arc::new(recipe)))
         }
     }
 
@@ -152,15 +152,15 @@ impl PhotoHandle {
         Ok(request.with_inspection_correction(map.map(|settings| settings.map.clone())))
     }
 
-    pub(in crate::editor) fn paint_photograph(
+    /// A tool's photographic preview replaces only the positive, never source inspection.
+    pub(in crate::editor) fn paint_with_positive(
         &self,
         canvas: &mut Canvas<'_>,
         view: ImageView,
-        photograph: Result<ImageRecipe, Error>,
+        positive: impl FnOnce() -> Result<ImageRecipe, Error>,
         executor: &Executor<'_>,
     ) -> Option<PaintedFrame> {
-        let request = photograph.map(|recipe| PhotographRequest::Recipe(Arc::new(recipe)));
-        self.submit(canvas, view, executor, "Positive preview", request)
+        self.paint_request(canvas, view, self.request_with(positive), executor)
     }
 
     pub(in crate::editor) fn paint_request(

@@ -19,7 +19,11 @@ use futures_util::{
     FutureExt,
     future::{LocalBoxFuture, Shared},
 };
-use std::sync::Arc;
+use std::{
+    cell::RefCell,
+    rc::{Rc, Weak},
+    sync::Arc,
+};
 
 mod query;
 #[cfg(test)]
@@ -29,19 +33,24 @@ type Pair = (InputInterpretation, Balance);
 type ReferenceWork = Shared<LocalBoxFuture<'static, Result<Arc<query::Evidence>, String>>>;
 
 struct Gesture {
-    id: egui::Id,
     initial: Pair,
     reference: ReferenceWork,
-    preview: Option<ProjectEdit>,
-    seen: bool,
+    work: Rc<RefCell<Work>>,
 }
 
-/// The roll owns the toggle and in-flight edit; reference work belongs to one gesture.
+#[derive(Default)]
+struct Work {
+    preview: Option<ProjectEdit>,
+    pending: Option<Pending>,
+}
+
+/// A held solve belongs to the widget. Only a submitted calculation
+/// survives the disappearance of its controls.
 #[derive(Default)]
 pub(in crate::editor) struct State {
     bypassed: bool,
-    gesture: Option<Gesture>,
-    pending: Option<Pending>,
+    active: Weak<RefCell<Work>>,
+    submitted: Option<Pending>,
     #[cfg(test)]
     pub(in crate::editor) edit_gate: Option<measurement::testing::Gate>,
 }
@@ -51,28 +60,42 @@ struct Pending {
     _task: crate::application::Task<()>,
 }
 
+impl Drop for State {
+    fn drop(&mut self) {
+        // A held widget can outlive the document its solve would update.
+        self.cancel_active();
+    }
+}
+
 impl State {
     pub(in crate::editor) fn retire_gesture(&mut self) {
-        self.gesture = None;
-        self.pending = None;
+        self.cancel_active();
+        self.submitted.take();
     }
 
     pub(in crate::editor) fn requested_gamma(&self) -> Option<(f64, Balance)> {
-        self.pending.as_ref().map(|pending| pending.gamma)
+        if let Some(work) = self.active.upgrade() {
+            return work.borrow().pending.as_ref().map(|pending| pending.gamma);
+        }
+        self.submitted.as_ref().map(|pending| pending.gamma)
     }
 
     #[cfg(test)]
     pub(in crate::editor) fn calculating(&self) -> bool {
-        self.pending.is_some()
+        self.requested_gamma().is_some()
     }
 
     pub(in crate::editor) fn enabled(&self) -> bool {
         !self.bypassed
     }
 
+    fn owns(&self, gesture: &Gesture) -> bool {
+        self.active.ptr_eq(&Rc::downgrade(&gesture.work))
+    }
+
     fn cancel_active(&mut self) {
-        if self.gesture.is_some() {
-            self.retire_gesture();
+        if let Some(work) = std::mem::take(&mut self.active).upgrade() {
+            work.take();
         }
     }
 }
@@ -117,80 +140,44 @@ impl Editor {
         });
     }
 
-    pub(in crate::editor) fn begin_gamma_pass(&mut self, interrupted: bool) {
-        let state = &mut self.document.gamma_pivot;
-        if interrupted {
-            state.cancel_active();
-        } else if let Some(gesture) = &mut state.gesture {
-            gesture.seen = false;
-        }
-    }
-
-    pub(in crate::editor) fn end_gamma_pass(&mut self, released: bool) {
-        // A release can hide the inspector in the same pass, e.g. entering fullscreen.
-        if self
-            .document
-            .gamma_pivot
-            .gesture
-            .as_ref()
-            .is_some_and(|gesture| !gesture.seen)
-        {
-            if released {
-                self.release_gamma();
-            } else {
-                self.document.gamma_pivot.cancel_active();
-            }
-        }
-    }
-
-    fn release_gamma(&mut self) {
-        let state = &mut self.document.gamma_pivot;
-        let Some(gesture) = state.gesture.take() else {
-            return;
-        };
-        // A newer solve owns the release. Its completion will apply just the
-        // gamma/WB pair to the then-current project, without reserving the edit.
-        if state.pending.is_none()
-            && let Some(edit) = gesture.preview
-            && let Err(error) = self.commit_project(edit)
-        {
-            self.status.set(format!("Edit rejected: {error}"));
-        }
-    }
-
     pub(in crate::editor) fn gamma_control(
         &mut self,
         response: ControlResponse,
         cx: &UiContext<'_, Self>,
         write: impl FnOnce(&mut f64, &mut Balance),
     ) {
-        let state = &mut self.document.gamma_pivot;
-        if let Some(gesture) = &mut state.gesture
-            && gesture.id == response.id
-        {
-            if response.cancelled || !response.enabled {
-                state.retire_gesture();
-                return;
-            }
-            gesture.seen = true;
-            if response.changed {
-                self.propose_gamma(response.id, cx, write);
-            }
-            if !response.active {
-                self.release_gamma();
-            }
-            return;
-        }
-
-        if response.changed && response.enabled && !response.cancelled {
-            state.cancel_active();
-            if state.enabled() && self.gamma_pivot_available(self.input().interpretation()) {
-                self.propose_gamma(response.id, cx, write);
-                if !response.active {
-                    self.release_gamma();
+        let state = &self.document.gamma_pivot;
+        let mut gesture = match self.widgets.take::<Gesture>(response.id) {
+            Some(_) if response.cancelled || !response.enabled => return,
+            Some(held) if !state.owns(&held) => {
+                // Discard the rest of this press, including a changed release.
+                if response.active {
+                    self.widgets.retain(response.id, held);
                 }
                 return;
             }
+            gesture => gesture,
+        };
+        let changed = response.changed && response.enabled && !response.cancelled;
+        if gesture.is_some()
+            || (changed
+                && state.enabled()
+                && self.gamma_pivot_available(self.input().interpretation()))
+        {
+            if changed {
+                if gesture.is_none() {
+                    self.document.gamma_pivot.cancel_active();
+                }
+                self.propose_gamma(&mut gesture, cx, write);
+            }
+            if let Some(gesture) = gesture {
+                if response.active {
+                    self.widgets.retain(response.id, gesture);
+                } else {
+                    self.release_gamma(gesture);
+                }
+            }
+            return;
         }
 
         let Some(mut edit) = self.begin_control(response, CONTROL_LABEL) else {
@@ -212,16 +199,26 @@ impl Editor {
         }
     }
 
+    fn release_gamma(&mut self, gesture: Gesture) {
+        let work = gesture.work.take();
+        if let Some(pending) = work.pending {
+            // Submit only the last proposal, dropping any earlier solved preview.
+            self.document.gamma_pivot.submitted = Some(pending);
+        } else if let Some(edit) = work.preview
+            && let Err(error) = self.commit_project(edit)
+        {
+            self.status.set(format!("Edit rejected: {error}"));
+        }
+    }
+
     fn propose_gamma(
         &mut self,
-        id: egui::Id,
+        held: &mut Option<Gesture>,
         cx: &UiContext<'_, Self>,
         write: impl FnOnce(&mut f64, &mut Balance),
     ) {
         let input = self.input();
-        let state = &mut self.document.gamma_pivot;
-        let initial = state
-            .gesture
+        let initial = held
             .as_ref()
             .map(|gesture| gesture.initial)
             .unwrap_or((input.interpretation(), input.film_baseline().wb));
@@ -234,32 +231,25 @@ impl Editor {
         };
         write(&mut negative.characteristic.gamma, gamma_balance);
         let gamma = (negative.characteristic.gamma, *gamma_balance);
-        if state.gesture.is_some() && state.requested_gamma() == Some(gamma) {
+        if let Some(gesture) = held {
+            let mut work = gesture.work.borrow_mut();
+            if work.pending.as_ref().is_some_and(|job| job.gamma == gamma) {
+                return;
+            }
+            work.pending = None;
+            if candidate == initial.0 {
+                // Restore the exact initial pair without losing the captured photo.
+                work.preview = None;
+                return;
+            }
+        }
+        if gamma == (input.gamma(), input.gamma_balance()) {
             return;
         }
-        state.pending = None;
-        if candidate == initial.0 {
-            // Dropping the preview restores the exact original pair, including
-            // any manually authored baseline. Keep the gesture's captured photo.
-            if let Some(gesture) = &mut state.gesture {
-                gesture.preview = None;
-            }
-        } else if gamma != (input.gamma(), input.gamma_balance()) {
-            self.compensate_gamma(initial, candidate, id, cx);
-        }
-    }
 
-    fn compensate_gamma(
-        &mut self,
-        initial: Pair,
-        candidate: InputInterpretation,
-        id: egui::Id,
-        cx: &UiContext<'_, Self>,
-    ) {
         let gpu = self.gpu.clone();
-
-        let reference = match &self.document.gamma_pivot.gesture {
-            Some(gesture) => gesture.reference.clone(),
+        let gesture = match held {
+            Some(gesture) => gesture,
             None => {
                 let reference = match capture_reference(self, initial.0, gpu.clone()) {
                     Ok(reference) => reference,
@@ -268,16 +258,18 @@ impl Editor {
                         return;
                     }
                 };
-                self.document.gamma_pivot.gesture = Some(Gesture {
-                    id,
+                let state = &mut self.document.gamma_pivot;
+                state.submitted.take();
+                let work = Rc::new(RefCell::default());
+                state.active = Rc::downgrade(&work);
+                held.insert(Gesture {
                     initial,
-                    reference: reference.clone(),
-                    preview: None,
-                    seen: true,
-                });
-                reference
+                    reference,
+                    work,
+                })
             }
         };
+        let reference = gesture.reference.clone();
         let (starting_input, starting_wb) = initial;
         #[cfg(test)]
         let gate = self.document.gamma_pivot.edit_gate.clone();
@@ -321,11 +313,11 @@ impl Editor {
 
             cx.update(|editor| editor.gamma_solved(candidate, result));
         }) else {
-            self.document.gamma_pivot.retire_gesture();
+            *held = None;
             self.status.set("Application stopped");
             return;
         };
-        self.document.gamma_pivot.pending = Some(Pending {
+        gesture.work.borrow_mut().pending = Some(Pending {
             gamma: (candidate.gamma(), candidate.gamma_balance()),
             _task: task,
         });
@@ -333,11 +325,13 @@ impl Editor {
 
     fn gamma_solved(&mut self, candidate: InputInterpretation, result: Result<Balance, String>) {
         let state = &mut self.document.gamma_pivot;
-        state.pending = None;
-        let preview = state
-            .gesture
-            .as_mut()
-            .and_then(|gesture| gesture.preview.take());
+        let active = state.active.upgrade();
+        let preview = if let Some(work) = &active {
+            work.take().preview
+        } else {
+            state.submitted.take();
+            None
+        };
         let published = result.and_then(|wb| {
             let mut edit = match preview {
                 Some(edit) => edit,
@@ -367,8 +361,8 @@ impl Editor {
                 Ok(())
             })
             .map_err(|error| error.to_string())?;
-            if let Some(gesture) = &mut self.document.gamma_pivot.gesture {
-                gesture.preview = Some(edit);
+            if let Some(work) = active {
+                work.borrow_mut().preview = Some(edit);
             } else {
                 self.commit_project(edit)
                     .map_err(|error| error.to_string())?;

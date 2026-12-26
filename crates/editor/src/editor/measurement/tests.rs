@@ -458,7 +458,7 @@ fn measurement_can_succeed_or_cancel_without_any_picker_or_tool() {
                     let (ui, gate) = cx.read(|editor| {
                         (
                             editor.context(&cx),
-                            editor.document.visit.measurement_gate.clone(),
+                            editor.document.visit.measurement_gate.borrow().clone(),
                         )
                     });
                     let work = query(gate, |_| Ok(42_u32));

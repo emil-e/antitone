@@ -10,7 +10,7 @@ use crate::{
         dialogs::Dialogs,
         editing::session::Editing,
         history::Direction,
-        prepare_source, source,
+        measurement, prepare_source,
         status::Status,
         tests::fixture_gpu,
         tool::{Action, ToolHost},
@@ -97,19 +97,13 @@ fn exercise(display: super::Display, finishes: &[Finish]) {
         let layers = Layers::new(viewer.handle(), editing.writer(), tools.clone());
         let correction = correction::State::default();
         let gate = Gate::after_work();
-        let wb = WhiteBalance {
+        let wb = Rc::new(WhiteBalance {
             picker: picker.clone(),
             viewer: viewer.handle(),
-            source: source::Capture::new(
-                viewer.handle(),
-                editing.reader(),
-                None,
-                correction.handle(None),
-            ),
             writer: editing.writer(),
-            gpu: Some(gpu.clone()),
-            gate: Some(gate.clone()),
-        };
+            services: measurement::Services::new(correction.handle(None), None, Some(gpu.clone())),
+            gate: Rc::new(Some(gate.clone()).into()),
+        });
         let input = WorkspaceInput::default();
         let activities = Activities::new(input.clone());
         let dialogs = Dialogs::new(input);

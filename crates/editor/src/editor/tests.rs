@@ -93,6 +93,13 @@ impl PickerCase {
 }
 
 impl Editor {
+    pub(super) fn test_pass(&self) -> ui::Pass<'static> {
+        self.widgets.pass(
+            self.context(&UiContext::render_only()),
+            &self.workspace_input,
+        )
+    }
+
     pub(super) fn begin_test_picker(&mut self, case: PickerCase, cx: &UiContext<'_, Self>) {
         if !self.tool_start_available() {
             return;
@@ -102,9 +109,8 @@ impl Editor {
             PickerCase::Gamma => self.start_gamma_pick(cx),
             PickerCase::FilmWb => self.start_film_balance(cx),
             PickerCase::Wb => {
-                let wb = self.white_balance();
                 let context = self.context(cx);
-                self.document.visit.panel.pick_white_balance(&context, wb);
+                self.document.visit.panel.start_test_pick(&context);
             }
         }
     }
@@ -2377,7 +2383,10 @@ fn controls_frame_sized(
                     editor.apply_photo_action(action, &cx);
                 }
             });
-            egui::CentralPanel::default().show(ui, |ui| editor.inspector_contents(ui, &cx));
+            let pass = editor
+                .widgets
+                .pass(editor.context(&cx), &editor.workspace_input);
+            egui::CentralPanel::default().show(ui, |ui| editor.inspector_contents(ui, &cx, &pass));
         },
     );
     output.textures_delta.clear();
