@@ -298,6 +298,24 @@ mod tests {
     }
 
     #[test]
+    fn save_as_updates_an_edit_that_has_not_previewed_yet() {
+        let dir = tempfile::tempdir().unwrap();
+        let editing = opened(dir.path());
+        let destination = dir.path().join("nested/next.antitone");
+        std::fs::create_dir(destination.parent().unwrap()).unwrap();
+        let writer = editing.writer();
+        let mut edit = writer.edit("Measurement").unwrap();
+        let save = editing.begin_save(Default::default()).unwrap();
+        block_on(save.write(destination, Policy::New, |_| ())).unwrap();
+        assert!(!editing.busy());
+        edit.update(|p| p.grade.exposure = 0.75).unwrap();
+        writer.commit(edit).unwrap();
+        let accepted = editing.accepted();
+        assert_eq!(accepted.project.sources[0].path, Path::new("../one.dng"));
+        assert_eq!(accepted.project.grade.exposure, 0.75);
+    }
+
+    #[test]
     fn save_as_moves_the_written_baseline_history_and_live_edit_but_not_held_snapshots() {
         let dir = tempfile::tempdir().unwrap();
         let editing = opened(dir.path());

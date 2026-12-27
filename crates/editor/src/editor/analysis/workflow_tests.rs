@@ -125,10 +125,10 @@ fn cached_regions_do_not_let_analysis_run_under_a_later_input_reservation() {
             e.workspace_input.block()
         });
         app.run_until(LIMIT, |e| {
-            !e.document.analysis.is_active() || e.interaction_blocked()
+            !e.document._analysis.is_active() || e.interaction_blocked()
         });
         app.read(|e| {
-            assert!(!e.document.analysis.is_active());
+            assert!(!e.document._analysis.is_active());
             assert!(!e.interaction_blocked() && e.workspace_input.is_blocked());
             assert_eq!(e.document.accepted().project, before.project);
         });
@@ -164,7 +164,7 @@ fn automatic_preparation_cannot_expand_consent_to_a_new_photo_edit() {
         });
         reply.result.send(Ok(Some(areas))).unwrap();
         app.run_until(LIMIT, |e| {
-            !e.document.analysis.is_active() || e.analysis_fitting()
+            !e.document._analysis.is_active() || e.analysis_fitting()
         });
         app.read(|e| {
             assert!(!e.analysis_fitting() && !e.interaction_blocked());

@@ -21,7 +21,7 @@ fn guarded_transition_reserves_input_before_poll_and_releases_an_abandoned_conti
         app.pump();
         app.read(|editor| {
             assert!(!editor.workspace_input.is_blocked());
-            assert!(!editor.dialogs.is_open() && !editor.allow_close);
+            assert!(!editor.dialogs.is_open() && !editor.document.files.allow_close());
             assert_eq!(editor.document.accepted().project, accepted);
             assert!(editor.tool_start_available());
         });
@@ -32,7 +32,7 @@ fn guarded_transition_reserves_input_before_poll_and_releases_an_abandoned_conti
         app.run_until(LIMIT, |editor| !editor.document.files.pending());
         app.read(|editor| {
             assert!(!editor.workspace_input.is_blocked());
-            assert!(!editor.allow_close);
+            assert!(!editor.document.files.allow_close());
             assert_eq!(editor.document.accepted().project, accepted);
         });
     });
@@ -54,7 +54,7 @@ fn document_replacement_cancels_close_before_poll_while_waiting_and_after_a_read
             app.update(Editor::new_project);
             app.pump();
             app.read(|editor| {
-                assert!(!editor.allow_close);
+                assert!(!editor.document.files.allow_close());
                 assert!(!editor.document.files.pending());
                 assert!(editor.document.accepted().project.sources.is_empty());
                 assert_eq!(editor.dialogs.is_open(), phase == 1);
@@ -64,7 +64,7 @@ fn document_replacement_cancels_close_before_poll_while_waiting_and_after_a_read
                 app.update(|editor| editor.dialogs.answer_for_test("Cancel"));
                 app.pump();
                 app.read(|editor| {
-                    assert!(!editor.allow_close);
+                    assert!(!editor.document.files.allow_close());
                     assert!(!editor.workspace_input.is_blocked());
                     assert!(editor.document.accepted().project.sources.is_empty());
                 });
@@ -92,13 +92,13 @@ fn untitled_close_waits_for_the_save_panel_and_cancel_preserves_the_document() {
             app.read(|editor| {
                 assert!(editor.file_picker.save.is_none());
                 assert!(editor.document.files.closing() && editor.workspace_input.is_blocked());
-                assert!(!editor.allow_close && !editor.document.write.pending());
+                assert!(!editor.document.files.allow_close() && !editor.document.write.pending());
             });
             let saving = destination.is_some();
             send.send(destination).unwrap();
             app.run_until(LIMIT, |editor| !editor.document.files.pending());
             app.read(|editor| {
-                assert_eq!(editor.allow_close, saving);
+                assert_eq!(editor.document.files.allow_close(), saving);
                 assert_eq!(editor.document.dirty(), !saving);
                 assert!(!editor.workspace_input.is_blocked());
                 assert_eq!(editor.document.accepted().project, accepted);
@@ -227,14 +227,14 @@ fn a_completed_save_keeps_the_transition_reserved_until_an_unread_notice_is_answ
             assert!(editor.document.files.pending() && editor.dialogs.is_open());
             assert!(editor.workspace_input.is_blocked());
             assert!(!editor.tool_start_available());
-            assert!(!editor.allow_close);
+            assert!(!editor.document.files.allow_close());
             assert!(!editor.document.dirty());
         });
         assert_eq!(crate::project::Project::load(&path).unwrap(), accepted);
 
         app.update(|editor| editor.dialogs.answer_for_test("OK"));
         app.run_until(LIMIT, |editor| {
-            editor.allow_close && !editor.document.files.pending()
+            editor.document.files.allow_close() && !editor.document.files.pending()
         });
         app.read(|editor| {
             assert!(!editor.workspace_input.is_blocked());

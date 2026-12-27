@@ -110,9 +110,7 @@ fn scopes_reduce_the_painted_image_in_source_crop_and_navigation_views() {
                 editor.preferences.scopes_visible = false;
             });
             set_layout(&mut harness, size, width);
-            wait_for(&mut harness, |editor| {
-                editor.canvas_frame.displayed.is_some()
-            });
+            wait_for(&mut harness, |editor| editor.displayed_frame().is_some());
             let viewer_clip = harness
                 .output()
                 .shapes
@@ -154,7 +152,7 @@ fn scopes_reduce_the_painted_image_in_source_crop_and_navigation_views() {
             );
 
             harness.update(|editor| {
-                let (layout, ppp) = editor.canvas_frame.layout.unwrap();
+                let (layout, ppp) = editor.canvas_layout().unwrap();
                 editor
                     .document
                     .view()

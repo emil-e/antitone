@@ -6,7 +6,7 @@ fn handle(editor: &Editor) -> egui::Pos2 {
         AdjustmentLayerCoverage::Radial { center, .. } => center,
         AdjustmentLayerCoverage::Global {} => unreachable!(),
     };
-    let layout = editor.canvas_frame.layout.unwrap().0;
+    let layout = editor.canvas_layout().unwrap().0;
     layout.screen_frame_point(layout.composition.source_to_frame(point))
 }
 
@@ -74,7 +74,7 @@ fn grading_and_mask_refinement_share_one_tool_and_undo_independently() {
         workflow::calibrated_workflow(|mut h, _, _directory| {
             set_layout(&mut h, size, width);
             arm(&mut h, radial);
-            let image = h.read(|editor| editor.canvas_frame.layout.unwrap().0.image);
+            let image = h.read(|editor| editor.canvas_layout().unwrap().0.image);
             drag(
                 &mut h,
                 image.center() - egui::vec2(60., 35.),
@@ -143,7 +143,7 @@ fn grading_and_mask_refinement_share_one_tool_and_undo_independently() {
 fn refinement_paints_its_draft_and_escape_closes_without_accepting_it() {
     workflow::calibrated_workflow(|mut h, _, _directory| {
         arm(&mut h, false);
-        let image = h.read(|editor| editor.canvas_frame.layout.unwrap().0.image);
+        let image = h.read(|editor| editor.canvas_layout().unwrap().0.image);
         drag(
             &mut h,
             image.center() - egui::vec2(60., 35.),
@@ -201,9 +201,7 @@ fn refinement_paints_its_draft_and_escape_closes_without_accepting_it() {
         });
         wait_for(&mut h, |editor| {
             editor
-                .canvas_frame
-                .displayed
-                .as_ref()
+                .displayed_frame()
                 .is_some_and(|painted| painted.view().matches_photograph(&wanted))
         });
         save_capture(&h.render().unwrap(), "mask-refinement-current-draft");
@@ -222,7 +220,7 @@ fn refinement_paints_its_draft_and_escape_closes_without_accepting_it() {
 fn departing_photo_and_tool_replacement_cannot_publish_a_held_refinement() {
     workflow::calibrated_workflow(|mut h, _, _directory| {
         arm(&mut h, false);
-        let image = h.read(|editor| editor.canvas_frame.layout.unwrap().0.image);
+        let image = h.read(|editor| editor.canvas_layout().unwrap().0.image);
         drag(
             &mut h,
             image.center() - egui::vec2(60., 35.),
@@ -243,7 +241,7 @@ fn departing_photo_and_tool_replacement_cannot_publish_a_held_refinement() {
         h.enter(|editor, cx| editor.browse_photo(next, cx));
         pointer(&mut h, end, false);
         wait_for(&mut h, |editor| {
-            !editor.document.view().loading() && editor.canvas_frame.layout.is_some()
+            !editor.document.view().loading() && editor.canvas_layout().is_some()
         });
         h.read(|editor| {
             assert_ne!(editor.document.view().id(), Some(first));
@@ -257,7 +255,7 @@ fn departing_photo_and_tool_replacement_cannot_publish_a_held_refinement() {
         h.get_by_label("working-photo.dng").click();
         h.step();
         wait_for(&mut h, |editor| {
-            !editor.document.view().loading() && editor.canvas_frame.layout.is_some()
+            !editor.document.view().loading() && editor.canvas_layout().is_some()
         });
         adjustment_layers::show_layers(&mut h);
         let name = h.read(|editor| {

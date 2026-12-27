@@ -1,7 +1,6 @@
 use super::*;
 
 fn start(editor: &mut Editor) -> AdjustmentLayerId {
-    editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     let source = editor.document.view().id().unwrap();
     let id = editor
         .document
@@ -30,7 +29,7 @@ fn start(editor: &mut Editor) -> AdjustmentLayerId {
 fn rejected_mask_activation_and_late_cancellation_preserve_the_current_tool() {
     pollster::block_on(async {
         let (editor, _, _) = processing::tests::fixture().await;
-        let stack = &editor.document.visit.adjustment_layers.stack;
+        let stack = &editor.document.visit.panel.layers.stack;
         let host = tool::ToolHost::default();
         let tools = host.handle();
         let status = editor.status.handle();

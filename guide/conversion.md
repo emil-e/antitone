@@ -50,10 +50,10 @@ negative to the positive. Use **View source** to inspect the negative again.
 - **Gamma Balance eyedropper:** after measuring film base, pick a dense neutral patch to set the balance.
   Film white balance and exposure stay as set. To neutralize a patch, use the separate
   white balance eyedropper in Conversion.
-- **Hold midtone colour** (pin, on by default) adjusts Film white balance when you
-  adjust Gamma or Balance manually, to hold the current photo's midtone colour. Other tones or frames
-  may still shift. Unpin to stop compensation without clearing the white balance
-  already set.
+- **Hold midtone colour** (pin, on by default) adjusts Film white balance as you
+  change Gamma or Gamma Balance manually. It keeps the colour of a fixed middle
+  grey steady across the roll. Shadows and highlights can still shift. Unpin to
+  stop compensation without clearing the white balance already set.
 
 **Reset Calibration** clears Dmin and restores Gamma and Gamma Balance. The viewer
 returns to the source negative. Toe, Shoulder, Film white balance and exposure stay

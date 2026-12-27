@@ -60,7 +60,7 @@ fn successful_new_or_open_retires_pending_publication_while_physical_inputs_surv
                 !editor.document.files.opening()
             });
             app.read(|editor| {
-                assert!(editor.document.lut.pending.is_none());
+                assert!(editor.document.rendering.pending_lut().is_none());
                 assert!(editor.document.accepted().project.rendering.lut.is_none());
                 assert_eq!(
                     editor
@@ -102,9 +102,8 @@ fn failed_open_preserves_the_pending_request_and_its_original_document() {
         let operation = app.read(|editor| {
             editor
                 .document
-                .lut
-                .pending
-                .as_ref()
+                .rendering
+                .pending_lut()
                 .unwrap()
                 .activity
                 .clone()
@@ -121,14 +120,14 @@ fn failed_open_preserves_the_pending_request_and_its_original_document() {
         app.read(|editor| {
             assert_eq!(editor.document.accepted().path.as_ref(), Some(&old));
             assert_eq!(
-                editor.document.lut.pending.as_ref().unwrap().activity,
+                editor.document.rendering.pending_lut().unwrap().activity,
                 operation
             );
         });
         assert!(!call.cancelled.is_cancelled());
         call.finish();
         app.run_until(Duration::from_secs(15), |editor| {
-            editor.document.lut.pending.is_none()
+            editor.document.rendering.pending_lut().is_none()
         });
         app.read(|editor| {
             assert_eq!(editor.document.accepted().path.as_ref(), Some(&old));
@@ -169,7 +168,7 @@ fn cancelling_a_dirty_transition_preserves_pending_or_newly_accepted_choice_unde
             let call = if finish_under_question {
                 call.finish();
                 app.run_until(Duration::from_secs(15), |editor| {
-                    editor.document.lut.pending.is_none()
+                    editor.document.rendering.pending_lut().is_none()
                 });
                 app.read(|editor| {
                     assert!(editor.dialogs.is_open() && editor.document.files.pending())
@@ -186,7 +185,7 @@ fn cancelling_a_dirty_transition_preserves_pending_or_newly_accepted_choice_unde
                 assert!(!call.cancelled.is_cancelled());
                 call.finish();
                 app.run_until(Duration::from_secs(15), |editor| {
-                    editor.document.lut.pending.is_none()
+                    editor.document.rendering.pending_lut().is_none()
                 });
             }
             app.read(|editor| {
@@ -234,7 +233,7 @@ fn normal_close_is_admitted_and_application_retirement_withdraws_pending_publica
                 assert!(editor.application_menu_state().enabled(action));
             }
             editor.guard_transition(Transition::Close, cx);
-            assert!(editor.allow_close);
+            assert!(editor.document.files.allow_close());
         });
         app.close_execution();
         assert!(call.cancelled.is_cancelled());

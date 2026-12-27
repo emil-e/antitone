@@ -417,7 +417,11 @@ fn disabled_wheels_never_apply_precision_motion_and_discard_drag_memory() {
         assert_eq!(balance, before);
         assert!(
             context
-                .data_mut(|data| data.get_temp::<WheelDrag>(response.id.with("wheel-drag")))
+                .memory_mut(|memory| memory
+                    .caches
+                    .cache::<WheelDrags>()
+                    .get(&response.id)
+                    .copied())
                 .is_none()
         );
         wheel_frame(
@@ -766,7 +770,11 @@ fn hidden_wheel_drag_memory_cannot_leak_into_a_new_normal_gesture() {
     );
     assert!(
         context
-            .data_mut(|data| data.get_temp::<WheelDrag>(response.id.with("wheel-drag")))
+            .memory_mut(|memory| memory
+                .caches
+                .cache::<WheelDrags>()
+                .get(&response.id)
+                .copied())
             .is_none()
     );
 }

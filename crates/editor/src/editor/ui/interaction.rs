@@ -62,7 +62,7 @@ pub(super) fn control_active(ui: &Ui, response: &Response) -> bool {
 }
 
 /// Observe cancellation independently of which shortcut or popup consumed Escape.
-pub(in crate::editor) fn control_interrupted(input: &egui::InputState) -> bool {
+fn control_interrupted(input: &egui::InputState) -> bool {
     !input.focused
         || input.raw.events.iter().any(|event| {
             matches!(
@@ -78,7 +78,10 @@ pub(in crate::editor) fn control_interrupted(input: &egui::InputState) -> bool {
 
 /// A press can outlast the widget's participation: egui may continue reporting
 /// pointer motion even after a disabled, hidden or cancelled pass.
-pub(super) fn drag_cancelled(ui: &Ui, response: &Response) -> bool {
+pub(super) fn control_cancelled(ui: &Ui, response: &Response) -> bool {
+    if ui.input(control_interrupted) {
+        return true;
+    }
     if !response.is_pointer_button_down_on() && !response.drag_stopped() {
         return false;
     }
@@ -89,21 +92,23 @@ pub(super) fn drag_cancelled(ui: &Ui, response: &Response) -> bool {
         (
             input.pointer.primary_pressed(),
             response.is_pointer_button_down_on() && input.pointer.primary_down(),
-            aborted || control_interrupted(input),
+            aborted,
         )
     });
 
-    let id = response.id.with("active-control-press");
-    let pass = ui.ctx().cumulative_pass_nr();
-    let enabled = ui.is_enabled() && response.enabled();
-    ui.data_mut(|data| {
-        let previous = data.remove_temp::<u64>(id);
-        let continuing = previous.is_some_and(|last| last + 1 == pass);
-        if interrupted || !enabled || (!pressed && !continuing) {
+    if interrupted || !ui.is_enabled() || !response.enabled() {
+        return true;
+    }
+    // Only an uninterrupted press is republished for the next pass.
+    ui.memory_mut(|memory| {
+        let presses = memory
+            .caches
+            .cache::<egui::cache::FramePublisher<egui::Id, ()>>();
+        if !pressed && presses.get(&response.id).is_none() {
             return true;
         }
         if held {
-            data.insert_temp(id, pass);
+            presses.set(response.id, ());
         }
         false
     })

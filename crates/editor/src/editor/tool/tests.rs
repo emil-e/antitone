@@ -32,10 +32,10 @@ impl Editor {
             return None;
         }
         let owner = match placement {
-            Placement::Document => &self.document.tools,
-            Placement::Photo => &self.document.visit.tools,
+            Placement::Document => self.document.tools.handle(),
+            Placement::Photo => self.document.visit.tools.handle(),
         };
-        owner.handle().install(tool)
+        owner.install(tool)
     }
 }
 
@@ -564,14 +564,14 @@ fn document_analysis_and_photo_tool_installation_are_exclusive_in_both_direction
         app.enter(|editor, cx| {
             editor.prepared_analysis_review(analysis::Approved { entries: vec![] }, cx);
             assert_eq!(dropped.get(), 1);
-            assert!(editor.document.analysis.is_active());
+            assert!(editor.document._analysis.is_active());
             assert!(editor.mask_preview_geometry().is_none());
             assert!(
                 editor
                     .activate_tool(Placement::Photo, Probe::new(&dropped, &actions))
                     .is_some()
             );
-            assert!(!editor.document.analysis.is_active());
+            assert!(!editor.document._analysis.is_active());
             assert!(editor.has_hosted_tool());
             assert_eq!(actions.get(), 0);
             editor.dispatch_tool(Action::Dismiss, cx);
@@ -689,16 +689,35 @@ fn finishing_an_action_cannot_dismiss_its_replacement_or_clear_the_new_canvas() 
     assert!(first.is_active());
     assert!(editor.document.visit.tools.owns_current());
 
-    editor.canvas_frame.preserve_anchor = true;
+    editor
+        .document
+        .presentation
+        .canvas_frame
+        .borrow_mut()
+        .preserve_anchor = true;
     editor.hosted_action(Action::Dismiss);
     assert!(!first.is_active());
     assert!(!receipt.dismiss());
     assert!(editor.document.tools.owns_current());
-    assert!(editor.canvas_frame.preserve_anchor);
+    assert!(
+        editor
+            .document
+            .presentation
+            .canvas_frame
+            .borrow()
+            .preserve_anchor
+    );
 
     editor.hosted_action(Action::Dismiss);
     assert!(!editor.has_hosted_tool());
-    assert!(!editor.canvas_frame.preserve_anchor);
+    assert!(
+        !editor
+            .document
+            .presentation
+            .canvas_frame
+            .borrow()
+            .preserve_anchor
+    );
 }
 
 #[test]

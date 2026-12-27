@@ -1,7 +1,7 @@
 //! The layer stack, list and mask interaction for one photographic visit.
 use super::{
     Document,
-    editing::{controls::Control, session::Writer},
+    editing::session::{PhotoTarget, Writer},
     status, tool, viewer,
 };
 use crate::{
@@ -27,11 +27,13 @@ pub(super) enum Target {
     Layer(AdjustmentLayerId),
 }
 
-#[derive(Clone, Copy)]
+/// The displayed adjustment and the authority to edit that same layer on this visit.
 pub(super) struct SelectedLayer {
     pub photo: SourceId,
     pub id: AdjustmentLayerId,
     pub adjustment: AdjustmentLayer,
+    writer: Writer,
+    target: PhotoTarget,
 }
 
 pub(super) struct Layers {
@@ -41,7 +43,6 @@ pub(super) struct Layers {
     reorder: list::LayerReorder,
     deletion: Option<Task<()>>,
     selection_lock: Rc<()>,
-    control: Control,
 }
 
 /// Shared by the inspector and its installed tool. Neither owns the photograph.
@@ -53,12 +54,12 @@ struct Stack {
     rename_focus: Cell<bool>,
     reveal: Cell<bool>,
     show_coverage: Cell<bool>,
-    mask_blocker: Cell<Option<&'static str>>,
 }
 
-/// A picker can hold selection steady without keeping the visit open.
-/// The caller resolves the current stack when the pick returns.
+/// Keep the layer identity as well as the list lock: a successor tool can
+/// select another layer before the picker’s caller resumes.
 pub(super) struct HeldSelection {
+    target: Target,
     stack: Weak<Stack>,
     _lock: Rc<()>,
 }
@@ -67,7 +68,8 @@ impl HeldSelection {
     pub(super) fn target(&self) -> Target {
         self.stack
             .upgrade()
-            .map_or(Target::None, |stack| stack.target())
+            .filter(|stack| stack.viewer.is_live())
+            .map_or(Target::None, |_| self.target)
     }
 }
 
@@ -82,27 +84,18 @@ impl Layers {
                 rename_focus: Cell::default(),
                 reveal: Cell::default(),
                 show_coverage: Cell::default(),
-                mask_blocker: Cell::default(),
             }),
             tools,
             masks: Default::default(),
             reorder: Default::default(),
             deletion: None,
             selection_lock: Rc::new(()),
-            control: Control::default(),
         }
-    }
-
-    pub(super) fn reset(&mut self) {
-        *self = Self::new(
-            self.stack.viewer.clone(),
-            self.stack.writer.clone(),
-            self.tools.clone(),
-        );
     }
 
     pub(super) fn hold_selection(&self) -> HeldSelection {
         HeldSelection {
+            target: self.target(),
             stack: Rc::downgrade(&self.stack),
             _lock: self.selection_lock.clone(),
         }
@@ -128,6 +121,8 @@ impl Layers {
             photo,
             id,
             adjustment: row.adjustment,
+            writer: self.stack.writer.clone(),
+            target: self.stack.viewer.edit_target(),
         })
     }
 
@@ -146,18 +141,8 @@ impl Layers {
         self.masks.active().is_some()
     }
 
-    pub(super) fn set_mask_blocker(&self, reason: Option<&'static str>) {
-        self.stack.mask_blocker.set(reason);
-    }
-
     fn mask_available(&self) -> bool {
-        self.tools.is_live()
-            && self.stack.id().is_some()
-            && self.stack.viewer.area().is_some()
-            && self
-                .stack
-                .accepted()
-                .is_ok_and(|document| document.project.input.ready())
+        self.tools.is_live() && self.stack.id().is_some() && self.stack.viewer.area().is_some()
     }
 
     fn begin_mask(
@@ -207,16 +192,20 @@ impl Stack {
         let layers = source
             .and_then(|id| accepted.project.source(id).ok())
             .and_then(|source| source.adjustment_layers.as_ref());
-        let selected = self
-            .current
-            .get()
-            .filter(|(selected_source, id)| {
-                Some(*selected_source) == source
-                    && layers.is_some_and(|layers| layers.get(*id).is_some())
-            })
-            .or_else(|| Some((source?, layers?.records().last()?.id)));
-        self.current.set(selected);
-        selected.map_or(Target::None, |(_, id)| Target::Layer(id))
+        if let Some((photo, id)) = self.current.get() {
+            if Some(photo) == source && layers.is_some_and(|layers| layers.get(id).is_some()) {
+                return Target::Layer(id);
+            }
+            // The selected row disappeared, possibly with the whole stack.
+            self.rename.take();
+            self.rename_focus.set(false);
+            self.show_coverage.set(false);
+        }
+        let fallback = layers
+            .and_then(|layers| layers.records().last())
+            .map(|row| row.id);
+        self.current.set(source.zip(fallback));
+        fallback.map_or(Target::None, Target::Layer)
     }
 
     fn select(&self, target: Target) {

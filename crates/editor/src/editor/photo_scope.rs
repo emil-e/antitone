@@ -1,4 +1,4 @@
-use super::{Editor, document_scope::DocumentScope, viewer::PhotoView};
+use super::{Editor, conversion_ui::picks, document_scope::DocumentScope, viewer::PhotoView};
 use std::rc::Rc;
 
 #[cfg(test)]
@@ -7,8 +7,7 @@ mod tests;
 /// The photograph and all workspace interactions that retire on departure.
 pub(super) struct PhotoScope {
     view: PhotoView,
-    pub adjustment_layers: super::adjustment_layers::Layers,
-    pub grade_control: super::editing::controls::Control,
+    pub panel: super::photo_panel::PhotoPanel,
     pub tools: super::tool::ToolHost,
     pub crop: super::crop_editor::ManualCrop,
     pub repair: super::repair::ManualRepair,
@@ -17,11 +16,11 @@ pub(super) struct PhotoScope {
     pub selection_timing: Option<std::sync::Arc<super::SelectionTiming>>,
 
     pub return_notice: Option<String>,
-    pub picker: Rc<super::picking::Picker>,
-
     #[cfg(test)]
-    pub measurement_gate: Option<super::measurement::testing::Gate>,
-    pub interaction_action: Option<crate::application::Task<()>>,
+    pub picker: Rc<super::picking::Picker>,
+    #[cfg(test)]
+    pub measurement_gate: Rc<std::cell::RefCell<Option<super::measurement::testing::Gate>>>,
+    pub conversion: picks::Picks,
 }
 
 impl PhotoScope {
@@ -29,15 +28,31 @@ impl PhotoScope {
         host: &super::tool::ToolHost,
         view: PhotoView,
         writer: super::editing::session::Writer,
+        services: super::measurement::Services,
     ) -> Self {
         let tools = host.another_scope();
         let photo = view.handle();
+        let picker = Rc::new(super::picking::Picker::new(photo.clone(), tools.handle()));
+        let layers =
+            super::adjustment_layers::Layers::new(photo.clone(), writer.clone(), tools.handle());
+        #[cfg(test)]
+        let measurement_gate = Rc::new(std::cell::RefCell::default());
+        let measurements = Rc::new(super::measurement::Visit {
+            picker: picker.clone(),
+            viewer: photo.clone(),
+            writer: writer.clone(),
+            services,
+            #[cfg(test)]
+            gate: measurement_gate.clone(),
+        });
         Self {
             view,
-            picker: Rc::new(super::picking::Picker::new(photo.clone(), tools.handle())),
-            repair: super::repair::ManualRepair::new(photo.clone(), writer.clone(), tools.handle()),
-            adjustment_layers: super::adjustment_layers::Layers::new(photo, writer, tools.handle()),
-            grade_control: Default::default(),
+            #[cfg(test)]
+            picker,
+            repair: super::repair::ManualRepair::new(photo, writer, tools.handle()),
+            panel: super::photo_panel::PhotoPanel::new(layers, measurements.clone()),
+            #[cfg(test)]
+            measurement_gate,
             tools,
             crop: Default::default(),
 
@@ -46,9 +61,7 @@ impl PhotoScope {
             selection_timing: None,
             return_notice: None,
 
-            #[cfg(test)]
-            measurement_gate: None,
-            interaction_action: None,
+            conversion: picks::Picks::new(measurements),
         }
     }
 }
@@ -60,13 +73,6 @@ impl DocumentScope {
 }
 
 impl Editor {
-    pub(super) fn retain_photo_interaction(&mut self, task: Option<crate::application::Task<()>>) {
-        if task.is_none() {
-            self.status.set("Application stopped");
-        }
-        self.document.visit.interaction_action = task;
-    }
-
     #[cfg(test)]
     pub(super) fn visit_lifetime(&self) -> super::viewer::PhotoHandle {
         self.document.view().handle()
@@ -83,8 +89,7 @@ impl Editor {
         let visit = &self.document.visit;
         let viewport = self.document.view().viewport();
         // Temporary reference views retire gestures, not the selected layer's identity.
-        let selection =
-            (self.document.view().id() == source).then(|| visit.adjustment_layers.target());
+        let selection = (self.document.view().id() == source).then(|| visit.panel.layers.target());
 
         self.begin_visit(source);
         self.document.view().set_viewport(viewport);
@@ -94,7 +99,7 @@ impl Editor {
     }
 
     pub(super) fn begin_visit(&mut self, source: Option<super::SourceId>) {
-        self.canvas_frame = Default::default();
+        self.document.presentation.clear_canvas();
         self.document.reset_view(source);
     }
 }

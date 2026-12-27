@@ -52,8 +52,7 @@ fn film_base_alone_paints_the_positive_and_enables_gamma_picker() {
         open(&mut h, PickerCase::Dmin);
         let point = h.read(|editor| {
             editor
-                .canvas_frame
-                .layout
+                .canvas_layout()
                 .unwrap()
                 .0
                 .screen_point(egui::pos2(32., 32.))
@@ -74,9 +73,7 @@ fn film_base_alone_paints_the_positive_and_enables_gamma_picker() {
             assert!(!editor.document.view().showing_source());
             assert!(
                 !editor
-                    .canvas_frame
-                    .displayed
-                    .as_ref()
+                    .displayed_frame()
                     .unwrap()
                     .view()
                     .capture()
@@ -93,7 +90,7 @@ fn film_base_alone_paints_the_positive_and_enables_gamma_picker() {
 }
 
 #[test]
-fn calibration_reset_retires_pending_gamma_and_undo_restores_the_grade() {
+fn calibration_reset_preserves_wb_and_undo_restores_the_grade() {
     use crate::editor::history::Direction;
     use crate::processing::{Characteristic, DEFAULT_GAMMA, FilmInterpretation, Material};
     use egui::accesskit::Role;
@@ -131,10 +128,6 @@ fn calibration_reset_retires_pending_gamma_and_undo_restores_the_grade() {
         characteristic.gamma = DEFAULT_GAMMA;
         *gamma_balance = Default::default();
 
-        let gate = crate::editor::measurement::testing::Gate::after_work();
-        h.update(|editor| editor.document.gamma_pivot.edit_gate = Some(gate.clone()));
-        workflow::enter_numeric(&mut h, "Gamma", "1.1");
-        let solve = gate.next(&mut h.application);
         let reset = "Reset Calibration";
         scroll_to_control(&mut h, Role::Button, reset);
         h.get_by_role_and_label(Role::Button, reset).click();
@@ -142,13 +135,9 @@ fn calibration_reset_retires_pending_gamma_and_undo_restores_the_grade() {
         h.read(|editor| {
             assert_eq!(editor.document.accepted().project, expected);
             assert!(editor.document.view().showing_source());
-            assert!(!editor.document.gamma_pivot.calculating());
             assert_eq!(editor.history_label(Direction::Undo), Some(reset));
         });
         h.enter(|editor, cx| editor.restore_history(Direction::Undo, cx));
-        let completed = solve.completed.clone();
-        solve.run();
-        completed.wait(&mut h.application);
         h.read(|editor| assert_eq!(editor.document.accepted().project, before));
     });
 }
@@ -180,7 +169,8 @@ fn working_rendering_progresses_while_modal_input_is_reserved() {
         h.render().unwrap();
         h.read(|editor| {
             assert!(editor.interaction_blocked());
-            let displayed = editor.canvas_frame.displayed.as_ref().unwrap().view();
+            let paint = editor.displayed_frame().unwrap();
+            let displayed = paint.view();
             assert!(displayed.capture() != before.capture());
             assert!(Arc::ptr_eq(
                 displayed,
@@ -205,7 +195,9 @@ fn picker_preserves_display_and_manual_source_navigation() {
         h.enter(|editor, cx| {
             editor.select_treatment(treatments::Source::Loaded(asset.clone()), cx)
         });
-        wait_for(&mut h, |editor| editor.document.lut.pending.is_none());
+        wait_for(&mut h, |editor| {
+            editor.document.rendering.pending_lut().is_none()
+        });
         h.update(|editor| {
             let area = editor.document.view().area().unwrap();
             editor
@@ -246,7 +238,7 @@ fn picker_preserves_display_and_manual_source_navigation() {
                     });
                     h.step();
                     h.update(|editor| {
-                        let (layout, density) = editor.canvas_frame.layout.unwrap();
+                        let (layout, density) = editor.canvas_layout().unwrap();
                         let mut viewport = editor.document.view().viewport_mut();
                         viewport.zoom_at(
                             layout,
@@ -263,14 +255,8 @@ fn picker_preserves_display_and_manual_source_navigation() {
                     h.render().unwrap();
                     let (view, composition, viewport, project) = h.read(|editor| {
                         (
-                            editor
-                                .canvas_frame
-                                .displayed
-                                .as_ref()
-                                .unwrap()
-                                .view()
-                                .clone(),
-                            editor.canvas_frame.layout.unwrap().0.composition,
+                            editor.displayed_frame().unwrap().view().clone(),
+                            editor.canvas_layout().unwrap().0.composition,
                             editor.document.view().viewport(),
                             editor.document.accepted().project.clone(),
                         )
@@ -282,15 +268,9 @@ fn picker_preserves_display_and_manual_source_navigation() {
                         assert_eq!(editor.document.view().showing_source(), source);
                         assert_eq!(editor.document.view().showing_source(), source);
                         assert_eq!(editor.document.view().viewport(), viewport);
-                        assert_eq!(
-                            editor.canvas_frame.layout.unwrap().0.composition,
-                            composition
-                        );
+                        assert_eq!(editor.canvas_layout().unwrap().0.composition, composition);
                         assert!(
-                            Arc::ptr_eq(
-                                editor.canvas_frame.displayed.as_ref().unwrap().view(),
-                                &view
-                            ),
+                            Arc::ptr_eq(editor.displayed_frame().unwrap().view(), &view),
                             "opening {kind:?} must retain the rendered image"
                         );
                         assert_eq!(editor.document.accepted().project, project);
@@ -304,20 +284,10 @@ fn picker_preserves_display_and_manual_source_navigation() {
                         assert_eq!(editor.document.view().showing_source(), !source);
                         assert_eq!(editor.document.view().showing_source(), !source);
                         assert!(
-                            editor
-                                .canvas_frame
-                                .displayed
-                                .as_ref()
-                                .unwrap()
-                                .view()
-                                .capture()
-                                != view.capture()
+                            editor.displayed_frame().unwrap().view().capture() != view.capture()
                         );
                         assert_eq!(editor.document.view().viewport(), viewport);
-                        assert_eq!(
-                            editor.canvas_frame.layout.unwrap().0.composition,
-                            composition
-                        );
+                        assert_eq!(editor.canvas_layout().unwrap().0.composition, composition);
                     });
                     h.get_by_label("100%").click();
                     h.step();

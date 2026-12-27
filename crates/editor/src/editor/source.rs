@@ -105,6 +105,7 @@ impl Editor {
         )
     }
 
+    #[cfg(test)]
     pub(super) fn capture_source_context(
         &self,
     ) -> Result<impl Future<Output = Result<Context, String>> + use<>, String> {
@@ -348,7 +349,7 @@ impl Editor {
             .activities
             .start(ActivityOptions::new("Loading photo…"));
         let arrival = cx.clone();
-        self.canvas_frame = Default::default();
+        self.document.presentation.clear_canvas();
         let result = self.document.select(source, &cx.executor(), move |result| {
             drop(activity);
             arrival.update(|editor| editor.source_arrived(result));

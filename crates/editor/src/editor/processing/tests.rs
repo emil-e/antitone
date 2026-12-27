@@ -67,7 +67,11 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
     }));
     editor.document.view().preview_mut().set_proxy(proxy);
     editor.document.view().set_source(false);
-    editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
+    editor
+        .document
+        .presentation
+        .inspector_tab
+        .set(crate::editor::ui::InspectorTab::Photo);
     let mut layers = AdjustmentLayers::default();
     for (name, adjustment) in [
         ("Linear", local(0.7)),
@@ -106,14 +110,17 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
         .adjustment_layers = Some(layers);
     editor.document.accepted().seed_fixture_ids(id);
     let area = editor.document.view().loaded().unwrap().area();
-    editor.canvas_frame.layout = Some((
-        editor.document.view().viewport_mut().layout(
-            egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800., 600.)),
-            area,
-            1.,
-        ),
+    let layout = editor.document.view().viewport_mut().layout(
+        egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800., 600.)),
+        area,
         1.,
-    ));
+    );
+    editor
+        .document
+        .presentation
+        .canvas_frame
+        .borrow_mut()
+        .layout = Some((layout, 1.));
     let selected = editor
         .selected_adjustment_layer_settings()
         .unwrap_or_default();
@@ -451,7 +458,11 @@ fn original_requests_and_scopes_capture_the_same_immutable_stack() {
     let mut editor = super::super::tests::authored_fixture(&["patches.dng"]);
     editor.set_dmin(Some(DVec3::splat(0.9)));
     editor.document.view().set_source(false);
-    editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
+    editor
+        .document
+        .presentation
+        .inspector_tab
+        .set(crate::editor::ui::InspectorTab::Photo);
     let id = editor.document.view().id().unwrap();
     let layers = AdjustmentLayers::with_global(GradeSettings {
         exposure: 0.6,
@@ -492,7 +503,7 @@ fn original_requests_and_scopes_capture_the_same_immutable_stack() {
         let accepted = app.read(capture);
         let before = paint(app, &accepted);
         let request = app.read(|editor| {
-            let layout = editor.canvas_frame.layout.unwrap().0;
+            let layout = editor.canvas_layout().unwrap().0;
             let raster = layout.physical_frame_raster(1.);
             Arc::new(original_view::Demand {
                 capture: accepted.clone(),
@@ -597,7 +608,7 @@ fn original_recipes_follow_active_consumers_not_ui_history() {
 
         let mut original = original_view::OriginalView::default();
         let observe = |editor: &Editor, original: &mut original_view::OriginalView| {
-            let layout = editor.canvas_frame.layout.unwrap().0;
+            let layout = editor.canvas_layout().unwrap().0;
             let frame = layout.physical_frame_raster(1.);
             let recipe = editor.document.photograph().unwrap();
             let target = editor.document.target();

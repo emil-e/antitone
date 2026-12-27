@@ -82,7 +82,6 @@ fn controls_and_layers_remain_authorable_until_calibration_can_render() {
             let roll_exposure = if missing { 1.25 } else { 1.5 };
             enter_numeric(&mut h, "Exposure", &roll_exposure.to_string());
             enter_numeric(&mut h, "Gamma", "0.9");
-            wait_for(&mut h, |e| !e.document.gamma_pivot.calculating());
             h.read(|editor| {
                 assert_eq!(
                     editor
@@ -126,20 +125,21 @@ fn controls_and_layers_remain_authorable_until_calibration_can_render() {
                     )
                     .is_none()
                 );
-                adjustment_layers::show_layers(&mut h);
-                adjustment_layers::click(&mut h, "Add linear");
-                let image = h.read(|editor| editor.canvas_frame.layout.unwrap().0.image);
-                masks::pointer(&mut h, image.center() - egui::vec2(30., 20.), true);
-                masks::pointer(&mut h, image.center() + egui::vec2(30., 20.), false);
-                h.read(|editor| {
-                    assert!(
-                        editor.masking() && !editor.creating_mask() && !editor.mask_dragging(),
-                        "{}",
-                        editor.status
-                    );
-                    assert_eq!(adjustment_layers::layers(editor).records().len(), count + 2);
-                });
             }
+            adjustment_layers::show_layers(&mut h);
+            adjustment_layers::click(&mut h, "Add linear");
+            let image = h.read(|editor| editor.canvas_layout().unwrap().0.image);
+            masks::pointer(&mut h, image.center() - egui::vec2(30., 20.), true);
+            masks::pointer(&mut h, image.center() + egui::vec2(30., 20.), false);
+            h.read(|editor| {
+                assert_eq!(editor.document.view().showing_source(), missing);
+                assert!(
+                    editor.masking() && !editor.creating_mask() && !editor.mask_dragging(),
+                    "{}",
+                    editor.status
+                );
+                assert_eq!(adjustment_layers::layers(editor).records().len(), count + 2);
+            });
             h.try_run_realtime().unwrap();
             save_capture(&h.render().unwrap(), &format!("control-authoring-{suffix}"));
             h.enter(|editor, _| {

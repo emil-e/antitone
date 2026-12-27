@@ -73,7 +73,7 @@ fn assert_matched_reference_in_views(film_enabled: bool) {
         h.render().unwrap();
         let image = h.read(|editor| {
             assert!(!editor.document.view().showing_source());
-            let painted = editor.canvas_frame.displayed.as_ref().unwrap();
+            let painted = editor.displayed_frame().unwrap();
             let recipe = painted.view().capture().recipe().unwrap();
             assert_eq!(recipe.grain.enabled, film_enabled);
             assert_eq!(recipe.grain.amount, 0.);
@@ -94,7 +94,7 @@ fn assert_matched_reference_in_views(film_enabled: bool) {
                 crate::exposure_reference::ReferenceExposure::Matched(_)
             ));
             assert!((reference.ev() - 1.3).abs() < 0.03, "{reference:?}");
-            editor.canvas_frame.layout.unwrap().0.image.center()
+            editor.canvas_layout().unwrap().0.image.center()
         });
         let card = h
             .get_by_label(file.path().file_name().unwrap().to_str().unwrap())
@@ -128,7 +128,7 @@ fn assert_matched_reference_in_views(film_enabled: bool) {
         h.render().unwrap();
         let point = h.read(|editor| {
             assert_eq!(editor.test_pick(), Some(PickerCase::Wb.display()));
-            editor.canvas_frame.layout.unwrap().0.image.center()
+            editor.canvas_layout().unwrap().0.image.center()
         });
         let pixels = capture.borrow();
         let actual = pixels.pixels
@@ -301,7 +301,7 @@ fn opening_same_source_with_different_normalization_replaces_navigation_pixels_a
                         Some(ReferenceExposure::Recorded(0.))
                     );
                 }
-                editor.canvas_frame.layout.unwrap().0.image.center()
+                editor.canvas_layout().unwrap().0.image.center()
             });
             let card = h
                 .get_by_label(file.path().file_name().unwrap().to_str().unwrap())
@@ -375,9 +375,7 @@ fn unusable_recorded_digital_ev_leaves_source_view_and_other_photos_available() 
         h.step();
         wait_for(&mut h, |editor| {
             editor
-                .canvas_frame
-                .displayed
-                .as_ref()
+                .displayed_frame()
                 .is_some_and(|painted| painted.view().capture().is_inspection())
         });
         h.get_by_label("roll-1.dng").click();
@@ -391,7 +389,7 @@ fn unusable_recorded_digital_ev_leaves_source_view_and_other_photos_available() 
         workflow::wait_settled(&mut h);
         h.read(|editor| {
             assert!(editor.preview_failure_status().is_none());
-            let painted = editor.canvas_frame.displayed.as_ref().unwrap();
+            let painted = editor.displayed_frame().unwrap();
             assert!(!painted.view().capture().is_inspection());
             assert!(!editor.document.dirty());
             let saved = crate::editor::tests::project_for_save(&editor.document.capture());
@@ -472,7 +470,7 @@ fn cold_open_preserves_metadata_and_valid_extreme_normalized_layers_render() {
                 &editor.gpu.as_ref().unwrap().evaluation.device().limits(),
             )
             .unwrap();
-            let displayed = editor.canvas_frame.displayed.as_ref().unwrap();
+            let displayed = editor.displayed_frame().unwrap();
             assert!(!displayed.view().capture().is_inspection());
             let recipe = editor.document.view().photograph().unwrap();
             assert_eq!(
@@ -482,7 +480,7 @@ fn cold_open_preserves_metadata_and_valid_extreme_normalized_layers_render() {
         });
         // These finite gains are not a reason to reject the whole image from a
         // conservative range bound. The positive must really paint, not stay a proxy.
-        let center = h.read(|editor| editor.canvas_frame.layout.unwrap().0.image.center());
+        let center = h.read(|editor| editor.canvas_layout().unwrap().0.image.center());
         {
             let painted = capture.borrow();
             let pixel = painted.pixels
@@ -536,9 +534,7 @@ fn cold_open_preserves_metadata_and_valid_extreme_normalized_layers_render() {
             .unwrap();
             assert!(
                 !editor
-                    .canvas_frame
-                    .displayed
-                    .as_ref()
+                    .displayed_frame()
                     .unwrap()
                     .view()
                     .capture()

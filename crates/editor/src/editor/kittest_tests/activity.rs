@@ -15,7 +15,7 @@ fn activity_footer_preserves_geometry_and_keeps_cancel_in_place_until_acknowledg
             )
             .unwrap()
             .outer_rect;
-            let canvas = h.read(|editor| editor.canvas_frame.layout.unwrap().0.canvas);
+            let canvas = h.read(|editor| editor.canvas_layout().unwrap().0.canvas);
             (footer, filmstrip, canvas)
         };
         for (size, width, density) in [
@@ -152,20 +152,22 @@ fn region_preparation_blocks_stage_navigation_until_cancelled() {
         wait_opened_photo(&mut harness);
         let before = harness.read(|editor| editor.document.accepted().project.clone());
         let held = harness.update(|editor| {
-            // The open photo still leases the native pixels. Give region
-            // preparation a cold cache so it has to reach the held provider.
+            // Keep the open photo drawable, but give subsequent acquisitions
+            // a cold cache so preparation must reach the held provider.
             editor.document.sampling_inputs.evict_all();
-            editor.document.spatial = crate::editor::spatial::Service::new(
-                &editor.document.editing,
-                Arc::new(crate::source::PixelCache::new(0)),
-                editor.document.sampling_inputs.access(),
-            );
             let (provider, held) =
                 crate::editor::source::provider_fixture::ProviderFixture::holding(
                     editor.source_backend.clone().unwrap(),
                     |_, _| true,
                 );
-            editor.set_source_backend(Some(provider), None);
+            let cold = crate::acquisition::Acquisition::new(
+                provider,
+                Arc::new(crate::source::PixelCache::new(0)),
+                None,
+            );
+            editor
+                .document
+                .set_services(Some(cold), editor.gpu.clone(), editor.correction_cache());
             held
         });
         harness.enter(|editor, cx| editor.request_analysis(cx));
@@ -175,12 +177,12 @@ fn region_preparation_blocks_stage_navigation_until_cancelled() {
         let loading = harness
             .get_by_role_and_label(egui::accesskit::Role::ProgressIndicator, "Loading photos…");
         assert_eq!(loading.accesskit_node().value().as_deref(), Some("0 of 1"));
-        let tab = harness.read(|editor| editor.inspector_tab);
+        let tab = harness.read(|editor| editor.document.presentation.inspector_tab.get());
         let photo = harness.get_by_role_and_label(egui::accesskit::Role::Tab, "Photo");
         assert!(photo.accesskit_node().is_disabled());
         photo.click();
         harness.step();
-        harness.read(|editor| assert_eq!(editor.inspector_tab, tab));
+        harness.read(|editor| assert_eq!(editor.document.presentation.inspector_tab.get(), tab));
         harness.get_by_label("Cancel region preparation").click();
         harness.step();
         wait_for(&mut harness, |editor| {

@@ -62,7 +62,7 @@ impl Editor {
     }
 
     pub(super) fn application_quit_state(&self) -> host::QuitState {
-        if self.allow_close {
+        if self.document.files.allow_close() {
             return host::QuitState::Approved;
         }
 
@@ -121,7 +121,7 @@ impl Editor {
                 .extend(FILE_MENU_ACTIONS.iter().map(|&(menu, _)| menu));
         }
         if let Some(panel) = &self.panel {
-            if !self.allow_close && !panel.is_covered() {
+            if !self.document.files.allow_close() && !panel.is_covered() {
                 state.enabled.insert(Close);
                 if !self.editing() {
                     state.enabled.insert(Quit);
@@ -129,7 +129,7 @@ impl Editor {
             }
             return state;
         }
-        if self.allow_close || self.workspace_input.is_blocked() {
+        if self.document.files.allow_close() || self.workspace_input.is_blocked() {
             return state;
         }
         if !self.menus.text_focused
@@ -198,7 +198,9 @@ impl Editor {
         let mut menu = requested.filter(|&action| {
             state.enabled(action) && self.history_menu_input_available(action, ui.ctx())
         });
-        if !self.allow_close && ui.input(|input| input.viewport().close_requested()) {
+        if !self.document.files.allow_close()
+            && ui.input(|input| input.viewport().close_requested())
+        {
             ui.ctx()
                 .send_viewport_cmd(egui::ViewportCommand::CancelClose);
             if state.enabled(Action::Close) {

@@ -16,6 +16,7 @@ use crate::paint::ImagePaint;
 #[cfg(test)]
 use crate::photographic::stages::grain::{GrainPreset, GrainSettings};
 use crate::platform::host;
+#[cfg(test)]
 use crate::processing::Calibration;
 #[cfg(test)]
 use crate::processing::FilmBaseline;
@@ -81,6 +82,7 @@ mod adjustment_layers;
 pub mod external_edit;
 pub mod integrations;
 mod photo_grade;
+mod photo_panel;
 mod processing;
 mod treatments;
 mod white_balance;
@@ -178,24 +180,21 @@ pub struct Editor {
     file_picker: file_picker::FilePicker,
     scopes: Scopes,
     fullscreen: Option<Fullscreen>,
-    canvas_frame: canvas::Frame,
     display: canvas::preview::Display,
-    treatments: treatments::Session,
     status: status::Status,
     workspace_input: workspace_input::WorkspaceInput,
+    widgets: ui::Widgets,
     activities: Activities,
     #[cfg(test)]
     fixture_activity: Option<Activity>,
     dialogs: dialogs::Dialogs,
 
-    inspector_tab: ui::InspectorTab,
     preferences: preferences::Preferences,
     preference_store: Option<preferences::Store>,
     memory_pressure: memory::Pressure,
     memory_watch: Option<crate::application::Task<()>>,
     document: DocumentScope,
 
-    allow_close: bool,
     // Shutdown closes the loader even if background jobs still hold a provider.
     source_loader: Option<source_loading::SourceLoader>,
     source_backend: Option<Arc<dyn source_loading::SourceProvider>>,
@@ -217,30 +216,16 @@ impl Editor {
         )
     }
 
-    fn photo_pick_available(&self) -> bool {
-        self.tool_start_available()
-            && self
-                .document
-                .view()
-                .id()
-                .is_some_and(|id| self.document.accepted().project.source(id).is_ok())
-    }
-
+    #[cfg(test)]
     fn regions(&self) -> spatial::Regions {
-        self.document.spatial.handle(self.source_backend.clone())
+        self.document.spatial.handle()
     }
 
+    #[cfg(test)]
     fn start_auto_crop(&mut self, photos: Vec<SourceId>, cx: &UiContext<'_, Self>) {
-        let regions = self.regions();
-        let context = self.context(cx);
-        if self
-            .document
+        self.document
             .auto_crop
-            .start_review(photos, regions, &context)
-            .is_some()
-        {
-            self.enter_tool_view();
-        }
+            .start_review(photos, &self.context(cx));
     }
 
     fn cancel_spatial(&mut self) {
@@ -283,7 +268,11 @@ impl Editor {
         let cache = editor.document.cache.clone();
         let acquisition = crate::acquisition::Acquisition::new(sources.clone(), cache, disk);
         editor.source_backend = Some(sources);
-        editor.document.set_acquisition(Some(acquisition.clone()));
+        editor.document.set_services(
+            Some(acquisition.clone()),
+            editor.gpu.clone(),
+            editor.correction_cache(),
+        );
         editor.document.thumbnails =
             Thumbnails::new(display, acquisition, hardware.thumbnail_bytes());
         editor.set_cache_limits(hardware.defaults());
@@ -292,8 +281,12 @@ impl Editor {
     }
 
     fn replacement(&self, document: Document) -> DocumentScope {
-        self.document
-            .replacement(document, self.source_backend.clone())
+        self.document.replacement(
+            document,
+            self.source_backend.clone(),
+            self.gpu.clone(),
+            self.correction_cache(),
+        )
     }
 
     fn install_project(&mut self, document: Document) {
@@ -301,8 +294,6 @@ impl Editor {
         self.document = self.replacement(document);
         self.welcome = false;
         self.apply_cache_budgets();
-        self.canvas_frame = Default::default();
-        self.remember_imported_lut();
         self.status.set("Project ready");
     }
 
@@ -343,10 +334,12 @@ impl Editor {
         let acquisition = backend.map(|backend| {
             crate::acquisition::Acquisition::new(backend, self.document.cache.clone(), disk)
         });
-        self.document.set_acquisition(acquisition);
+        self.document
+            .set_services(acquisition, self.gpu.clone(), self.correction_cache());
     }
 
     fn initialize_viewer(&mut self, renderer: Arc<crate::rendering::preview::PreviewRenderer>) {
+        self.document.rendering.session.renderer = Some(renderer.clone());
         self.display = canvas::preview::Display::new(renderer);
         self.document
             .view()
@@ -373,22 +366,20 @@ impl Editor {
             dust_search: crate::inference::find_dust(),
             scopes: Scopes::default(),
             fullscreen: None,
-            canvas_frame: Default::default(),
             display: Default::default(),
             started: false,
             menus: menu::Menus::default(),
             panel: None,
             welcome: false,
             file_picker: file_picker::FilePicker::new(workspace_input.clone()),
-            treatments: Default::default(),
             status: "Add scans to begin".into(),
             activities: Activities::new(workspace_input.clone()),
             #[cfg(test)]
             fixture_activity: None,
             dialogs: dialogs::Dialogs::new(workspace_input.clone()),
             workspace_input,
+            widgets: ui::Widgets::default(),
 
-            inspector_tab: ui::InspectorTab::default(),
             preferences,
             preference_store: None,
             #[cfg(not(test))]
@@ -398,7 +389,6 @@ impl Editor {
             memory_watch: None,
 
             document,
-            allow_close: false,
         };
         editor.apply_cache_budgets();
         editor
@@ -485,6 +475,7 @@ impl Editor {
         self.document.accepted().project.input.gamma()
     }
 
+    #[cfg(test)]
     fn calibration(&self) -> Option<Calibration> {
         self.document
             .accepted()

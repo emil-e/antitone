@@ -165,7 +165,7 @@ fn close_approves_before_search_cleanup_and_application_retirement_withdraws_pub
                 assert!(editor.application_menu_state().enabled(action));
             }
             editor.file_action(FileAction::Close, cx);
-            assert!(editor.allow_close && !editor.document.files.pending());
+            assert!(editor.document.files.allow_close() && !editor.document.files.pending());
             assert!(!editor.document.write.pending());
         });
         app.close_execution();

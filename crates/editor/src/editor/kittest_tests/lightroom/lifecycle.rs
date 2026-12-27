@@ -83,7 +83,7 @@ fn lightroom_send_uses_accepted_state_without_applying_crop_or_look_work() {
                     );
                 } else {
                     assert!(
-                        editor.document.lut.pending.is_some(),
+                        editor.document.rendering.pending_lut().is_some(),
                         "preparation stays independent until departure"
                     );
                 }
@@ -199,7 +199,7 @@ fn lightroom_project_save_failure_keeps_edits_without_rendering_or_publishing() 
         });
         wait_for(&mut h, |editor| editor.dialogs.is_open());
         h.read(|editor| {
-            assert!(!editor.allow_close);
+            assert!(!editor.document.files.allow_close());
             assert!(
                 editor.document.dirty(),
                 "failed persistence cannot accept a saved baseline"
@@ -329,7 +329,7 @@ fn returned_paths_if_present(directory: &std::path::Path) -> Vec<PathBuf> {
 }
 
 #[test]
-fn lightroom_return_captures_accepted_gamma_pair_without_waiting_for_its_proposal() {
+fn lightroom_return_captures_the_gamma_and_wb_pair_on_numeric_commit() {
     let directory = tempfile::tempdir().unwrap();
     let project = directory.path().join("roll.antitone");
     let session = directory.path().join("session");
@@ -339,23 +339,17 @@ fn lightroom_return_captures_accepted_gamma_pair_without_waiting_for_its_proposa
         false,
         &originals(directory.path(), &["patches.dng"]),
     );
-    let held = editor_harness(|mut h, _| {
+    editor_harness(|mut h, _| {
         h.enter(|editor, cx| editor.open_external(input, cx));
         calibrated(&mut h);
         h.update(|editor| {
-            let current = editor.document.view().id().unwrap();
-            editor
-                .document
-                .fixture()
-                .project
-                .source_mut(current)
-                .unwrap()
-                .crop = None;
+            editor.set_balance(Balance {
+                warmth: 0.1,
+                tint: 0.,
+            })
         });
         workflow::wait_settled(&mut h);
         stage(&mut h, "Conversion");
-        let gate = crate::editor::measurement::testing::Gate::default();
-        h.update(|editor| editor.document.gamma_pivot.edit_gate = Some(gate.clone()));
         h.get_by_role_and_label(egui::accesskit::Role::SpinButton, "Gamma")
             .scroll_to_me();
         h.try_run_realtime().unwrap();
@@ -371,29 +365,16 @@ fn lightroom_return_captures_accepted_gamma_pair_without_waiting_for_its_proposa
         );
         h.key_press(egui::Key::Enter);
         h.step();
-        let solve = gate.next(&mut h.application);
         let accepted = h.read(|editor| {
-            assert!(editor.document.gamma_pivot.calculating());
             assert!(!editor.editing());
-            assert_ne!(editor.document.accepted().project.input.gamma(), 0.9);
-            editor.document.accepted().project.clone()
+            assert_eq!(editor.input().gamma(), 0.9);
+            assert_ne!(editor.input().film_baseline().wb, Balance::default());
+            editor.document.accepted().project.input.clone()
         });
         button(&mut h);
         wait_sent(&mut h);
-        h.read(|editor| {
-            assert_eq!(editor.document.accepted().project.input, accepted.input);
-            assert_eq!(
-                editor.document.accepted().project.input.film_baseline().wb,
-                accepted.input.film_baseline().wb
-            );
-        });
+        h.read(|editor| assert_eq!(editor.document.accepted().project.input, accepted));
         assert!(!project.exists());
-        solve
     });
-    assert!(
-        held.cancelled.is_cancelled(),
-        "departure retires the unaccepted gamma proposal"
-    );
-    held.run();
     assert!(session.join("result.json").is_file());
 }

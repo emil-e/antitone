@@ -291,7 +291,7 @@ fn private_find_dust_review_and_repaired_canvas() {
             let fit = h.read(|e| e.document.view().viewport());
             let checkbox = format!("#{rank}");
             let on_canvas = |h: &Harness<'_, Editor>| {
-                h.read(|e| e.canvas_frame.layout.unwrap().0.screen_point(point))
+                h.read(|e| e.canvas_layout().unwrap().0.screen_point(point))
             };
             h.hover_at(on_canvas(&h));
             h.step();
@@ -423,7 +423,7 @@ fn private_find_dust_review_and_repaired_canvas() {
         let save_detail = |h: &mut Harness<'_, Editor>, name: &str| {
             save_capture(&h.render().unwrap(), name);
             if let Some(dir) = std::env::var_os("ANTITONE_UI_CAPTURE") {
-                let (layout, ppp) = h.read(|e| e.canvas_frame.layout.unwrap());
+                let (layout, ppp) = h.read(|e| e.canvas_layout().unwrap());
                 let center = layout.canvas.center() * ppp;
                 let c = capture.borrow();
                 let mut bytes = Vec::new();

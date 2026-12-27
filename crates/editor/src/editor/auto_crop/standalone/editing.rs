@@ -62,18 +62,14 @@ impl Exposure {
 
 #[test]
 fn preview_follows_the_drag_and_atomic_crop_acceptance_preserves_the_single_exposure_step() {
-    with_album(|app, mut crop, regions| {
+    with_album(|app, crop, regions| {
         let reader = crop.writer.reader();
         let initial = reader.accepted().unwrap();
         let [peer, target] = [0, 1].map(|i| initial.project.sources[i].id);
         browse(app, target);
         app.enter(|album, cx| {
-            crop.start_review(
-                vec![peer, target],
-                album.regions.clone(),
-                &album.context(cx),
-            )
-            .unwrap()
+            crop.start_review(vec![peer, target], &album.context(cx))
+                .unwrap()
         });
         app.run_until(Duration::from_secs(30), |_| crop.reviewing());
         let draft = crop.snapshot().unwrap();
@@ -129,8 +125,7 @@ fn preview_follows_the_drag_and_atomic_crop_acceptance_preserves_the_single_expo
                     .action(Action::Primary, &album.context(cx));
             })
         };
-        apply(app);
-        assert!(crop.active(), "a live exposure owns the edit");
+        assert!(crop.active());
         adjust(vec![egui::Event::PointerMoved(end)]);
         let last = reader.photograph(target).unwrap();
         assert!(last.grade.layers()[0].grade.exposure > first.grade.layers()[0].grade.exposure);

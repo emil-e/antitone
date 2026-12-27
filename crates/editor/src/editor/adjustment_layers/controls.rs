@@ -1,36 +1,46 @@
 use super::{Layers, SelectedLayer};
-use crate::{
-    adjustment_layers::AdjustmentLayerCoverage,
-    editor::{context::Context, status, ui},
-};
+use crate::{adjustment_layers::AdjustmentLayerCoverage, editor::ui};
+
+impl SelectedLayer {
+    pub(in crate::editor) fn edit(
+        &self,
+        pass: &ui::Pass<'_>,
+        response: ui::ControlResponse,
+        write: impl FnOnce(&mut crate::adjustment_layers::AdjustmentLayer),
+    ) {
+        pass.project_control(
+            &self.writer,
+            response,
+            "Photo settings",
+            Some(self.target.clone()),
+            |project| {
+                project
+                    .source_mut(self.photo)?
+                    .adjustment_layers
+                    .as_mut()
+                    .ok_or(crate::Error::InvalidParameter(
+                        "selected layer is unavailable",
+                    ))?
+                    .edit(self.id, write)
+            },
+        );
+    }
+}
 
 impl Layers {
-    pub(in crate::editor) fn begin_pass(&mut self, interrupted: bool) {
-        self.control.begin_pass(interrupted);
-    }
-
-    pub(in crate::editor) fn end_pass(&mut self, released: bool, status: &status::Handle) {
-        self.control.end_pass(released, &self.stack.writer, status);
-    }
-
     pub(super) fn mask_controls(
         &mut self,
+        pass: &ui::Pass<'_>,
         body: &mut ui::SectionBody<'_>,
         available: bool,
-        cx: &Context<'_>,
     ) {
-        let Some(SelectedLayer {
-            photo,
-            id,
-            adjustment,
-        }) = self.selected()
-        else {
+        let Some(selected) = self.selected() else {
             return;
         };
-        let control_id = ("mask-input", Some(photo), super::Target::Layer(id));
-        let status = cx.status_handle();
-        let writer = &self.stack.writer;
-        let target = self.stack.viewer.edit_target();
+        let id = selected.id;
+        let adjustment = selected.adjustment;
+        let control_id = ("mask-input", Some(selected.photo), super::Target::Layer(id));
+        let cx = &pass.cx;
         body.parameters(|ui| {
             ui.push_id(control_id, |ui| {
                 let mut strength = adjustment.strength;
@@ -44,8 +54,8 @@ impl Layers {
                             .edit
                     })
                     .inner;
-                self.control.layer(
-                    writer, target.clone(), (photo, id), &status, response,
+                selected.edit(
+                    pass, response,
                     |layer| layer.strength = strength,
                 );
 
@@ -59,8 +69,8 @@ impl Layers {
                                 .edit
                         })
                         .inner;
-                    self.control.layer(
-                        writer, target, (photo, id), &status, response,
+                    selected.edit(
+                        pass, response,
                         |adjustment| {
                             if let AdjustmentLayerCoverage::Radial { feather: value, .. } = &mut adjustment.mask {
                                 *value = feather;

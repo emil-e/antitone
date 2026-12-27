@@ -12,7 +12,7 @@ pub(super) fn pending(app: &mut TestApplication<'_, Editor>, source: Source) -> 
     let call = gate.next(app);
     assert!(call.valid);
     app.read(|editor| {
-        assert!(editor.document.lut.pending.is_some());
+        assert!(editor.document.rendering.pending_lut().is_some());
         assert!(!editor.editing());
         assert!(!editor.workspace_input.is_blocked());
         assert!(!editor.interaction_blocked());
@@ -23,7 +23,7 @@ pub(super) fn pending(app: &mut TestApplication<'_, Editor>, source: Source) -> 
 fn finish(app: &mut TestApplication<'_, Editor>, call: Call) {
     call.finish();
     app.run_until(Duration::from_secs(15), |editor| {
-        editor.document.lut.pending.is_none()
+        editor.document.rendering.pending_lut().is_none()
     });
 }
 
@@ -82,42 +82,20 @@ fn superseding_an_import_preserves_subsequent_reproduction_and_grade_edits() {
 }
 
 #[test]
-fn a_prepared_result_rejects_a_later_live_edit_without_cancelling_it_or_retrying_on_release() {
+fn a_prepared_lut_replaces_a_live_preview_without_publishing_its_values() {
     let (editor, scheduler) = tests::editor();
     with_application(editor, |app| {
-        let call = pending(app, Source::Loaded(tests::asset(0.7)));
-        let before = app.read(|editor| editor.document.accepted().project.clone());
-        let mut edit = app.update(|editor| editor.edit_project("Live control").unwrap());
-        edit.update(|project| project.input.film_baseline_mut().unwrap().exposure = 0.5)
-            .unwrap();
+        let chosen = tests::asset(0.7);
+        let call = pending(app, Source::Loaded(chosen.clone()));
+        let mut expected = app.read(|editor| editor.document.accepted().project.clone());
+        let edit = app.read(Editor::preview_exposure);
         finish(app, call);
+        expected.rendering.lut = Some(chosen);
         app.read(|editor| {
-            assert_eq!(editor.document.accepted().project, before);
-            assert!(edit.preview().active());
-            assert!(
-                editor
-                    .dialogs
-                    .message()
-                    .unwrap()
-                    .details
-                    .contains("finish or cancel the current edit")
-            );
-        });
-        app.update(|editor| editor.commit_project(edit).unwrap());
-        app.pump();
-        app.read(|editor| {
-            assert_eq!(
-                editor
-                    .document
-                    .accepted()
-                    .project
-                    .input
-                    .film_baseline()
-                    .exposure,
-                0.5
-            );
-            assert!(editor.document.accepted().project.rendering.lut.is_none());
-            assert!(editor.treatments.loaded.is_empty());
+            assert!(editor.commit_project(edit).is_err());
+            assert_eq!(editor.document.accepted().project, expected);
+            assert_eq!(editor.loaded_luts().len(), 1);
+            assert!(!editor.dialogs.is_open());
         });
     });
     scheduler.close();

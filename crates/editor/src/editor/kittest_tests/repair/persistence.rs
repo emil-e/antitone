@@ -34,7 +34,7 @@ fn pending_stroke_shows_no_donor_and_accepts_one_result_after_real_search() {
             assert!(e.document_command_available());
         });
         let (canvas, marked) = h.read(|e| {
-            let geometry = e.canvas_frame.layout.unwrap().0;
+            let geometry = e.canvas_layout().unwrap().0;
             let stroke = &e.pending_repair_strokes()[0];
             let [x, y] = stroke.mask.origin();
             let [width, height] = stroke.mask.size();
@@ -256,7 +256,7 @@ fn repaired_selected_preview_paints_until_the_detailed_view_is_actually_ready() 
             timing
         });
         wait_for(&mut h, |e| {
-            e.canvas_frame.displayed.is_some()
+            e.displayed_frame().is_some()
                 && e.document.view().preview().fallback.rendered().is_some()
         });
         h.read(|e| {
@@ -411,7 +411,7 @@ fn failed_repairs_keep_the_photo_usable_and_show_error_outlines_only_in_repair()
 
 fn failed_repair_outline(h: &Harness<'_, Editor>) -> bool {
     let color = h.ctx.global_style().visuals.error_fg_color;
-    let canvas = h.read(|editor| editor.canvas_frame.layout.unwrap().0.canvas);
+    let canvas = h.read(|editor| editor.canvas_layout().unwrap().0.canvas);
     h.output().shapes.iter().any(|shape| {
         matches!(
             &shape.shape,
@@ -513,7 +513,7 @@ fn authored_repair_save_new_open_restores_intent_exact_results_and_looked_view_s
             point[0] as f32 + offset[0] as f32 + 0.5,
             point[1] as f32 + offset[1] as f32 + 0.5,
         );
-        let layout = h.read(|editor| editor.canvas_frame.layout.unwrap().0);
+        let layout = h.read(|editor| editor.canvas_layout().unwrap().0);
         drag(
             &mut h,
             layout.screen_point(start),

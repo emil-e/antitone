@@ -3,7 +3,11 @@ use super::{Editor, InputSettings, UiContext, editing::ProjectEdit, ui};
 impl Editor {
     pub(super) fn input_mode_control(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) {
         let negative = self.input().is_negative();
-        let next = ui::input_selector(ui, negative, !self.has_hosted_tool());
+        let next = ui::input_selector(
+            ui,
+            negative,
+            !self.workspace_input.is_blocked() && !self.has_hosted_tool(),
+        );
         if next != negative {
             let target = if next {
                 InputSettings::default()
@@ -15,7 +19,9 @@ impl Editor {
     }
 
     pub(super) fn request_input(&mut self, target: InputSettings, cx: &UiContext<'_, Self>) {
-        if target.is_negative() == self.document.accepted().project.input.is_negative() {
+        if self.workspace_input.is_blocked()
+            || target.is_negative() == self.document.accepted().project.input.is_negative()
+        {
             return;
         }
         let edit = match self.edit_project("Input stage") {
@@ -81,15 +87,11 @@ impl Editor {
     }
 
     pub(super) fn retire_input_mode(&mut self) {
-        self.retire_film_measurements();
         self.cancel_spatial();
         self.document.tools.end();
     }
 
     fn reinterpret_input(&mut self, cx: &UiContext<'_, Self>) {
-        self.document
-            .view()
-            .set_source(!self.document.accepted().project.input.ready());
         self.retire_input_mode();
         self.document.retain_source_evidence();
         self.reload_photo(cx);

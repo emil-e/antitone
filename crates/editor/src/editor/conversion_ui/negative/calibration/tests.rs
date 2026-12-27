@@ -1,12 +1,40 @@
 use super::*;
 use crate::project_fixtures::ProjectFixture;
 use crate::{
-    application::test_support::with_application,
-    editor::{PickerCase, history::Direction},
-    processing::Calibration,
+    application::{UiContext, test_support::with_application},
+    editor::{Editor, PickerCase, history::Direction, measurement},
+    processing::{Calibration, FilmInterpretation, Material},
     raw::Rect,
 };
 use std::time::Duration;
+
+impl Editor {
+    pub(in crate::editor) fn start_dmin_pick(&mut self, cx: &UiContext<'_, Self>) {
+        let cx = self.context(cx);
+        self.document.visit.conversion.start_dmin(&cx);
+    }
+
+    pub(in crate::editor) fn start_gamma_pick(&mut self, cx: &UiContext<'_, Self>) {
+        let cx = self.context(cx);
+        self.document.visit.conversion.start_gamma(&cx);
+    }
+
+    pub(in crate::editor) fn start_film_balance(&mut self, cx: &UiContext<'_, Self>) {
+        let cx = self.context(cx);
+        self.document.visit.conversion.start_film(&cx);
+    }
+}
+
+pub(in crate::editor) fn set_dmin(editor: &mut Editor, value: DVec3) -> Result<(), String> {
+    editor
+        .document
+        .visit
+        .conversion
+        .set_dmin(value)
+        .map_err(|error| error.to_string())?;
+    editor.status.set("Dmin measured");
+    Ok(())
+}
 
 fn setup(path: &str) -> Editor {
     let mut editor = crate::editor::tests::authored_fixture(&[path]);
@@ -246,6 +274,71 @@ fn gamma_picker_uses_film_base_at_submit_and_edits_only_gamma_balance() {
             assert_eq!(editor.document.accepted().project, after);
         });
     });
+}
+
+#[test]
+fn another_edit_supersedes_submitted_calibration_before_resume_or_after_measurement() {
+    let file = crate::raw_fixture::bayer_dng_with_rgb([7400, 8000, 8400]);
+    for case in [PickerCase::Dmin, PickerCase::Gamma] {
+        for after_work in [false, true] {
+            let mut editor = setup(file.path().to_str().unwrap());
+            let region = patch(&editor);
+            if case == PickerCase::Gamma {
+                let camera = measured_reference(&editor, region);
+                let dmin = camera * DVec3::new(0.8, 1., 1.25).exp();
+                editor.set_dmin(Some(dmin));
+                let negative = editor.input().negative_input().unwrap();
+                let matrix = editor.source_context().unwrap().source.camera_to_ap1();
+                let balance = query::span_balance(
+                    camera,
+                    negative.calibration,
+                    negative.illumination().unwrap(),
+                    matrix,
+                )
+                .unwrap();
+                assert_ne!(balance, editor.gamma_balance());
+            } else {
+                editor.set_dmin(None);
+                editor.document.view().set_source(true);
+            }
+            let gate = measurement::testing::Gate::after_work();
+            editor
+                .document
+                .visit
+                .measurement_gate
+                .replace(Some(gate.clone()));
+            with_application(editor, |app| {
+                app.enter(|editor, cx| {
+                    let earlier = editor.edit_project("Earlier").unwrap();
+                    editor.begin_test_picker(case, cx);
+                    let writer = editor.document.editing.writer();
+                    assert!(writer.owns(&earlier));
+                    editor.set_test_pick_region(Some(region));
+                    editor.apply_pick(cx);
+                    assert!(!writer.owns(&earlier));
+                });
+                let late = after_work.then(|| gate.next(app));
+                let changed = app.read(|editor| {
+                    editor.commit_project(editor.preview_exposure()).unwrap();
+                    editor.history_snapshot()
+                });
+                if let Some(late) = late {
+                    late.run();
+                }
+                app.run_until(Duration::from_secs(5), |editor| {
+                    editor.picker_task(case).unwrap().is_finished()
+                });
+                app.read(|editor| {
+                    assert_eq!(editor.history_snapshot(), changed);
+                    assert_eq!(editor.history_label(Direction::Undo), Some("Exposure"));
+                    assert_eq!(
+                        editor.document.view().showing_source(),
+                        case == PickerCase::Dmin
+                    );
+                });
+            });
+        }
+    }
 }
 
 #[test]

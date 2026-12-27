@@ -126,11 +126,9 @@ Standalone WB picks estimate a replacement at their own scope. The Photo pick me
 
 ### Gamma colour pivot
 
-**Hold midtone colour** compensates Film white balance for changes to gamma and gamma balance. It holds the selected photo's existing midtone chromaticity after that balance and before Photo layers, look and output. Brightness, other densities and other photos can still shift.
+**Hold midtone colour** uses the same reference for every photo: equal scanner-corrected RGB densities at the [default colour curve’s metered grey](#metered-grey-and-the-reference-negative), about 0.627 above film base. The [inversion model](../crates/core/src/photographic/stages/interpretation/model.rs) evaluates this fixed patch at the starting and proposed gamma and gamma balance.
 
-Each gesture samples the selected photo's crop, already-detected picture bounds, or active raster inset by 5% per side, in that order. The pivot does not start detection. From up to 4096 original samples it retains corrected camera RGB for the middle luminance half of usable ungraded positives. The evidence and camera matrix stay fixed for the gesture.
-
-Each proposed gamma inverts the frozen originals through the shared GPU response before positive averaging. Bradford conversion of the mean AP1 gives log-cone opponents; the difference between starting and proposed chromaticity is added to the Film white balance. The edit requires defined chromaticity and compensation within the control range. A continuous gesture references its starting gamma/WB pair, allowing an exact return with no net edit.
+Adding the difference in Bradford log-cone opponent coordinates (starting minus proposed) to Film white balance preserves the patch’s existing chromaticity. Brightness and colours at other densities can change. If gamma balance stays neutral, changing gamma alone leaves Film white balance untouched. Undefined colour or compensation outside the Film WB range rejects the edit.
 
 ## Grade in a common working space
 

@@ -4,10 +4,9 @@ use super::{
     Balance, GpuHandles, SourceId,
     adjustment_layers::{HeldSelection, Target},
     context::Context,
-    editing::session::Writer,
+    editing::{ProjectEdit, session::Writer},
     measurement,
-    picking::{Display, Picker},
-    source,
+    picking::Display,
     viewer::PhotoHandle,
 };
 use crate::{
@@ -50,7 +49,7 @@ impl LayerInput {
         Self::for_target(
             &editor.document.editing.reader(),
             editor.document.view().id().ok_or("No selected source")?,
-            editor.document.visit.adjustment_layers.target(),
+            editor.document.visit.panel.layers.target(),
         )
     }
 
@@ -89,103 +88,116 @@ impl LayerInput {
     }
 }
 
-/// Dependencies of one white balance pick on a fixed photographic visit.
-pub(super) struct WhiteBalance {
-    pub picker: Rc<Picker>,
-    pub viewer: PhotoHandle,
-    pub source: source::Capture,
-    pub writer: Writer,
-    pub gpu: Option<GpuHandles>,
-    #[cfg(test)]
-    pub gate: Option<measurement::testing::Gate>,
-}
-
 enum Sample {
     Film(ImageRecipe),
     Layer(LayerInput),
 }
 
-impl WhiteBalance {
-    pub(super) async fn pick_film_baseline(self, cx: &Context<'_>) {
-        let Some(region) = self.picker.pick(cx, FILM_BASELINE).await else {
-            return;
-        };
-        let input = film_wb_input(&self.viewer).map(Sample::Film);
-        let Some(value) = self.measure(cx, FILM_BASELINE, region, input).await else {
-            return;
-        };
-        match set_film_white_balance(&self.writer, value) {
-            Ok(()) => cx.status("Film white balance applied"),
-            Err(error) => cx.status(error),
-        }
+impl measurement::Visit {
+    pub(super) fn start_film(
+        self: Rc<Self>,
+        cx: &Context<'_>,
+    ) -> Option<crate::application::Task<()>> {
+        let pick = self.pick(cx, FILM_BASELINE, "Calibration pick", None);
+        cx.spawn(async move |cx| {
+            let Some((region, edit)) = pick.await else {
+                return;
+            };
+            if !edit.initial().input.is_colour_negative() {
+                cx.status("Film white balance requires a colour negative");
+                return;
+            }
+            let input = film_wb_input(&self.viewer).map(Sample::Film);
+            let Some((value, edit)) = self
+                .measure_balance(&cx, FILM_BASELINE, (region, edit), input)
+                .await
+            else {
+                return;
+            };
+            match apply_film_balance(&self.writer, edit, value) {
+                Ok(()) => cx.status("Film white balance applied"),
+                Err(error) => cx.status(error),
+            }
+        })
     }
 
-    pub(super) async fn pick_layer(self, cx: &Context<'_>, selection: HeldSelection) {
-        let Some(region) = self.picker.pick(cx, LAYER).await else {
-            return;
-        };
-        let Some(photo) = self.viewer.id() else {
-            return;
-        };
-        let target = selection.target();
-        drop(selection);
+    pub(super) fn start_layer(
+        self: Rc<Self>,
+        cx: &Context<'_>,
+        selection: HeldSelection,
+    ) -> Option<crate::application::Task<()>> {
+        let pick = self.pick(
+            cx,
+            LAYER,
+            "Calibration pick",
+            Some(self.viewer.edit_target()),
+        );
+        cx.spawn(async move |cx| {
+            let Some(patch) = pick.await else {
+                return;
+            };
+            let Some(photo) = self.viewer.id() else {
+                return;
+            };
+            let target = selection.target();
+            drop(selection);
 
-        let photo_target = self.viewer.edit_target();
-        let input = LayerInput::for_target(&self.writer.reader(), photo, target).map(Sample::Layer);
-        let Some(value) = self.measure(cx, LAYER, region, input).await else {
-            return;
-        };
-        match apply_layer_balance(&self.writer, photo_target, value, (photo, target)) {
-            Ok(()) => cx.status("Wb neutral correction applied"),
-            Err(error) => cx.status(error),
-        }
+            let input =
+                LayerInput::for_target(&self.writer.reader(), photo, target).map(Sample::Layer);
+            let Some((value, edit)) = self.measure_balance(&cx, LAYER, patch, input).await else {
+                return;
+            };
+            match apply_layer_balance(&self.writer, edit, value, (photo, target)) {
+                Ok(()) => cx.status("Wb neutral correction applied"),
+                Err(error) => cx.status(error),
+            }
+        })
     }
 
-    async fn measure(
+    async fn measure_balance(
         &self,
         cx: &Context<'_>,
         display: Display,
-        region: Coverage,
+        patch: (Coverage, ProjectEdit),
         input: Result<Sample, String>,
-    ) -> Option<Balance> {
-        let value = measurement::run(cx, display.label, async move {
-            let input = input?;
-            let context = self.source.capture()?.await?;
-            let field = context
-                .correction
-                .gpu()
-                .map_err(|error| error.to_string())?;
-            let gpu = self.gpu.clone();
-            measurement::query(
-                #[cfg(test)]
-                self.gate.clone(),
-                move |cancelled| {
-                    let gpu = measurement::query_gpu(gpu.as_ref())?;
-                    let source = &context.source;
-                    let reference = context.reference.as_ref();
-                    let stopped = || cancelled.is_cancelled();
-                    match input {
-                        Sample::Film(recipe) => {
-                            query::baseline(gpu, source, reference, field, region, recipe, &stopped)
-                        }
-                        Sample::Layer(layer) => {
-                            query::layer(gpu, source, reference, field, region, layer, &stopped)
-                        }
-                    }
-                },
-            )
-            .await
+    ) -> Option<(Balance, ProjectEdit)> {
+        let input = match input {
+            Ok(input) => input,
+            Err(error) => {
+                cx.status(error);
+                return None;
+            }
+        };
+        self.measure(cx, display, patch, move |gpu, context, region, stopped| {
+            let source = &context.source;
+            let reference = context.reference.as_ref();
+            let field = context.correction.gpu()?;
+            match input {
+                Sample::Film(recipe) => {
+                    query::baseline(gpu, source, reference, field, region, recipe, stopped)
+                }
+                Sample::Layer(layer) => {
+                    query::layer(gpu, source, reference, field, region, layer, stopped)
+                }
+            }
         })
-        .await?;
-        // Film edits belong to the roll, but the pick belongs to this visit.
-        self.viewer.is_live().then_some(value)
+        .await
     }
 }
 
+#[cfg(test)]
 pub(super) fn set_film_white_balance(writer: &Writer, value: Balance) -> Result<(), String> {
-    let mut draft = writer
+    let edit = writer
         .edit("Calibration pick")
         .map_err(|error| error.to_string())?;
+    apply_film_balance(writer, edit, value)
+}
+
+fn apply_film_balance(
+    writer: &Writer,
+    mut draft: ProjectEdit,
+    value: Balance,
+) -> Result<(), String> {
     value
         .validate_film_wb()
         .map_err(|error| format!("Pick rejected: {error}"))?;
@@ -211,26 +223,22 @@ pub(super) fn set_layer(
     value: Balance,
     target: (SourceId, Target),
 ) -> Result<(), String> {
-    apply_layer_balance(
-        &editor.document.editing.writer(),
-        editor.document.view().edit_target(),
-        value,
-        target,
-    )
+    let writer = editor.document.editing.writer();
+    let edit = writer
+        .edit_photo("Calibration pick", editor.document.view().edit_target())
+        .map_err(|error| error.to_string())?;
+    apply_layer_balance(&writer, edit, value, target)
 }
 
 fn apply_layer_balance(
     writer: &Writer,
-    photo_target: super::editing::session::PhotoTarget,
+    mut edit: ProjectEdit,
     value: Balance,
     (photo, target): (SourceId, Target),
 ) -> Result<(), String> {
     let Target::Layer(id) = target else {
         return Err("WB pick has no target layer".into());
     };
-    let mut edit = writer
-        .edit_photo("Calibration pick", photo_target)
-        .map_err(|error| format!("Pick rejected: {error}"))?;
     edit.try_update(|project| {
         project
             .source_mut(photo)?

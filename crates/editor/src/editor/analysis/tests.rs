@@ -988,7 +988,11 @@ fn analysis_area_preparation_captures_accepted_photo_exposure() {
     let mut numerical = analysis::testing::preparation(&mut editor);
     let metadata = analysis::testing::AuthoredRebate::Roll.metadata(&editor.document.capture());
     let hold = crate::background::testing::pause();
-    editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
+    editor
+        .document
+        .presentation
+        .inspector_tab
+        .set(crate::editor::ui::InspectorTab::Photo);
     for section in ["photo-white-balance", "photo-contrast", "photo-saturation"] {
         editor.preferences.sections.insert(section.into(), false);
     }

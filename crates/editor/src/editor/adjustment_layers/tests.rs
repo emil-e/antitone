@@ -14,6 +14,22 @@ use crate::{
 };
 
 impl Editor {
+    pub(in crate::editor) fn photo_control(
+        &mut self,
+        response: ui::ControlResponse,
+        write: impl FnOnce(&mut AdjustmentLayer),
+    ) {
+        let selected = self
+            .document
+            .visit
+            .panel
+            .layers
+            .selected()
+            .expect("selected layer");
+        let pass = self.test_pass();
+        selected.edit(&pass, response, write);
+    }
+
     pub(in crate::editor) fn selected_adjustment_layer_settings(&self) -> Option<GradeSettings> {
         let Target::Layer(id) = self.adjustment_layer_target() else {
             return None;
@@ -30,16 +46,19 @@ impl Editor {
     }
 
     pub(in crate::editor) fn adjustment_layer_target(&self) -> Target {
-        self.document.visit.adjustment_layers.target()
+        self.document.visit.panel.layers.target()
     }
 
     pub(in crate::editor) fn select_adjustment_layer(&mut self, target: Target) {
-        self.document.visit.adjustment_layers.select(target);
+        self.document.visit.panel.layers.select(target);
     }
 
     pub(in crate::editor) fn reveal_adjustment_layers(&mut self) {
-        self.inspector_tab = ui::InspectorTab::Photo;
-        self.document.visit.adjustment_layers.stack.reveal.set(true);
+        self.document
+            .presentation
+            .inspector_tab
+            .set(ui::InspectorTab::Photo);
+        self.document.visit.panel.layers.stack.reveal.set(true);
     }
 
     pub(super) fn begin_layer_mask(
@@ -51,10 +70,11 @@ impl Editor {
             && self
                 .document
                 .visit
-                .adjustment_layers
+                .panel
+                .layers
                 .begin_mask(kind, id, &self.status.handle())
         {
-            self.enter_mask_view();
+            self.enter_tool_view();
         }
     }
 
@@ -70,43 +90,37 @@ impl Editor {
         label: &'static str,
         edit: impl FnOnce(&mut AdjustmentLayers) -> Result<(), crate::Error>,
     ) -> Result<(), crate::Error> {
-        self.document
-            .visit
-            .adjustment_layers
-            .stack
-            .edit(label, edit)
+        self.document.visit.panel.layers.stack.edit(label, edit)
     }
 
     fn layer_list_active(&self) -> bool {
         self.document
             .visit
-            .adjustment_layers
+            .panel
+            .layers
             .list_available(&self.workspace_input)
     }
 
     pub(in crate::editor) fn select_layer_from_list(&mut self, target: Target) {
         if self.layer_list_active() {
-            self.document.visit.adjustment_layers.select(target);
+            self.document.visit.panel.layers.select(target);
         }
     }
 
     fn set_layer_enabled(&mut self, id: AdjustmentLayerId, enabled: bool) {
         if self.layer_list_active() {
-            self.document.visit.adjustment_layers.set_layer_enabled(
-                id,
-                enabled,
-                &self.status.handle(),
-            );
+            self.document
+                .visit
+                .panel
+                .layers
+                .set_layer_enabled(id, enabled, &self.status.handle());
         }
     }
 
     fn delete_layer(&mut self, id: AdjustmentLayerId, cx: &UiContext<'_, Self>) {
         if self.layer_list_active() {
             let context = self.context(cx);
-            self.document
-                .visit
-                .adjustment_layers
-                .delete_layer(id, &context);
+            self.document.visit.panel.layers.delete_layer(id, &context);
         }
     }
 }
@@ -116,10 +130,11 @@ fn apply_drop(editor: &mut Editor, key: OrderKey, position: DropPosition) {
         editor
             .document
             .visit
-            .adjustment_layers
+            .panel
+            .layers
             .apply_drop(key, position, &editor.status.handle());
     } else {
-        editor.document.visit.adjustment_layers.reorder.0 = None;
+        editor.document.visit.panel.layers.reorder.0 = None;
     }
 }
 
@@ -133,7 +148,7 @@ fn reinterpret_fixture(editor: &mut Editor) {
 
 fn begin_reorder(editor: &mut Editor, id: AdjustmentLayerId) -> OrderKey {
     let key = OrderKey(id);
-    editor.document.visit.adjustment_layers.reorder.0 = Some(key);
+    editor.document.visit.panel.layers.reorder.0 = Some(key);
     key
 }
 
@@ -222,7 +237,7 @@ fn list_actions_keep_identity_and_reject_candidates_without_mutating_accepted_re
         assert_eq!(editor.adjustment_layer_target(), Target::Layer(order[0]));
         let accepted = editor.prepared_positive_recipe().unwrap();
         let demand = editor.document.view().revision();
-        editor.document.visit.adjustment_layers.rename_layer(
+        editor.document.visit.panel.layers.rename_layer(
             order[0],
             "Sky".into(),
             &editor.status.handle(),
@@ -309,7 +324,7 @@ fn drop_uses_current_order_and_preserves_edits_made_during_the_drag() {
             .unwrap();
         apply_drop(&mut editor, key, DropPosition::Above(order[1]));
         assert_eq!(editor.document.accepted().project, expected);
-        assert!(editor.document.visit.adjustment_layers.reorder.0.is_none());
+        assert!(editor.document.visit.panel.layers.reorder.0.is_none());
     });
 }
 
@@ -342,10 +357,10 @@ fn undo_during_layer_drag_only_blocks_drop_if_the_destination_disappears() {
             editor.commit_project(edit).unwrap();
             let cx = UiContext::render_only();
             let key = begin_reorder(&mut editor, order[0]);
-            assert!(editor.document.visit.adjustment_layers.reorder.0.is_some());
+            assert!(editor.document.visit.panel.layers.reorder.0.is_some());
             editor.restore_history(history::Direction::Undo, &cx);
             let restored = editor.document.accepted().project.clone();
-            assert!(editor.document.visit.adjustment_layers.reorder.0.is_some());
+            assert!(editor.document.visit.panel.layers.reorder.0.is_some());
             apply_drop(&mut editor, key, DropPosition::Above(destination));
             if added_destination {
                 assert!(
@@ -413,7 +428,7 @@ fn layer_drop_preserves_accepted_values_after_layer_removal_or_scope_retirement(
             let id = order[0];
             editor.select_adjustment_layer(Target::Layer(id));
             let key = begin_reorder(&mut editor, id);
-            assert!(editor.document.visit.adjustment_layers.reorder.0.is_some());
+            assert!(editor.document.visit.panel.layers.reorder.0.is_some());
             if removed_layer {
                 editor
                     .edit_adjustment_layers(|layers| layers.remove(id))
@@ -422,7 +437,7 @@ fn layer_drop_preserves_accepted_values_after_layer_removal_or_scope_retirement(
                 let departed = editor.visit_lifetime();
                 reinterpret_fixture(&mut editor);
                 assert!(!departed.is_live());
-                assert!(editor.document.visit.adjustment_layers.reorder.0.is_none());
+                assert!(editor.document.visit.panel.layers.reorder.0.is_none());
             }
             let before = editor.document.accepted().project.clone();
             let target = editor.adjustment_layer_target();
@@ -437,7 +452,7 @@ fn layer_drop_preserves_accepted_values_after_layer_removal_or_scope_retirement(
                         .contains("dragged adjustment layer no longer exists")
                 );
             }
-            assert!(editor.document.visit.adjustment_layers.reorder.0.is_none());
+            assert!(editor.document.visit.panel.layers.reorder.0.is_none());
             assert_eq!(editor.document.accepted().project, before);
             assert!(editor.document.view().revision() == demand);
             assert_eq!(editor.adjustment_layer_target(), target);
@@ -502,11 +517,13 @@ fn independent_tool_start_preserves_layer_workspace() {
             let (mut editor, _, _) = processing::tests::fixture().await;
             let id = ids(&editor)[1];
             let source = editor.document.view().id().unwrap();
-            let layers = &mut editor.document.visit.adjustment_layers;
-            layers.begin_layer_rename(id);
             let rename = (source, id, "Private layer name".to_owned());
-            layers.stack.rename.replace(Some(rename.clone()));
-            layers.set_show_coverage(true);
+            {
+                let layers = &mut editor.document.visit.panel.layers;
+                layers.begin_layer_rename(id);
+                layers.stack.rename.replace(Some(rename.clone()));
+                layers.set_show_coverage(true);
+            }
             let before = editor.document.accepted().project.clone();
 
             if repairing {
@@ -518,7 +535,7 @@ fn independent_tool_start_preserves_layer_workspace() {
             }
 
             assert_eq!(editor.adjustment_layer_target(), Target::Layer(id));
-            let layers = &editor.document.visit.adjustment_layers;
+            let layers = &editor.document.visit.panel.layers;
             assert_eq!(*layers.stack.rename.borrow(), Some(rename));
             assert!(layers.show_coverage());
             assert_eq!(editor.document.accepted().project, before);
@@ -568,11 +585,7 @@ fn input_switch_keeps_the_photo_and_accepted_layers_but_resets_its_workspace() {
                 let layers = ids(editor);
                 editor.select_adjustment_layer(Target::Layer(layers[0]));
                 assert_eq!(editor.adjustment_layer_target(), Target::Layer(layers[0]));
-                editor
-                    .document
-                    .visit
-                    .adjustment_layers
-                    .set_show_coverage(true);
+                editor.document.visit.panel.layers.set_show_coverage(true);
                 editor.document.view().viewport_mut().zoom = Some(2.);
                 let accepted = editor.document.accepted().project.sources.clone();
                 let source = editor.document.view().id();
@@ -594,9 +607,12 @@ fn input_switch_keeps_the_photo_and_accepted_layers_but_resets_its_workspace() {
                 assert_eq!(editor.document.view().id(), source);
                 assert_eq!(editor.document.view().viewport(), Viewport::default());
                 assert_eq!(editor.adjustment_layer_target(), Target::Layer(fallback));
-                assert_eq!(editor.inspector_tab, crate::editor::ui::InspectorTab::Photo);
+                assert_eq!(
+                    editor.document.presentation.inspector_tab.get(),
+                    crate::editor::ui::InspectorTab::Photo
+                );
                 apply_drop(editor, drag, DropPosition::Above(fallback));
-                assert!(!editor.document.visit.adjustment_layers.show_coverage());
+                assert!(!editor.document.visit.panel.layers.show_coverage());
                 assert_eq!(editor.document.accepted().project.sources, accepted);
             });
         });
@@ -657,7 +673,10 @@ fn ending_a_roll_pick_preserves_the_selected_layer() {
         let before = editor.document.accepted().project.clone();
         editor.finish_pick(&crate::application::UiContext::render_only());
         assert_eq!(editor.adjustment_layer_target(), Target::Layer(id));
-        assert_eq!(editor.inspector_tab, crate::editor::ui::InspectorTab::Photo);
+        assert_eq!(
+            editor.document.presentation.inspector_tab.get(),
+            crate::editor::ui::InspectorTab::Photo
+        );
         assert_eq!(editor.document.accepted().project, before);
     });
 }

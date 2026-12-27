@@ -2,7 +2,7 @@
 
 mod model;
 mod scanner;
-pub use model::{InputPipeline, InvertedPixel, corrected_densities};
+pub use model::{InputPipeline, InvertedPixel, corrected_densities, gamma_pivot_wb};
 
 #[cfg(feature = "gpu")]
 pub(crate) mod operation;

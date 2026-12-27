@@ -6,6 +6,7 @@ use super::{
     spatial::{Evidence, Regions},
     status, tool, ui,
     viewer::{self, SelectedPhoto, source_composition},
+    workspace::Presentation,
 };
 use crate::{
     Error,
@@ -18,7 +19,11 @@ use crate::{
     spatial_metadata::Metadata,
     viewport::{CanvasLayout, Viewport},
 };
-use std::{cell::RefCell, rc::Rc, sync::Arc};
+use std::{
+    cell::RefCell,
+    rc::{Rc, Weak},
+    sync::Arc,
+};
 
 mod review;
 use review::{Draft, Entry, Inputs, Rejection, accepted, reason};
@@ -71,57 +76,82 @@ pub(super) struct AutoCrop {
     viewer: viewer::Handle,
     writer: Writer,
     tools: tool::Tools,
-    installation: tool::Installation,
+    regions: Regions,
+    presentation: Weak<Presentation>,
+    installation: RefCell<tool::Installation>,
     #[cfg(test)]
-    fixture: std::rc::Weak<RefCell<ReviewTool>>,
+    fixture: RefCell<Weak<RefCell<ReviewTool>>>,
+}
+
+impl Drop for AutoCrop {
+    fn drop(&mut self) {
+        self.dismiss();
+    }
 }
 
 impl AutoCrop {
-    pub(super) fn new(viewer: viewer::Handle, writer: Writer, tools: tool::Tools) -> Self {
+    pub(super) fn new(
+        viewer: viewer::Handle,
+        writer: Writer,
+        tools: tool::Tools,
+        regions: Regions,
+        presentation: Weak<Presentation>,
+    ) -> Self {
         Self {
             viewer,
             writer,
             tools,
+            regions,
+            presentation,
             installation: Default::default(),
             #[cfg(test)]
             fixture: Default::default(),
         }
     }
 
-    pub(super) fn suggestions(&self, regions: Regions) -> Suggestions {
+    pub(super) fn suggestions(&self) -> Suggestions {
         Suggestions {
             viewer: self.viewer.current(),
             reader: self.writer.reader(),
-            regions,
+            regions: self.regions.clone(),
         }
     }
 
     pub(super) fn active(&self) -> bool {
-        self.installation.is_active()
+        self.installation.borrow().is_active()
+    }
+
+    pub(super) fn dismiss(&self) {
+        if self.installation.borrow().dismiss()
+            && let Some(presentation) = self.presentation.upgrade()
+        {
+            presentation.clear_canvas();
+        }
     }
 
     pub(super) fn review_available(&self) -> bool {
         self.tools.is_live()
             && self.viewer.current().selected().is_some()
-            && self
-                .writer
-                .reader()
-                .accepted()
-                .is_ok_and(|document| !document.project.sources.is_empty())
+            && self.writer.reader().accepted().is_ok_and(|document| {
+                document.project.input.capabilities().auto_crop
+                    && !document.project.sources.is_empty()
+            })
     }
 
-    pub(super) fn start_review(
-        &mut self,
-        photos: Vec<SourceId>,
-        regions: Regions,
-        cx: &Context<'_>,
-    ) -> Option<()> {
+    pub(super) fn start_roll(&self, cx: &Context<'_>) {
+        if let Ok(document) = self.writer.reader().accepted() {
+            self.start_review(document.project.source_ids().collect(), cx);
+        }
+    }
+
+    pub(super) fn start_review(&self, photos: Vec<SourceId>, cx: &Context<'_>) -> Option<()> {
         if photos.is_empty() || !self.review_available() || !cx.input_available() {
             return None;
         }
         let viewer = self.viewer.clone();
-        let evidence = regions.evidence();
-        let regions = regions.prepare(cx)?;
+        let evidence = self.regions.evidence();
+        let regions = self.regions.prepare(cx)?;
+        let presentation = self.presentation.clone();
         let reader = self.writer.reader();
         // The task belongs to the tool; its only authority over the host is
         // to dismiss this installation if preparation fails.
@@ -143,17 +173,25 @@ impl AutoCrop {
             if let Some(draft) = &draft {
                 cx.status(&draft.summary);
             } else {
-                installation.dismiss();
+                if installation.dismiss()
+                    && let Some(presentation) = presentation.upgrade()
+                {
+                    presentation.clear_canvas();
+                }
                 cx.request_repaint();
             }
             draft
         })?;
         self.install(evidence, proposals, cx)?;
-        installed.send(self.installation.clone()).ok()
+        installed.send(self.installation.borrow().clone()).ok()?;
+        if let Some(presentation) = self.presentation.upgrade() {
+            presentation.enter_tool_view();
+        }
+        Some(())
     }
 
     fn install(
-        &mut self,
+        &self,
         regions: Evidence,
         proposals: Task<Option<Draft>>,
         cx: &Context<'_>,
@@ -172,10 +210,11 @@ impl AutoCrop {
         let tool = Rc::new(RefCell::new(tool));
         #[cfg(test)]
         let fixture = Rc::downgrade(&tool);
-        self.installation = self.tools.install_shared(tool)?;
+        let installation = self.tools.install_shared(tool)?;
+        self.installation.replace(installation);
         #[cfg(test)]
         {
-            self.fixture = fixture;
+            self.fixture.replace(fixture);
         }
         Some(())
     }

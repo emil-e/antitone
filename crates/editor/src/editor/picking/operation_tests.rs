@@ -8,12 +8,11 @@ use crate::{
     cancellation::Cancellation,
     coverage::Coverage,
     editor::{
-        Editor,
+        Editor, PickerCase,
         measurement::{self, testing},
     },
     raw::Rect,
 };
-use futures_channel::oneshot;
 use std::{
     cell::Cell,
     rc::Rc,
@@ -26,9 +25,12 @@ use std::{
 
 const LIMIT: Duration = Duration::from_secs(5);
 
-async fn pick(cx: &UiContext<'_, Editor>, display: Display) -> Option<Coverage> {
+fn pick<'s>(
+    cx: &UiContext<'s, Editor>,
+    display: Display,
+) -> impl Future<Output = Option<Coverage>> + use<'s> {
     let (picker, ui) = cx.read(|editor| (editor.document.visit.picker.clone(), editor.context(cx)));
-    picker.pick(&ui, display).await
+    picker.pick(&ui, display)
 }
 
 fn region(editor: &Editor) -> Coverage {
@@ -48,13 +50,14 @@ fn launch<T: Send + 'static>(
     display: Display,
     work: impl FnOnce(Coverage, Cancellation) -> Result<T, Error> + Send + 'static,
 ) -> Task<Option<T>> {
+    let patch = pick(&app.access(), display);
     app.access()
         .spawn(move |cx| async move {
-            let region = pick(&cx, display).await?;
+            let region = patch.await?;
             let (ui, gate) = cx.read(|editor| {
                 (
                     editor.context(&cx),
-                    editor.document.visit.measurement_gate.clone(),
+                    editor.document.visit.measurement_gate.borrow().clone(),
                 )
             });
             measurement::run(&ui, display.label, async move {
@@ -214,12 +217,12 @@ fn apply_returns_coverage_and_keeps_the_view_without_starting_an_activity() {
 }
 
 #[test]
-fn an_unpolled_picker_is_lazy_and_abandoning_it_does_not_register_ui() {
+fn an_unpolled_pick_owns_its_installation_until_dropped() {
     let editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
     with_application(editor, |app| {
         let cx = app.access();
-        let reading = pick(&cx, Display::sample("Never opened"));
-        app.read(|editor| assert!(!editor.picking()));
+        let reading = pick(&cx, Display::sample("Unpolled"));
+        app.read(|editor| assert!(editor.picking()));
         app.update(|_| drop(reading));
         app.pump();
         app.read(|editor| assert!(!editor.has_hosted_tool()));
@@ -275,18 +278,16 @@ fn a_late_first_poll_does_not_replace_a_newer_tool() {
 }
 
 #[test]
-fn a_late_first_poll_refuses_reserved_input_without_replaying_after_release() {
+fn a_pick_refuses_reserved_input_without_replaying_after_release() {
     let editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
     with_application(editor, |app| {
-        let task = launch(app, Display::sample("Late reading"), |_, _| Ok(42));
         let block = app.update(|editor| editor.workspace_input.block());
+        let task = launch(app, Display::sample("Blocked reading"), |_, _| Ok(42));
+        drop(block);
         app.run_until(LIMIT, |_| task.is_finished());
         assert_eq!(task.get(), Some(&None));
         app.read(|editor| assert!(!editor.picking()));
 
-        drop(block);
-        app.pump();
-        app.read(|editor| assert!(!editor.picking(), "a refused picker is not replayed"));
         let retry = launch(app, Display::sample("Fresh reading"), |_, _| Ok(42));
         app.pump();
         app.read(|editor| assert!(editor.picking()));
@@ -297,22 +298,23 @@ fn a_late_first_poll_refuses_reserved_input_without_replaying_after_release() {
 }
 
 #[test]
-fn replacing_an_unpolled_action_drops_the_callers_continuation() {
+fn crop_replaces_an_unpolled_dmin_picker_without_measuring() {
     let editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
-    let continued = Rc::new(Cell::new(false));
+    let before = editor.document.accepted();
     with_application(editor, |app| {
-        let resumed = continued.clone();
         app.enter(|editor, cx| {
-            assert!(editor.prepare_tool());
-            editor.retain_photo_interaction(cx.spawn(move |cx| async move {
-                let _ = pick(&cx, Display::sample("Retired action")).await;
-                resumed.set(true);
-            }));
+            editor.start_dmin_pick(cx);
+            assert!(editor.picking());
             editor.begin_crop();
         });
-        app.pump();
-        assert!(!continued.get());
-        app.read(|editor| assert!(editor.cropping() && !editor.picking()));
+        app.run_until(LIMIT, |editor| {
+            editor.picker_task(PickerCase::Dmin).unwrap().is_finished()
+        });
+        app.read(|editor| {
+            assert!(editor.cropping() && !editor.picking());
+            assert!(!editor.measurement_pending());
+            assert_eq!(editor.document.accepted().project, before.project);
+        });
     });
 }
 
@@ -374,7 +376,7 @@ fn retirement_withdraws_running_work_without_releasing_its_physical_inputs() {
                     let (ui, gate) = cx.read(|editor| {
                         (
                             editor.context(&cx),
-                            editor.document.visit.measurement_gate.clone(),
+                            editor.document.visit.measurement_gate.borrow().clone(),
                         )
                     });
                     let value = measurement::run(&ui, "Held measurement", async move {
@@ -472,61 +474,26 @@ fn photo_retirement_cancels_the_picker_but_not_an_independently_owned_caller() {
 }
 
 #[test]
-fn only_the_current_caller_can_act_on_a_completed_measurement() {
-    for supersede in [false, true] {
-        let editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
-        let received = Rc::new(Cell::new(false));
-        let applied = Rc::new(Cell::new(false));
-        with_application(editor, |app| {
-            let (release, wait) = oneshot::channel::<()>();
-            let got = received.clone();
-            let done = applied.clone();
-            app.enter(|editor, cx| {
-                assert!(editor.prepare_tool());
-                editor.retain_photo_interaction(cx.spawn(move |cx| async move {
-                    let Some(region) = pick(&cx, Display::sample("Caller reading")).await else {
-                        return;
-                    };
-                    let (ui, gate) = cx.read(|editor| {
-                        (
-                            editor.context(&cx),
-                            editor.document.visit.measurement_gate.clone(),
-                        )
-                    });
-                    let value = measurement::run(&ui, "Caller reading", async move {
-                        measurement::query(gate, move |_| Ok(region.corners().len())).await
-                    })
-                    .await;
-                    assert_eq!(value, Some(4));
-                    got.set(true);
-                    if wait.await.is_err() {
-                        return;
-                    }
-                    cx.update(|editor| {
-                        editor.begin_crop();
-                        done.set(true);
-                    });
-                }));
-            });
-            app.pump();
-            submit(app);
-            app.run_until(LIMIT, |editor| received.get() && !editor.picking());
-            assert!(!applied.get());
-            if supersede {
-                app.enter(|editor, cx| {
-                    editor.begin_test_picker(crate::editor::PickerCase::Dmin, cx)
-                });
-                let _ = release.send(());
-                app.pump();
-                assert!(!applied.get());
-                app.read(|editor| {
-                    assert_eq!(editor.test_pick(), Some(crate::editor::calibration::DMIN))
-                });
-            } else {
-                release.send(()).unwrap();
-                app.run_until(LIMIT, |_| applied.get());
-                app.read(|editor| assert!(editor.cropping()));
-            }
+fn a_submitted_dmin_pick_finishes_without_displacing_a_new_picker() {
+    let editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
+    with_application(editor, |app| {
+        app.enter(|editor, cx| {
+            assert!(editor.dmin().is_none());
+            editor.start_dmin_pick(cx);
+            editor.set_test_pick_region(Some(region(editor)));
+            editor.apply_pick(cx);
+            assert!(!editor.picking());
+            editor.start_film_balance(cx);
         });
-    }
+        app.run_until(LIMIT, |editor| {
+            editor.picker_task(PickerCase::Dmin).unwrap().is_finished()
+        });
+        app.read(|editor| {
+            assert!(editor.dmin().is_some(), "{}", editor.status);
+            assert_eq!(
+                editor.test_pick(),
+                Some(crate::editor::white_balance::FILM_BASELINE)
+            );
+        });
+    });
 }

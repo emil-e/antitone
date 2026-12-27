@@ -2,8 +2,9 @@ use super::*;
 use crate::adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage};
 use crate::geometry::SourcePoint;
 
-fn author_supported_controls(editor: &mut Editor, cx: &UiContext<'_, Editor>) {
-    editor.film_baseline_control(
+fn author_supported_controls(editor: &mut Editor) {
+    editor.document.negative.film_baseline_control(
+        &editor.test_pass(),
         ui::ControlResponse::action(egui::Id::new("authoring-exposure"), true),
         |roll| roll.exposure = 1.25,
     );
@@ -19,16 +20,15 @@ fn author_supported_controls(editor: &mut Editor, cx: &UiContext<'_, Editor>) {
         "{}",
         editor.status
     );
-    // Exercise direct grade authoring, not the optional reference measurement.
-    editor.toggle_gamma_pivot();
-    editor.gamma_control(
+    editor.document.negative.gamma_control(
+        &editor.test_pass(),
         ui::ControlResponse::action(egui::Id::new("authoring-gamma"), true),
-        cx,
         |gamma, _| *gamma = 0.9,
     );
     assert_eq!(editor.input().gamma(), 0.9, "{}", editor.status);
 
-    editor.response_control(
+    editor.document.negative.response_control(
+        &editor.test_pass(),
         ui::ControlResponse::action(egui::Id::new("authoring-response"), true),
         |response| response.toe = 1.1,
     );
@@ -86,7 +86,7 @@ fn authoring_supported_controls_does_not_require_valid_film_base() {
             }
             crate::application::test_support::with_application(editor, |app| {
                 app.enter(|editor, cx| {
-                    author_supported_controls(editor, cx);
+                    author_supported_controls(editor);
                     assert!(editor.prepared_positive_recipe().is_err());
                     let accepted = editor.document.accepted().project.clone();
                     editor.restore_history(history::Direction::Undo, cx);
@@ -151,8 +151,8 @@ fn authoring_does_not_change_an_unrepresentable_mask_until_explicitly_removed() 
             .unwrap();
             let mask = grading.snapshot().layers().last().unwrap().mask;
             crate::application::test_support::with_application(editor, |app| {
-                app.enter(|editor, cx| {
-                    author_supported_controls(editor, cx);
+                app.update(|editor| {
+                    author_supported_controls(editor);
                     let accepted = editor.document.accepted();
                     let layers = accepted
                         .project

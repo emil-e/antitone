@@ -120,7 +120,7 @@ fn analysis_cancellation_is_reachable_from_every_stage_and_stays_pending_until_a
                     .as_ref()
                     .unwrap()
                     .clone();
-                editor.inspector_tab = tab;
+                editor.document.presentation.inspector_tab.set(tab);
                 let context = egui::Context::default();
                 app_frame(editor, &context, vec![]);
                 let labels = app_frame(editor, &context, vec![]);
@@ -397,19 +397,19 @@ fn activity_keeps_viewer_geometry_stable_and_never_covers_an_acknowledged_failur
             let context = egui::Context::default();
             app_frame(editor, &context, vec![]);
             app_frame(editor, &context, vec![]);
-            let canvas = editor.canvas_frame.layout.unwrap().0.canvas;
+            let canvas = editor.canvas_layout().unwrap().0.canvas;
             let export = editor
                 .activities
                 .start(ActivityOptions::new("Exporting…").modal());
             app_frame(editor, &context, vec![]);
-            assert_eq!(editor.canvas_frame.layout.unwrap().0.canvas, canvas);
+            assert_eq!(editor.canvas_layout().unwrap().0.canvas, canvas);
             editor.begin_analysis(cx);
             assert!(
                 editor.document.analysis_operation().is_none(),
                 "blocking work rejects tool activation"
             );
             app_frame(editor, &context, vec![]);
-            assert_eq!(editor.canvas_frame.layout.unwrap().0.canvas, canvas);
+            assert_eq!(editor.canvas_layout().unwrap().0.canvas, canvas);
             drop(export);
             let _save = editor
                 .activities

@@ -69,6 +69,10 @@ impl Working {
         }
     }
 
+    fn owns(&self, edit: &ProjectEdit) -> bool {
+        self.project().is_some_and(|p| p.same_edit(&edit.preview()))
+    }
+
     fn document(&self) -> Option<&Preview<Document>> {
         match self {
             Self::Document(preview) => Some(preview),
@@ -76,8 +80,9 @@ impl Working {
         }
     }
 
-    fn active(&self) -> bool {
-        self.project().is_some_and(Preview::active) || self.document().is_some_and(Preview::active)
+    fn busy(&self) -> bool {
+        self.project().and_then(Preview::snapshot).is_some()
+            || self.document().is_some_and(Preview::active)
     }
 }
 
@@ -100,6 +105,7 @@ pub(in crate::editor) struct Save {
     reservation: Arc<()>,
 }
 
+const BUSY: Error = Error::InvalidParameter("finish or cancel the current edit");
 const RETIRED_EDIT: Error = Error::InvalidParameter("edit scope has retired");
 const RETIRED: Error = Error::InvalidParameter("editing session closed");
 
@@ -132,7 +138,7 @@ impl Editing {
     }
 
     pub(in crate::editor) fn busy(&self) -> bool {
-        self.0.borrow().working.active()
+        self.0.borrow().working.busy()
     }
 
     #[cfg(test)]
@@ -213,6 +219,7 @@ impl Editing {
         let mut project = state.accepted.project.clone();
         let restored = state.history.restore(&mut project, direction);
         if restored.is_some() {
+            state.working = Working::Idle;
             Arc::make_mut(&mut state.accepted).project = project;
         }
         Ok(restored)
@@ -225,21 +232,6 @@ impl State {
             return Err(Error::InvalidParameter("save in progress"));
         }
         Ok(())
-    }
-
-    fn begin(
-        &mut self,
-        label: &'static str,
-        target: Option<PhotoTarget>,
-    ) -> Result<ProjectEdit, Error> {
-        let photo = target.as_ref().map(PhotoTarget::id).transpose()?;
-        self.available()?;
-        let draft = ProjectEdit::from_snapshot(self.accepted.project.snapshot(), label, photo);
-        self.working = Working::Project {
-            preview: draft.preview(),
-            target,
-        };
-        Ok(draft)
     }
 
     fn owns_document_edit(&self, edit: &DocumentEdit) -> bool {
@@ -271,15 +263,15 @@ impl State {
             // An adjustment begun after capture must not put the old paths
             // back on commit, nor retain stale ones in its live preview.
             if let Some(working) = self.working.project().and_then(|p| p.values.upgrade()) {
-                written.adopt_written_locators(Arc::make_mut(&mut working.borrow_mut()));
+                written.adopt_written_locators(Arc::make_mut(working.borrow_mut().current_mut()));
             }
         }
         Arc::make_mut(&mut self.accepted).accept_written(written);
     }
 
     fn available(&self) -> Result<(), Error> {
-        if self.working.active() {
-            return Err(Error::InvalidParameter("finish or cancel the current edit"));
+        if self.working.busy() {
+            return Err(BUSY);
         }
         Ok(())
     }
@@ -300,6 +292,12 @@ impl State {
 }
 
 impl Reader {
+    pub(in crate::editor) fn busy(&self) -> bool {
+        self.0
+            .upgrade()
+            .is_none_or(|owner| owner.borrow().working.busy())
+    }
+
     pub(in crate::editor) fn accepted(&self) -> Result<Arc<Document>, Error> {
         Ok(self.0.upgrade().ok_or(RETIRED)?.borrow().accepted.clone())
     }
@@ -326,29 +324,45 @@ impl Writer {
         label: &'static str,
         target: PhotoTarget,
     ) -> Result<ProjectEdit, Error> {
-        self.0
-            .upgrade()
-            .ok_or(RETIRED)?
-            .borrow_mut()
-            .begin(label, Some(target))
+        self.begin(label, Some(target))
     }
 
     pub(in crate::editor) fn edit(&self, label: &'static str) -> Result<ProjectEdit, Error> {
+        self.begin(label, None)
+    }
+
+    /// Acquisition supersedes any project edit. Only a successful update
+    /// exposes a preview; holding the right alone does not block commands.
+    pub(in crate::editor) fn begin(
+        &self,
+        label: &'static str,
+        target: Option<PhotoTarget>,
+    ) -> Result<ProjectEdit, Error> {
+        let owner = self.0.upgrade().ok_or(RETIRED)?;
+        let mut state = owner.borrow_mut();
+        let photo = target.as_ref().map(PhotoTarget::id).transpose()?;
+        // Registration owns the whole document, including the source facts.
+        if state.working.document().is_some_and(Preview::active) {
+            return Err(BUSY);
+        }
+        let edit = ProjectEdit::from_snapshot(state.accepted.project.snapshot(), label, photo);
+        state.working = Working::Project {
+            preview: edit.preview(),
+            target,
+        };
+        Ok(edit)
+    }
+
+    pub(in crate::editor) fn owns(&self, edit: &ProjectEdit) -> bool {
         self.0
             .upgrade()
-            .ok_or(RETIRED)?
-            .borrow_mut()
-            .begin(label, None)
+            .is_some_and(|owner| owner.borrow().working.owns(edit))
     }
 
     pub(in crate::editor) fn commit(&self, edit: ProjectEdit) -> Result<(), Error> {
         let owner = self.0.upgrade().ok_or(RETIRED)?;
         let mut state = owner.borrow_mut();
-        if !state
-            .working
-            .project()
-            .is_some_and(|p| p.same_edit(&edit.preview()))
-        {
+        if !state.working.owns(&edit) {
             return Err(RETIRED_EDIT);
         }
         let (label, photo) = edit.description();
@@ -394,14 +408,14 @@ impl ProjectEdit {
         &mut self,
         change: impl FnOnce(&mut Project) -> Result<R, Error>,
     ) -> Result<R, Error> {
-        let mut next = self.values.borrow().clone();
+        let mut next = self.values.borrow().current().clone();
         let result = change(Arc::make_mut(&mut next))?;
         self.try_replace(next)?;
         Ok(result)
     }
 
     pub(in crate::editor) fn try_replace(&mut self, candidate: Arc<Project>) -> Result<(), Error> {
-        check_sources(&self.values.borrow(), &candidate)?;
+        check_sources(self.values.borrow().current(), &candidate)?;
         self.replace_snapshot(candidate);
         Ok(())
     }
@@ -440,15 +454,6 @@ impl Editing {
             .unwrap_or_default()
     }
 
-    pub(in crate::editor) fn document_preview(&self) -> Preview<Document> {
-        self.0
-            .borrow()
-            .working
-            .document()
-            .cloned()
-            .unwrap_or_default()
-    }
-
     pub(in crate::editor) fn retire_edits(&self) {
         self.0.borrow_mut().working = Working::Idle;
     }
@@ -473,11 +478,10 @@ mod tests {
         edit.try_update(|project| {
             project.grade.exposure = 0.5;
             assert_eq!(reader.effective()?.grade.exposure, 0.);
-            assert!(writes.edit("Concurrent edit").is_err());
-            assert!(editing.restore(Undo).is_err());
             Ok(())
         })
         .unwrap();
+        assert!(editing.restore(Undo).is_err());
         let first = reader.effective().unwrap();
         assert_eq!(first.grade.exposure, 0.5);
         assert!(
@@ -519,6 +523,35 @@ mod tests {
         writes.commit(writes.edit("Unchanged").unwrap()).unwrap();
         assert!(editing.restore(Redo).unwrap().is_some());
         assert_eq!(reader.effective().unwrap().grade.exposure, 1.);
+    }
+
+    #[test]
+    fn replaced_edits_cannot_publish_even_if_the_successor_is_abandoned_or_undone() {
+        let editing = Editing::new(Document::default()).unwrap();
+        let writer = editing.writer();
+        let original = editing.accepted();
+
+        let mut first = writer.edit("Measurement").unwrap();
+        assert_eq!(editing.effective(), original.project);
+        assert!(!editing.busy());
+        let newer = writer.edit("Control").unwrap();
+        drop(newer);
+        first.update(|project| project.grade.exposure = 1.).unwrap();
+        assert!(writer.commit(first).is_err());
+        assert_eq!(editing.accepted().project, original.project);
+        assert_eq!(editing.label(Undo), None);
+
+        let mut adjustment = writer.edit("Adjustment").unwrap();
+        adjustment
+            .update(|project| project.grade.exposure = 2.)
+            .unwrap();
+        writer.commit(adjustment).unwrap();
+        let mut late = writer.edit("Late measurement").unwrap();
+        editing.restore(Undo).unwrap().unwrap();
+        late.update(|project| project.grade.exposure = 3.).unwrap();
+        assert!(writer.commit(late).is_err());
+        assert_eq!(editing.accepted().project, original.project);
+        assert_eq!(editing.label(Redo), Some("Adjustment"));
     }
 
     #[test]

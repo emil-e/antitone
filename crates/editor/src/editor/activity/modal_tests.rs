@@ -148,7 +148,7 @@ fn regions_sampling_and_fitting_block_unrelated_controls_but_expose_cancellation
         match phase {
             0 => editor.document.spatial.set_reply(receive),
             1 => {
-                *editor.document.analysis.workers.preparation.borrow_mut() =
+                *editor.document._analysis.workers.preparation.borrow_mut() =
                     Some(Box::new(|_, cancelled| {
                         Box::pin(async move {
                             cancelled.wait().await;
@@ -157,7 +157,7 @@ fn regions_sampling_and_fitting_block_unrelated_controls_but_expose_cancellation
                     }))
             }
             _ => {
-                *editor.document.analysis.workers.fit.borrow_mut() =
+                *editor.document._analysis.workers.fit.borrow_mut() =
                     Some(Box::new(|_, cancelled| {
                         Box::pin(async move {
                             cancelled.wait().await;
@@ -198,7 +198,7 @@ fn regions_sampling_and_fitting_block_unrelated_controls_but_expose_cancellation
             }
             app.read(|editor| {
                 assert_eq!(
-                    editor.inspector_tab,
+                    editor.document.presentation.inspector_tab.get(),
                     crate::editor::ui::InspectorTab::Conversion
                 );
                 assert!(editor.interaction_blocked());
@@ -236,7 +236,7 @@ fn regions_sampling_and_fitting_block_unrelated_controls_but_expose_cancellation
             }
             app.read(|editor| {
                 assert_eq!(
-                    editor.inspector_tab,
+                    editor.document.presentation.inspector_tab.get(),
                     crate::editor::ui::InspectorTab::Photo,
                     "ordinary tab dispatch must resume after cancellation"
                 )

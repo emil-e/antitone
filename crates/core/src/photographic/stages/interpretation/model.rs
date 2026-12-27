@@ -3,9 +3,10 @@
 use super::scanner::Scanner;
 use crate::{
     Error,
+    color::{Balance, ap1_to_cones, opponent_coordinates},
     processing::{
-        Calibration, Illumination, InputInterpretation, NegativeKind,
-        characteristic::{Curve, Reference},
+        Calibration, Characteristic, Illumination, InputInterpretation, NegativeKind,
+        characteristic::{Curve, MIDDLE_GREY, Reference},
         film_basis::{K_DENSITY, K_TO_AP1},
     },
     source::validate_camera_matrix,
@@ -33,12 +34,51 @@ impl Inversion {
         Self { curve, join, slope }
     }
 
+    fn colour_positive(self, corrected: DVec3, slopes: DVec3) -> DVec3 {
+        let records = (K_DENSITY * (corrected / slopes)).max(DVec3::ZERO);
+        K_TO_AP1 * records.map(|d| self.exposure(d))
+    }
+
     fn exposure(self, density: f64) -> f64 {
         if density >= self.join {
             return Self::TAIL_VALUE - self.slope * ((self.join - density) * LN_10).exp_m1();
         }
         self.curve.exposure(density)
     }
+}
+
+/// Preserve the colour of the reference negative's metered grey after Film WB.
+/// The equal scanner densities are fixed before balance, even as the curve changes.
+pub fn gamma_pivot_wb(
+    before: (Characteristic, Balance),
+    after: (Characteristic, Balance),
+    wb: Balance,
+) -> Result<Balance, Error> {
+    // At equal slopes, changing the common curve changes only the patch's brightness.
+    if before == after || (before.1 == Balance::default() && after.1 == Balance::default()) {
+        return Ok(wb);
+    }
+
+    let grey = DVec3::splat(Reference::COLOUR.curve().density(MIDDLE_GREY));
+    let colour = |(curve, balance): (Characteristic, Balance)| {
+        let inversion = Inversion::new(Reference::COLOUR.with_shape(curve.validate()?));
+        let positive = inversion.colour_positive(grey, balance.offsets()?.exp());
+        let cones = ap1_to_cones() * positive;
+        if !cones.is_finite() || cones.min_element() <= 0. {
+            return Err(Error::UnusableSample(
+                "gamma pivot has undefined colour at these settings",
+            ));
+        }
+        Ok(opponent_coordinates(cones.ln()))
+    };
+    let correction = colour(before)? - colour(after)?;
+    let wb = wb.effective_film();
+    Balance {
+        warmth: wb.warmth + correction.x,
+        tint: wb.tint + correction.y,
+    }
+    .validate_film_wb()
+    .map_err(|_| Error::UnusableSample("gamma pivot compensation exceeds the Film WB range"))
 }
 
 fn density(scan: f64, base: f64) -> f64 {
@@ -173,8 +213,7 @@ impl InputPipeline {
                 ..
             } => {
                 let corrected = scanner.apply(measured(scan, *calibration));
-                let records = (K_DENSITY * (corrected / *slopes)).max(DVec3::ZERO);
-                K_TO_AP1 * records.map(|d| inversion.exposure(d))
+                inversion.colour_positive(corrected, *slopes)
             }
         };
         if !rgb.is_finite() {

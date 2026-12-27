@@ -59,7 +59,7 @@ impl Editor {
     }
 
     pub(super) fn dismiss_application_panel(&mut self, context: &egui::Context) {
-        if self.allow_close || self.panel.as_ref().is_none_or(Panel::is_covered) {
+        if self.document.files.allow_close() || self.panel.as_ref().is_none_or(Panel::is_covered) {
             return;
         }
         self.panel = None;

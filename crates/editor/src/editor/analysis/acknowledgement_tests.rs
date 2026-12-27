@@ -39,11 +39,11 @@ fn start_cpu(
     app.enter(|editor, access| {
         let request = editor.analysis_request().unwrap();
         if fitting {
-            *editor.document.analysis.workers.fit.borrow_mut() =
+            *editor.document._analysis.workers.fit.borrow_mut() =
                 Some(work(entered, resume, returned, continued));
             editor.start_reviewed_fit(testing::reviewed(request, |_| Areas::default()), access);
         } else {
-            *editor.document.analysis.workers.preparation.borrow_mut() =
+            *editor.document._analysis.workers.preparation.borrow_mut() =
                 Some(work(entered, resume, returned, continued));
             editor.prepare_analysis_review(request, access);
         }
@@ -67,7 +67,7 @@ fn cancel_during_camera_evidence_delivery_keeps_feedback_until_worker_acknowledg
         let completed = continued.clone();
         app.enter(|editor, cx| {
             let request = editor.analysis_request().unwrap();
-            *editor.document.analysis.workers.fit.borrow_mut() =
+            *editor.document._analysis.workers.fit.borrow_mut() =
                 Some(Box::new(move |request, stopped| {
                     Box::pin(async move {
                         let id = request.document.project.sources[0].id;

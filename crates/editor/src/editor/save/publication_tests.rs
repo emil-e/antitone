@@ -111,7 +111,7 @@ fn retired_save_can_finish_writing_but_cannot_accept_into_another_document() {
                     0.
                 );
                 assert!(!editor.document.write.pending() && !editor.interaction_blocked());
-                assert!(!editor.allow_close && !editor.dialogs.is_open());
+                assert!(!editor.document.files.allow_close() && !editor.dialogs.is_open());
             });
         });
     }
@@ -159,7 +159,7 @@ fn file_workflow_retirement_does_not_disown_an_already_published_save() {
             !editor.document.write.pending()
         });
         app.read(|editor| {
-            assert!(!editor.document.dirty() && !editor.allow_close);
+            assert!(!editor.document.dirty() && !editor.document.files.allow_close());
             assert_eq!(editor.document.accepted().project, expected);
             assert_eq!(editor.document.accepted().path.as_ref(), Some(&path));
         });
@@ -295,7 +295,7 @@ fn an_after_save_close_reprompts_for_accepted_edits_that_were_not_in_the_written
             0.25
         );
         app.update(|editor| {
-            assert!(!editor.allow_close && editor.document.dirty());
+            assert!(!editor.document.files.allow_close() && editor.document.dirty());
             assert_eq!(
                 editor
                     .document
@@ -315,7 +315,9 @@ fn an_after_save_close_reprompts_for_accepted_edits_that_were_not_in_the_written
         app.pump();
         app.read(|editor| {
             assert!(
-                !editor.document.files.pending() && !editor.allow_close && editor.document.dirty()
+                !editor.document.files.pending()
+                    && !editor.document.files.allow_close()
+                    && editor.document.dirty()
             )
         });
     });
@@ -361,7 +363,7 @@ fn a_conflicting_edit_declines_save_without_retiring_the_edit_or_queueing_a_tran
                 0.75
             );
             assert!(!editor.document.write.pending() && !editor.document.files.pending());
-            assert!(!editor.allow_close && !editor.dialogs.is_open());
+            assert!(!editor.document.files.allow_close() && !editor.dialogs.is_open());
         });
         assert!(!path.exists());
         drop(edit);

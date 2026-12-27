@@ -14,14 +14,14 @@ pub(super) struct Fullscreen {
 
 impl Editor {
     fn fullscreen_blocked(&self) -> bool {
-        self.workspace_input.is_blocked() || self.allow_close
+        self.workspace_input.is_blocked() || self.document.files.allow_close()
     }
 
     pub(super) fn fullscreen_available(&self) -> bool {
         !self.fullscreen_blocked()
             && (self.fullscreen.is_some()
                 || self.showing_lightbox()
-                || self.canvas_frame.layout.is_some()
+                || self.canvas_layout().is_some()
                 || self.document.view().drawable_area().is_some())
     }
 
@@ -51,7 +51,8 @@ impl Editor {
     }
 
     fn preserve_fullscreen_anchor(&mut self) {
-        self.canvas_frame.preserve_anchor = self.canvas_frame.layout.is_some();
+        let mut frame = self.document.presentation.canvas_frame.borrow_mut();
+        frame.preserve_anchor = frame.layout.is_some();
     }
 
     pub(super) fn fullscreen_requested(&self) -> bool {

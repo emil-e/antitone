@@ -123,7 +123,7 @@ fn profile_repair_pointer_to_gpu_display() {
         if large && i == 6 {
             let pixels_per_point = h.ctx.pixels_per_point();
             h.update(|e| {
-                let layout = e.canvas_frame.layout.unwrap().0;
+                let layout = e.canvas_layout().unwrap().0;
                 e.document.view().viewport_mut().pan(
                     layout,
                     pixels_per_point,
@@ -134,7 +134,7 @@ fn profile_repair_pointer_to_gpu_display() {
             h.render().unwrap();
             let acquisition_pending = h.read(|e| e.document.view().preview().working.preparing());
             h.update(|e| {
-                let layout = e.canvas_frame.layout.unwrap().0;
+                let layout = e.canvas_layout().unwrap().0;
                 e.document.view().viewport_mut().pan(
                     layout,
                     pixels_per_point,
@@ -169,7 +169,7 @@ fn profile_repair_pointer_to_gpu_display() {
         ]);
         let point = egui::pos2(source.0[0] as f32, source.0[1] as f32);
         h.read(|e| {
-            let layout = e.canvas_frame.layout.unwrap().0;
+            let layout = e.canvas_layout().unwrap().0;
             assert!(
                 layout.canvas.contains(layout.screen_point(point)),
                 "diagnostic source position must be visible before clicking"

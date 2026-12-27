@@ -2,6 +2,36 @@ use super::*;
 use crate::application::test_support::TestApplication;
 use std::{collections::VecDeque, sync::Mutex, time::Duration};
 
+impl Editor {
+    pub(in crate::editor) fn select_treatment(&mut self, source: Source, cx: &UiContext<'_, Self>) {
+        self.document
+            .rendering
+            .select_treatment(source, &self.context(cx));
+    }
+
+    pub(in crate::editor) fn clear_lut(&mut self) {
+        self.document.rendering.clear_lut().unwrap();
+    }
+
+    pub(in crate::editor) fn select_reproduction(
+        &self,
+        selection: Option<crate::colour_treatments::reproduction::Selection>,
+    ) {
+        self.document
+            .rendering
+            .select_reproduction(selection)
+            .unwrap();
+    }
+
+    pub(in crate::editor) fn treatment_failed(&mut self, details: String) {
+        drop(self.dialogs.report(failure(details)));
+    }
+
+    pub(in crate::editor) fn loaded_luts(&self) -> Vec<Arc<LutAsset>> {
+        self.document.rendering.session.library.0.borrow().clone()
+    }
+}
+
 pub(in crate::editor) struct Call {
     pub valid: bool,
     pub cancelled: crate::cancellation::Cancellation,
@@ -27,7 +57,7 @@ impl Gate {
     pub fn install(editor: &mut Editor) -> Self {
         let gate = Self::default();
         let waiting = gate.0.clone();
-        editor.treatments.prepared = Some(Arc::new(move |valid, cancelled| {
+        editor.document.rendering.prepared = Some(Arc::new(move |valid, cancelled| {
             let (release, receive) = std::sync::mpsc::channel();
             waiting.calls.lock().unwrap().push_back(Call {
                 valid,

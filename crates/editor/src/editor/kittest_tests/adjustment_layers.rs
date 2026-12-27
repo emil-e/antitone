@@ -28,7 +28,9 @@ fn header_label(harness: &Harness<'_, Editor>) -> String {
 
 pub(super) fn show_layers(harness: &mut Harness<'_, Editor>) {
     harness.try_run_realtime().unwrap();
-    if harness.read(|editor| editor.inspector_tab != crate::editor::ui::InspectorTab::Photo) {
+    if harness.read(|editor| {
+        editor.document.presentation.inspector_tab.get() != crate::editor::ui::InspectorTab::Photo
+    }) {
         stage(harness, "Photo");
     }
     if harness
@@ -794,7 +796,13 @@ fn an_inactive_layer_list_cannot_reorder_or_change_the_stack() {
         let to = harness.get_by_label("Foreground").rect().center() - egui::vec2(0., 5.);
         super::masks::hold_drag(&mut harness, from, to);
 
-        harness.update(|editor| editor.inspector_tab = crate::editor::ui::InspectorTab::Conversion);
+        harness.update(|editor| {
+            editor
+                .document
+                .presentation
+                .inspector_tab
+                .set(crate::editor::ui::InspectorTab::Conversion)
+        });
         harness.step();
         assert!(harness.query_by_label("Foreground").is_none());
         super::masks::pointer(&mut harness, to, false);
@@ -803,7 +811,7 @@ fn an_inactive_layer_list_cannot_reorder_or_change_the_stack() {
         harness.read(|editor| {
             assert!(!editor.dialogs.is_open());
             assert_eq!(
-                editor.inspector_tab,
+                editor.document.presentation.inspector_tab.get(),
                 crate::editor::ui::InspectorTab::Conversion
             );
             assert_eq!(editor.adjustment_layer_target(), selected);
@@ -828,10 +836,22 @@ fn held_layer_drag_survives_a_hidden_list_but_not_a_photo_change() {
 
         super::masks::hold_drag(&mut harness, from, to);
         harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
-        harness.update(|editor| editor.inspector_tab = crate::editor::ui::InspectorTab::Conversion);
+        harness.update(|editor| {
+            editor
+                .document
+                .presentation
+                .inspector_tab
+                .set(crate::editor::ui::InspectorTab::Conversion)
+        });
         harness.step();
         assert_eq!(harness.query_all_by_label("Foreground").count(), 0);
-        harness.update(|editor| editor.inspector_tab = crate::editor::ui::InspectorTab::Photo);
+        harness.update(|editor| {
+            editor
+                .document
+                .presentation
+                .inspector_tab
+                .set(crate::editor::ui::InspectorTab::Photo)
+        });
         harness.step();
         let to = harness.get_by_label("Foreground").rect().center() - egui::vec2(0., 5.);
         harness.hover_at(to);
@@ -888,8 +908,7 @@ fn row_drag_escape_and_outside_release_preserve_order_and_canvas_state() {
                 )
             });
             let from = harness.get_by_label("Sky").rect().center();
-            let outside =
-                harness.read(|editor| editor.canvas_frame.layout.unwrap().0.canvas.center());
+            let outside = harness.read(|editor| editor.canvas_layout().unwrap().0.canvas.center());
             harness.hover_at(from);
             harness.event(egui::Event::PointerButton {
                 pos: from,
@@ -1123,8 +1142,8 @@ fn white_balance_picker_targets_masked_partial_strength_layers() {
     });
 }
 
-fn canvas_handles(harness: &Harness<'_, Editor>) -> usize {
-    let canvas = harness.read(|editor| editor.canvas_frame.layout.unwrap().0.canvas);
+pub(super) fn canvas_handles(harness: &Harness<'_, Editor>) -> usize {
+    let canvas = harness.read(|editor| editor.canvas_layout().unwrap().0.canvas);
     harness
         .inner
         .output()
@@ -1134,7 +1153,7 @@ fn canvas_handles(harness: &Harness<'_, Editor>) -> usize {
         .count()
 }
 
-fn mask_center(editor: &Editor, mask: AdjustmentLayerCoverage) -> egui::Pos2 {
+pub(super) fn mask_center(editor: &Editor, mask: AdjustmentLayerCoverage) -> egui::Pos2 {
     let point = match mask {
         AdjustmentLayerCoverage::Linear { start, end } => {
             SourcePoint([(start.0[0] + end.0[0]) / 2., (start.0[1] + end.0[1]) / 2.])
@@ -1142,7 +1161,7 @@ fn mask_center(editor: &Editor, mask: AdjustmentLayerCoverage) -> egui::Pos2 {
         AdjustmentLayerCoverage::Radial { center, .. } => center,
         _ => panic!("gradient"),
     };
-    let layout = editor.canvas_frame.layout.unwrap().0;
+    let layout = editor.canvas_layout().unwrap().0;
     layout.screen_frame_point(layout.composition.source_to_frame(point))
 }
 
@@ -1154,7 +1173,7 @@ fn collapsed_layers_keep_the_edited_mask_visible_through_grading_and_refinement(
         show_layers(&mut harness);
         for (index, name) in ["Sky", "Foreground"].into_iter().enumerate() {
             click(&mut harness, &format!("Edit {name}"));
-            if !harness.read(|editor| editor.document.visit.adjustment_layers.show_coverage()) {
+            if !harness.read(|editor| editor.document.visit.panel.layers.show_coverage()) {
                 click(&mut harness, "Mask overlay");
             }
             click(&mut harness, "Layers");
@@ -1201,7 +1220,7 @@ fn collapsed_layers_keep_the_edited_mask_visible_through_grading_and_refinement(
             });
             click(&mut harness, "Layers");
             assert!(canvas_handles(&harness) > 0);
-            harness.read(|editor| assert!(editor.document.visit.adjustment_layers.show_coverage()));
+            harness.read(|editor| assert!(editor.document.visit.panel.layers.show_coverage()));
         }
     });
 }
@@ -1214,7 +1233,7 @@ fn collapsed_layers_keep_active_gradient_creation_visible_until_release() {
             let before = harness.read(|editor| layers(editor).records().len());
             click(&mut harness, name);
             click(&mut harness, "Layers");
-            let start = harness.read(|editor| editor.canvas_frame.layout.unwrap().0.image.center());
+            let start = harness.read(|editor| editor.canvas_layout().unwrap().0.image.center());
             let end = start + egui::vec2(30., 24.);
             assert_eq!(
                 canvas_handles(&harness),

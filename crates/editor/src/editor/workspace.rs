@@ -1,42 +1,37 @@
 //! Compose the editor surfaces and arbitrate their input in one UI pass.
 
-use super::{Editor, UiContext, menu, scopes::Slot as ScopeSlot, ui, viewer_ui};
+use super::{Editor, UiContext, menu, project_grade, scopes::Slot as ScopeSlot, ui, viewer_ui};
 use crate::platform::menu::Action;
 use std::time::Duration;
 
 mod tools;
 
+/// A document tool can bring its canvas or inspector into view without
+/// gaining access to selection, acquisition or the current visit.
+#[derive(Default)]
+pub(super) struct Presentation {
+    pub viewer_mode: std::cell::Cell<viewer_ui::Mode>,
+    pub inspector_tab: std::cell::Cell<ui::InspectorTab>,
+    pub canvas_frame: std::cell::RefCell<super::canvas::Frame>,
+}
+
+impl Presentation {
+    pub(super) fn enter_tool_view(&self) {
+        self.viewer_mode.set(viewer_ui::Mode::Photo);
+        self.clear_canvas();
+    }
+
+    pub(super) fn clear_canvas(&self) {
+        self.canvas_frame.take();
+    }
+}
+
 impl Editor {
-    pub(in crate::editor) fn begin_control_pass(&mut self, interrupted: bool) {
-        self.document.control.begin_pass(interrupted);
-        self.document.visit.grade_control.begin_pass(interrupted);
-        self.document
-            .visit
-            .adjustment_layers
-            .begin_pass(interrupted);
-        self.begin_gamma_pass(interrupted);
-    }
-
-    pub(in crate::editor) fn end_control_pass(&mut self, released: bool) {
-        let writer = self.document.editing.writer();
-        let status = self.status.handle();
-        self.document.control.end_pass(released, &writer, &status);
-        self.document
-            .visit
-            .grade_control
-            .end_pass(released, &writer, &status);
-        self.document
-            .visit
-            .adjustment_layers
-            .end_pass(released, &status);
-        self.end_gamma_pass(released);
-    }
-
     pub(super) fn draw_ui(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) {
         let context = ui.ctx().clone();
         self.activities.set_context(&context);
         self.workspace_input.set_context(&context);
-        if self.allow_close {
+        if self.document.files.allow_close() {
             context.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
         }
@@ -70,23 +65,7 @@ impl Editor {
         let panel_escape_available = !popup_was_open
             && !(self.menus.text_focused && ui.input(|input| input.key_pressed(egui::Key::Escape)));
 
-        let (interrupted, released) = ui.input(|input| {
-            let arrows = [
-                egui::Key::ArrowUp,
-                egui::Key::ArrowDown,
-                egui::Key::ArrowLeft,
-                egui::Key::ArrowRight,
-            ];
-            let released = input.pointer.primary_released()
-                || arrows.iter().any(|key| input.key_released(*key));
-            (
-                ui::control_interrupted(input),
-                released
-                    && !input.pointer.primary_down()
-                    && !arrows.iter().any(|key| input.key_down(*key)),
-            )
-        });
-        self.begin_control_pass(interrupted);
+        let pass = self.widgets.pass(self.context(cx), &self.workspace_input);
         self.update_fullscreen(&context);
         let command = self.take_menu_command(ui);
         if self.interaction_blocked() {
@@ -110,10 +89,10 @@ impl Editor {
 
         self.workspace_status(ui);
         if self.welcome {
-            self.end_control_pass(released);
+            drop(pass);
             self.show_welcome(ui, panel_escape_available, cx);
         } else {
-            self.show_workspace(ui, command, released, cx);
+            self.show_workspace(ui, command, pass, cx);
         }
         let text_focused = context.text_edit_focused();
         context.data_mut(|data| data.insert_temp(text_focus_id, text_focused));
@@ -139,7 +118,7 @@ impl Editor {
         }
         self.show_document_overlays(&context, cx, !popup_was_open);
 
-        if self.allow_close {
+        if self.document.files.allow_close() {
             context.send_viewport_cmd(egui::ViewportCommand::Close);
         }
         self.menus.text_focused = context.text_edit_focused();
@@ -151,13 +130,13 @@ impl Editor {
         &mut self,
         ui: &mut egui::Ui,
         command: Option<menu::Command>,
-        released: bool,
+        pass: ui::Pass<'_>,
         cx: &UiContext<'_, Self>,
     ) {
         let strip_demand = self.show_filmstrip(ui, cx);
         self.disable_blocked_workspace(ui);
-        let scope_slot = self.show_inspector(ui, cx);
-        self.end_control_pass(released);
+        let scope_slot = self.show_inspector(ui, cx, &pass);
+        drop(pass);
         self.correction_feedback();
         if !self.input().ready() {
             self.document.view().set_source(true);
@@ -192,11 +171,8 @@ impl Editor {
             return;
         }
 
-        if ui.memory(|memory| {
-            memory
-                .focused()
-                .is_none_or(|id| Some(id) == self.canvas_frame.input_id)
-        }) {
+        let canvas_input = self.document.presentation.canvas_frame.borrow().input_id;
+        if ui.memory(|memory| memory.focused().is_none_or(|id| Some(id) == canvas_input)) {
             self.select_active_shortcut(ui.ctx());
             self.tool_shortcuts(ui, cx);
             if !self.showing_lightbox() {
@@ -265,7 +241,12 @@ impl Editor {
         }
     }
 
-    fn show_inspector(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) -> Option<ScopeSlot> {
+    fn show_inspector(
+        &mut self,
+        ui: &mut egui::Ui,
+        cx: &UiContext<'_, Self>,
+        pass: &ui::Pass<'_>,
+    ) -> Option<ScopeSlot> {
         if self.fullscreen.is_some() {
             return None;
         }
@@ -273,53 +254,16 @@ impl Editor {
         egui::Panel::right("controls")
             .default_size(360.)
             .min_size(270.)
-            .show(ui, |ui| self.inspector_contents(ui, cx))
+            .show(ui, |ui| self.inspector_contents(ui, cx, pass))
             .inner
-    }
-
-    pub(super) fn update_mask_access(&self) {
-        let reason = if self.inspector_tab != ui::InspectorTab::Photo {
-            Some("Return to Photo to edit the gradient.")
-        } else if self.document.view().showing_source() {
-            Some("Switch to the positive view to edit the gradient.")
-        } else {
-            None
-        };
-        self.document
-            .visit
-            .adjustment_layers
-            .set_mask_blocker(reason);
-    }
-
-    pub(super) fn enter_mask_view(&mut self) {
-        self.enter_tool_view();
-        self.document.view().set_source(false);
-        self.inspector_tab = ui::InspectorTab::Photo;
-    }
-
-    pub(super) fn adjustment_layer_controls(
-        &mut self,
-        ui: &mut egui::Ui,
-        cx: &UiContext<'_, Self>,
-    ) {
-        let context = self.context(cx);
-        if self
-            .document
-            .visit
-            .adjustment_layers
-            .show(ui, &context, &self.workspace_input)
-        {
-            self.enter_mask_view();
-        }
-        self.photo_grade_controls(ui, cx);
     }
 
     pub(super) fn inspector_contents(
         &mut self,
         ui: &mut egui::Ui,
         cx: &UiContext<'_, Self>,
+        pass: &ui::Pass<'_>,
     ) -> Option<ScopeSlot> {
-        self.update_mask_access();
         ui::inspector_spacing(ui);
         // The inspector column width is authoritative; content must not widen the panel.
         let inspector_width = ui.available_width();
@@ -359,19 +303,39 @@ impl Editor {
                 ui.ctx().request_repaint();
             }
 
-            let previous_tab = self.inspector_tab;
-            ui::inspector_tabs(ui, &mut self.inspector_tab);
-            if self.inspector_tab != previous_tab {
+            let previous_tab = self.document.presentation.inspector_tab.get();
+            let mut tab = previous_tab;
+            ui::inspector_tabs(ui, &mut tab);
+            if tab != previous_tab {
+                self.document.presentation.inspector_tab.set(tab);
                 ui.ctx().request_repaint();
             }
 
-            ui.push_id(self.inspector_tab, |ui| {
+            ui.push_id(tab, |ui| {
                 use ui::InspectorTab::{Conversion, Photo, Project, Rendering};
-                match self.inspector_tab {
-                    Conversion => self.conversion_controls(ui, cx),
-                    Photo => self.adjustment_layer_controls(ui, cx),
-                    Project => self.project_grade_controls(ui),
-                    Rendering => self.rendering_controls(ui, cx),
+                match tab {
+                    Conversion => {
+                        ui.push_id("conversion", |ui| {
+                            self.input_mode_control(ui, cx);
+                            if self.input().is_negative() {
+                                self.document.negative.show(
+                                    ui,
+                                    pass,
+                                    &mut self.document.visit.conversion,
+                                    &mut self.file_picker,
+                                );
+                            }
+                        });
+                    }
+                    Photo => self.document.visit.panel.show(ui, pass),
+                    Project => {
+                        self.disable_blocked_workspace(ui);
+                        project_grade::show(ui, pass, &self.document.editing.writer());
+                    }
+                    Rendering => self
+                        .document
+                        .rendering
+                        .show(ui, pass, &mut self.file_picker),
                 }
             });
         });

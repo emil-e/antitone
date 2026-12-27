@@ -68,7 +68,7 @@ fn wait_sent(harness: &mut Harness<'_, Editor>) {
     wait_for(harness, |editor| !editor.document.external_edit.pending());
     harness.read(|editor| {
         assert!(!editor.dialogs.is_open(), "{}", editor.status);
-        assert!(!editor.allow_close);
+        assert!(!editor.document.files.allow_close());
     });
 }
 
@@ -357,7 +357,7 @@ fn lightroom_send_failure_leaves_the_project_unsaved_and_publishes_no_receipt() 
         button(&mut h);
         wait_for(&mut h, |editor| editor.dialogs.is_open());
         h.read(|editor| {
-            assert!(!editor.allow_close);
+            assert!(!editor.document.files.allow_close());
             assert!(
                 editor.document.dirty(),
                 "failed send must not save the project"

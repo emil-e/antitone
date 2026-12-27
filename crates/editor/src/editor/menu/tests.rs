@@ -178,7 +178,7 @@ fn native_quit_and_close_wait_for_the_document_decision() {
             frame(app, &context);
             app.read(|editor| {
                 assert!(editor.document.files.closing() && editor.dialogs.is_open());
-                assert!(!editor.allow_close);
+                assert!(!editor.document.files.allow_close());
                 assert!(editor.document.export.operation.is_none());
             });
         });
@@ -233,7 +233,7 @@ fn closing_settings_preserves_the_document_and_quit_still_uses_its_guard() {
         frame(&mut editor, &context);
     }
     assert!(editor.panel.is_none());
-    assert!(!editor.allow_close);
+    assert!(!editor.document.files.allow_close());
     assert!(!editor.document.files.pending());
     assert_eq!(editor.document.accepted().project, before);
     crate::application::test_support::with_application(editor, |app| {
@@ -245,7 +245,7 @@ fn closing_settings_preserves_the_document_and_quit_still_uses_its_guard() {
         app.read(|editor| {
             assert!(editor.panel.is_none());
             assert!(editor.document.files.closing() && editor.dialogs.is_open());
-            assert!(!editor.allow_close);
+            assert!(!editor.document.files.allow_close());
             assert!(editor.document.export.operation.is_none());
         });
     });

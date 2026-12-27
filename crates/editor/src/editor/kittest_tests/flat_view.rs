@@ -34,9 +34,7 @@ fn reference_viewing_white_follows_the_scanning_pixels_not_the_photo_input() {
             let expected =
                 crate::rendering::preview::PhotographRequest::inspection(parameters).unwrap();
             assert!(
-                e.canvas_frame
-                    .displayed
-                    .as_ref()
+                e.displayed_frame()
                     .unwrap()
                     .view()
                     .matches_photograph(&expected)
@@ -80,17 +78,13 @@ fn standalone_reference_supplies_the_painted_canvas_and_scopes_at_both_layouts()
                 let state = editor.document.flat_edit().unwrap();
                 let state = state.borrow();
                 let reference = &state.view.ready.as_ref().unwrap().source;
-                let layout = editor.canvas_frame.layout.unwrap().0;
+                let layout = editor.canvas_layout().unwrap().0;
                 assert_eq!(
                     layout.composition,
                     Composition::new(reference.area(), Default::default(), Default::default())
                         .unwrap()
                 );
-                let painted = editor
-                    .canvas_frame
-                    .displayed
-                    .as_ref()
-                    .expect("reference paint product");
+                let painted = editor.displayed_frame().expect("reference paint product");
                 let scope_binding = editor.scope_request().unwrap();
                 let view = scope_binding.view().clone();
                 let mapping = scope_binding.mapping();
@@ -145,7 +139,7 @@ fn standalone_reference_supplies_the_painted_canvas_and_scopes_at_both_layouts()
         harness.step();
         harness.read(|editor| {
             assert!(!editor.has_hosted_tool());
-            assert!(editor.canvas_frame.displayed.is_none());
+            assert!(editor.displayed_frame().is_none());
             assert!(editor.scope_request().is_none());
             assert_eq!(editor.document.accepted().project, before);
         });

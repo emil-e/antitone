@@ -166,7 +166,7 @@ fn external_completion_keeps_newer_accepted_edits_instead_of_closing_over_them()
         h.read(|editor| {
             assert!(!editor.dialogs.is_open(), "{}", editor.status);
             assert!(
-                !editor.allow_close,
+                !editor.document.files.allow_close(),
                 "returning a snapshot must not discard newer accepted work"
             );
             assert!(editor.document.dirty());
@@ -203,7 +203,7 @@ fn external_completion_keeps_newer_accepted_edits_instead_of_closing_over_them()
                 "the published snapshot does not become a saved baseline"
             );
             assert!(
-                !editor.allow_close,
+                !editor.document.files.allow_close(),
                 "completion does not replay after newer work ends"
             );
         });
@@ -272,7 +272,7 @@ fn external_edit_publication_never_saves_or_closes_the_project() {
             wait_for(&mut h, |editor| !editor.document.external_edit.pending());
             h.read(|editor| {
                 assert!(editor.document.accepted().path.is_none());
-                assert!(!editor.allow_close);
+                assert!(!editor.document.files.allow_close());
                 assert!(editor.document.dirty());
                 assert_eq!(editor.dialogs.is_open(), reject);
             });
@@ -472,7 +472,7 @@ fn external_session_import_history_and_departure(
                 assert!(editor.document.external_edit.session.is_none());
                 assert!(!editor.document.view().loading());
                 assert!(editor.document.view().loaded().is_none());
-                assert!(editor.canvas_frame.displayed.is_none());
+                assert!(editor.displayed_frame().is_none());
             });
         }
     });

@@ -65,10 +65,10 @@ fn pickers_keep_source_preference_and_remain_interactive_fullscreen() {
             let before = h.read(|editor| {
                 assert!(editor.document.view().showing_source());
                 assert!(editor.document.view().showing_source());
-                let painted = editor.canvas_frame.displayed.as_ref().unwrap();
+                let painted = editor.displayed_frame().unwrap();
                 assert!(painted.view().capture().is_inspection());
                 (
-                    editor.canvas_frame.layout.unwrap().0.composition,
+                    editor.canvas_layout().unwrap().0.composition,
                     painted.view().clone(),
                 )
             });
@@ -79,22 +79,12 @@ fn pickers_keep_source_preference_and_remain_interactive_fullscreen() {
             h.read(|editor| {
                 assert!(editor.document.view().showing_source());
                 assert!(editor.document.view().showing_source());
-                assert_eq!(editor.canvas_frame.layout.unwrap().0.composition, before.0);
-                assert!(
-                    editor
-                        .canvas_frame
-                        .displayed
-                        .as_ref()
-                        .unwrap()
-                        .view()
-                        .capture()
-                        == before.1.capture()
-                );
+                assert_eq!(editor.canvas_layout().unwrap().0.composition, before.0);
+                assert!(editor.displayed_frame().unwrap().view().capture() == before.1.capture());
             });
             let point = h.read(|editor| {
                 editor
-                    .canvas_frame
-                    .layout
+                    .canvas_layout()
                     .unwrap()
                     .0
                     .screen_point(egui::pos2(128., 96.))
@@ -122,7 +112,7 @@ fn crop_handles_and_floating_actions_edit_the_same_draft_fullscreen() {
             let project = h.read(|editor| editor.document.accepted().project.clone());
             key(&mut h, egui::Key::F);
             native(&mut h, true);
-            wait_for(&mut h, |editor| editor.canvas_frame.displayed.is_some());
+            wait_for(&mut h, |editor| editor.displayed_frame().is_some());
             reveal(&mut h);
             for label in ["Apply", "Cancel", "Fit crop"] {
                 let rect = h.get_by_label(label).rect();
@@ -187,13 +177,13 @@ fn dmin_picker_keeps_cropped_positive_composition_anchor_and_selection_fullscree
         });
         picking::open(&mut h, PickerCase::Dmin);
         native(&mut h, false);
-        let before = h.read(|editor| editor.canvas_frame.layout.unwrap().0);
+        let before = h.read(|editor| editor.canvas_layout().unwrap().0);
         assert_eq!(
             before.composition.crop(),
             h.read(|editor| editor.photo_crop().unwrap())
         );
         h.update(|editor| {
-            let (layout, density) = editor.canvas_frame.layout.unwrap();
+            let (layout, density) = editor.canvas_layout().unwrap();
             let size = layout.composition.size();
             let scale = (layout.canvas.width() / size[0] as f32)
                 .max(layout.canvas.height() / size[1] as f32)
@@ -202,7 +192,7 @@ fn dmin_picker_keeps_cropped_positive_composition_anchor_and_selection_fullscree
         });
         h.step();
         h.update(|editor| {
-            let (layout, density) = editor.canvas_frame.layout.unwrap();
+            let (layout, density) = editor.canvas_layout().unwrap();
             editor
                 .document
                 .view()
@@ -210,7 +200,7 @@ fn dmin_picker_keeps_cropped_positive_composition_anchor_and_selection_fullscree
                 .pan(layout, density, egui::vec2(80., -20.));
         });
         h.step();
-        let before = h.read(|editor| editor.canvas_frame.layout.unwrap().0);
+        let before = h.read(|editor| editor.canvas_layout().unwrap().0);
         assert!(before.image.width() > before.canvas.width());
         assert!(before.image.height() > before.canvas.height());
         let anchor = before.source_point(before.canvas.center());
@@ -222,7 +212,7 @@ fn dmin_picker_keeps_cropped_positive_composition_anchor_and_selection_fullscree
         native(&mut h, true);
         window_size(&mut h, egui::vec2(1600., 1000.));
         h.step();
-        let after = h.read(|editor| editor.canvas_frame.layout.unwrap().0);
+        let after = h.read(|editor| editor.canvas_layout().unwrap().0);
         assert_eq!(after.composition, before.composition);
         assert_eq!(after.scale, before.scale);
         assert!(after.source_point(after.canvas.center()).distance(anchor) < 1e-3);
@@ -264,7 +254,7 @@ fn dmin_picker_keeps_cropped_positive_composition_anchor_and_selection_fullscree
             assert_eq!(editor.test_pick_region(), Some(selected));
             assert!(editor.picking());
             assert_eq!(
-                editor.canvas_frame.layout.unwrap().0.composition,
+                editor.canvas_layout().unwrap().0.composition,
                 before.composition
             );
         });

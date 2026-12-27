@@ -11,7 +11,7 @@ mod film_noise;
 mod negative;
 pub use crate::photographic::stages::{
     grading::BaselineTransform,
-    interpretation::{InputPipeline, InvertedPixel, corrected_densities},
+    interpretation::{InputPipeline, InvertedPixel, corrected_densities, gamma_pivot_wb},
 };
 pub use characteristic::{BW_GAMMA, DEFAULT_GAMMA, DEFAULT_TOE};
 pub use film_noise::FilmNoiseReduction;

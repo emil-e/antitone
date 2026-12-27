@@ -69,18 +69,14 @@ impl Layers {
         self.stack.id().is_some() && !input.is_blocked()
     }
 
-    /// Returns whether a mask tool was installed in this pass.
-    pub(in crate::editor) fn show(
-        &mut self,
-        ui: &mut egui::Ui,
-        cx: &Context<'_>,
-        input: &WorkspaceInput,
-    ) -> bool {
+    pub(in crate::editor) fn show(&mut self, ui: &mut egui::Ui, pass: &ui::Pass<'_>) {
+        let cx = &pass.cx;
+        let input = &pass.input;
         let source = self.stack.id();
         let available = self.list_available(input) && ui.is_enabled();
         self.reorder.update(ui.ctx(), available);
         let Ok(project) = self.stack.effective() else {
-            return false;
+            return;
         };
         let target = self.stack.target();
         let rows = source
@@ -125,7 +121,6 @@ impl Layers {
         ];
 
         // Keep list widget identities separate from the photographic controls.
-        let mut installed = false;
         let (body, action) = ui
             .push_id("adjustment-layers", |ui| {
                 if self.stack.reveal.take() {
@@ -153,7 +148,7 @@ impl Layers {
 
                                 for record in rows.iter().rev() {
                                     ui.push_id((source, record.id), |ui| {
-                                        installed |= self.layer_row(
+                                        self.layer_row(
                                             ui,
                                             cx,
                                             input,
@@ -164,7 +159,7 @@ impl Layers {
                                 }
                             });
                         });
-                        self.mask_controls(body, available, cx);
+                        self.mask_controls(pass, body, available);
                     },
                 )
             })
@@ -179,14 +174,17 @@ impl Layers {
                         status.set(format!("Adjustment edit rejected: {error}"));
                     }
                 }
-                AddLayer::Linear => installed |= self.begin_mask(Kind::Linear, None, &status),
-                AddLayer::Radial => installed |= self.begin_mask(Kind::Radial, None, &status),
+                AddLayer::Linear => {
+                    self.begin_mask(Kind::Linear, None, &status);
+                }
+                AddLayer::Radial => {
+                    self.begin_mask(Kind::Radial, None, &status);
+                }
             }
         }
         if body.is_none() || ui.input(|input| input.pointer.any_released()) {
             self.reorder.cancel(ui.ctx());
         }
-        installed
     }
 
     fn layer_row(
@@ -196,7 +194,7 @@ impl Layers {
         input: &WorkspaceInput,
         record: &AdjustmentLayerRecord,
         selected: bool,
-    ) -> bool {
+    ) {
         let id = record.id;
         let source = self.stack.id();
         let renaming = self
@@ -207,7 +205,7 @@ impl Layers {
             .is_some_and(|(photo, layer, _)| Some(*photo) == source && *layer == id);
         if renaming {
             self.layer_rename_field(ui, cx);
-            return false;
+            return;
         }
 
         let target = Target::Layer(id);
@@ -242,7 +240,7 @@ impl Layers {
 
         if edit.is_some_and(|response| response.clicked()) {
             self.focus_layer_list(ui, cx);
-            return self.edit_layer_mask(record, &cx.status_handle());
+            self.edit_layer_mask(record, &cx.status_handle());
         } else if toggle.is_some_and(|response| response.changed()) {
             self.focus_layer_list(ui, cx);
             self.set_layer_enabled(id, enabled, &cx.status_handle());
@@ -258,7 +256,6 @@ impl Layers {
             self.focus_layer_list(ui, cx);
             self.delete_layer(id, cx);
         }
-        false
     }
 
     fn layer_reorder_row(
@@ -378,18 +375,18 @@ impl Layers {
         Ok(())
     }
 
-    fn edit_layer_mask(&mut self, record: &AdjustmentLayerRecord, status: &status::Handle) -> bool {
+    fn edit_layer_mask(&mut self, record: &AdjustmentLayerRecord, status: &status::Handle) {
         if self.mask_target() == Some(record.id) {
             self.cancel_mask();
             status.set("Mask editing finished");
-            return false;
+            return;
         }
         let kind = match record.adjustment.mask {
             AdjustmentLayerCoverage::Linear { .. } => Kind::Linear,
             AdjustmentLayerCoverage::Radial { .. } => Kind::Radial,
-            AdjustmentLayerCoverage::Global {} => return false,
+            AdjustmentLayerCoverage::Global {} => return,
         };
-        self.begin_mask(kind, Some(record.id), status)
+        self.begin_mask(kind, Some(record.id), status);
     }
 
     pub(super) fn begin_layer_rename(&mut self, id: AdjustmentLayerId) {

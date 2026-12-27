@@ -2,7 +2,7 @@ use super::{
     ControlResponse, INSPECTOR_ROW_HEIGHT, PARAMETER_GAP, PARAMETER_NUMERIC_WIDTH,
     PARAMETER_SLIDER_HEIGHT, icons,
     inspector::name_label,
-    interaction::{control_active, drag_cancelled},
+    interaction::{control_active, control_cancelled},
     numeric_cancelled,
 };
 use egui::{Response, Ui};
@@ -177,9 +177,14 @@ fn track(ui: &mut Ui, row: &ParameterRow<'_>, value: &mut f64, width: f32) -> (R
         ui.spacing_mut().slider_width = width;
         ui.spacing_mut().interact_size.y = PARAMETER_SLIDER_HEIGHT;
         let interaction_id = ui.make_persistent_id("track-interaction");
-        let previous = ui
-            .ctx()
-            .data(|data| data.get_temp::<TrackInteraction>(interaction_id));
+        type Tracks = egui::cache::FramePublisher<egui::Id, TrackInteraction>;
+        let previous = ui.memory_mut(|memory| {
+            memory
+                .caches
+                .cache::<Tracks>()
+                .get(&interaction_id)
+                .copied()
+        });
         let range = row
             .slider_range
             .clone()
@@ -193,7 +198,7 @@ fn track(ui: &mut Ui, row: &ParameterRow<'_>, value: &mut f64, width: f32) -> (R
         if let Some(previous) = previous
             && let Some(response) = ui.ctx().read_response(previous.slider)
         {
-            cancelled = Some(drag_cancelled(ui, &response));
+            cancelled = Some(control_cancelled(ui, &response));
             let start = if response.drag_started() {
                 shift.then_some(*value)
             } else {
@@ -232,8 +237,8 @@ fn track(ui: &mut Ui, row: &ParameterRow<'_>, value: &mut f64, width: f32) -> (R
         let response = ui
             .add(slider)
             .on_hover_text(row.slider_help.unwrap_or("Shift-drag for finer steps."));
-        ui.ctx().data_mut(|data| {
-            data.insert_temp(
+        ui.memory_mut(|memory| {
+            memory.caches.cache::<Tracks>().set(
                 interaction_id,
                 TrackInteraction {
                     slider: response.id,
@@ -241,7 +246,7 @@ fn track(ui: &mut Ui, row: &ParameterRow<'_>, value: &mut f64, width: f32) -> (R
                 },
             );
         });
-        let cancelled = cancelled.unwrap_or_else(|| drag_cancelled(ui, &response));
+        let cancelled = cancelled.unwrap_or_else(|| control_cancelled(ui, &response));
         (response, cancelled)
     })
     .inner
@@ -360,7 +365,7 @@ fn parameter_row(ui: &mut Ui, row: &ParameterRow<'_>, value: &mut f64) -> Parame
             active: control_active(ui, selected),
             enabled: selected.enabled(),
             cancelled: if number {
-                drag_cancelled(ui, &numeric)
+                control_cancelled(ui, &numeric)
             } else {
                 slider_cancelled
             },

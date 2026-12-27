@@ -1,20 +1,25 @@
+#[cfg(test)]
 use super::*;
-use crate::colour_treatments::LutAsset;
+use super::{
+    ActivityOptions, context::Context, dialogs, editing::session::Writer,
+    rendering_ui::RenderingPanel, ui,
+};
+use crate::{Error, colour_treatments::LutAsset};
 use std::{
+    cell::RefCell,
     collections::HashSet,
     fs::File,
     io::Read,
-    sync::atomic::{AtomicBool, Ordering},
+    path::PathBuf,
+    rc::Rc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 mod lut;
 mod reproduction;
-
-#[derive(Default)]
-pub(super) struct LutState {
-    picker: Option<crate::application::Task<()>>,
-    pub pending: Option<Operation>,
-}
 
 #[cfg(test)]
 use lut::loaded_lut_labels;
@@ -37,21 +42,30 @@ pub(super) enum Source {
     Loaded(Arc<LutAsset>),
 }
 
-#[derive(Default)]
-pub(super) struct Session {
-    pub loaded: Vec<Arc<LutAsset>>,
-    #[cfg(test)]
-    prepared: Option<PreparedObserver>,
+/// Comparison assets outlive individual documents and their preparation tasks.
+#[derive(Clone, Default)]
+pub(super) struct Library(Rc<RefCell<Vec<Arc<LutAsset>>>>);
+
+impl Library {
+    pub(super) fn remember(&self, asset: Arc<LutAsset>) {
+        let mut loaded = self.0.borrow_mut();
+        if let Some(existing) = loaded.iter_mut().find(|entry| entry.id() == asset.id()) {
+            *existing = asset;
+        } else {
+            loaded.push(asset);
+        }
+    }
 }
 
 pub(super) struct Operation {
     #[cfg(test)]
     pub activity: ActivityReporter,
-    _task: crate::application::Task<()>,
+    task: crate::application::Task<()>,
 }
 
 #[cfg(test)]
-type PreparedObserver = Arc<dyn Fn(bool, crate::cancellation::Cancellation) + Send + Sync>;
+pub(super) type PreparedObserver =
+    Arc<dyn Fn(bool, crate::cancellation::Cancellation) + Send + Sync>;
 
 fn prepare_asset(
     source: Source,
@@ -93,44 +107,67 @@ fn prepare_asset(
     }
 }
 
-impl Editor {
-    fn treatment_request_allowed(&self) -> bool {
-        !self.workspace_input.is_blocked()
+impl RenderingPanel {
+    pub(super) fn pending_lut(&self) -> Option<std::cell::Ref<'_, Operation>> {
+        std::cell::Ref::filter_map(self.preparation.borrow(), |op| {
+            op.as_ref().filter(|op| !op.task.is_finished())
+        })
+        .ok()
     }
 
-    pub(super) fn colour_treatment_controls(
-        &mut self,
-        ui: &mut egui::Ui,
-        cx: &UiContext<'_, Self>,
-        lead: ui::SectionLead,
-    ) {
-        self.imported_lut_controls(ui, cx, lead);
-        self.reproduction_controls(ui);
+    fn select_treatment(&mut self, source: Source, cx: &Context<'_>) {
+        self.lut_request().start(source, cx);
     }
 
-    pub(super) fn select_treatment(&mut self, source: Source, cx: &UiContext<'_, Self>) {
-        if !self.treatment_request_allowed() {
+    fn lut_request(&self) -> Request {
+        Request {
+            preparation: self.preparation.clone(),
+            writer: self.writer.clone(),
+            library: self.session.library.clone(),
+            limits: self
+                .session
+                .renderer
+                .as_ref()
+                .map(|renderer| renderer.evaluation().device().limits()),
+            #[cfg(test)]
+            prepared: self.prepared.clone(),
+        }
+    }
+}
+
+// Cancelling a file chooser leaves the previous preparation running. Only
+// a chosen file or a selection from the library replaces it.
+struct Request {
+    preparation: Rc<RefCell<Option<Operation>>>,
+    writer: Writer,
+    library: Library,
+    limits: Option<wgpu::Limits>,
+    #[cfg(test)]
+    prepared: Option<PreparedObserver>,
+}
+
+impl Request {
+    fn start(self, source: Source, cx: &Context<'_>) {
+        if !cx.input_available() {
             return;
         }
-
-        self.document.lut.pending = None;
-        let activity = self
-            .activities
-            .start(ActivityOptions::new("Preparing LUT…").cancellable(
-                "Cancel LUT preparation",
-                "Cancelling LUT preparation…",
-                crate::cancellation::Cancellation::default(),
-            ));
-        let limits = self
-            .gpu
-            .as_ref()
-            .map(|gpu| gpu.evaluation.device().limits());
+        self.preparation.take();
+        let Some(activity) = cx.activity(ActivityOptions::new("Preparing LUT…").cancellable(
+            "Cancel LUT preparation",
+            "Cancelling LUT preparation…",
+            crate::cancellation::Cancellation::default(),
+        )) else {
+            return;
+        };
+        let limits = self.limits;
+        let writer = self.writer;
+        let library = self.library;
         #[cfg(test)]
         let reporter = activity.reporter();
         #[cfg(test)]
-        let prepared = self.treatments.prepared.clone();
+        let prepared = self.prepared;
 
-        let task = cx.spawn(move |cx| async move {
+        let task = cx.spawn(async move |cx| {
             let work = async move {
                 let limits = limits.ok_or_else(|| "LUT services unavailable".to_owned())?;
                 crate::background::run(move |cancelled| {
@@ -151,43 +188,39 @@ impl Editor {
             };
             let result = futures_lite::future::or(cancel, work).await;
             drop(activity);
-            cx.update(|editor| {
-                editor.document.lut.pending = None;
-                match result {
-                    Ok(Some(asset)) => editor.set_lut(Some(asset)),
-                    Ok(None) => editor.status.set("LUT preparation cancelled"),
-                    Err(message) => editor.treatment_failed(message),
-                }
-            });
+            match result {
+                Ok(Some(asset)) => match set_lut(&writer, Some(asset.clone())) {
+                    Ok(()) => {
+                        library.remember(asset);
+                        cx.request_repaint();
+                    }
+                    Err(error) => cx.report(failure(error.to_string())),
+                },
+                Ok(None) => cx.status("LUT preparation cancelled"),
+                Err(message) => cx.report(failure(message)),
+            }
         });
-        if let Some(task) = task {
-            self.document.lut.pending = Some(Operation {
-                #[cfg(test)]
-                activity: reporter,
-                _task: task,
-            });
-        } else {
-            self.treatment_failed("Application stopped".into());
-        }
-    }
-
-    fn set_lut(&mut self, asset: Option<Arc<LutAsset>>) {
-        let result = self.edit_project("LUT").and_then(|mut edit| {
-            edit.update(|project| project.rendering.lut = asset)?;
-            self.commit_project(edit)
-        });
-        match result {
-            Ok(()) => self.remember_imported_lut(),
-            Err(error) => self.treatment_failed(error.to_string()),
-        }
-    }
-
-    pub(super) fn treatment_failed(&mut self, details: String) {
-        drop(self.dialogs.report(dialogs::Message {
-            severity: super::ui::Severity::Error,
-            title: "Could not prepare colour treatment",
-            explanation: "Your edits are unchanged. Review the details, then choose another process or LUT file.".into(),
-            details,
+        self.preparation.replace(task.map(|task| Operation {
+            #[cfg(test)]
+            activity: reporter,
+            task,
         }));
+    }
+}
+
+fn set_lut(writer: &Writer, asset: Option<Arc<LutAsset>>) -> Result<(), Error> {
+    let mut edit = writer.edit("LUT")?;
+    edit.update(|project| project.rendering.lut = asset)?;
+    writer.commit(edit)
+}
+
+fn failure(details: String) -> dialogs::Message {
+    dialogs::Message {
+        severity: ui::Severity::Error,
+        title: "Could not prepare colour treatment",
+        explanation:
+            "Your edits are unchanged. Review the details, then choose another process or LUT file."
+                .into(),
+        details,
     }
 }

@@ -1,53 +1,100 @@
 //! Photo grading consumes the current layer, independently of the Layers panel.
-use super::{Editor, UiContext, adjustment_layers::Target, ui};
+use super::{adjustment_layers::SelectedLayer, ui};
 
-impl Editor {
-    pub(super) fn photo_grade_controls(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) {
-        let selected = self.document.visit.adjustment_layers.selected();
-        let adjustment = selected.map(|selected| selected.adjustment);
-        let effective = adjustment.is_some_and(|layer| layer.enabled && layer.strength > 0.);
-        let controls = ui::GradeControls {
-            prefix: "photo",
-            lead: ui::SectionLead::Following,
-            settings: adjustment.map(|layer| layer.grade).unwrap_or_default(),
-            editable: effective && !self.workspace_input.is_blocked(),
-            picker: Some(ui::white_balance_picker(
-                effective && self.photo_pick_available(),
-            )),
-        };
-        let target = selected.map_or(Target::None, |layer| Target::Layer(layer.id));
-        let id = (self.document.view().id(), target);
-        let pick = ui
-            .push_id(id, |ui| {
-                controls.show(ui, |response, change| {
-                    self.photo_control(response, |layer| change(&mut layer.grade));
-                })
-            })
-            .inner;
-        if pick && self.prepare_tool() {
-            let wb = self.white_balance();
-            let selection = self.document.visit.adjustment_layers.hold_selection();
-            self.retain_photo_interaction(
-                self.context(cx)
-                    .spawn(async move |cx| wb.pick_layer(&cx, selection).await),
-            );
-        }
-    }
+/// Returns whether the user requested a white balance pick.
+pub(super) fn show(
+    ui: &mut egui::Ui,
+    pass: &ui::Pass<'_>,
+    selected: Option<SelectedLayer>,
+) -> bool {
+    let adjustment = selected.as_ref().map(|layer| layer.adjustment);
+    let editable =
+        ui.is_enabled() && adjustment.is_some_and(|layer| layer.enabled && layer.strength > 0.);
+    let controls = ui::GradeControls {
+        prefix: "photo",
+        lead: ui::SectionLead::Following,
+        settings: adjustment.map(|layer| layer.grade).unwrap_or_default(),
+        editable,
+        picker: Some(ui::white_balance_picker(editable)),
+    };
+    let id = selected.as_ref().map(|layer| (layer.photo, layer.id));
+    ui.push_id(id, |ui| {
+        controls.show(ui, |response, change| {
+            if let Some(layer) = &selected {
+                layer.edit(pass, response, |layer| change(&mut layer.grade));
+            }
+        })
+    })
+    .inner
+}
 
-    pub(super) fn photo_control(
-        &mut self,
-        response: ui::ControlResponse,
-        write: impl FnOnce(&mut crate::adjustment_layers::AdjustmentLayer),
-    ) {
-        if let Some(selected) = self.document.visit.adjustment_layers.selected() {
-            self.document.visit.grade_control.layer(
-                &self.document.editing.writer(),
-                self.document.view().edit_target(),
-                (selected.photo, selected.id),
-                &self.status.handle(),
-                response,
-                write,
-            );
-        }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        adjustment_layers::AdjustmentLayer,
+        editor::{
+            Document, adjustment_layers::Layers, editing::session::Editing, history::Direction,
+            status, tool::ToolHost, viewer::Browser,
+        },
+        grade::GradeSettings,
+        project::Source,
+    };
+    use egui_kittest::{Harness, kittest::Queryable};
+    use std::cell::Cell;
+
+    #[test]
+    fn standalone_photo_grading_edits_the_selected_layer_and_requests_a_pick() {
+        let mut document = Document::default();
+        let mut source = Source::new("photo.dng".into());
+        let stack = source.adjustment_layers.as_mut().unwrap();
+        let id = stack
+            .add(
+                "Light".into(),
+                AdjustmentLayer::global(GradeSettings {
+                    exposure: 1.25,
+                    ..Default::default()
+                }),
+            )
+            .unwrap();
+        let photo = document.register(source).unwrap();
+        let editing = Editing::new(document).unwrap();
+        let mut viewer = Browser::new(editing.reader(), Default::default(), None);
+        viewer.reset(Some(photo));
+        let host = ToolHost::default();
+        let layers = Layers::new(viewer.handle(), editing.writer(), host.handle());
+        let status = status::Status::default();
+        let widgets = ui::Widgets::default();
+        let picks = Cell::new(0);
+        let mut h = Harness::builder()
+            .with_size(egui::vec2(340., 900.))
+            .build_ui(|ui| {
+                if ui.ctx().cumulative_pass_nr() == 0 {
+                    ui::configure_fonts(ui.ctx());
+                    ui.ctx().request_repaint();
+                    return;
+                }
+                ui::inspector_spacing(ui);
+                let pass = widgets.test_pass(&status);
+                if show(ui, &pass, layers.selected()) {
+                    picks.set(picks.get() + 1);
+                }
+            });
+
+        let before = editing.accepted();
+        h.get_by_label("Reset Exposure").click();
+        h.step();
+        let selected = layers.selected().unwrap();
+        assert_eq!(selected.id, id);
+        assert_eq!(selected.adjustment.grade.exposure, 0.);
+        assert_ne!(before.project, editing.accepted().project);
+        assert_eq!(picks.get(), 0);
+
+        h.get_by_label("Pick neutral for white balance").click();
+        h.step();
+        assert_eq!(picks.get(), 1);
+        assert!(!editing.busy());
+        editing.restore(Direction::Undo).unwrap().unwrap();
+        assert_eq!(editing.accepted().project, before.project);
     }
 }

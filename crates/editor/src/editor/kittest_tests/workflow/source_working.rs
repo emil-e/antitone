@@ -217,7 +217,7 @@ fn negative_viewing_white_and_exposure_update_canvas_and_source_card_without_red
             h.step();
             workflow::wait_settled(&mut h);
             h.render().unwrap();
-            let canvas = h.read(|editor| editor.canvas_frame.layout.unwrap().0.image.center());
+            let canvas = h.read(|editor| editor.canvas_layout().unwrap().0.image.center());
             // The authored frame is spatially uniform. The card's centre is an
             // interior image point, clear of its caption and selection border.
             let card = h.get_by_label("negative.dng").rect().center();
@@ -324,7 +324,7 @@ fn reopened_digital_photo_paints_its_saved_grade_from_disk_before_native_or_card
                     .ready_count(&editor.document.accepted(), editor.document.target()),
                 0
             );
-            let painted = editor.canvas_frame.displayed.as_ref().unwrap();
+            let painted = editor.displayed_frame().unwrap();
             let recipe = painted.view().capture().recipe().unwrap();
             assert_eq!(
                 recipe.neutral.starting_exposure(),
@@ -428,7 +428,7 @@ fn selected_native_pixels_and_primary_view_do_not_wait_for_the_canvas_proxy() {
                 .source_context()
                 .expect("proxy failure did not retire the source");
             assert!(Arc::ptr_eq(&source.source, &native));
-            assert!(editor.canvas_frame.displayed.is_some());
+            assert!(editor.displayed_frame().is_some());
             assert!(editor.preview_failure_status().is_none());
         });
 
@@ -466,15 +466,13 @@ fn selected_native_pixels_and_primary_view_do_not_wait_for_the_canvas_proxy() {
                 .as_ref()
                 .is_some_and(|working| {
                     editor
-                        .canvas_frame
-                        .displayed
-                        .as_ref()
+                        .displayed_frame()
                         .is_some_and(|painted| Arc::ptr_eq(working, painted.view()))
                 })
         });
         harness.render().unwrap();
         harness.read(|editor| {
-            let painted = editor.canvas_frame.displayed.as_ref().unwrap();
+            let painted = editor.displayed_frame().unwrap();
             let frame = painted.view().frame();
             assert_ne!(
                 painted.size(),
@@ -771,7 +769,7 @@ fn uncalibrated_source_keeps_coherent_detail_and_inspection_through_zero_retenti
             .into_iter()
             .enumerate()
         {
-            let layout = harness.read(|editor| editor.canvas_frame.layout.unwrap().0);
+            let layout = harness.read(|editor| editor.canvas_layout().unwrap().0);
             harness.update(|editor| editor.document.view().viewport_mut().pan(layout, 1., delta));
             harness.step();
             harness.step();
@@ -838,7 +836,7 @@ fn uncalibrated_source_keeps_coherent_detail_and_inspection_through_zero_retenti
                 assert!(scope.capture().is_inspection());
                 assert!(Arc::ptr_eq(
                     &scope,
-                    editor.canvas_frame.displayed.as_ref().unwrap().view()
+                    editor.displayed_frame().unwrap().view()
                 ));
             });
 

@@ -162,9 +162,8 @@ fn drawing_a_missing_picture_does_not_invent_an_opening() {
             let mut approved = approved(&request);
             approved.entries[0].areas = Areas::default();
             e.prepared_analysis_review(approved, cx);
-            e.set_test_pick_region(Some(Coverage::rectangle(
-                e.document.view().loaded().unwrap().area(),
-            )));
+            let area = e.document.view().loaded().unwrap().area();
+            e.set_test_pick_region(Some(Coverage::rectangle(area)));
         });
         super::super::super::tests::app_frame(app, &ctx, vec![]);
         app.read(|e| {
@@ -480,12 +479,16 @@ fn roll_review_controls_restore_scope_visibility_and_context() {
         for exit in 0..5 {
             crate::application::test_support::with_application(ready_state(), |app| {
                 app.enter(|editor, cx| {
-                    editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
+                    editor
+                        .document
+                        .presentation
+                        .inspector_tab
+                        .set(crate::editor::ui::InspectorTab::Photo);
                     editor.scopes.visible = scopes_visible;
                     editor.preferences.scopes_visible = scopes_visible;
                     prepared(editor, cx);
                     assert_eq!(
-                        editor.inspector_tab,
+                        editor.document.presentation.inspector_tab.get(),
                         crate::editor::ui::InspectorTab::Conversion
                     );
                     assert_eq!(editor.scopes.visible, scopes_visible);
@@ -530,7 +533,7 @@ fn roll_review_controls_restore_scope_visibility_and_context() {
                 app.read(|editor| {
                     assert!(editor.document.analysis_review().is_none());
                     assert_eq!(
-                        editor.inspector_tab,
+                        editor.document.presentation.inspector_tab.get(),
                         crate::editor::ui::InspectorTab::Conversion
                     );
                     assert_eq!(editor.scopes.visible, scopes_visible);

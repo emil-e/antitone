@@ -90,7 +90,7 @@ fn cancelling_two_acquired_sources_withholds_regions_and_camera_evidence() {
         // Request the real document producer without requiring a selected-source lease.
         let waiter = app.enter(|e, cx| e.regions().prepare(&e.context(cx)).unwrap());
         let [first, sibling] = await_two_sources(app, &holds);
-        app.update(Editor::cancel_spatial);
+        app.update(|editor| assert!(editor.document.spatial.cancel()));
         assert_no_regions(app, waiter);
         let (entered, done) = mpsc::channel();
         let unrelated = app

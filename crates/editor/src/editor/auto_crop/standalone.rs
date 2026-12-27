@@ -43,7 +43,6 @@ struct Album {
     editing: Editing,
     viewer: Browser,
     host: ToolHost,
-    regions: spatial::Regions,
     input: WorkspaceInput,
     activities: Activities,
     dialogs: Dialogs,
@@ -131,17 +130,20 @@ fn with_album(test: impl FnOnce(&mut TestApplication<'_, Album>, AutoCrop, &spat
     let loader = SourceLoader::new();
     let backend = loader.provider(None);
     let cache = Arc::new(PixelCache::new(0));
-    let previews = crate::acquisition::Acquisition::new(backend.clone(), cache.clone(), None);
+    let previews = crate::acquisition::Acquisition::new(backend, cache, None);
     let samples = SamplingInputs::for_document(&document);
     let editing = Editing::new(document).unwrap();
-    let regions = spatial::Service::new(&editing, cache, samples.access());
+    let regions = spatial::Service::new(
+        &editing,
+        samples.access(),
+        Some(previews.photos.sources.clone()),
+    );
 
     let input = WorkspaceInput::default();
     let album = Album {
         viewer: Browser::new(editing.reader(), display().photo_preview(), Some(previews)),
         editing,
         host: Default::default(),
-        regions: regions.handle(Some(backend)),
         activities: Activities::new(input.clone()),
         dialogs: Dialogs::new(input.clone()),
         input,
@@ -151,6 +153,8 @@ fn with_album(test: impl FnOnce(&mut TestApplication<'_, Album>, AutoCrop, &spat
         album.viewer.following(),
         album.editing.writer(),
         album.host.handle(),
+        regions.handle(),
+        Default::default(),
     );
     with_application(album, |app| {
         browse(app, selected);
@@ -188,16 +192,13 @@ fn browse(app: &mut TestApplication<'_, Album>, id: SourceId) {
 
 #[test]
 fn a_retired_host_cannot_start_a_modal_review_on_a_live_document() {
-    with_album(|app, mut crop, regions| {
+    with_album(|app, crop, regions| {
         app.enter(|album, cx| {
             let ids = album.editing.accepted().project.source_ids().collect();
             assert!(crop.review_available());
             album.host = ToolHost::default();
             assert!(!crop.review_available());
-            assert!(
-                crop.start_review(ids, album.regions.clone(), &album.context(cx))
-                    .is_none()
-            );
+            assert!(crop.start_review(ids, &album.context(cx)).is_none());
             assert!(!regions.preparing());
             assert!(!album.input.is_blocked());
             assert!(!album.host.occupied());
@@ -216,7 +217,7 @@ fn dropping_a_photo_suggestion_leaves_preparation_available_for_the_next_request
         });
         let request = |album: &mut Album, cx: &UiContext<'_, Album>| {
             let suggestion = crop
-                .suggestions(album.regions.clone())
+                .suggestions()
                 .propose_photo_crop(id, &album.context(cx))
                 .unwrap();
             cx.spawn(move |_| suggestion).unwrap()
@@ -244,7 +245,7 @@ fn dropping_a_photo_suggestion_leaves_preparation_available_for_the_next_request
 
 #[test]
 fn preparation_can_finish_without_access_to_the_album_and_only_the_batch_survives_browsing() {
-    with_album(|app, mut crop, regions| {
+    with_album(|app, crop, regions| {
         let ids = app.read(|album| {
             album
                 .editing
@@ -264,10 +265,7 @@ fn preparation_can_finish_without_access_to_the_album_and_only_the_batch_survive
                     &album.status,
                 )
             });
-            app.update(|album| {
-                crop.start_review(ids.clone(), album.regions.clone(), &cx)
-                    .unwrap()
-            });
+            crop.start_roll(&cx);
             assert!(regions.preparing());
             let mut answer = cx.dialog(|_, _, _| Some(42));
             work.run_until(Duration::from_secs(30), |_| !regions.preparing());
@@ -281,12 +279,10 @@ fn preparation_can_finish_without_access_to_the_album_and_only_the_batch_survive
             work.run_until(Duration::from_secs(5), |_| crop.reviewing());
             assert_eq!(crop.snapshot().unwrap().entries.len(), 2);
 
+            crop.dismiss();
             let pending = app.update(|album| {
-                album.host.end();
-                let suggestion = crop
-                    .suggestions(album.regions.clone())
-                    .propose_photo_crop(ids[1], &cx)
-                    .unwrap();
+                assert!(!album.host.occupied());
+                let suggestion = crop.suggestions().propose_photo_crop(ids[1], &cx).unwrap();
                 // Returning to the same photo does not revive its previous visit.
                 album.viewer.reset(Some(ids[0]));
                 album.viewer.reset(Some(ids[1]));
@@ -300,15 +296,11 @@ fn preparation_can_finish_without_access_to_the_album_and_only_the_batch_survive
 
 #[test]
 fn a_live_host_and_identical_photos_do_not_retarget_a_retired_review_or_waiter() {
-    with_album(|app, mut crop, regions| {
+    with_album(|app, crop, regions| {
         let before = app.read(|album| album.editing.accepted());
         app.enter(|album, cx| {
-            crop.start_review(
-                before.project.source_ids().collect(),
-                album.regions.clone(),
-                &album.context(cx),
-            )
-            .unwrap()
+            crop.start_review(before.project.source_ids().collect(), &album.context(cx))
+                .unwrap()
         });
         let enabled = |album: &Album| {
             album
@@ -323,7 +315,7 @@ fn a_live_host_and_identical_photos_do_not_retarget_a_retired_review_or_waiter()
         };
         app.run_until(Duration::from_secs(30), enabled);
         let waiter = app.enter(|album, cx| {
-            let ready = album.regions.prepare(&album.context(cx)).unwrap();
+            let ready = regions.handle().prepare(&album.context(cx)).unwrap();
             assert!(!regions.preparing());
             let waiter = cx.spawn(move |_| ready).unwrap();
             album.editing = Editing::new((*before).clone()).unwrap();
@@ -368,7 +360,7 @@ fn manual_crop_can_resize_cancel_and_apply_through_the_same_host() {
                     base,
                     album.viewer.handle(),
                     album.editing.writer(),
-                    crop.suggestions(album.regions.clone()),
+                    crop.suggestions(),
                 )
                 .install(&tools)
                 .unwrap()
@@ -405,16 +397,12 @@ fn manual_crop_can_resize_cancel_and_apply_through_the_same_host() {
 
 #[test]
 fn detect_browse_drag_and_apply_with_an_intervening_grade() {
-    with_album(|app, mut crop, regions| {
+    with_album(|app, crop, regions| {
         let before = app.read(|album| album.editing.accepted().project.clone());
         let tools = app.read(|album| album.host.handle());
         app.enter(|album, cx| {
-            crop.start_review(
-                before.source_ids().collect(),
-                album.regions.clone(),
-                &album.context(cx),
-            )
-            .unwrap()
+            crop.start_review(before.source_ids().collect(), &album.context(cx))
+                .unwrap()
         });
         assert!(regions.preparing());
         app.enter(|album, cx| {
@@ -439,12 +427,8 @@ fn detect_browse_drag_and_apply_with_an_intervening_grade() {
         let prepared = regions.ready();
         assert_eq!(prepared.sources().len(), 2);
         app.enter(|album, cx| {
-            crop.start_review(
-                before.source_ids().collect(),
-                album.regions.clone(),
-                &album.context(cx),
-            )
-            .unwrap()
+            crop.start_review(before.source_ids().collect(), &album.context(cx))
+                .unwrap()
         });
         app.run_until(Duration::from_secs(5), |_| crop.reviewing());
         app.read(|album| {

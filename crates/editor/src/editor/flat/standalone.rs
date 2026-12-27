@@ -95,7 +95,7 @@ fn the_reference_closes_on_apply_but_the_component_owns_the_pending_correction()
     with_application((), |app| {
         let cx = Context::new(app.access().executor(), &activities, &dialogs, &status);
         let open = |app: &mut TestApplication<'_, ()>| {
-            let mut flat = FlatField::new(
+            let flat = FlatField::new(
                 ViewingSettings::default(),
                 editing.writer(),
                 host.handle(),
@@ -129,7 +129,7 @@ fn the_reference_closes_on_apply_but_the_component_owns_the_pending_correction()
         assert!(actions.primary().unwrap().enabled);
         tools.action(Action::Primary, &cx);
         assert!(!host.occupied() && !flat.active());
-        assert!(flat.applying() && editing.busy() && input.is_blocked());
+        assert!(flat.applying() && !editing.busy() && input.is_blocked());
         assert_eq!(editing.accepted().project, before.project);
 
         app.run_until(WAIT, |_| !flat.applying());
@@ -157,7 +157,7 @@ fn the_reference_closes_on_apply_but_the_component_owns_the_pending_correction()
         // Cancel before the next task's first poll, without retiring Editing or the host.
         let pending = open(app);
         tools.action(Action::Primary, &cx);
-        assert!(pending.applying() && editing.busy());
+        assert!(pending.applying() && !editing.busy() && input.is_blocked());
         drop(pending);
         app.run_until(WAIT, |_| !editing.busy() && !input.is_blocked());
         assert_eq!(editing.accepted().project, before.project);

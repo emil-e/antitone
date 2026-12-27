@@ -121,7 +121,7 @@ impl Editor {
     }
 
     pub(super) fn history_available(&self) -> bool {
-        !self.workspace_input.is_blocked() && !self.editing() && !self.allow_close
+        !self.workspace_input.is_blocked() && !self.editing() && !self.document.files.allow_close()
     }
 
     pub(super) fn restore_history(&mut self, direction: Direction, cx: &UiContext<'_, Self>) {
@@ -164,10 +164,6 @@ impl Editor {
         self.reconcile_source_visit(selected, cx);
         if stage_changed {
             self.retire_input_mode();
-        } else if before.input.is_colour_negative() != project.input.is_colour_negative()
-            || before.input.illumination() != project.input.illumination()
-        {
-            self.retire_film_measurements();
         }
         self.document.roll_selection.reconcile(project, selected);
         self.status.set(format!("{} {label}", direction.verb()));

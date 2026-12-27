@@ -2,7 +2,7 @@ use super::*;
 
 impl Editor {
     pub(in crate::editor) fn mask_edit(&self) -> Option<Rc<RefCell<MaskEdit>>> {
-        self.document.visit.adjustment_layers.masks.active()
+        self.document.visit.panel.layers.masks.active()
     }
 
     pub(in crate::editor) fn mask_creation(&self) -> Option<Rc<RefCell<MaskEdit>>> {
@@ -24,11 +24,11 @@ impl Editor {
     }
 
     pub(in crate::editor) fn mask_target(&self) -> Option<AdjustmentLayerId> {
-        self.document.visit.adjustment_layers.masks.target()
+        self.document.visit.panel.layers.masks.target()
     }
 
     pub(in crate::editor) fn selected_mask(&self) -> Option<AdjustmentLayer> {
-        selected_mask(&self.document.visit.adjustment_layers.stack)
+        selected_mask(&self.document.visit.panel.layers.stack)
     }
 
     pub(in crate::editor) fn begin_linear_mask(&mut self, id: Option<AdjustmentLayerId>) {
@@ -40,7 +40,7 @@ impl Editor {
     }
 
     pub(in crate::editor) fn cancel_mask(&mut self) {
-        self.document.visit.adjustment_layers.masks.cancel();
+        self.document.visit.panel.layers.masks.cancel();
     }
 
     pub(in crate::editor) fn finish_mask(&mut self, accept: bool) {
@@ -49,17 +49,14 @@ impl Editor {
         } else if let Some(edit) = self.mask_edit() {
             hosted::finish(
                 &edit,
-                &self.document.visit.adjustment_layers.stack,
-                &self.document.visit.adjustment_layers.masks.installation,
+                &self.document.visit.panel.layers.stack,
+                &self.document.visit.panel.layers.masks.installation,
                 &self.status.handle(),
             );
         }
     }
 
     pub(in crate::editor) fn mask_preview_source(&self) -> Option<Source> {
-        if self.inspector_tab != crate::editor::ui::InspectorTab::Photo {
-            return None;
-        }
         let project = self.document.project_snapshot();
         let source = project.source(self.document.view().id()?).ok()?;
         self.mask_edit()?.borrow().preview_source(source)
@@ -90,17 +87,12 @@ impl Editor {
     }
 
     pub(in crate::editor) fn paint_mask(&self, ui: &egui::Ui, layout: CanvasLayout) {
-        if self.document.view().showing_source()
-            || self.inspector_tab != crate::editor::ui::InspectorTab::Photo
-        {
-            return;
-        }
         if let Some(edit) = self.mask_edit() {
             edit.borrow().paint(
                 ui,
                 layout,
                 self.selected_mask(),
-                self.document.visit.adjustment_layers.show_coverage(),
+                self.document.visit.panel.layers.show_coverage(),
             );
         }
     }

@@ -85,7 +85,7 @@ fn filmstrip_and_arrows_retire_real_picker_callers_without_measuring_or_acceptin
                     let history = harness.read(|editor| editor.history_label(Direction::Undo));
                     picking::open(&mut harness, kind);
                     harness.read(|editor| assert_eq!(editor.test_pick(), Some(kind.display())));
-                    let image = harness.read(|editor| editor.canvas_frame.layout.unwrap().0.image);
+                    let image = harness.read(|editor| editor.canvas_layout().unwrap().0.image);
                     drag(
                         &mut harness,
                         image.center() - egui::vec2(10., 10.),
@@ -104,7 +104,7 @@ fn filmstrip_and_arrows_retire_real_picker_callers_without_measuring_or_acceptin
                     depart(&mut harness, keyboard);
                     harness.read(|editor| {
                         assert!(editor.test_pick().is_none());
-                        assert!(editor.document.visit.interaction_action.is_none());
+                        assert!(editor.picker_task(kind).is_none());
                         assert!(!editor.measurement_pending());
                         assert_eq!(editor.document.accepted().project, before);
                         assert_eq!(editor.history_label(Direction::Undo), history);

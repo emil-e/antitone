@@ -45,11 +45,11 @@ fn photo_framing_errors_are_visible_only_until_the_tool_supplies_its_own_layout(
 
             editor.install_flat_fixture(None, None);
             assert!(paint(editor));
-            assert!(editor.canvas_frame.layout.is_none());
+            assert!(editor.canvas_layout().is_none());
 
             paused_reference_fixture(editor, reference, None);
             assert!(!paint(editor));
-            assert!(editor.canvas_frame.layout.is_some());
+            assert!(editor.canvas_layout().is_some());
         });
     });
 }
@@ -269,7 +269,7 @@ fn source_inspection_uses_acquired_pixels_while_the_cached_proxy_is_still_select
 
                     let response = ui.allocate_rect(canvas, egui::Sense::hover());
                     let viewer = editor.document.view().handle();
-                    editor.canvas_frame.displayed = viewer.paint_source(
+                    let displayed = viewer.paint_source(
                         &mut Canvas::new(
                             ui,
                             &response,
@@ -279,6 +279,12 @@ fn source_inspection_uses_acquired_pixels_while_the_cached_proxy_is_still_select
                         layout.view(),
                         &cx.executor(),
                     );
+                    editor
+                        .document
+                        .presentation
+                        .canvas_frame
+                        .borrow_mut()
+                        .displayed = displayed;
                 });
             });
             output.textures_delta.clear();
@@ -487,11 +493,7 @@ fn hold_proxy(
         .developed_proxy()
         .cloned()
         .unwrap();
-    let frame = preview_frame(
-        editor.canvas_frame.layout.unwrap().0.composition,
-        proxy.size(),
-    )
-    .unwrap();
+    let frame = preview_frame(editor.canvas_layout().unwrap().0.composition, proxy.size()).unwrap();
     let capture = PhotographRequest::Inspection(
         InspectionView::new(glam::DMat3::IDENTITY, 0.).unwrap(),
         None,

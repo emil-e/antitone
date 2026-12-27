@@ -46,9 +46,7 @@ fn history_preserves_the_current_viewer_button_choice_at_both_layouts() {
                 h.read(|editor| {
                     assert_eq!(
                         editor
-                            .canvas_frame
-                            .displayed
-                            .as_ref()
+                            .displayed_frame()
                             .unwrap()
                             .view()
                             .capture()
@@ -95,7 +93,8 @@ fn undo_waits_for_the_next_paint_instead_of_preparing_the_obsolete_grade() {
         h.step();
         super::workflow::wait_settled(&mut h);
         h.read(|editor| {
-            let shown = editor.canvas_frame.displayed.as_ref().unwrap().view();
+            let paint = editor.displayed_frame().unwrap();
+            let shown = paint.view();
             assert_eq!(shown.capture().recipe().unwrap().as_ref(), &original);
         });
     });
@@ -393,7 +392,6 @@ fn tab_and_enter_commit_document_fields_with_independent_undo_in_both_paint_orde
             h.try_run_realtime().unwrap();
             h.get_by_role_and_label(role, second).click();
             h.step();
-            wait_for(&mut h, |e| !e.document.gamma_pivot.calculating());
             let first_accepted = h.read(|editor| {
                 let project = &editor.document.accepted().project;
                 if first == "Gamma" {
@@ -415,7 +413,6 @@ fn tab_and_enter_commit_document_fields_with_independent_undo_in_both_paint_orde
             h.read(|editor| assert_eq!(editor.document.accepted().project, first_accepted));
             h.key_press(egui::Key::Enter);
             h.step();
-            wait_for(&mut h, |e| !e.document.gamma_pivot.calculating());
             h.read(|editor| {
                 let project = &editor.document.accepted().project;
                 assert_eq!(project.input.gamma(), 1.1, "{}", editor.status);
@@ -836,7 +833,7 @@ fn native_history_restores_accepted_creative_looks_and_shares_the_numeric_lut() 
         h.enter(|editor, cx| {
             editor.select_treatment(treatments::Source::Loaded(chosen.clone()), cx)
         });
-        wait_for(&mut h, |e| e.document.lut.pending.is_none());
+        wait_for(&mut h, |e| e.document.rendering.pending_lut().is_none());
         h.read(|editor| assert!(!editor.dialogs.is_open(), "{}", editor.status));
         let accepted = h.read(|editor| editor.document.accepted().project.clone());
         assert!(Arc::ptr_eq(

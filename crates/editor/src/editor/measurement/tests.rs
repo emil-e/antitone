@@ -145,6 +145,7 @@ fn calibration_uses_captured_ready_pixels_without_source_loading_services() {
             evaluation: renderers.evaluation().clone(),
             queue,
         });
+        editor.set_source_backend(None, None);
         editor.document.view().set_id(Some(id));
         editor.set_dmin(Some(expected * 1.05));
         editor.document.view().set_loaded(Some(ready));
@@ -209,14 +210,13 @@ fn cancellation_before_the_picker_resumes_does_not_acquire_measurement_inputs() 
         app.update(|editor| editor.begin_test_picker(PickerCase::Dmin, &tasks));
         app.pump();
         app.update(|editor| {
-            editor.set_test_pick_region(Some(Coverage::rectangle(
-                editor.document.view().loaded().unwrap().area(),
-            )));
+            let area = editor.document.view().loaded().unwrap().area();
+            editor.set_test_pick_region(Some(Coverage::rectangle(area)));
             editor.apply_pick(&tasks);
             assert!(!editor.picking());
         });
         app.update(|editor| {
-            editor.document.visit.interaction_action = None;
+            editor.document.visit.conversion.dmin.take();
             editor.document.view().set_loaded(None);
         });
         app.pump();
@@ -368,14 +368,13 @@ fn cancelling_a_running_measurement_retains_its_source_until_physical_cleanup() 
         app.enter(|editor, cx| editor.begin_test_picker(PickerCase::Dmin, cx));
         app.pump();
         app.enter(|editor, cx| {
-            editor.set_test_pick_region(Some(Coverage::rectangle(
-                editor.document.view().loaded().unwrap().area(),
-            )));
+            let area = editor.document.view().loaded().unwrap().area();
+            editor.set_test_pick_region(Some(Coverage::rectangle(area)));
             editor.apply_pick(cx);
         });
         let call = gate.next(app);
         app.update(|editor| {
-            editor.document.visit.interaction_action = None;
+            editor.document.visit.conversion.dmin.take();
             editor.document.view().set_loaded(None);
         });
         app.pump();
@@ -458,7 +457,7 @@ fn measurement_can_succeed_or_cancel_without_any_picker_or_tool() {
                     let (ui, gate) = cx.read(|editor| {
                         (
                             editor.context(&cx),
-                            editor.document.visit.measurement_gate.clone(),
+                            editor.document.visit.measurement_gate.borrow().clone(),
                         )
                     });
                     let work = query(gate, |_| Ok(42_u32));

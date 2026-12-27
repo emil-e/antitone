@@ -66,7 +66,7 @@ fn removal_cancel_keeps_the_crop_and_confirmation_retires_it_without_applying() 
 fn an_actual_edit_refuses_removal_then_release_admits_it() {
     let editor = fixture(1);
     let before = editor.document.accepted().project.clone();
-    let edit = editor.edit_project("Held edit").unwrap();
+    let edit = editor.preview_exposure();
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.request_removal(cx));
         app.read(|editor| {
@@ -82,24 +82,23 @@ fn an_actual_edit_refuses_removal_then_release_admits_it() {
 }
 
 #[test]
-fn an_edit_acquired_after_confirmation_was_requested_is_not_cancelled_to_force_removal() {
+fn confirmed_removal_supersedes_an_intervening_preview() {
     let editor = fixture(1);
     let before = editor.document.accepted().project.clone();
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.request_removal(cx));
-        let edit = app.update(|editor| editor.edit_project("Background edit").unwrap());
-        app.update(|editor| editor.dialogs.answer_for_test("Remove photos"));
-        app.pump();
-        app.read(|editor| {
-            assert!(editor.editing());
-            assert_eq!(editor.document.accepted().project, before);
-            assert!(!editor.dialogs.is_open());
-        });
-        drop(edit);
-        app.enter(|editor, cx| editor.request_removal(cx));
+        let edit = app.read(Editor::preview_exposure);
         app.update(|editor| editor.dialogs.answer_for_test("Remove photos"));
         app.run_until(Duration::from_secs(5), |editor| {
             editor.document.accepted().project.sources.len() < before.sources.len()
+        });
+        app.read(|editor| {
+            assert!(editor.commit_project(edit).is_err());
+            assert_eq!(editor.document.accepted().project.grade, before.grade);
+            assert_eq!(
+                editor.history_label(history::Direction::Undo),
+                Some("Remove photos")
+            );
         });
     });
 }

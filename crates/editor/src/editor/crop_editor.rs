@@ -220,7 +220,7 @@ impl Editor {
             base,
             self.document.view().handle(),
             self.document.editing.writer(),
-            self.document.auto_crop.suggestions(self.regions()),
+            self.document.auto_crop.suggestions(),
         );
         let visit = &mut self.document.visit;
         if let Some(active) = crop.install(&visit.tools.handle()) {

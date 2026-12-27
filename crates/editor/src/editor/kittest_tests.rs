@@ -275,7 +275,7 @@ fn same_detail(
 }
 
 fn assert_scope_binding(editor: &Editor, input: &crate::gpu_scopes::ScopeImage) {
-    let paint = editor.canvas_frame.displayed.as_ref().unwrap();
+    let paint = editor.displayed_frame().unwrap();
     assert!(Arc::ptr_eq(input.view(), paint.view()));
     assert_eq!(input.mapping(), paint.mapping());
     let painted = paint.size();
@@ -718,7 +718,7 @@ fn operation_failures_are_acknowledged_without_promoting_failed_candidates() {
                 harness.read(|editor| assert!(editor.document.files.closing()));
                 harness.get_by_label("Cancel").click();
                 harness.run();
-                harness.read(|editor| assert!(!editor.allow_close));
+                harness.read(|editor| assert!(!editor.document.files.allow_close()));
             }
             if kind == FailureCase::FlatSupport {
                 harness.read(|editor| assert!(editor.document.flat_edit().is_some()));
@@ -746,18 +746,12 @@ fn wait_for(harness: &mut Harness<'_, Editor>, done: impl Fn(&Editor) -> bool) {
 }
 
 // Wait for the launched action, not the end of a UI mode or a gap between activities.
-fn wait_interaction(harness: &mut Harness<'_, Editor>) {
-    assert!(
-        harness.read(|editor| editor.document.visit.interaction_action.is_some()),
-        "fixture must launch a real action"
-    );
+fn wait_pick(harness: &mut Harness<'_, Editor>, case: PickerCase) {
     wait_for(harness, |editor| {
         editor
-            .document
-            .visit
-            .interaction_action
-            .as_ref()
-            .is_some_and(|task| task.is_finished())
+            .picker_task(case)
+            .expect("fixture must launch the pick")
+            .is_finished()
     });
 }
 
@@ -915,8 +909,7 @@ fn dmin_picker_cancels_or_measures_on_click_release_and_paints_source() {
         );
         let point = harness.read(|editor| {
             editor
-                .canvas_frame
-                .layout
+                .canvas_layout()
                 .unwrap()
                 .0
                 .screen_point(egui::pos2(32., 32.))
@@ -967,7 +960,7 @@ fn dmin_picker_cancels_or_measures_on_click_release_and_paints_source() {
             timing.ready_was_painted(),
             "production selected-image callback did not paint"
         );
-        let geometry = harness.read(|editor| editor.canvas_frame.layout.unwrap().0);
+        let geometry = harness.read(|editor| editor.canvas_layout().unwrap().0);
         let output = capture.borrow();
         assert_eq!(png.dimensions(), (output.size[0], output.size[1]));
         harness.read(|editor| {
@@ -1132,9 +1125,7 @@ fn rendering_target_controls_preserve_texture_and_keep_the_requested_target_on_f
         let target = OutputTarget::Rec2020_2000;
         let painted = |editor: &Editor, target| {
             editor
-                .canvas_frame
-                .displayed
-                .as_ref()
+                .displayed_frame()
                 .is_some_and(|image| image.view().target() == target)
                 && editor
                     .document
@@ -1266,7 +1257,7 @@ fn save_existing_project(harness: &mut Harness<'_, Editor>) {
 }
 
 fn click_photo_at(h: &mut Harness<'_, Editor>, p: egui::Pos2, modifiers: egui::Modifiers) {
-    let at = h.read(|editor| editor.canvas_frame.layout.unwrap().0.screen_point(p));
+    let at = h.read(|editor| editor.canvas_layout().unwrap().0.screen_point(p));
     h.hover_at(at);
     for pressed in [true, false] {
         h.event(egui::Event::PointerButton {
@@ -1314,7 +1305,7 @@ fn open_project(harness: &mut Harness<'_, Editor>, path: PathBuf) {
 fn draw_region(harness: &mut Harness<'_, Editor>, area: Rect) {
     harness.get_by_label("Fit").click();
     harness.step();
-    let geometry = harness.read(|editor| editor.canvas_frame.layout.unwrap().0);
+    let geometry = harness.read(|editor| editor.canvas_layout().unwrap().0);
     harness.read(|editor| assert!(editor.test_pick_region().is_none()));
     drag(
         harness,

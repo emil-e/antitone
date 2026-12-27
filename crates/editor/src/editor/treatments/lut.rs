@@ -1,46 +1,40 @@
 use super::*;
 
-impl Editor {
-    pub(in crate::editor) fn clear_lut(&mut self) {
-        if self.dialogs.is_open() {
-            return;
+impl RenderingPanel {
+    pub(super) fn clear_lut(&mut self) -> Result<(), Error> {
+        self.picker = None;
+        self.preparation.take();
+        if self
+            .writer
+            .reader()
+            .accepted()?
+            .project
+            .rendering
+            .lut
+            .is_some()
+        {
+            set_lut(&self.writer, None)?;
         }
-        self.document.lut.pending = None;
-        if self.document.accepted().project.rendering.lut.is_some() {
-            self.set_lut(None);
-        }
+        Ok(())
     }
 
-    pub(in crate::editor) fn remember_imported_lut(&mut self) {
-        let document = self.document.accepted();
-        let Some(asset) = document.project.rendering.lut.as_ref() else {
-            return;
-        };
-        if let Some(existing) = self
-            .treatments
-            .loaded
-            .iter_mut()
-            .find(|entry| entry.id() == asset.id())
-        {
-            *existing = asset.clone();
-        } else {
-            self.treatments.loaded.push(asset.clone());
-        }
-    }
-    pub(super) fn imported_lut_controls(
+    pub(in crate::editor) fn imported_lut_controls(
         &mut self,
         ui: &mut egui::Ui,
-        cx: &UiContext<'_, Self>,
+        pass: &ui::Pass<'_>,
         lead: ui::SectionLead,
+        picker: &mut crate::editor::file_picker::FilePicker,
     ) {
-        let labels = loaded_lut_labels(&self.treatments.loaded);
-        let document = self.document.accepted();
+        let Ok(document) = self.writer.reader().accepted() else {
+            return;
+        };
+        let loaded = self.session.library.0.borrow();
+        let labels = loaded_lut_labels(&loaded);
         let accepted = document.project.rendering.lut.as_ref();
         let name = accepted.map_or_else(
             || "None".to_owned(),
             |asset| {
-                self.treatments
-                    .loaded
+                loaded
                     .iter()
                     .position(|entry| entry.id() == asset.id())
                     .map_or_else(|| asset.display_name().to_owned(), |i| labels[i].clone())
@@ -48,67 +42,63 @@ impl Editor {
         );
         let changed = accepted.is_some();
         let mut choice = None;
+        let preparing = self.pending_lut().is_some();
         let mut clear = false;
         let mut import = false;
-        ui.add_enabled_ui(self.treatment_request_allowed(), |ui| {
-            let (_, action) = ui::section_with_lead(
-                ui,
-                "rendering-lut",
-                "LUT",
-                ui::SectionHeader {
-                    summary: &name,
-                    changed,
-                    reset: Some(changed),
-                    tool: None,
-                    default_open: Some(true),
-                },
-                lead,
-                |ui| {
-                    ui::inspector_dropdown(ui, "creative-lut", "LUT", &name, |ui| {
-                        if ui.selectable_label(!changed, "None").clicked() && changed {
-                            clear = true;
+        let (_, action) = ui::section_with_lead(
+            ui,
+            "rendering-lut",
+            "LUT",
+            ui::SectionHeader {
+                summary: &name,
+                changed,
+                reset: Some(changed),
+                tool: None,
+                default_open: Some(true),
+            },
+            lead,
+            |ui| {
+                ui::inspector_dropdown(ui, "creative-lut", "LUT", &name, |ui| {
+                    if ui.selectable_label(!changed, "None").clicked() && changed {
+                        clear = true;
+                    }
+                    for (asset, label) in loaded.iter().zip(&labels) {
+                        let selected = !preparing
+                            && accepted.is_some_and(|current| current.id() == asset.id());
+                        if ui
+                            .push_id(asset.id(), |ui| ui.selectable_label(selected, label))
+                            .inner
+                            .clicked()
+                            && !selected
+                        {
+                            choice = Some(Source::Loaded(asset.clone()));
                         }
-                        for (asset, label) in self.treatments.loaded.iter().zip(&labels) {
-                            let selected = self.document.lut.pending.is_none()
-                                && accepted.is_some_and(|current| current.id() == asset.id());
-                            if ui
-                                .push_id(asset.id(), |ui| ui.selectable_label(selected, label))
-                                .inner
-                                .clicked()
-                                && !selected
-                            {
-                                choice = Some(Source::Loaded(asset.clone()));
-                            }
-                        }
-                        ui.separator();
-                        ui.small("ACEScct / AP1 (D60) input and output");
-                        ui.small("Applied before Reproduction");
-                        if ui.selectable_label(false, "Load LUT…").clicked() {
-                            import = true;
-                            ui.close();
-                        }
-                    });
-                },
-            );
-            clear |= action.reset;
-        });
-        if clear {
-            self.clear_lut();
+                    }
+                    ui.separator();
+                    ui.small("ACEScct / AP1 (D60) input and output");
+                    ui.small("Applied before Reproduction");
+                    if ui.selectable_label(false, "Load LUT…").clicked() {
+                        import = true;
+                        ui.close();
+                    }
+                });
+            },
+        );
+        clear |= action.reset;
+        drop(loaded);
+        if clear && let Err(error) = self.clear_lut() {
+            pass.cx.report(failure(error.to_string()));
         }
         if import {
-            let choice = self.file_picker.pick_file(
-                &self.context(cx),
-                "Load ACEScct / AP1 LUT",
-                "3D LUT",
-                &["cube"],
-            );
-            self.document.lut.picker = cx.spawn(move |cx| async move {
+            let choice = picker.pick_file(&pass.cx, "Load ACEScct / AP1 LUT", "3D LUT", &["cube"]);
+            let request = self.lut_request();
+            self.picker = pass.cx.spawn(async move |cx| {
                 if let Some(path) = choice.await {
-                    cx.update(|editor| editor.select_treatment(Source::Imported(path), &cx));
+                    request.start(Source::Imported(path), &cx);
                 }
             });
         } else if let Some(source) = choice {
-            self.select_treatment(source, cx);
+            self.select_treatment(source, &pass.cx);
         }
     }
 }

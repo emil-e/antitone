@@ -269,7 +269,11 @@ fn numeric_save(route: SaveInput) {
         .save(&path, crate::project::Save::New)
         .unwrap();
     let id = editor.document.view().id().unwrap();
-    editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
+    editor
+        .document
+        .presentation
+        .inspector_tab
+        .set(crate::editor::ui::InspectorTab::Photo);
     for section in ["photo-white-balance", "photo-contrast", "photo-saturation"] {
         editor.preferences.sections.insert(section.into(), false);
     }
@@ -341,7 +345,7 @@ fn numeric_save(route: SaveInput) {
             assert!(e.application_menu_state().enabled(Action::Save));
             assert!(e.application_menu_state().enabled(Action::Quit));
             assert!(!e.document.files.pending() && !e.document.write.pending());
-            assert!(!e.allow_close);
+            assert!(!e.document.files.allow_close());
             assert_eq!(e.photo_settings().exposure, 0.);
         });
         assert_eq!(
@@ -400,7 +404,7 @@ fn numeric_save(route: SaveInput) {
             app.read(|e| {
                 assert!(e.document.files.closing());
                 assert_eq!(host::App::quit_state(e), Some(host::QuitState::Pending));
-                assert!(!e.allow_close);
+                assert!(!e.document.files.allow_close());
             });
             let deadline = std::time::Instant::now() + Duration::from_secs(5);
             let save = loop {
@@ -434,7 +438,7 @@ fn numeric_save(route: SaveInput) {
         app.read(|e| {
             assert!(!e.dialogs.is_open() && !e.document.dirty(), "{}", e.status);
             assert_eq!(
-                e.allow_close,
+                e.document.files.allow_close(),
                 matches!(route, SaveInput::PasteThenSystemQuit)
             );
         });
@@ -474,7 +478,7 @@ fn viewport_close_is_vetoed_until_the_dirty_document_decision() {
             );
             app.read(|editor| {
                 assert!(editor.document.files.closing());
-                assert!(!editor.allow_close);
+                assert!(!editor.document.files.allow_close());
                 assert!(
                     !editor.document.write.pending() && editor.document.export.operation.is_none()
                 );
@@ -557,7 +561,7 @@ fn document_and_export_decisions_ignore_outside_clicks_and_cancel_without_dispat
                         !editor.document.write.pending()
                             && editor.document.export.operation.is_none()
                     );
-                    assert!(!editor.allow_close && !editor.interaction_blocked());
+                    assert!(!editor.document.files.allow_close() && !editor.interaction_blocked());
                     assert_eq!(editor.document.accepted().project, before);
                 });
                 assert_eq!(std::fs::read(&path).unwrap(), b"unchanged destination");
@@ -591,7 +595,7 @@ fn save_decision_queues_the_snapshot_with_its_original_continuation() {
             .center();
         click(app, &context, point);
         app.read(|e| {
-            assert!(!e.dialogs.is_open() && !e.allow_close);
+            assert!(!e.dialogs.is_open() && !e.document.files.allow_close());
             assert!(e.document.files.closing());
             assert!(e.document.write.pending());
         });
@@ -611,7 +615,7 @@ fn save_decision_queues_the_snapshot_with_its_original_continuation() {
             1.25
         );
         app.read(|e| {
-            assert!(e.allow_close && !e.document.dirty() && !e.dialogs.is_open());
+            assert!(e.document.files.allow_close() && !e.document.dirty() && !e.dialogs.is_open());
             assert!(!e.document.files.pending());
         });
     });
@@ -984,29 +988,24 @@ fn orientation_is_source_owned_and_restored_without_changing_grade_on_load() {
 }
 
 #[test]
-fn input_rejects_a_conflicting_photo_edit_without_retiring_it_or_changing_accepted_values() {
+fn input_confirmation_replaces_a_photo_edit_without_changing_accepted_values() {
     let mut editor = fixture();
     editor.set_test_photo_settings(|photo| photo.exposure = 7.123456789012345);
     let before = editor.document.accepted().project.clone();
     let active = editor.visit_lifetime();
     with_application(editor, |app| {
         app.enter(|editor, cx| {
-            let edit = editor.edit_photo("Active photo edit").unwrap();
-            let owner = edit.preview();
+            let mut edit = editor.edit_photo("Active photo edit").unwrap();
+            edit.update(|project| project.grade.exposure = 1.).unwrap();
             editor.request_input(crate::processing::InputSettings::Digital {}, cx);
-            assert!(editor.document.editing.project_preview().same_edit(&owner));
-            assert!(
-                editor.editing(),
-                "a rejected request must not cancel its conflicting owner"
-            );
-            assert!(!editor.document.write.pending());
-            assert!(!editor.dialogs.is_open());
+            assert!(editor.dialogs.is_open());
+            assert!(editor.commit_project(edit).is_err());
+            assert_eq!(editor.document.project_snapshot(), before);
             assert_eq!(editor.document.accepted().project, before);
             assert!(active.is_live());
             assert_eq!(editor.photo_settings().exposure, 7.123456789012345);
             assert!(editor.document.dirty());
-            drop(edit);
-            assert!(!editor.editing());
+            editor.dialogs.answer_for_test("Cancel");
         });
     });
 }
@@ -1198,7 +1197,7 @@ fn dirty_open_new_and_close_are_guarded_without_dispatching_or_allowing_close() 
                 assert!(
                     !editor.document.write.pending() && editor.document.export.operation.is_none()
                 );
-                assert!(!editor.allow_close);
+                assert!(!editor.document.files.allow_close());
             });
         });
     }

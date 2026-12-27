@@ -127,7 +127,7 @@ fn save_and_cancelled_export_leave_armed_mask_creation_ready_for_an_ordinary_dra
                 assert!(editor.creating_mask());
                 assert_eq!(editor.document.accepted().project, accepted);
             });
-            let image = h.read(|editor| editor.canvas_frame.layout.unwrap().0.image);
+            let image = h.read(|editor| editor.canvas_layout().unwrap().0.image);
             drag(
                 &mut h,
                 image.center(),

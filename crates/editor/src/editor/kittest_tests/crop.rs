@@ -143,7 +143,7 @@ fn crop_owned_view_retires_without_accepting_drafts_or_overwriting_normal_naviga
                 !editor.interaction_blocked() && editor.document.view().loaded().is_some()
             });
             h.update(|editor| {
-                let (layout, density) = editor.canvas_frame.layout.unwrap();
+                let (layout, density) = editor.canvas_layout().unwrap();
                 let mut viewport = editor.document.view().viewport_mut();
                 viewport.zoom_at(
                     layout,
@@ -232,7 +232,7 @@ fn crop_owned_view_retires_without_accepting_drafts_or_overwriting_normal_naviga
                     undo
                 );
                 assert_eq!(editor.document.view().viewport(), normal);
-                let (layout, _) = editor.canvas_frame.layout.unwrap();
+                let (layout, _) = editor.canvas_layout().unwrap();
                 assert_eq!(
                     layout.composition.crop(),
                     Crop::from_region(layout.composition.area())
@@ -246,7 +246,7 @@ fn crop_owned_view_retires_without_accepting_drafts_or_overwriting_normal_naviga
                     modifiers: egui::Modifiers::NONE,
                 });
                 h.step();
-                let center = h.read(|editor| editor.canvas_frame.layout.unwrap().0.canvas.center());
+                let center = h.read(|editor| editor.canvas_layout().unwrap().0.canvas.center());
                 drag(&mut h, center, center + egui::vec2(20., 12.));
                 h.read(|editor| {
                     assert_ne!(
@@ -356,9 +356,7 @@ fn crop_preview_keeps_original_coordinate_repairs_through_rotation_and_resize() 
         h.step();
         h.read(|e| {
             assert!(
-                e.canvas_frame
-                    .displayed
-                    .as_ref()
+                e.displayed_frame()
                     .unwrap()
                     .view()
                     .capture()
@@ -416,7 +414,7 @@ fn crop_preview_keeps_original_coordinate_repairs_through_rotation_and_resize() 
     });
 
     fn repaired_canvas_ready(e: &Editor) -> bool {
-        let Some(painted) = &e.canvas_frame.displayed else {
+        let Some(painted) = e.displayed_frame() else {
             return false;
         };
         let Ok(expected) = e.document.view().photograph() else {
@@ -444,7 +442,7 @@ fn crop_preview_keeps_original_coordinate_repairs_through_rotation_and_resize() 
                 .document
                 .crop_edit()
                 .and_then(|edit| edit.layout)
-                .unwrap_or_else(|| e.canvas_frame.layout.unwrap().0);
+                .unwrap_or_else(|| e.canvas_layout().unwrap().0);
             let position = layout.screen_point(egui::pos2(160., 96.));
             assert!(
                 layout.image.shrink(8.).contains(position)
@@ -478,8 +476,8 @@ fn crop_preview_keeps_original_coordinate_repairs_through_rotation_and_resize() 
                 working.updating,
                 e.repair_signature().map(|_| e.repair_images().len()),
                 working.displayed.as_ref().and_then(|v| v.capture().recipe()).map(|recipe| recipe.repairs.len()),
-                e.canvas_frame.displayed.as_ref().and_then(|p| p.view().capture().recipe()).map(|recipe| recipe.repairs.len()),
-                e.canvas_frame.displayed.as_ref().map(|p| p.view().frame()),
+                e.displayed_frame().as_ref().and_then(|p| p.view().capture().recipe()).map(|recipe| recipe.repairs.len()),
+                e.displayed_frame().as_ref().map(|p| p.view().frame()),
                 e.status,
             )
         });
@@ -998,7 +996,7 @@ fn moving_crop_keeps_the_painted_frame_fixed_on_motion_hold_and_release_passes()
                 )
             });
             h.step();
-            let initial = h.read(|editor| editor.canvas_frame.layout.unwrap().0);
+            let initial = h.read(|editor| editor.canvas_layout().unwrap().0);
             let frame = [
                 initial.image.min,
                 initial.image.right_top(),
@@ -1046,7 +1044,7 @@ fn moving_crop_keeps_the_painted_frame_fixed_on_motion_hold_and_release_passes()
                     assert_frame(&h);
                 }
             }
-            let moved = h.read(|editor| editor.canvas_frame.layout.unwrap().0);
+            let moved = h.read(|editor| editor.canvas_layout().unwrap().0);
             assert!(
                 moved
                     .screen_point(source_point)

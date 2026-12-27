@@ -50,9 +50,7 @@ fn unusable_saved_film_base_leaves_source_view_available_and_can_be_replaced() {
         h.step();
         wait_for(&mut h, |editor| {
             editor
-                .canvas_frame
-                .displayed
-                .as_ref()
+                .displayed_frame()
                 .is_some_and(|frame| frame.view().capture().is_inspection())
         });
         let measured = DVec3::splat(0.8);
@@ -104,10 +102,10 @@ fn deferred_proxy_delivery_publishes_without_paint_and_draws_before_the_working_
                 "expected deferred proxy; proxy error={:?}, proxy ready={}, displayed={}, working error={:?}",
                 fallback.error(),
                 fallback.rendered().is_some(),
-                e.canvas_frame.displayed.is_some(),
+                e.displayed_frame().is_some(),
                 preview.working.error(),
             );
-            assert!(e.canvas_frame.displayed.is_none());
+            assert!(e.displayed_frame().is_none());
             assert!(preview.working.error().is_none());
         });
         assert!(h.query_by_label("Loading preview…").is_some());
@@ -121,10 +119,7 @@ fn deferred_proxy_delivery_publishes_without_paint_and_draws_before_the_working_
         });
         h.read(|e| {
             assert!(!e.document.view().preview().fallback.pending());
-            assert!(
-                e.canvas_frame.displayed.is_none(),
-                "no paint since publication"
-            );
+            assert!(e.displayed_frame().is_none(), "no paint since publication");
         });
 
         h.step();
@@ -136,10 +131,7 @@ fn deferred_proxy_delivery_publishes_without_paint_and_draws_before_the_working_
         h.read(|e| {
             let preview = e.document.view().preview();
             let proxy = preview.fallback.rendered().unwrap();
-            assert!(Arc::ptr_eq(
-                proxy,
-                e.canvas_frame.displayed.as_ref().unwrap().view()
-            ));
+            assert!(Arc::ptr_eq(proxy, e.displayed_frame().unwrap().view()));
             assert!(preview.working.displayed.is_none());
             assert!(preview.working.error().is_none());
         });
@@ -148,7 +140,7 @@ fn deferred_proxy_delivery_publishes_without_paint_and_draws_before_the_working_
         wait_for(&mut h, |e| {
             let working = &e.document.view().preview().working;
             !working.updating
-                && e.canvas_frame.displayed.as_ref().is_some_and(|painted| {
+                && e.displayed_frame().is_some_and(|painted| {
                     working
                         .displayed
                         .as_ref()
@@ -214,7 +206,7 @@ fn assert_passive_status(h: &Harness<'_, Editor>, label: &str) {
     assert!(h.query_by_label("Details").is_none());
     let status = h.get_by_label(label).rect();
     h.read(|e| {
-        let canvas = e.canvas_frame.layout.unwrap().0.canvas;
+        let canvas = e.canvas_layout().unwrap().0.canvas;
         assert!(
             status.top() >= canvas.bottom(),
             "failure belongs in the existing status bar"
@@ -334,7 +326,7 @@ fn exercise(mut h: Harness<'_, Editor>, size: egui::Vec2, name: &str) {
     let (navigation, center) = h.read(|e| {
         (
             e.document.view().viewport(),
-            e.canvas_frame.layout.unwrap().0.canvas.center(),
+            e.canvas_layout().unwrap().0.canvas.center(),
         )
     });
     h.hover_at(center);
@@ -366,8 +358,7 @@ fn preview_failure_stays_in_status_bar_and_recovers_on_an_ordinary_edit() {
 fn an_unrepresentable_mask_does_not_interrupt_preview_or_prevent_repair() {
     tools::calibrated_harness(|mut h| {
         wait_for(&mut h, |editor| {
-            editor.document.view().preview().working.idle()
-                && editor.canvas_frame.displayed.is_some()
+            editor.document.view().preview().working.idle() && editor.displayed_frame().is_some()
         });
         h.update(|editor| {
             editor
@@ -388,7 +379,8 @@ fn an_unrepresentable_mask_does_not_interrupt_preview_or_prevent_repair() {
         workflow::wait_settled(&mut h);
         let extreme = h.read(|editor| {
             assert!(editor.preview_failure_status().is_none());
-            let shown = editor.canvas_frame.displayed.as_ref().unwrap().view();
+            let paint = editor.displayed_frame().unwrap();
+            let shown = paint.view();
             let crate::rendering::preview::PhotographRequest::Recipe(recipe) = shown.capture()
             else {
                 panic!("expected the new positive preview");
@@ -417,7 +409,8 @@ fn an_unrepresentable_mask_does_not_interrupt_preview_or_prevent_repair() {
         workflow::wait_settled(&mut h);
         h.read(|editor| {
             assert!(editor.preview_failure_status().is_none());
-            let shown = editor.canvas_frame.displayed.as_ref().unwrap().view();
+            let paint = editor.displayed_frame().unwrap();
+            let shown = paint.view();
             let crate::rendering::preview::PhotographRequest::Recipe(recipe) = shown.capture()
             else {
                 panic!("expected the repaired positive preview");

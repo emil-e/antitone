@@ -101,7 +101,7 @@ fn lightbox_compares_live_photo_grades_and_enters_canvas_tools_in_photo() {
         h.key_press(egui::Key::E);
         h.step();
         wait_for(&mut h, |e| {
-            !e.showing_lightbox() && e.canvas_frame.layout.is_some()
+            !e.showing_lightbox() && e.canvas_layout().is_some()
         });
         h.read(|e| {
             assert_eq!(
@@ -119,7 +119,7 @@ fn lightbox_compares_live_photo_grades_and_enters_canvas_tools_in_photo() {
         h.step();
         wait_for(&mut h, thumbnails_ready);
         let (order, project) = h.read(|e| {
-            assert!(e.canvas_frame.displayed.is_some());
+            assert!(e.displayed_frame().is_some());
             (
                 e.document
                     .accepted()
@@ -144,7 +144,7 @@ fn lightbox_compares_live_photo_grades_and_enters_canvas_tools_in_photo() {
                 .any(|node| node.rect().top() >= strip_top)
         );
         h.read(|e| {
-            assert!(e.canvas_frame.displayed.is_none());
+            assert!(e.displayed_frame().is_none());
             assert!(
                 !e.document.thumbnails.processed.has_pending(),
                 "warm switch queued render work"
@@ -180,7 +180,7 @@ fn lightbox_compares_live_photo_grades_and_enters_canvas_tools_in_photo() {
         save_capture(&after, "lightbox");
         h.read(|e| {
             assert!(e.showing_lightbox());
-            assert!(e.canvas_frame.displayed.is_none());
+            assert!(e.displayed_frame().is_none());
             assert_eq!(
                 e.document.accepted().project.input.film_baseline(),
                 project.input.film_baseline()
@@ -209,7 +209,7 @@ fn lightbox_compares_live_photo_grades_and_enters_canvas_tools_in_photo() {
         assert!(!crop.accesskit_node().is_disabled());
         crop.click();
         h.step();
-        wait_for(&mut h, |e| e.cropping() && e.canvas_frame.layout.is_some());
+        wait_for(&mut h, |e| e.cropping() && e.canvas_layout().is_some());
         h.key_press(egui::Key::G);
         h.step();
         h.read(|e| assert!(e.cropping() && !e.showing_lightbox()));
@@ -326,7 +326,7 @@ fn switching_views_uses_the_selected_toolbar_and_only_photo_handles_zoom() {
     editor_harness(|mut h, _| {
         h.enter(|editor, cx| editor.add_raws(vec![fixture("patches.dng")], cx));
         wait_opened_photo(&mut h);
-        wait_for(&mut h, |editor| editor.canvas_frame.layout.is_some());
+        wait_for(&mut h, |editor| editor.canvas_layout().is_some());
 
         for fullscreen in [false, true] {
             if fullscreen {
@@ -366,7 +366,7 @@ fn switching_views_uses_the_selected_toolbar_and_only_photo_handles_zoom() {
             h.step();
             h.read(|editor| {
                 assert!(editor.showing_lightbox());
-                assert!(editor.canvas_frame.layout.is_none());
+                assert!(editor.canvas_layout().is_none());
                 assert_eq!(editor.document.view().viewport(), zoomed);
             });
 

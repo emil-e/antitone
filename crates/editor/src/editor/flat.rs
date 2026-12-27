@@ -34,12 +34,12 @@ use std::{
 pub(super) struct FlatField {
     settings: viewer::ViewingSettings,
     tools: tool::Tools,
-    installation: tool::Installation,
-    pub(super) reference_picker: Option<Task<()>>,
+    installation: RefCell<tool::Installation>,
+    reference_picker: RefCell<Option<Task<()>>>,
     changes: Rc<Changes>,
-    bypass: std::sync::Weak<crate::flat_field::FlatField>,
+    bypass: RefCell<std::sync::Weak<crate::flat_field::FlatField>>,
     #[cfg(test)]
-    fixture: Weak<RefCell<FlatTool>>,
+    fixture: RefCell<Weak<RefCell<FlatTool>>>,
 }
 
 struct Changes {
@@ -50,7 +50,7 @@ struct Changes {
 
 impl Drop for FlatField {
     fn drop(&mut self) {
-        self.installation.dismiss();
+        self.installation.borrow().dismiss();
     }
 }
 
@@ -65,7 +65,7 @@ impl FlatField {
             settings,
             tools,
             installation: Default::default(),
-            reference_picker: None,
+            reference_picker: Default::default(),
             changes: Rc::new(Changes {
                 writer,
                 publisher,
@@ -73,12 +73,12 @@ impl FlatField {
             }),
             bypass: Default::default(),
             #[cfg(test)]
-            fixture: Weak::new(),
+            fixture: Default::default(),
         }
     }
 
     pub(super) fn active(&self) -> bool {
-        self.installation.is_active()
+        self.installation.borrow().is_active()
     }
 
     fn project(&self) -> Option<Arc<crate::project::Project>> {
@@ -95,7 +95,8 @@ impl FlatField {
     }
 
     fn bypasses(&self, map: Option<&Arc<crate::flat_field::FlatField>>) -> bool {
-        self.tools.vacant() && map.is_some_and(|map| self.bypass.ptr_eq(&Arc::downgrade(map)))
+        self.tools.vacant()
+            && map.is_some_and(|map| self.bypass.borrow().ptr_eq(&Arc::downgrade(map)))
     }
 
     pub(super) fn apply_preview_bypass(&self, request: &mut PhotographRequest) {
@@ -109,8 +110,8 @@ impl FlatField {
         }
     }
 
-    fn set_bypass(&mut self, bypass: bool) {
-        self.bypass = self
+    fn set_bypass(&self, bypass: bool) {
+        *self.bypass.borrow_mut() = self
             .current_map()
             .filter(|_| bypass)
             .map(|map| Arc::downgrade(&map))
@@ -122,9 +123,73 @@ impl FlatField {
             cx.status(error.to_string());
         }
     }
+}
 
-    pub(super) fn show<'s>(
-        &mut self,
+/// The section can start a reference tool without owning its lifetime.
+#[derive(Clone)]
+pub(super) struct Controls {
+    flat: Weak<FlatField>,
+    viewer: viewer::Handle,
+    measurements: super::measurement::Services,
+    presentation: Weak<super::workspace::Presentation>,
+}
+
+impl Controls {
+    pub(super) fn new(
+        flat: &Rc<FlatField>,
+        viewer: viewer::Handle,
+        measurements: super::measurement::Services,
+        presentation: &Rc<super::workspace::Presentation>,
+    ) -> Self {
+        Self {
+            flat: Rc::downgrade(flat),
+            viewer,
+            measurements,
+            presentation: Rc::downgrade(presentation),
+        }
+    }
+
+    pub(super) fn show(&self, ui: &mut egui::Ui, picker: &mut FilePicker, cx: &Context<'_>) {
+        let Some(flat) = self.flat.upgrade() else {
+            return;
+        };
+        let Some(project) = flat.project() else {
+            return;
+        };
+        let correction = self
+            .measurements
+            .current()
+            .correction
+            .display(project.input.flat_field(), &cx.executor());
+        if let Some(choice) = flat.show(ui, &correction, picker, cx) {
+            let controls = self.clone();
+            flat.reference_picker.replace(cx.spawn(async move |cx| {
+                if let Some(path) = choice.await {
+                    controls.begin(path, None, &cx);
+                    cx.request_repaint();
+                }
+            }));
+        }
+    }
+
+    fn begin(&self, path: std::path::PathBuf, region: Option<crate::raw::Rect>, cx: &Context<'_>) {
+        let Some(flat) = self.flat.upgrade() else {
+            return;
+        };
+        let Some((sources, view)) = self.viewer.reference_view() else {
+            return;
+        };
+        if flat.open(path, region, sources, view, cx).is_some()
+            && let Some(presentation) = self.presentation.upgrade()
+        {
+            presentation.enter_tool_view();
+        }
+    }
+}
+
+impl FlatField {
+    fn show<'s>(
+        &self,
         ui: &mut egui::Ui,
         correction: &correction::Resources,
         picker: &mut FilePicker,
@@ -136,8 +201,8 @@ impl FlatField {
         let configured = settings.is_some();
         let available = self.tools.is_live() && cx.input_available();
         let vacant = self.tools.vacant();
-        let bypassed =
-            settings.is_some_and(|settings| self.bypass.ptr_eq(&Arc::downgrade(&settings.map)));
+        let bypassed = settings
+            .is_some_and(|settings| self.bypass.borrow().ptr_eq(&Arc::downgrade(&settings.map)));
         let mut choose = false;
         let summary = match settings {
             Some(_) if correction.error().is_some() => "Unavailable",
@@ -214,7 +279,7 @@ impl FlatField {
     }
 
     pub(super) fn open(
-        &mut self,
+        &self,
         path: PathBuf,
         region: Option<Rect>,
         sources: Option<crate::acquisition::Acquisition>,
@@ -240,7 +305,7 @@ impl FlatField {
                 .map(|display| display.corrections().clone()),
         })?;
         let owner = Rc::downgrade(&tool);
-        let installation = self.installation.clone();
+        let installation = self.installation.borrow().clone();
         let task = cx.spawn(async move |cx| {
             let result = match sources.zip(display) {
                 Some((sources, display)) => preview(path, sources, display).await,
@@ -273,7 +338,7 @@ impl FlatField {
             }
         });
         let Some(task) = task else {
-            self.installation.dismiss();
+            self.installation.borrow().dismiss();
             return None;
         };
         tool.borrow_mut().task = Some(task);
@@ -281,12 +346,13 @@ impl FlatField {
         Some(())
     }
 
-    fn install(&mut self, tool: FlatTool) -> Option<Rc<RefCell<FlatTool>>> {
+    fn install(&self, tool: FlatTool) -> Option<Rc<RefCell<FlatTool>>> {
         let tool = Rc::new(RefCell::new(tool));
-        self.installation = self.tools.install_shared(tool.clone())?;
+        let installation = self.tools.install_shared(tool.clone())?;
+        self.installation.replace(installation);
         #[cfg(test)]
         {
-            self.fixture = Rc::downgrade(&tool);
+            self.fixture.replace(Rc::downgrade(&tool));
         }
         Some(tool)
     }
@@ -420,7 +486,7 @@ impl Changes {
         cache: Option<Arc<correction::Cache>>,
         cx: &Context<'s>,
     ) -> Result<(), Error> {
-        // Reserve the edit on Apply, but never preview an unprepared map.
+        // Acquire on Apply, but never preview an unprepared map.
         let writer = self.writer.clone();
         let mut edit = writer.edit("Correction")?;
         let publisher = self.publisher.clone();
@@ -431,6 +497,9 @@ impl Changes {
             let result = async {
                 let settings = proposal.await?;
                 let resources = prepare(settings.as_ref(), cache).await?;
+                if !writer.owns(&edit) {
+                    return Ok(false);
+                }
                 edit.try_update(|project| {
                     let field = project.input.flat_field_mut().ok_or(
                         Error::InvalidParameter("flat-field correction requires Film input"),
@@ -441,13 +510,14 @@ impl Changes {
                 .map_err(|error| error.to_string())?;
                 writer.commit(edit).map_err(|error| error.to_string())?;
                 publisher.publish(resources);
-                Ok::<_, String>(())
+                Ok::<_, String>(true)
             }
             .await;
 
             drop(activity);
             match result {
-                Ok(()) => cx.status(
+                Ok(false) => cx.status("Correction superseded by another edit"),
+                Ok(true) => cx.status(
                     "Project ready. Flat-field changes keep Dmin RGB; re-pick film base for this setup.",
                 ),
                 Err(error) => {

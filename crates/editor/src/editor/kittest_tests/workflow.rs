@@ -193,7 +193,7 @@ fn uncalibrated_source_working_view_uses_saved_roll_wb_in_both_targets_without_i
                         harness.step();
                     }
                     harness.render().unwrap();
-                    let geometry = harness.read(|editor| editor.canvas_frame.layout.unwrap().0);
+                    let geometry = harness.read(|editor| editor.canvas_layout().unwrap().0);
                     let output = capture.borrow();
                     for [x, y] in [[96, 32], [32, 160], [224, 32]] {
                         let point = geometry.screen_point(egui::pos2(x as f32, y as f32));
@@ -279,7 +279,7 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
         assert!(harness.get_by_label("Apply").accesskit_node().is_disabled());
         // Keep the support inside the uniform swatch, including the demosaicer's
         // neighbours: the authored 32-pixel ramps can influence selection edges.
-        let layout = harness.read(|editor| editor.canvas_frame.layout.unwrap().0);
+        let layout = harness.read(|editor| editor.canvas_layout().unwrap().0);
         let first = layout.screen_point(point - egui::vec2(8., 8.));
         let last = layout.screen_point(point + egui::vec2(8., 8.));
         harness.hover_at(first);
@@ -334,9 +334,6 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
         });
         harness.read(|editor| assert!(!editor.document.view().showing_source()));
         enter_numeric(&mut harness, "Gamma", "0.75");
-        wait_for(&mut harness, |editor| {
-            !editor.document.gamma_pivot.calculating()
-        });
         harness.read(|editor| assert_eq!(editor.gamma(), 0.75, "{}", editor.status));
         stage(&mut harness, "Photo");
         enter_numeric(&mut harness, "Exposure", "0.5");
@@ -412,8 +409,7 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
             assert!(timing.ready_was_painted());
             let point = harness.read(|editor| {
                 editor
-                    .canvas_frame
-                    .layout
+                    .canvas_layout()
                     .unwrap()
                     .0
                     .screen_point(egui::pos2(32., 32.))
@@ -452,10 +448,7 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
             let scope_binding = editor.scope_request().unwrap();
             let view = scope_binding.view().clone();
             assert!(view.capture().is_inspection());
-            assert!(Arc::ptr_eq(
-                &view,
-                editor.canvas_frame.displayed.as_ref().unwrap().view()
-            ));
+            assert!(Arc::ptr_eq(&view, editor.displayed_frame().unwrap().view()));
         });
         harness.get_by_label("View source").click();
         harness.step();
@@ -677,7 +670,7 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
             incompatible.camera_to_ap1[0][0] *= 1.01;
             bad.neutral.binding = incompatible.into();
             let bad = PhotographRequest::Recipe(Arc::new(bad));
-            let (layout, _) = editor.canvas_frame.layout.unwrap();
+            let (layout, _) = editor.canvas_layout().unwrap();
             let viewer = editor.document.view();
 
             let context = egui::Context::default();

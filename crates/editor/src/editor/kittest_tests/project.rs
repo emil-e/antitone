@@ -329,7 +329,7 @@ fn a_drop_does_not_preempt_a_queued_native_quit() {
         harness.update(host::App::request_quit);
         drop_paths(&mut harness, [fixture("patches.dng")]);
         harness.read(|editor| {
-            assert!(editor.allow_close);
+            assert!(editor.document.files.allow_close());
             assert!(editor.document.importing.is_none());
             assert!(editor.document.accepted().project.sources.is_empty());
         });
@@ -627,7 +627,7 @@ fn interpretation_numeric_edits_accept_extreme_valid_processing_and_reject_inval
         });
         stage(&mut harness, "Conversion");
         // Exercise the control domain without imposing an independent Film WB limit.
-        harness.update(Editor::toggle_gamma_pivot);
+        harness.update(|e| e.document.negative.toggle_gamma_pivot(&e.test_pass()));
         let before = harness.read(|editor| editor.document.accepted().project.clone());
         enter_numeric(&mut harness, "Gamma", "0.1");
         harness.read(|editor| {

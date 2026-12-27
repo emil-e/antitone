@@ -150,7 +150,7 @@ fn crop_canvas_starts_from_the_accepted_crop_then_uses_its_own_draft_and_zoom() 
     editor.begin_crop();
     let context = egui::Context::default();
     app_frame(&mut editor, &context, vec![]);
-    let initial = editor.canvas_frame.layout.unwrap().0;
+    let initial = editor.canvas_layout().unwrap().0;
     assert_eq!(initial.composition.crop(), Crop::from_region(PATCH));
     assert_eq!(initial.composition.size(), [PATCH.height, PATCH.width]);
     assert_eq!(initial.composition.handedness(), -1.);
@@ -165,7 +165,7 @@ fn crop_canvas_starts_from_the_accepted_crop_then_uses_its_own_draft_and_zoom() 
         .with_crop_viewport(|viewport| viewport.zoom = Some(2.5));
     for _ in 0..3 {
         app_frame(&mut editor, &context, vec![]);
-        let (layout, density) = editor.canvas_frame.layout.unwrap();
+        let (layout, density) = editor.canvas_layout().unwrap();
         assert_eq!(layout.composition.crop(), changed);
         assert_eq!(layout.composition.size(), [28, 42]);
         assert_eq!(layout.composition.handedness(), -1.);

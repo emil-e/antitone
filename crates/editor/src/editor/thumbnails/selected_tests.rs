@@ -22,7 +22,7 @@ fn preview_image(editor: &Editor, input: &PhotographRequest) -> Arc<DisplayTextu
     assert_eq!(view.target(), editor.document.target());
     assert_eq!(
         view.frame().composition,
-        editor.canvas_frame.layout.unwrap().0.composition
+        editor.canvas_layout().unwrap().0.composition
     );
     assert!(
         !view.in_flight(),
@@ -273,7 +273,7 @@ fn pending_preview_paints_current_composition_and_geometry_tools_use_metadata_no
                         assert!(editor.document.view().loaded().is_none());
                         assert!(editor.document.view().pending_proxy().is_some());
                         assert_eq!(
-                            editor.canvas_frame.layout.unwrap().0.composition.size(),
+                            editor.canvas_layout().unwrap().0.composition.size(),
                             [400, 600]
                         );
                         draw(&device, &queue, &context, &mut renderer, output);
@@ -661,14 +661,17 @@ fn a_working_frame_retires_the_cached_proxy_only_when_it_can_paint() {
             assert!(!editor.interaction_blocked());
             editor.document.view().set_source(false);
             let area = editor.document.view().loaded().unwrap().area();
-            editor.canvas_frame.layout = Some((
-                editor.document.view().viewport_mut().layout(
-                    egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800., 600.)),
-                    area,
-                    1.,
-                ),
+            let layout = editor.document.view().viewport_mut().layout(
+                egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800., 600.)),
+                area,
                 1.,
-            ));
+            );
+            editor
+                .document
+                .presentation
+                .canvas_frame
+                .borrow_mut()
+                .layout = Some((layout, 1.));
             assert!(
                 editor.scope_request().is_none(),
                 "readiness and layout are not a displayed image"
@@ -699,14 +702,14 @@ fn a_working_frame_retires_the_cached_proxy_only_when_it_can_paint() {
         paint(app);
         app.read(|editor| {
             assert!(editor.document.view().preview().working.displayed.is_some());
-            assert!(editor.canvas_frame.displayed.is_none());
+            assert!(editor.displayed_frame().is_none());
             assert!(editor.document.view().pending_proxy().is_some());
         });
 
         // A later pass must not mistake the rejected candidate for a drawable frame.
         paint(app);
         app.update(|editor| {
-            assert!(editor.canvas_frame.displayed.is_none());
+            assert!(editor.displayed_frame().is_none());
             assert!(editor.document.view().pending_proxy().is_some());
             editor.document.view().preview_mut().presentation = presentation;
             editor.document.view().preview_mut().working.clear();
@@ -734,7 +737,8 @@ fn a_working_frame_retires_the_cached_proxy_only_when_it_can_paint() {
             assert!(Arc::ptr_eq(scope.view(), working));
             assert!(editor.document.view().pending_proxy().is_none());
             assert!(preview.fallback.demand().is_none());
-            let timing = editor.document.visit.selection_timing.as_ref().unwrap();
+            let visit = &editor.document.visit;
+            let timing = visit.selection_timing.as_ref().unwrap();
             assert!(
                 timing.ready_was_painted(),
                 "the first preferred paint must count as ready"

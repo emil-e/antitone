@@ -1,5 +1,9 @@
+use super::editing::{
+    ProjectEdit,
+    session::{PhotoTarget, Writer},
+};
 use super::*;
-use crate::cancellation::Cancellation;
+use crate::{cancellation::Cancellation, coverage::Coverage};
 use std::future::Future;
 
 pub(super) mod query;
@@ -8,8 +12,143 @@ pub(super) mod testing;
 #[cfg(test)]
 mod tests;
 
+/// Installed services can arrive after the initial visit. Capture their current
+/// handles only when the measurement starts, not on each inspector pass.
+#[derive(Clone)]
+pub(super) struct Services(std::rc::Rc<std::cell::RefCell<Resources>>);
+
+#[derive(Clone)]
+pub(super) struct Resources {
+    pub correction: correction::Handle,
+    pub sources: Option<Arc<dyn crate::source::SourceProvider>>,
+    pub gpu: Option<GpuHandles>,
+}
+
+impl Services {
+    pub(super) fn current(&self) -> Resources {
+        self.0.borrow().clone()
+    }
+
+    pub(super) fn new(
+        correction: correction::Handle,
+        sources: Option<Arc<dyn crate::source::SourceProvider>>,
+        gpu: Option<GpuHandles>,
+    ) -> Self {
+        Self(std::rc::Rc::new(std::cell::RefCell::new(Resources {
+            correction,
+            sources,
+            gpu,
+        })))
+    }
+
+    pub(super) fn install(
+        &self,
+        correction: correction::Handle,
+        sources: Option<Arc<dyn crate::source::SourceProvider>>,
+        gpu: Option<GpuHandles>,
+    ) {
+        self.0.replace(Resources {
+            correction,
+            sources,
+            gpu,
+        });
+    }
+
+    pub(super) fn inputs(
+        &self,
+        photo: viewer::PhotoHandle,
+        reader: editing::session::Reader,
+    ) -> (source::Capture, Option<GpuHandles>) {
+        let resources = self.0.borrow();
+        (
+            source::Capture::new(
+                photo,
+                reader,
+                resources.sources.clone(),
+                resources.correction.clone(),
+            ),
+            resources.gpu.clone(),
+        )
+    }
+}
+
 pub(super) fn query_gpu(capture: Option<&GpuHandles>) -> Result<&GpuHandles, Error> {
     capture.ok_or_else(|| Error::Gpu("image-query services unavailable".into()))
+}
+
+/// The selection and measurement dependencies of a single photographic visit.
+pub(super) struct Visit {
+    pub picker: std::rc::Rc<picking::Picker>,
+    pub viewer: viewer::PhotoHandle,
+    pub writer: Writer,
+    pub services: Services,
+    #[cfg(test)]
+    pub gate: std::rc::Rc<std::cell::RefCell<Option<testing::Gate>>>,
+}
+
+impl Visit {
+    /// Opening a picker only installs a tool. Submission starts the edit synchronously,
+    /// so another edit before the waiting task resumes wins.
+    pub(super) fn pick<'s>(
+        &self,
+        cx: &context::Context<'s>,
+        display: picking::Display,
+        label: &'static str,
+        target: Option<PhotoTarget>,
+    ) -> impl Future<Output = Option<(Coverage, ProjectEdit)>> + use<'s> {
+        let writer = self.writer.clone();
+        let pick = self.picker.pick_with(cx, display, move |region| {
+            (region, writer.begin(label, target), writer)
+        });
+        let cx = cx.clone();
+        async move {
+            let (region, edit, writer) = pick.await?;
+            match edit {
+                Ok(edit) if writer.owns(&edit) => Some((region, edit)),
+                Ok(_) => None,
+                Err(error) => {
+                    cx.status(error.to_string());
+                    None
+                }
+            }
+        }
+    }
+
+    pub(super) async fn measure<T: Send + 'static>(
+        &self,
+        cx: &context::Context<'_>,
+        display: picking::Display,
+        (region, edit): (Coverage, ProjectEdit),
+        sample: impl FnOnce(
+            &GpuHandles,
+            &source::Context,
+            Coverage,
+            &dyn Fn() -> bool,
+        ) -> Result<T, Error>
+        + Send
+        + 'static,
+    ) -> Option<(T, ProjectEdit)> {
+        #[cfg(test)]
+        let gate = self.gate.borrow().clone();
+        let value = run(cx, display.label, async move {
+            let (source, gpu) = self
+                .services
+                .inputs(self.viewer.clone(), self.writer.reader());
+            let context = source.capture()?.await?;
+            query(
+                #[cfg(test)]
+                gate,
+                move |cancelled| {
+                    let gpu = query_gpu(gpu.as_ref())?;
+                    sample(gpu, &context, region, &|| cancelled.is_cancelled())
+                },
+            )
+            .await
+        })
+        .await?;
+        // Film edits belong to the roll, but the pick belongs to this visit.
+        (self.viewer.is_live() && self.writer.owns(&edit)).then_some((value, edit))
+    }
 }
 
 /// Await photographic work with cancellable measurement feedback, independently of selection.

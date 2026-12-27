@@ -10,7 +10,7 @@ use super::{
 use crate::{
     application::Task,
     cancellation::Cancellation,
-    source::{PixelCache, SourceProvider},
+    source::SourceProvider,
     spatial_metadata::{Metadata, Request, Store},
 };
 use futures_channel::oneshot;
@@ -32,8 +32,8 @@ pub(super) struct Service(Rc<State>);
 
 struct State {
     reader: Reader,
-    cache: Arc<PixelCache>,
     sampler: Sampler,
+    sources: RefCell<Option<Arc<dyn SourceProvider>>>,
     store: RefCell<Store>,
     pending: RefCell<Option<Pending>>,
     #[cfg(test)]
@@ -55,12 +55,16 @@ impl Drop for Pending {
 }
 
 impl Service {
-    pub(super) fn new(editing: &Editing, cache: Arc<PixelCache>, sampler: Sampler) -> Self {
+    pub(super) fn new(
+        editing: &Editing,
+        sampler: Sampler,
+        sources: Option<Arc<dyn SourceProvider>>,
+    ) -> Self {
         let metadata = (*editing.accepted().spatial_metadata).clone();
         Self(Rc::new(State {
             reader: editing.reader(),
-            cache,
             sampler,
+            sources: RefCell::new(sources),
             store: RefCell::new(Store::restored(metadata)),
             pending: RefCell::default(),
             #[cfg(test)]
@@ -76,10 +80,15 @@ impl Service {
         self.0.cancel()
     }
 
-    pub(super) fn handle(&self, backend: Option<Arc<dyn SourceProvider>>) -> Regions {
+    /// Use the same provider as the viewer. Acquisition already wraps it in
+    /// the document cache; wrapping again could join our own in-flight load.
+    pub(super) fn set_sources(&self, sources: Option<Arc<dyn SourceProvider>>) {
+        self.0.sources.replace(sources);
+    }
+
+    pub(super) fn handle(&self) -> Regions {
         Regions {
             state: Rc::downgrade(&self.0),
-            backend,
         }
     }
 }
@@ -88,7 +97,6 @@ impl Service {
 #[derive(Clone)]
 pub(super) struct Regions {
     state: Weak<State>,
-    backend: Option<Arc<dyn SourceProvider>>,
 }
 
 /// A review only needs to observe the current evidence, not request more work.
@@ -176,10 +184,7 @@ impl Regions {
         cx.status("Preparing film and picture regions…");
 
         let owner = self.state.clone();
-        let sources = self
-            .backend
-            .clone()
-            .map(|backend| state.cache.provider(backend));
+        let sources = state.sources.borrow().clone();
         let sampler = state.sampler.clone();
         let detection = cancelled.clone();
         let retire = cancelled.cancel_on_drop();
@@ -327,7 +332,7 @@ impl Service {
             .map(|pending| pending.cancelled.clone())
     }
 
-    pub(super) fn set_reply(&mut self, reply: Reply) {
+    pub(super) fn set_reply(&self, reply: Reply) {
         self.0.reply.replace(Some(reply));
     }
 

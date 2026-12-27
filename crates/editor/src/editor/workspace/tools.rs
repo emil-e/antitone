@@ -2,8 +2,7 @@
 use crate::editor::{
     Editor, UiContext,
     tool::{Action, Presentation, RollPreview},
-    ui, viewer_ui,
-    white_balance::WhiteBalance,
+    ui,
 };
 
 impl Editor {
@@ -11,6 +10,7 @@ impl Editor {
         !self.workspace_input.is_blocked()
     }
 
+    #[cfg(test)]
     pub(in crate::editor) fn prepare_tool(&mut self) -> bool {
         if !self.tool_start_available() {
             return false;
@@ -20,22 +20,8 @@ impl Editor {
         true
     }
 
-    pub(in crate::editor) fn white_balance(&self) -> WhiteBalance {
-        WhiteBalance {
-            picker: self.document.visit.picker.clone(),
-            viewer: self.document.view().handle(),
-            source: self.source_capture(),
-            writer: self.document.editing.writer(),
-            gpu: self.gpu.clone(),
-            #[cfg(test)]
-            gate: self.document.visit.measurement_gate.clone(),
-        }
-    }
-
     pub(in crate::editor) fn enter_tool_view(&mut self) {
-        self.document.visit.interaction_action = None;
-        self.set_view_mode(viewer_ui::Mode::Photo);
-        self.canvas_frame = Default::default();
+        self.document.presentation.enter_tool_view();
     }
 
     pub(in crate::editor) fn tool_presentation(&self) -> Option<Presentation> {
@@ -53,7 +39,7 @@ impl Editor {
     pub(in crate::editor) fn end_tool(&mut self) {
         if self.has_hosted_tool() {
             self.document.tools.end();
-            self.canvas_frame = Default::default();
+            self.document.presentation.clear_canvas();
         }
     }
 
@@ -90,7 +76,7 @@ impl Editor {
             .handle()
             .action(action, &self.context(cx))
         {
-            self.canvas_frame = Default::default();
+            self.document.presentation.clear_canvas();
         }
     }
 

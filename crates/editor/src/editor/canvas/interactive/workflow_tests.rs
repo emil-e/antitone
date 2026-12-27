@@ -771,7 +771,7 @@ fn ordinary_canvas_during_save_keeps_acquisition_and_tracks_current_demand() {
         crate::editor::tests::app_frame(app, &context, vec![]);
         let requested = app.read(|editor| {
             assert!(
-                editor.canvas_frame.layout.is_some(),
+                editor.canvas_layout().is_some(),
                 "paint the ordinary composed canvas"
             );
             assert!(
@@ -882,14 +882,17 @@ fn positive_view_renders_during_save_but_requests_no_new_work_after_close_approv
                 .displayed
                 .as_ref()
                 .expect("present the completed positive");
-            let painted = editor.canvas_frame.displayed.as_ref().unwrap().view();
+            let paint = editor.displayed_frame().unwrap();
+            let painted = paint.view();
             assert!(Arc::ptr_eq(displayed, painted));
             assert_display_capture(painted, &requested);
             assert_eq!(painted.frame(), requested.frame);
             assert!(editor.document.view().preview().fallback.demand().is_none());
         });
         drop(release);
-        app.run_until(Duration::from_secs(15), |editor| editor.allow_close);
+        app.run_until(Duration::from_secs(15), |editor| {
+            editor.document.files.allow_close()
+        });
         assert!(path.is_file());
         app.update(|editor| {
             assert!(!editor.document.write.pending() && !editor.interaction_blocked());

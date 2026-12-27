@@ -31,20 +31,33 @@ pub(super) struct Paint {
 }
 
 impl Editor {
+    pub(super) fn canvas_layout(&self) -> Option<(CanvasLayout, f32)> {
+        self.document.presentation.canvas_frame.borrow().layout
+    }
+
+    pub(super) fn displayed_frame(&self) -> Option<crate::rendering::preview::PaintedFrame> {
+        self.document
+            .presentation
+            .canvas_frame
+            .borrow()
+            .displayed
+            .clone()
+    }
+
     fn show_canvas(
         &mut self,
         ui: &mut egui::Ui,
         zoom: Option<Zoom>,
         cx: &UiContext<'_, Self>,
     ) -> Option<CanvasLayout> {
-        self.update_mask_access();
-        let zoom = zoom.or_else(|| {
-            self.canvas_frame
-                .preserve_anchor
-                .then_some(Zoom::PreserveAnchor)
-        });
+        let preserve_anchor = self
+            .document
+            .presentation
+            .canvas_frame
+            .take()
+            .preserve_anchor;
+        let zoom = zoom.or(preserve_anchor.then_some(Zoom::PreserveAnchor));
         let fullscreen = self.fullscreen.is_some();
-        self.canvas_frame = Frame::default();
         ui::viewer_surface(ui, fullscreen, |ui| {
             let size = ui
                 .available_rect_before_wrap()
@@ -53,7 +66,11 @@ impl Editor {
                 .max(egui::vec2(1., 1.));
             let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
             let enabled = self.canvas_input_allowed(ui, rect);
-            self.canvas_frame.input_id = enabled.then_some(response.id);
+            self.document
+                .presentation
+                .canvas_frame
+                .borrow_mut()
+                .input_id = enabled.then_some(response.id);
             let paint: Result<_, Error> = ui
                 .add_enabled_ui(enabled, |ui| {
                     let mut canvas = Canvas::new(
@@ -76,8 +93,10 @@ impl Editor {
                 })
                 .inner;
             if let Ok(Some(Paint { layout, displayed })) = paint {
-                self.canvas_frame.layout = Some((layout, ui.ctx().pixels_per_point()));
-                self.canvas_frame.displayed = displayed;
+                let density = ui.ctx().pixels_per_point();
+                let mut frame = self.document.presentation.canvas_frame.borrow_mut();
+                frame.layout = Some((layout, density));
+                frame.displayed = displayed;
                 return Some(layout);
             } else if let Err(error) = paint {
                 canvas_message(ui, rect, error.to_string());
@@ -144,7 +163,7 @@ impl Editor {
         if let Some((status, error)) = self.preview_failure_status() {
             return Some((status, error));
         }
-        let issue = match &self.canvas_frame.displayed {
+        let issue = match self.displayed_frame() {
             Some(frame) => self.display.renderer.as_ref()?.preview_issue(frame.view()),
             None => self.project_display_issue(),
         }?;
@@ -156,7 +175,13 @@ impl Editor {
     }
 
     pub(super) fn preview_failure_status(&self) -> Option<(ui::ContextualStatus, Error)> {
-        let displayed = self.canvas_frame.displayed.is_some();
+        let displayed = self
+            .document
+            .presentation
+            .canvas_frame
+            .borrow()
+            .displayed
+            .is_some();
         let error = self.document.view().failure(displayed)?;
         let preview = if displayed {
             "Preview not updated — showing previous image"
@@ -181,10 +206,13 @@ impl Editor {
     ) -> super::thumbnails::ThumbnailProvider {
         use viewer_ui::Mode;
 
+        if self.has_hosted_tool() && self.showing_lightbox() {
+            self.set_view_mode(Mode::Photo);
+        }
         let bar_zoom = self.show_viewer_bar(ui, cx);
         let fullscreen = self.fullscreen.is_some();
         let empty = self.document.accepted().project.sources.is_empty();
-        match self.document.viewer_mode {
+        match self.document.presentation.viewer_mode.get() {
             Mode::Lightbox if !empty => {
                 ui::viewer_surface(ui, fullscreen, |ui| self.show_lightbox(ui, cx))
             }
@@ -193,7 +221,7 @@ impl Editor {
                     .or(menu_zoom)
                     .or_else(|| self.photo_zoom_shortcut(ui));
                 if !self.has_hosted_tool() && empty {
-                    self.canvas_frame = Frame::default();
+                    self.document.presentation.clear_canvas();
                     ui::viewer_surface(ui, fullscreen, |ui| {
                         let rect = ui.available_rect_before_wrap().intersect(ui.clip_rect());
                         if let Some(task) = self.activities.view() {
@@ -327,11 +355,16 @@ pub(super) struct SourceView {
 }
 
 impl SourceView {
+    #[cfg(test)]
     pub(super) fn new(display: &preview::Display) -> Self {
+        Self::from_preview(&display.photo_preview())
+    }
+
+    pub(super) fn from_preview(preview: &preview::PhotoPreview) -> Self {
         Self {
             ready: None,
-            renderer: display.renderer.clone(),
-            presentation: display.presentation.clone(),
+            renderer: preview.renderer(),
+            presentation: preview.presentation.clone(),
 
             original: Default::default(),
             preview: Default::default(),

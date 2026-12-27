@@ -274,6 +274,9 @@ fn local_removal_is_installed_only_with_a_successful_current_analysis_candidate(
             .unwrap()
             .adjustment_layers = Some(local_records());
         editor.document.accepted().seed_fixture_ids(id);
+        let selected = adjustment_layers::Target::Layer(crate::project::AdjustmentLayerId(2));
+        editor.select_adjustment_layer(selected);
+        assert_eq!(editor.adjustment_layer_target(), selected);
         let settings_before = editor.photo_settings();
         let before = editor.document.accepted().project.clone();
         let request = capture_request(&editor);
@@ -311,6 +314,7 @@ fn local_removal_is_installed_only_with_a_successful_current_analysis_candidate(
         } else {
             assert_eq!(editor.document.accepted().project, before);
             assert_eq!(editor.photo_settings(), settings_before);
+            assert_eq!(editor.adjustment_layer_target(), selected);
         }
     }
 }

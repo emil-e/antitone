@@ -47,13 +47,13 @@ pub(in crate::editor) fn request<I, T>(
 
 pub(in crate::editor) fn preparation(editor: &mut Editor) -> Reply<Document, Approved> {
     let (work, reply) = reply();
-    *editor.document.analysis.workers.preparation.borrow_mut() = Some(work);
+    *editor.document._analysis.workers.preparation.borrow_mut() = Some(work);
     reply
 }
 
 pub(in crate::editor) fn fitting(editor: &mut Editor) -> Reply<Request, Box<Outcome>> {
     let (work, reply) = reply();
-    *editor.document.analysis.workers.fit.borrow_mut() = Some(work);
+    *editor.document._analysis.workers.fit.borrow_mut() = Some(work);
     reply
 }
 
@@ -176,11 +176,11 @@ pub(in crate::editor) struct Observation {
 
 impl DocumentScope {
     fn active_analysis(&self) -> Option<Rc<Operation>> {
-        if !self.analysis.is_active() {
+        if !self._analysis.is_active() {
             return None;
         }
         Some(
-            self.analysis
+            self._analysis
                 .fixture
                 .borrow()
                 .upgrade()?
@@ -192,7 +192,7 @@ impl DocumentScope {
 
     pub(in crate::editor) fn analysis_viewport(&self) -> Viewport {
         let tool = self
-            .analysis
+            ._analysis
             .fixture
             .borrow()
             .upgrade()
@@ -207,7 +207,7 @@ impl DocumentScope {
 
     pub(in crate::editor) fn set_analysis_zoom(&self, zoom: f32) {
         let tool = self
-            .analysis
+            ._analysis
             .fixture
             .borrow()
             .upgrade()
@@ -269,23 +269,23 @@ impl Editor {
     }
 
     pub(in crate::editor) fn confirm_analysis_review(&mut self, cx: &UiContext<'_, Self>) {
-        assert!(self.document.analysis.is_active());
+        assert!(self.document._analysis.is_active());
         self.dispatch_tool(tool::Action::Primary, cx);
     }
 
     pub(in crate::editor) fn end_analysis_review(&mut self, cx: &UiContext<'_, Self>) {
-        assert!(self.document.analysis.is_active());
+        assert!(self.document._analysis.is_active());
         self.dispatch_tool(tool::Action::Dismiss, cx);
     }
 
     pub(in crate::editor) fn cancel_analysis(&mut self) {
-        if self.document.analysis.is_active() {
+        if self.document._analysis.is_active() {
             self.hosted_action(tool::Action::Dismiss);
         }
     }
 
     pub(in crate::editor) fn analysis_request(&self) -> Option<Document> {
-        (!self.interaction_blocked() && self.document.analysis.available().is_some())
+        (!self.interaction_blocked() && self.document._analysis.available().is_some())
             .then(|| self.document.capture())
     }
 
@@ -302,21 +302,17 @@ impl Editor {
         cx: &UiContext<'_, Self>,
     ) {
         let context = self.context(cx);
-        let analyze = &self.document.analysis;
-        let operation = analyze.operation(self.analysis_inputs(), &context, Phase::Preparing);
+        let analyze = &self.document._analysis;
+        let operation = analyze.operation(analyze.services.capture(), &context, Phase::Preparing);
         let activity = operation.begin_preparation(&context).unwrap();
         let workflow = operation.clone();
         let access = context.clone();
-        let notify = Self::analysis_presentation(cx);
-        let review = notify.clone();
         let prepare = async move |receipt: &tool::Installation| {
             workflow
-                .sampling_review(document, activity, None, &access, receipt, review)
+                .sampling_review(document, activity, None, &access, receipt)
                 .await
         };
-        analyze
-            .install(operation, &context, prepare, notify)
-            .unwrap();
+        analyze.install(operation, &context, prepare).unwrap();
     }
 
     pub(in crate::editor) fn prepared_analysis_review(
@@ -325,18 +321,12 @@ impl Editor {
         cx: &UiContext<'_, Self>,
     ) {
         let context = self.context(cx);
-        let analyze = &self.document.analysis;
-        let operation = analyze.operation(self.analysis_inputs(), &context, Phase::Preparing);
+        let analyze = &self.document._analysis;
+        let operation = analyze.operation(analyze.services.capture(), &context, Phase::Preparing);
         let decision = operation.open_review(approved, &context);
         analyze
-            .install(
-                operation,
-                &context,
-                async move |_| decision.await.ok(),
-                Self::analysis_presentation(cx),
-            )
+            .install(operation, &context, async move |_| decision.await.ok())
             .unwrap();
-        self.analysis_event(Event::Reviewing);
     }
 
     pub(in crate::editor) fn start_reviewed_fit(
@@ -345,16 +335,12 @@ impl Editor {
         cx: &UiContext<'_, Self>,
     ) {
         let context = self.context(cx);
-        let analyze = &self.document.analysis;
-        let operation = analyze.operation(self.analysis_inputs(), &context, Phase::AutomaticFit);
+        let analyze = &self.document._analysis;
+        let operation =
+            analyze.operation(analyze.services.capture(), &context, Phase::AutomaticFit);
         let confirmed = operation.begin_fit(request, &context).unwrap();
         analyze
-            .install(
-                operation,
-                &context,
-                async move |_| Some(confirmed),
-                Self::analysis_presentation(cx),
-            )
+            .install(operation, &context, async move |_| Some(confirmed))
             .unwrap();
     }
 
@@ -375,6 +361,7 @@ impl Editor {
             result,
             cancelled,
         );
-        self.analysis_event(Event::Finished { accepted });
+        let analyze = &self.document._analysis;
+        workspace::finish(&analyze.presentation, &analyze.viewer, accepted);
     }
 }

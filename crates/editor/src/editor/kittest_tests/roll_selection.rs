@@ -547,7 +547,7 @@ fn switching_back_uses_source_crop_for_pending_and_ready_views() {
                 Some(crop)
             );
             assert!(e.document.view().pending_proxy().is_some());
-            assert_eq!(e.canvas_frame.layout.unwrap().0.composition.crop(), crop);
+            assert_eq!(e.canvas_layout().unwrap().0.composition.crop(), crop);
         });
         held.release();
         wait_for(&mut h, |e| {
@@ -555,9 +555,7 @@ fn switching_back_uses_source_crop_for_pending_and_ready_views() {
         });
         h.read(|e| {
             assert_eq!(
-                e.canvas_frame
-                    .displayed
-                    .as_ref()
+                e.displayed_frame()
                     .unwrap()
                     .view()
                     .frame()

@@ -170,7 +170,7 @@ fn failed_live_save_preserves_destination_dirty_state_and_guarded_transition() {
             assert_eq!(e.document.accepted().project, accepted);
             assert!(e.document.dirty());
             assert!(e.document.files.closing());
-            assert!(!e.document.write.pending() && !e.allow_close);
+            assert!(!e.document.write.pending() && !e.document.files.allow_close());
             assert_eq!(
                 e.dialogs.message().unwrap().title,
                 FailureCase::Save.title()
@@ -206,7 +206,7 @@ fn retiring_queued_write_drops_its_continuation_and_cannot_finish_a_new_operatio
             assert!(!e.document.write.pending());
             assert!(!e.interaction_blocked() && e.activities.view().is_none());
             assert!(e.document.accepted().project.sources.is_empty());
-            assert!(!e.allow_close);
+            assert!(!e.document.files.allow_close());
             assert!(!e.dialogs.is_open());
         });
         assert!(!path.exists());
@@ -236,7 +236,7 @@ fn cancelling_the_after_save_decision_does_not_cancel_the_accepted_write_or_clos
         assert!(path.exists());
         app.read(|e| {
             assert!(!e.document.dirty());
-            assert!(!e.document.files.pending() && !e.allow_close);
+            assert!(!e.document.files.pending() && !e.document.files.allow_close());
             assert!(!e.document.write.pending());
         });
     });
@@ -283,14 +283,14 @@ fn successful_save_continues_new_open_and_close_without_another_ui_pass() {
                             e.document.accepted().project.sources.is_empty()
                                 && e.document.accepted().path.is_none()
                         );
-                        assert!(store.upgrade().is_none() && !e.allow_close);
+                        assert!(store.upgrade().is_none() && !e.document.files.allow_close());
                     }
                     Transition::Open(path) => {
                         assert_eq!(e.document.accepted().path.as_ref(), Some(path));
                         assert!(
                             e.document.accepted().project.sources.is_empty()
                                 && store.upgrade().is_none()
-                                && !e.allow_close
+                                && !e.document.files.allow_close()
                         );
                     }
                     Transition::Close => {
@@ -333,7 +333,7 @@ fn failed_open_after_successful_save_keeps_the_written_document_without_a_ui_pas
         app.read(|e| {
             assert_eq!(e.document.accepted().path.as_ref(), Some(&written));
             assert_eq!(e.document.accepted().project, accepted);
-            assert!(!e.document.dirty() && !e.allow_close);
+            assert!(!e.document.dirty() && !e.document.files.allow_close());
             let notice = e.dialogs.message().expect("Open failed without a notice");
             assert!(notice.details.contains("missing.antitone"));
             assert!(!notice.details.contains("Project: Project:"));

@@ -310,10 +310,8 @@ pub(super) use crate::gpu_scopes::ScopeImage as ScopeInput;
 
 impl Editor {
     pub(super) fn scope_request(&self) -> Option<ScopeInput> {
-        self.canvas_frame
-            .displayed
-            .as_ref()
-            .map(ScopeInput::from_paint)
+        let frame = self.document.presentation.canvas_frame.borrow();
+        Some(ScopeInput::from_paint(frame.displayed.as_ref()?))
     }
 
     pub(super) fn scope_panel(&mut self, ui: &mut egui::Ui) -> Option<Slot> {

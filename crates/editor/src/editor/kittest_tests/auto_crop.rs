@@ -124,12 +124,7 @@ fn wait_crop(h: &mut Harness<'_, Editor>, crop: Crop) {
                 .as_ref()
                 .is_some_and(|v| v.frame().composition.crop() == crop)
     });
-    h.read(|editor| {
-        assert_eq!(
-            editor.canvas_frame.layout.unwrap().0.composition.crop(),
-            crop
-        )
-    });
+    h.read(|editor| assert_eq!(editor.canvas_layout().unwrap().0.composition.crop(), crop));
     let timing = h.read(|editor| {
         Arc::new(SelectionTiming::new(
             editor.document.view().id(),
@@ -166,7 +161,7 @@ fn assert_lifecycle(h: &Harness<'_, Editor>, size: egui::Vec2) {
             .crop_edit()
             .and_then(|e| e.layout)
             .map(|l| l.canvas)
-            .or_else(|| editor.canvas_frame.layout.map(|(l, _)| l.canvas))
+            .or_else(|| editor.canvas_layout().map(|(l, _)| l.canvas))
             .unwrap()
     });
     for label in ["Apply", "Cancel"] {
@@ -218,7 +213,7 @@ fn unavailable_outlines_have_compact_tool_and_thumbnail_cues_at_both_layouts() {
             h.read(|editor| {
                 assert!(
                     editor
-                        .auto_crop_outline(editor.canvas_frame.layout.unwrap().0)
+                        .auto_crop_outline(editor.canvas_layout().unwrap().0)
                         .is_none()
                 )
             });
@@ -285,7 +280,7 @@ fn unavailable_outlines_have_compact_tool_and_thumbnail_cues_at_both_layouts() {
             h.read(|editor| {
                 assert!(
                     editor
-                        .auto_crop_outline(editor.canvas_frame.layout.unwrap().0)
+                        .auto_crop_outline(editor.canvas_layout().unwrap().0)
                         .is_some()
                 )
             });
@@ -1064,7 +1059,7 @@ fn fullscreen_keeps_auto_crop_review_editable_and_escape_preserves_the_draft() {
                 .is_disabled()
         );
         overlay::wait_context(&mut h);
-        let layout = h.read(|editor| editor.canvas_frame.layout.unwrap().0);
+        let layout = h.read(|editor| editor.canvas_layout().unwrap().0);
         let q = h.read(|editor| editor.auto_crop_outline(layout).unwrap());
         let end =
             q[0] + ((q[1] - q[0]).normalized() + (q[3] - q[0]).normalized()) * layout.scale * 6.;

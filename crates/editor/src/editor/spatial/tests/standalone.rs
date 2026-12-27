@@ -6,7 +6,6 @@ use crate::{
         editing::session::Editing, source_sampling::SamplingInputs, spatial::Service,
         status::Status, workspace_input::WorkspaceInput,
     },
-    source::PixelCache,
 };
 use futures_util::FutureExt;
 use std::sync::{Arc, atomic::Ordering};
@@ -20,7 +19,7 @@ fn roll() -> (Editing, SamplingInputs, Service) {
         .unwrap();
     let samples = SamplingInputs::for_document(&document);
     let editing = Editing::new(document).unwrap();
-    let service = Service::new(&editing, Arc::new(PixelCache::new(0)), samples.access());
+    let service = Service::new(&editing, samples.access(), None);
     (editing, samples, service)
 }
 
@@ -29,7 +28,8 @@ fn independent_consumers_share_one_fit_and_recheck_the_roll_after_dialogs() {
     let (editing, samples, service) = roll();
     let accepted = editing.accepted();
     let (sources, starts, counts) = observed_by_source();
-    let regions = service.handle(Some(sources.backend.clone()));
+    let regions = service.handle();
+    service.set_sources(Some(sources.backend.clone()));
     let other = regions.clone();
     with_application((), |app| {
         let input = WorkspaceInput::default();
@@ -88,7 +88,8 @@ fn independent_consumers_share_one_fit_and_recheck_the_roll_after_dialogs() {
 fn retiring_the_producer_releases_its_sources_and_waiters_even_with_editing_alive() {
     let (editing, _samples, service) = roll();
     let (provider, control) = paused();
-    let regions = service.handle(Some(provider));
+    let regions = service.handle();
+    service.set_sources(Some(provider));
     with_application((), |app| {
         let activities = Activities::default();
         let dialogs = Dialogs::default();

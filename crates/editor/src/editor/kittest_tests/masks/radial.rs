@@ -25,7 +25,7 @@ fn seed(editor: &mut Editor) {
 }
 
 fn screen(editor: &Editor, point: SourcePoint) -> egui::Pos2 {
-    let layout = editor.canvas_frame.layout.unwrap().0;
+    let layout = editor.canvas_layout().unwrap().0;
     layout.screen_frame_point(layout.composition.source_to_frame(point))
 }
 
@@ -63,8 +63,7 @@ fn radial_release_accepts_defaults_and_hard_edges_while_escape_discards_tiny_ges
             set_layout(&mut harness, size, width);
             let before = harness.read(|editor| editor.document.accepted().project.clone());
             arm(&mut harness, true);
-            let center =
-                harness.read(|editor| editor.canvas_frame.layout.unwrap().0.image.center());
+            let center = harness.read(|editor| editor.canvas_layout().unwrap().0.image.center());
             hold_drag(&mut harness, center, center + egui::vec2(0.01, 0.02));
             harness.read(|editor| {
                 assert!(
@@ -77,7 +76,7 @@ fn radial_release_accepts_defaults_and_hard_edges_while_escape_discards_tiny_ges
             pointer(&mut harness, center + egui::vec2(0.01, 0.02), false);
             harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
             arm(&mut harness, true);
-            let layout = harness.read(|editor| editor.canvas_frame.layout.unwrap().0);
+            let layout = harness.read(|editor| editor.canvas_layout().unwrap().0);
             let pressed = layout.image.center();
             let expected_center = layout
                 .composition
@@ -159,8 +158,7 @@ fn selected_radial_handles_commit_axes_rotation_and_feather_without_changing_oth
             harness.read(|editor| {
                 assert!(
                     editor
-                        .canvas_frame
-                        .layout
+                        .canvas_layout()
                         .unwrap()
                         .0
                         .canvas

@@ -43,7 +43,7 @@ fn save_failure_survives_status_updates_and_acknowledgement_preserves_the_pendin
             );
             assert!(!labels.iter().any(|(label, _)| label == "Save changes"));
             editor.dialogs.answer_for_test("OK");
-            assert!(!editor.allow_close);
+            assert!(!editor.document.files.allow_close());
         });
         app.pump();
         app.update(|editor| {
@@ -51,7 +51,9 @@ fn save_failure_survives_status_updates_and_acknowledgement_preserves_the_pendin
             editor.dialogs.answer_for_test("Cancel");
         });
         app.pump();
-        app.read(|editor| assert!(!editor.allow_close && !editor.document.files.pending()));
+        app.read(|editor| {
+            assert!(!editor.document.files.allow_close() && !editor.document.files.pending())
+        });
         assert_eq!(std::fs::read(&path).unwrap(), b"keep existing bytes");
     });
 }
@@ -154,12 +156,15 @@ fn successful_save_keeps_the_unread_notice_and_waits_before_closing() {
             !editor.document.write.pending()
         });
         assert!(path.is_file());
-        app.read(|editor| assert!(!editor.allow_close && editor.dialogs.is_open()));
+        app.read(|editor| {
+            assert!(!editor.document.files.allow_close() && editor.dialogs.is_open())
+        });
         app.update(|editor| editor.dialogs.answer_for_test("OK"));
         app.pump();
         app.read(|editor| {
             assert!(
-                editor.allow_close && editor.application_quit_state() == host::QuitState::Approved
+                editor.document.files.allow_close()
+                    && editor.application_quit_state() == host::QuitState::Approved
             )
         });
     });

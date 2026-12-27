@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn project_and_photo_edits_share_admission_and_publish_one_version_per_commit() {
+fn project_and_photo_edits_publish_one_version_per_commit() {
     use history::Direction::Undo;
 
     let editor = editor();
@@ -10,7 +10,6 @@ fn project_and_photo_edits_share_admission_and_publish_one_version_per_commit() 
     project
         .update(|project| project.grade.exposure = 0.5)
         .unwrap();
-    assert!(editor.edit_photo("Conflicting change").is_err());
     editor.commit_project(project).unwrap();
     let before_rotation = editor.history_snapshot();
     assert_eq!(before_rotation.grade.exposure, 0.5);
@@ -97,10 +96,13 @@ fn document_edits_share_admission_and_publish_registered_source_metadata_with_hi
 #[test]
 fn document_readers_do_not_retain_mutation_rights_and_other_edits_deny_document_acquisition() {
     let mut editor = editor();
-    let project = editor.edit_project("Project edit").unwrap();
+    let project = editor.preview_exposure();
     assert!(editor.edit_document("Document edit").is_err());
     drop(project);
-    let photo = editor.edit_photo("Photo edit").unwrap();
+    let mut photo = editor.edit_photo("Photo edit").unwrap();
+    photo
+        .update(|project| project.grade.exposure = 0.75)
+        .unwrap();
     assert!(editor.edit_document("Document edit").is_err());
     drop(photo);
     let mut document = editor.edit_document("Abandoned").unwrap();
@@ -156,19 +158,22 @@ fn retiring_document_edits_rejects_old_publication_without_retiring_the_new_owne
 fn readers_do_not_retain_an_abandoned_edit() {
     let mut edit = Edit::from_snapshot(Arc::new(vec![1, 2]), "Edit", None);
     let preview = edit.preview();
-    let snapshot = preview.snapshot().unwrap();
+    assert!(preview.snapshot().is_none());
     edit.update_fixture(|values| values.push(3));
-    assert_eq!(*preview.snapshot().unwrap(), vec![1, 2, 3]);
-    assert_eq!(*snapshot, vec![1, 2]);
+    let snapshot = preview.snapshot().unwrap();
+    edit.update_fixture(|values| values.push(4));
+    assert_eq!(*preview.snapshot().unwrap(), vec![1, 2, 3, 4]);
+    assert_eq!(*snapshot, vec![1, 2, 3]);
     drop(edit);
     assert!(!preview.active());
     assert!(preview.snapshot().is_none());
-    assert_eq!(*snapshot, vec![1, 2]);
+    assert_eq!(*snapshot, vec![1, 2, 3]);
 }
 
 #[test]
 fn consuming_the_owner_retires_its_preview_without_invalidating_readers() {
-    let edit = Edit::from_snapshot(Arc::new(7), "Edit", None);
+    let mut edit = Edit::from_snapshot(Arc::new(6), "Edit", None);
+    edit.replace(7);
     let preview = edit.preview();
     let reader = preview.snapshot().unwrap();
     let accepted = edit.into_snapshot();
@@ -178,55 +183,42 @@ fn consuming_the_owner_retires_its_preview_without_invalidating_readers() {
 }
 
 #[test]
-fn an_existing_owner_rejects_another_acquisition_until_commit_or_drop() {
-    let editor = crate::editor::tests::fixture();
+fn a_photo_edit_takes_over_from_a_project_preview_without_inheriting_it() {
+    let editor = editor();
     let original = editor.document.accepted().project.clone();
-    let mut first = editor.edit_project("Exposure").unwrap();
-    first
-        .update(|project| project.input.film_baseline_mut().unwrap().exposure = 1.25)
-        .unwrap();
+    let mut first = editor.preview_exposure();
+    let mut next = editor.edit_photo("Rotate").unwrap();
+    assert_eq!(editor.document.project_snapshot(), original);
+    let photo = editor.document.view().id().unwrap();
+    next.update(|project| {
+        project
+            .source_mut(photo)
+            .unwrap()
+            .orientation
+            .get_or_insert_default()
+            .turn_clockwise();
+    })
+    .unwrap();
+    let preview = editor.document.project_snapshot();
+    assert_ne!(preview, original);
+    first.update(|project| project.grade.exposure = 2.).unwrap();
+    assert!(editor.commit_project(first).is_err());
+    assert_eq!(editor.document.project_snapshot(), preview);
     assert_eq!(editor.document.accepted().project, original);
-    assert_eq!(
-        editor
-            .document
-            .project_snapshot()
-            .input
-            .film_baseline()
-            .exposure,
-        1.25
-    );
-    assert!(editor.edit_project("Target").is_err());
-    assert!(editor.edit_photo("Photo").is_err());
-    assert!(first.preview().active());
-    let reader = first.preview();
-    editor.commit_project(first).unwrap();
-    assert!(!reader.active());
-    let mut second = editor.edit_project("Target").unwrap();
-    second
-        .update(|project| project.rendering.display_target = OutputTarget::Srgb)
-        .unwrap();
-    editor.commit_project(second).unwrap();
-    assert_eq!(
-        editor
-            .document
-            .accepted()
-            .project
-            .input
-            .film_baseline()
-            .exposure,
-        1.25
-    );
-    assert_eq!(
-        editor.document.accepted().project.rendering.display_target,
-        OutputTarget::Srgb
-    );
+    editor.commit_project(next).unwrap();
+    assert_eq!(editor.document.accepted().project, preview);
     assert_eq!(
         editor.history_label(history::Direction::Undo),
-        Some("Target")
+        Some("Rotate")
     );
-    let abandoned = editor.edit_project("Abandoned").unwrap();
-    drop(abandoned);
-    assert!(editor.edit_project("Available again").is_ok());
+    editor
+        .document
+        .editing
+        .restore(history::Direction::Undo)
+        .unwrap()
+        .unwrap();
+    assert_eq!(editor.document.accepted().project, original);
+    assert_eq!(editor.history_label(history::Direction::Undo), None);
 }
 
 #[test]
@@ -399,7 +391,7 @@ fn save_and_export_are_unavailable_until_the_edit_is_committed_or_dropped() {
     let editor = editor();
     use crate::platform::menu::Action;
     assert!(editor.document_command_available());
-    let edit = editor.edit_project("Unfinished").unwrap();
+    let edit = editor.preview_exposure();
     for action in [Action::Save, Action::SaveAs, Action::Export] {
         assert!(!editor.application_menu_state().enabled(action));
     }

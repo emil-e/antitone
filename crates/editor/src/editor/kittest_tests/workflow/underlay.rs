@@ -25,7 +25,7 @@ fn successive_pans_keep_the_canvas_covered_while_a_prior_composite_is_held() {
         let acquisition = crate::background::testing::pause();
         let pan = |harness: &mut Harness<'_, Editor>, delta| {
             harness.update(|editor| {
-                let (layout, density) = editor.canvas_frame.layout.unwrap();
+                let (layout, density) = editor.canvas_layout().unwrap();
                 editor
                     .document
                     .view()
@@ -111,7 +111,8 @@ fn successive_pans_keep_the_canvas_covered_while_a_prior_composite_is_held() {
         });
         harness.read(|editor| {
             let working = &editor.document.view().preview().working;
-            let painted = editor.canvas_frame.displayed.as_ref().unwrap().view();
+            let paint = editor.displayed_frame().unwrap();
+            let painted = paint.view();
             assert_eq!(Some(painted.frame()), working.current_frame());
             assert!(Arc::ptr_eq(painted, working.regional().unwrap()));
         });
@@ -172,7 +173,7 @@ fn warm_physical_view_underlay_keeps_navigation_covered_during_blocked_acquisiti
         .into_iter()
         .enumerate()
         {
-            let layout = harness.read(|editor| editor.canvas_frame.layout.unwrap().0);
+            let layout = harness.read(|editor| editor.canvas_layout().unwrap().0);
             harness.update(|editor| editor.document.view().viewport_mut().pan(layout, 1., delta));
             harness.step();
             if index == 1 {
@@ -277,7 +278,7 @@ fn zero_retention_keeps_a_coherent_view_during_acquisition_and_publishes_the_lat
             assert_eq!(renderer.evaluation().retained_bytes(), 0);
         });
         let hold = crate::background::testing::pause();
-        let layout = harness.read(|editor| editor.canvas_frame.layout.unwrap().0);
+        let layout = harness.read(|editor| editor.canvas_layout().unwrap().0);
         harness.update(|editor| {
             editor
                 .document
@@ -294,9 +295,7 @@ fn zero_retention_keeps_a_coherent_view_during_acquisition_and_publishes_the_lat
             assert!(working.preparing());
             assert!(working.error().is_none());
             let displayed = editor
-                .canvas_frame
-                .displayed
-                .as_ref()
+                .displayed_frame()
                 .expect("live pixels survive zero optional retention");
             assert_eq!(displayed.view().target(), editor.document.target());
             assert_eq!(editor.photo_settings().exposure, 1.25);
@@ -308,7 +307,8 @@ fn zero_retention_keeps_a_coherent_view_during_acquisition_and_publishes_the_lat
         harness.render().unwrap();
         harness.read(|editor| {
             let working = &editor.document.view().preview().working;
-            let displayed = editor.canvas_frame.displayed.as_ref().unwrap().view();
+            let paint = editor.displayed_frame().unwrap();
+            let displayed = paint.view();
             assert!(displayed.matches_photograph(working.capture().unwrap()));
             assert_eq!(displayed.target(), editor.document.target());
             assert_eq!(displayed.frame(), working.current_frame().unwrap());

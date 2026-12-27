@@ -42,7 +42,6 @@ pub(super) struct Picker {
 
 #[cfg(test)]
 struct Active {
-    installation: tool::Installation,
     display: Display,
     fixture: std::rc::Weak<RefCell<PickTool>>,
 }
@@ -61,7 +60,13 @@ impl Picker {
     pub(super) fn display(&self) -> Option<Display> {
         let active = self.active.borrow();
         let active = active.as_ref()?;
-        active.installation.is_active().then_some(active.display)
+        active
+            .fixture
+            .upgrade()?
+            .borrow()
+            .installation
+            .is_active()
+            .then_some(active.display)
     }
 
     #[cfg(test)]
@@ -88,49 +93,72 @@ impl Picker {
 
     #[cfg(test)]
     pub(super) fn preview(&self, display: Display) {
-        drop(self.install(display).unwrap());
+        self.install(display, |_| {}).unwrap();
     }
 
     fn install(
         &self,
         display: Display,
-    ) -> Option<(tool::Installation, oneshot::Receiver<Coverage>)> {
-        // A delayed request must not displace a newer interaction.
-        if !self.tools.vacant() || !self.viewer.is_live() {
+        submit: impl FnOnce(Coverage) + 'static,
+    ) -> Option<tool::Installation> {
+        if !self.viewer.is_live() {
             return None;
         }
-        let (submit, selected) = oneshot::channel();
         let tool = Rc::new(RefCell::new(PickTool {
             viewer: self.viewer.clone(),
             display,
             region: None,
             drag: AreaDrag::default(),
-            submit: Some(submit),
+            submit: Some(Box::new(submit)),
             installation: Default::default(),
         }));
         let installed = self.tools.install_shared(tool.clone())?;
         tool.borrow_mut().installation = installed.clone();
         #[cfg(test)]
         self.active.replace(Some(Active {
-            installation: installed.clone(),
             display,
             fixture: Rc::downgrade(&tool),
         }));
-        Some((installed, selected))
+        Some(installed)
     }
 
-    pub(super) async fn pick(&self, cx: &Context<'_>, display: Display) -> Option<Coverage> {
-        if !cx.input_available() {
-            return None;
-        }
-        let (installation, selected) = self.install(display)?;
-        let _lease = InteractionLease {
-            installation,
-            cx: cx.clone(),
-        };
+    /// Install now so a later executor turn cannot displace a newer tool.
+    /// Dropping the returned future withdraws only this installation.
+    #[cfg(test)]
+    pub(super) fn pick<'s>(
+        &self,
+        cx: &Context<'s>,
+        display: Display,
+    ) -> impl Future<Output = Option<Coverage>> + use<'s> {
+        self.pick_with(cx, display, std::convert::identity)
+    }
 
-        cx.request_repaint();
-        selected.await.ok()
+    /// Capture what belongs to submission itself, before the next executor turn.
+    pub(super) fn pick_with<'s, T: 'static, F: FnOnce(Coverage) -> T + 'static>(
+        &self,
+        cx: &Context<'s>,
+        display: Display,
+        capture: F,
+    ) -> impl Future<Output = Option<T>> + use<'s, T, F> {
+        let (submit, selected) = oneshot::channel();
+        let lease = if cx.input_available() {
+            self.install(display, move |region| {
+                let _ = submit.send(capture(region));
+            })
+            .map(|installation| {
+                cx.request_repaint();
+                InteractionLease {
+                    installation,
+                    cx: cx.clone(),
+                }
+            })
+        } else {
+            None
+        };
+        async move {
+            let _lease = lease?;
+            selected.await.ok()
+        }
     }
 }
 
@@ -152,7 +180,7 @@ struct PickTool {
     display: Display,
     region: Option<Coverage>,
     drag: AreaDrag,
-    submit: Option<oneshot::Sender<Coverage>>,
+    submit: Option<Box<dyn FnOnce(Coverage)>>,
     installation: tool::Installation,
 }
 
@@ -162,7 +190,7 @@ impl PickTool {
             && self.installation.dismiss()
             && let Some(submit) = self.submit.take()
         {
-            let _ = submit.send(region);
+            submit(region);
         }
     }
 }

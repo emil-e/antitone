@@ -29,7 +29,7 @@ fn crop_accepts_a_handle_drag_while_the_first_image_is_pending() {
         h.get_by_label("Crop & straighten").click();
         h.step();
         let initial = h.read(|editor| {
-            assert!(editor.canvas_frame.displayed.is_none());
+            assert!(editor.displayed_frame().is_none());
             assert!(editor.document.view().preview().fallback.pending());
             editor.document.crop_edit().unwrap().layout.unwrap()
         });
@@ -39,14 +39,14 @@ fn crop_accepts_a_handle_drag_while_the_first_image_is_pending() {
             initial.image.min + egui::vec2(25., 18.),
         );
         let resized = h.read(|editor| {
-            assert!(editor.canvas_frame.displayed.is_none());
+            assert!(editor.displayed_frame().is_none());
             let draft = editor.document.crop_edit().unwrap().draft;
             assert_ne!(draft, initial.composition.crop());
             draft
         });
         drop(acquisition);
         assert!(proxy.release());
-        wait_for(&mut h, |editor| editor.canvas_frame.displayed.is_some());
+        wait_for(&mut h, |editor| editor.displayed_frame().is_some());
         h.read(|editor| assert_eq!(editor.document.crop_edit().unwrap().draft, resized));
     });
 }
@@ -75,13 +75,7 @@ fn opening_crop_from_zoomed_detail_does_not_stretch_cropped_coverage_over_the_ma
             editor.document.view().preview().working.idle()
         });
         let cropped = h.read(|editor| {
-            let frame = editor
-                .canvas_frame
-                .displayed
-                .as_ref()
-                .unwrap()
-                .view()
-                .frame();
+            let frame = editor.displayed_frame().unwrap().view().frame();
             assert_eq!(frame.composition.size(), [128, 96]);
             assert!(frame.max.0[0] - frame.min.0[0] < 128.);
             frame.composition
@@ -132,16 +126,13 @@ fn opening_crop_from_zoomed_detail_does_not_stretch_cropped_coverage_over_the_ma
             assert_full_scope(editor, &zoomed);
             let frame = zoomed.view().frame();
             assert_eq!(frame.composition, cropped.uncropped());
-            assert_eq!(
-                frame.output,
-                editor.canvas_frame.displayed.as_ref().unwrap().size()
-            );
+            assert_eq!(frame.output, editor.displayed_frame().unwrap().size());
             assert!(frame.max.0[0] - frame.min.0[0] < 128.);
         });
 
         let admission = crate::background::testing::pause();
         h.update(|editor| {
-            let (layout, density) = editor.canvas_frame.layout.unwrap();
+            let (layout, density) = editor.canvas_layout().unwrap();
             editor.document.with_crop_viewport(|viewport| {
                 viewport.pan(layout, density, egui::vec2(-240., 0.))
             });
@@ -201,7 +192,7 @@ fn proxy_then_rendering(repaired: bool) {
             );
             assert!(editor.document.view().preview().working.preparing());
         });
-        wait_for(&mut h, |editor| editor.canvas_frame.displayed.is_some());
+        wait_for(&mut h, |editor| editor.displayed_frame().is_some());
         h.read(|editor| {
             let preview = editor.document.view().preview();
             assert!(
@@ -229,17 +220,13 @@ fn proxy_then_rendering(repaired: bool) {
             let preview = editor.document.view().preview();
             preview.working.idle()
                 && preview.fallback.demand().is_none()
-                && editor
-                    .canvas_frame
-                    .displayed
-                    .as_ref()
-                    .is_some_and(|painted| {
-                        preview
-                            .working
-                            .displayed
-                            .as_ref()
-                            .is_some_and(|view| Arc::ptr_eq(view, painted.view()))
-                    })
+                && editor.displayed_frame().is_some_and(|painted| {
+                    preview
+                        .working
+                        .displayed
+                        .as_ref()
+                        .is_some_and(|view| Arc::ptr_eq(view, painted.view()))
+                })
         });
         save_capture(
             &h.render().unwrap(),
@@ -250,7 +237,8 @@ fn proxy_then_rendering(repaired: bool) {
             },
         );
         h.read(|editor| {
-            let view = editor.canvas_frame.displayed.as_ref().unwrap().view();
+            let paint = editor.displayed_frame().unwrap();
+            let view = paint.view();
             assert_eq!(
                 view.capture().recipe().unwrap().repairs.len(),
                 usize::from(repaired)
@@ -274,7 +262,7 @@ fn proxy_then_rendering(repaired: bool) {
         let error =
             h.get_by_label("Preview not updated — showing previous image: calculation failed");
         h.read(|editor| {
-            assert!(error.rect().top() >= editor.canvas_frame.layout.unwrap().0.canvas.bottom());
+            assert!(error.rect().top() >= editor.canvas_layout().unwrap().0.canvas.bottom());
             assert_eq!(
                 editor.document.view().preview().working.error(),
                 Some(&Error::Gpu("Fixture rendering failure".into()))

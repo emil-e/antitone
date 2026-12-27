@@ -1,119 +1,80 @@
-//! An inspector gesture owns its draft until release. Numeric text remains
-//! widget-local: a completed field needs only one instantaneous edit.
+//! An inspector gesture previews until release or replacement. Numeric text
+//! remains widget-local: a completed field needs only one instantaneous edit.
 
-use super::{Editor, ProjectEdit, session::Writer, ui};
+use super::{
+    ProjectEdit,
+    session::{PhotoTarget, Writer},
+    ui,
+};
 use crate::Error;
 use crate::editor::status;
 
-#[derive(Default)]
-pub(in crate::editor) struct Control(Option<Gesture>);
-
-struct Gesture {
-    id: egui::Id,
-    edit: ProjectEdit,
-    seen: bool,
-}
-
-impl Control {
-    fn begin(
-        &mut self,
+impl ui::Widgets {
+    pub(in crate::editor) fn begin(
+        &self,
         response: ui::ControlResponse,
         writer: &Writer,
         status: &status::Handle,
-        start: impl FnOnce() -> Result<ProjectEdit, Error>,
+        label: &'static str,
+        target: Option<PhotoTarget>,
     ) -> Option<ProjectEdit> {
-        let slot = &mut self.0;
-        if let Some(gesture) = slot.as_mut().filter(|gesture| gesture.id == response.id) {
+        if let Some(edit) = self.take::<ProjectEdit>(response.id) {
             if response.cancelled || !response.enabled {
-                *slot = None;
                 return None;
             }
-            if response.active && !response.changed {
-                gesture.seen = true;
+            // Recognize the rest of a displaced press without reacquiring.
+            if !writer.owns(&edit) || (response.active && !response.changed) {
+                if response.active {
+                    self.retain(response.id, edit);
+                }
                 return None;
             }
-            let gesture = slot.take().unwrap();
             if response.changed {
-                return Some(gesture.edit);
+                return Some(edit);
             }
             // A stationary pointer can release without reporting a final change.
-            accept(writer, gesture.edit, status);
+            accept(writer, edit, status);
             return None;
         }
         if !response.enabled || response.cancelled || !response.changed {
             return None;
         }
-        start().ok()
+        writer.begin(label, target).ok()
     }
 
-    fn finish(
-        &mut self,
+    pub(in crate::editor) fn finish(
+        &self,
         edit: ProjectEdit,
         response: ui::ControlResponse,
         writer: &Writer,
         status: &status::Handle,
     ) {
         if response.active {
-            self.0 = Some(Gesture {
-                id: response.id,
-                edit,
-                seen: true,
-            });
+            self.retain(response.id, edit);
         } else {
             accept(writer, edit, status);
         }
     }
+}
 
-    pub(in crate::editor) fn layer(
-        &mut self,
+impl ui::Pass<'_> {
+    pub(in crate::editor) fn project_control(
+        &self,
         writer: &Writer,
-        target: super::session::PhotoTarget,
-        (source, layer): (crate::project::SourceId, crate::project::AdjustmentLayerId),
-        status: &status::Handle,
         response: ui::ControlResponse,
-        write: impl FnOnce(&mut crate::adjustment_layers::AdjustmentLayer),
+        label: &'static str,
+        target: Option<PhotoTarget>,
+        change: impl FnOnce(&mut crate::project::Project) -> Result<(), Error>,
     ) {
-        let Some(mut edit) = self.begin(response, writer, status, || {
-            writer.edit_photo("Photo settings", target)
-        }) else {
+        let status = self.cx.status_handle();
+        let Some(mut edit) = self.widgets.begin(response, writer, &status, label, target) else {
             return;
         };
-        let result = edit.try_update(|project| -> Result<(), Error> {
-            let source = project.source_mut(source)?;
-            source
-                .adjustment_layers
-                .as_mut()
-                .ok_or(Error::InvalidParameter("selected layer is unavailable"))?
-                .edit(layer, write)
-        });
-        if let Err(error) = result {
+        if let Err(error) = edit.try_update(change) {
             status.set(format!("Edit rejected: {error}"));
             return;
         }
-        self.finish(edit, response, writer, status);
-    }
-
-    pub(in crate::editor) fn begin_pass(&mut self, interrupted: bool) {
-        if interrupted {
-            self.0 = None;
-        } else if let Some(gesture) = &mut self.0 {
-            gesture.seen = false;
-        }
-    }
-
-    pub(in crate::editor) fn end_pass(
-        &mut self,
-        released: bool,
-        writer: &Writer,
-        status: &status::Handle,
-    ) {
-        // A tab, disclosure or fullscreen transition may hide the owning widget.
-        // A release in that very pass still completes the last visible adjustment.
-        if let Some(gesture) = self.0.take_if(|gesture| !gesture.seen)
-            && released
-        {
-            accept(writer, gesture.edit, status);
-        }
+        self.widgets.finish(edit, response, writer, &status);
     }
 }
 
@@ -123,77 +84,147 @@ fn accept(writer: &Writer, edit: ProjectEdit, status: &status::Handle) {
     }
 }
 
-impl Editor {
-    pub(in crate::editor) fn begin_control(
-        &mut self,
-        response: ui::ControlResponse,
-        label: &'static str,
-    ) -> Option<ProjectEdit> {
-        let writer = self.document.editing.writer();
-        let status = self.status.handle();
-        self.document
-            .control
-            .begin(response, &writer, &status, || writer.edit(label))
-    }
-
-    pub(in crate::editor) fn commit_control(
-        &mut self,
-        edit: ProjectEdit,
-        response: ui::ControlResponse,
-    ) {
-        self.document.control.finish(
-            edit,
-            response,
-            &self.document.editing.writer(),
-            &self.status.handle(),
-        );
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::editor::{history::Direction, tests::fixture};
 
     #[test]
-    fn hiding_the_owner_drops_the_draft_unless_the_same_pass_released_it() {
-        for (interrupted, released) in [(false, false), (true, true), (false, true)] {
-            let mut editor = fixture();
-            let original = editor.document.accepted();
-            let response = ui::ControlResponse {
-                active: true,
-                ..ui::ControlResponse::action(egui::Id::new("exposure"), true)
-            };
-            editor.begin_control_pass(false);
-            editor.film_baseline_control(response, |roll| roll.exposure = 1.25);
-            editor.end_control_pass(false);
+    fn a_new_control_replaces_the_preview_and_the_old_press_cannot_reclaim_it() {
+        let editor = fixture();
+        let writer = editor.document.editing.writer();
+        let pass = editor.test_pass();
+        let drag = |id| ui::ControlResponse {
+            active: true,
+            ..ui::ControlResponse::action(egui::Id::new(id), true)
+        };
+        let exposure = drag("exposure");
+        let colour = drag("colour");
+        let original = editor.document.accepted();
+        pass.project_control(&writer, exposure, "Exposure", None, |project| {
+            project.grade.exposure = 1.;
+            Ok(())
+        });
+        assert_eq!(editor.document.project_snapshot().grade.exposure, 1.);
+        pass.project_control(&writer, colour, "Colour", None, |project| {
+            project.grade.wb.warmth = 0.3;
+            Ok(())
+        });
+        let preview = editor.document.project_snapshot();
+        assert_eq!(preview.grade.exposure, original.project.grade.exposure);
+        assert_eq!(preview.grade.wb.warmth, 0.3);
+        assert_eq!(editor.document.accepted().project, original.project);
+        pass.project_control(&writer, exposure, "Exposure", None, |_| {
+            panic!("revoked motion")
+        });
+        pass.project_control(
+            &writer,
+            ui::ControlResponse {
+                active: false,
+                changed: false,
+                ..colour
+            },
+            "Colour",
+            None,
+            |_| panic!("stationary release"),
+        );
+        pass.project_control(
+            &writer,
+            ui::ControlResponse {
+                active: false,
+                ..exposure
+            },
+            "Exposure",
+            None,
+            |_| panic!("revoked release"),
+        );
+        assert_eq!(editor.document.accepted().project, preview);
+        assert_eq!(editor.history_label(Direction::Undo), Some("Colour"));
+        editor
+            .document
+            .editing
+            .restore(Direction::Undo)
+            .unwrap()
+            .unwrap();
+        assert_eq!(editor.document.accepted().project, original.project);
+        assert_eq!(editor.history_label(Direction::Undo), None);
+    }
 
-            editor.begin_control_pass(false);
-            editor.film_baseline_control(
-                ui::ControlResponse {
-                    changed: false,
-                    ..response
-                },
-                |_| panic!("a pause should not rewrite a gesture"),
+    #[test]
+    fn a_held_control_cannot_start_an_edit_in_a_replacement_document() {
+        let mut editor = fixture();
+        let response = ui::ControlResponse {
+            active: true,
+            ..ui::ControlResponse::action(egui::Id::new("exposure"), true)
+        };
+        let pass = editor.test_pass();
+        editor
+            .document
+            .negative
+            .film_baseline_control(&pass, response, |roll| roll.exposure = 1.25);
+        drop(pass);
+        assert!(editor.editing());
+
+        editor.install_project(editor.document.capture());
+        let original = editor.document.accepted();
+        for active in [true, false] {
+            let pass = editor.test_pass();
+            editor.document.negative.film_baseline_control(
+                &pass,
+                ui::ControlResponse { active, ..response },
+                |_| panic!("motion or release from the previous document"),
             );
-            editor.end_control_pass(false);
-            let preview = editor.document.project_snapshot();
-            assert_ne!(preview, original.project);
-            assert_eq!(editor.document.accepted().project, original.project);
-            assert!(editor.editing());
-
-            editor.begin_control_pass(interrupted);
-            editor.end_control_pass(released);
-            assert!(!editor.editing());
-            let accepted = editor.document.accepted();
-            if released && !interrupted {
-                assert_eq!(accepted.project, preview);
-                assert!(editor.history_label(Direction::Undo).is_some());
-            } else {
-                assert_eq!(accepted.project, original.project);
-                assert!(editor.history_label(Direction::Undo).is_none());
-            }
-            assert_eq!(editor.document.project_snapshot(), accepted.project);
         }
+        assert!(!editor.editing());
+        assert_eq!(editor.document.accepted().project, original.project);
+        assert_eq!(editor.history_label(Direction::Undo), None);
+
+        let pass = editor.test_pass();
+        editor.document.negative.film_baseline_control(
+            &pass,
+            ui::ControlResponse {
+                active: false,
+                ..response
+            },
+            |roll| roll.exposure = 0.75,
+        );
+        assert_eq!(editor.input().film_baseline().exposure, 0.75);
+    }
+
+    #[test]
+    fn an_unclaimed_preview_is_discarded_after_a_stationary_pass() {
+        let editor = fixture();
+        let original = editor.document.accepted();
+        let response = ui::ControlResponse {
+            active: true,
+            ..ui::ControlResponse::action(egui::Id::new("exposure"), true)
+        };
+        let pass = editor.test_pass();
+        editor
+            .document
+            .negative
+            .film_baseline_control(&pass, response, |roll| roll.exposure = 1.25);
+        drop(pass);
+
+        let pass = editor.test_pass();
+        editor.document.negative.film_baseline_control(
+            &pass,
+            ui::ControlResponse {
+                changed: false,
+                ..response
+            },
+            |_| panic!("a pause should not rewrite a gesture"),
+        );
+        drop(pass);
+        let preview = editor.document.project_snapshot();
+        assert_ne!(preview, original.project);
+        assert_eq!(editor.document.accepted().project, original.project);
+        assert!(editor.editing());
+
+        drop(editor.test_pass());
+        assert!(!editor.editing());
+        assert_eq!(editor.document.accepted().project, original.project);
+        assert!(editor.history_label(Direction::Undo).is_none());
+        assert_eq!(editor.document.project_snapshot(), original.project);
     }
 }

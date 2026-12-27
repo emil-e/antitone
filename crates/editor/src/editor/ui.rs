@@ -48,12 +48,14 @@ pub(super) use inspector::{
 
 mod interaction;
 pub(super) use interaction::{
-    ControlResponse, control_interrupted, focused_delete, numeric_cancelled,
-    surrender_keyboard_focus,
+    ControlResponse, focused_delete, numeric_cancelled, surrender_keyboard_focus,
 };
 
 mod parameter;
 pub(super) use parameter::{DEFAULT_EXPOSURE, ParameterRow};
+
+mod pass;
+pub(super) use pass::{Pass, Widgets};
 
 mod popovers;
 pub(super) use popovers::{command_menu, control_popover};

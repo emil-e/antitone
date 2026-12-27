@@ -1,172 +1,200 @@
 //! One-shot Photo orientation edits from shared roll analysis.
-use super::{ActivityOptions, Editor, UiContext, photo_analysis::Turns};
-use crate::{
-    cancellation::Cancellation, geometry::Orientation, processing::NegativeInput, project::SourceId,
+use super::{
+    ActivityOptions, analysis,
+    context::Context,
+    editing::{ProjectEdit, session::Writer},
+    files,
+    photo_analysis::Turns,
+    tool, ui, viewer,
 };
-use std::collections::HashMap;
+use crate::{
+    application::Task, cancellation::Cancellation, geometry::Orientation, processing::NegativeInput,
+};
+use std::{cell::RefCell, rc::Rc};
 
-type Targets = HashMap<SourceId, Option<Orientation>>;
+const SUPERSEDED: &str = "Auto Orient superseded by another edit";
 
-impl Editor {
-    pub(super) fn can_auto_orient(&self) -> bool {
-        self.auto_orient_start_input().is_some()
+pub(super) struct AutoOrient {
+    writer: Writer,
+    viewer: viewer::Handle,
+    tools: tool::Tools,
+    departure: files::Departure,
+    services: analysis::Services,
+    task: RefCell<Option<Task<()>>>,
+}
+
+impl AutoOrient {
+    pub(super) fn new(
+        writer: Writer,
+        viewer: viewer::Handle,
+        tools: tool::Tools,
+        leaving: files::Departure,
+        services: analysis::Services,
+    ) -> Rc<Self> {
+        Rc::new(Self {
+            writer,
+            viewer,
+            tools,
+            departure: leaving,
+            services,
+            task: RefCell::default(),
+        })
     }
 
-    fn auto_orient_start_input(&self) -> Option<NegativeInput> {
-        if self.interaction_blocked()
-            || self.dialogs.is_open()
-            || self.has_hosted_tool()
-            || self.editing()
-            || self.document.auto_orient.is_some()
-            || self.document.accepted().project.sources.is_empty()
-        {
+    pub(super) fn running(&self) -> bool {
+        self.task
+            .borrow()
+            .as_ref()
+            .is_some_and(|task| !task.is_finished())
+    }
+
+    pub(super) fn available(&self, pass: &ui::Pass<'_>) -> bool {
+        !pass.input.is_blocked() && self.start_input().is_some()
+    }
+
+    fn start_input(&self) -> Option<NegativeInput> {
+        let reader = self.writer.reader();
+        if !self.tools.vacant() || reader.busy() || self.running() {
             return None;
         }
-        self.auto_orient_inversion()
+        let document = reader.accepted().ok()?;
+        if document.project.sources.is_empty() {
+            return None;
+        }
+        document
+            .project
+            .input
+            .negative_input()
+            .filter(|negative| negative.validate().is_ok())
     }
 
-    pub(super) fn auto_orient_roll(&mut self, cx: &UiContext<'_, Self>) {
-        let Some(inversion) = self.auto_orient_start_input() else {
+    pub(super) fn start(self: &Rc<Self>, cx: &Context<'_>) {
+        if !cx.input_available() {
+            return;
+        }
+        let Some(inversion) = self.start_input() else {
             return;
         };
-        let targets: Targets = self
-            .document
-            .accepted()
-            .project
-            .sources
-            .iter()
-            .map(|source| (source.id, source.orientation))
-            .collect();
-        let Some(regions) = self.regions().prepare(&self.context(cx)) else {
-            return;
-        };
-        self.document.auto_orient = cx.spawn(move |cx| async move {
-            if regions.await.is_none() {
-                cx.update(|editor| editor.document.auto_orient = None);
+        // Claim the edit before region preparation, so even a cache hit cannot
+        // overtake a later edit between invocation and the first poll.
+        let edit = match self.writer.edit("Auto Orient") {
+            Ok(edit) => edit,
+            Err(error) => {
+                cx.status(format!("Auto Orient unavailable: {error}"));
                 return;
             }
-            let stop = Cancellation::default();
-            let _retire = stop.cancel_on_drop();
-            let setup = cx
-                .update(|editor| {
-                    if !roll_matches(editor, &targets)
-                        || editor.auto_orient_inversion() != Some(inversion)
-                    {
-                        editor
-                            .status
-                            .set("Auto Orient not applied: the roll changed");
-                        return None;
-                    }
-                    let activity = editor.activities.start(
-                        ActivityOptions::new("Orienting roll…").cancellable(
-                            "Cancel Auto Orient",
-                            "Cancelling Auto Orient…",
-                            stop.clone(),
-                        ),
-                    );
-                    let work = editor.prepare_photo_turns(stop.clone(), Some(activity.reporter()));
-                    Some((activity, work))
-                })
-                .flatten();
-            let Some((activity, work)) = setup else {
-                cx.update(|editor| editor.document.auto_orient = None);
+        };
+        let inputs = self.services.capture();
+        let Some(regions) = inputs.regions.prepare(cx) else {
+            return;
+        };
+        let writer = self.writer.clone();
+        let owner = Rc::downgrade(self);
+        let task = cx.spawn(async move |cx| {
+            let Some(regions) = regions.await else {
+                cx.request_repaint();
                 return;
             };
-            let result = if let Some(work) = work {
-                work.await
-            } else {
-                Err("photo analysis is unavailable".into())
+            let Ok(accepted) = writer.reader().accepted() else {
+                return;
             };
+            if !writer.owns(&edit) {
+                cx.status(SUPERSEDED);
+                return;
+            }
+            let mut document = (*accepted).clone();
+            document.spatial_metadata = regions;
+
+            let stop = Cancellation::default();
+            let _retire = stop.cancel_on_drop();
+            let options = ActivityOptions::new("Orienting roll…").cancellable(
+                "Cancel Auto Orient",
+                "Cancelling Auto Orient…",
+                stop.clone(),
+            );
+            let Some(activity) = cx.activity(options) else {
+                return;
+            };
+            let result = inputs
+                .photo_turns(document, inversion, &stop, Some(activity.reporter()))
+                .await;
             drop(activity);
-            cx.update(|editor| {
-                editor.document.auto_orient = None;
-                if stop.is_cancelled() {
-                    editor
-                        .status
-                        .set("Auto Orient cancelled; orientations unchanged");
-                } else {
-                    editor.finish_auto_orient(&targets, result.as_ref());
-                }
-            });
+            if let Some(owner) = owner.upgrade() {
+                owner.finish(edit, result, stop.is_cancelled(), &cx);
+            }
         });
+        self.task.replace(task);
     }
 
-    fn finish_auto_orient(&mut self, targets: &Targets, result: Result<&Turns, &String>) {
+    fn finish(
+        &self,
+        mut edit: ProjectEdit,
+        result: Result<Turns, String>,
+        cancelled: bool,
+        cx: &Context<'_>,
+    ) {
+        let Ok(document) = self.writer.reader().accepted() else {
+            return;
+        };
+        if cancelled {
+            cx.status("Auto Orient cancelled; orientations unchanged");
+            return;
+        }
+        if !self.writer.owns(&edit) {
+            cx.status(SUPERSEDED);
+            return;
+        }
         let turns = match result {
             Ok(turns) => turns,
             Err(reason) => {
-                self.status.set(format!(
+                cx.status(format!(
                     "Auto Orient unavailable: {reason}. Orientations unchanged."
                 ));
                 return;
             }
         };
-        if !roll_matches(self, targets) || !self.photo_turns_current(turns) {
-            self.status.set("Auto Orient not applied: the roll changed");
+        // Open and Close have already passed the unsaved-changes decision.
+        if self.departure.leaving() {
+            cx.status("Auto Orient not applied: leaving this project");
             return;
         }
 
-        let mut changes = HashMap::new();
+        let view = self.viewer.current();
+        let shown = view.id();
+        let mut changed_visit = false;
+        let mut count = 0;
         let mut skipped = 0;
-        let document = self.document.accepted();
-        for source in &document.project.sources {
-            let current = document.photo_orientation_for(source);
-            let target = turns.poses.get(&source.id).and_then(|&target| {
-                (targets[&source.id] == source.orientation).then_some(())?;
-                rotation_to(current, target)
-            });
-            match target {
-                Some(target) if target != current => {
-                    changes.insert(source.id, target);
-                }
-                Some(_) => {}
-                None => skipped += 1,
-            }
-        }
-        let count = changes.len();
-        if count > 0 {
-            // Open and Close have already passed the unsaved-changes decision.
-            if self.document.files.opening() || self.allow_close {
-                self.status
-                    .set("Auto Orient not applied: leaving this project");
-                return;
-            }
-            let changed_visit = self
-                .document
-                .view()
-                .id()
-                .is_some_and(|id| changes.contains_key(&id));
-            let result = self.edit_project("Auto Orient").and_then(|mut edit| {
-                edit.update(|project| {
-                    for source in &mut project.sources {
-                        if let Some(&pose) = changes.get(&source.id) {
-                            source.orientation = Some(pose);
-                        }
+        let result = edit.update(|project| {
+            for source in &mut project.sources {
+                let current = document.photo_orientation_for(source);
+                let target = turns
+                    .get(&source.id)
+                    .and_then(|&pose| rotation_to(current, pose));
+                match target {
+                    Some(target) if target != current => {
+                        source.orientation = Some(target);
+                        changed_visit |= shown == Some(source.id);
+                        count += 1;
                     }
-                })?;
-                self.commit_project(edit)
-            });
-            if let Err(error) = result {
-                self.status.set(format!("Auto Orient not applied: {error}"));
-                return;
+                    Some(_) => {}
+                    None => skipped += 1,
+                }
             }
-            if changed_visit {
-                self.document.view().fit();
-            }
+        });
+        if let Err(error) = result.and_then(|()| self.writer.commit(edit)) {
+            cx.status(format!("Auto Orient not applied: {error}"));
+            return;
         }
-        self.status.set(match (count, skipped) {
+        if changed_visit {
+            view.fit();
+        }
+        cx.status(match (count, skipped) {
             (0, 0) => "No turns needed".into(),
             (0, _) => format!("No turns applied; {skipped} photos skipped"),
             (_, 0) => format!("Auto-oriented {count} photos"),
             (_, _) => format!("Auto-oriented {count} photos; {skipped} skipped"),
         });
     }
-}
-
-fn roll_matches(editor: &Editor, targets: &Targets) -> bool {
-    let document = editor.document.accepted();
-    let ids = document.project.source_ids();
-    ids.len() == targets.len() && ids.into_iter().all(|id| targets.contains_key(&id))
 }
 
 fn rotation_to(current: Orientation, proposed: Orientation) -> Option<Orientation> {

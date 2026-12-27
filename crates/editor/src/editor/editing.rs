@@ -83,16 +83,30 @@ impl PartialEq<ProjectVersion> for Project {
     }
 }
 
+struct Draft<T> {
+    base: Arc<T>,
+    preview: Option<Arc<T>>,
+}
+
+impl<T> Draft<T> {
+    fn current(&self) -> &Arc<T> {
+        self.preview.as_ref().unwrap_or(&self.base)
+    }
+
+    fn current_mut(&mut self) -> &mut Arc<T> {
+        self.preview.as_mut().unwrap_or(&mut self.base)
+    }
+}
+
 /// The scoped owner of a working version. Readers retain data, not editing authority.
 pub(in crate::editor) struct Edit<T> {
-    values: Rc<RefCell<Arc<T>>>,
-    before: Arc<T>,
+    values: Rc<RefCell<Draft<T>>>,
     label: &'static str,
     photo: Option<crate::project::SourceId>,
 }
 
 pub(in crate::editor) struct Preview<T> {
-    values: Weak<RefCell<Arc<T>>>,
+    values: Weak<RefCell<Draft<T>>>,
 }
 
 impl<T> Default for Preview<T> {
@@ -118,15 +132,17 @@ impl<T> Edit<T> {
         photo: Option<crate::project::SourceId>,
     ) -> Self {
         Self {
-            before: values.clone(),
-            values: Rc::new(RefCell::new(values)),
+            values: Rc::new(RefCell::new(Draft {
+                base: values,
+                preview: None,
+            })),
             label,
             photo,
         }
     }
 
     pub(in crate::editor) fn initial(&self) -> Arc<T> {
-        self.before.clone()
+        self.values.borrow().base.clone()
     }
     pub(in crate::editor) fn preview(&self) -> Preview<T> {
         Preview {
@@ -136,11 +152,12 @@ impl<T> Edit<T> {
     pub(super) fn description(&self) -> (&'static str, Option<crate::project::SourceId>) {
         (self.label, self.photo)
     }
+
     fn replace_snapshot(&mut self, values: Arc<T>) {
-        *self.values.borrow_mut() = values;
+        self.values.borrow_mut().preview = Some(values);
     }
     pub(super) fn into_snapshot(self) -> Arc<T> {
-        self.values.borrow().clone()
+        self.values.borrow().current().clone()
     }
 
     #[cfg(test)]
@@ -158,14 +175,14 @@ impl DocumentEdit {
 #[cfg(test)]
 impl<T: Clone> Edit<T> {
     pub(in crate::editor) fn update_fixture<R>(&mut self, update: impl FnOnce(&mut T) -> R) -> R {
-        let mut next = self.values.borrow().clone();
+        let mut next = self.values.borrow().current().clone();
         let result = update(Arc::make_mut(&mut next));
         self.replace_snapshot(next);
         result
     }
 
     pub(in crate::editor) fn values(&self) -> T {
-        self.values.borrow().as_ref().clone()
+        self.values.borrow().current().as_ref().clone()
     }
 }
 
@@ -177,7 +194,9 @@ impl<T> Preview<T> {
         Weak::ptr_eq(&self.values, &other.values)
     }
     pub(in crate::editor) fn snapshot(&self) -> Option<Arc<T>> {
-        self.values.upgrade().map(|values| values.borrow().clone())
+        self.values
+            .upgrade()
+            .and_then(|values| values.borrow().preview.clone())
     }
 }
 
@@ -210,6 +229,14 @@ impl Editor {
         label: &'static str,
     ) -> Result<ProjectEdit, Error> {
         self.document.editing.writer().edit(label)
+    }
+
+    #[cfg(test)]
+    pub(in crate::editor) fn preview_exposure(&self) -> ProjectEdit {
+        let mut edit = self.edit_project("Exposure").unwrap();
+        edit.update(|project| project.grade.exposure += 0.5)
+            .unwrap();
+        edit
     }
 
     #[cfg(test)]

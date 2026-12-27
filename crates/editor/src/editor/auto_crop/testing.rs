@@ -50,7 +50,7 @@ pub(in crate::editor) fn start_review(
 
 impl AutoCrop {
     pub(super) fn current(&self) -> Option<Rc<RefCell<ReviewTool>>> {
-        self.fixture.upgrade()
+        self.fixture.borrow().upgrade()
     }
 
     pub(in crate::editor) fn reviewing(&self) -> bool {
