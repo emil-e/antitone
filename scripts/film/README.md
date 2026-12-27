@@ -9,14 +9,14 @@ Run from the checkout root with Python 3.12 and the [pinned numerical packages](
 ```sh
 python -m scripts.film.basis --moments moments.npz --output .cache/basis
 python -m scripts.film.calibrate --reference assets/spektrafilm --apd apd.csv --bank bank.npz \
-  --paper --correction ez171scnsc-nega.dat \
+  --correction ez171scnsc-nega.dat \
   --output .cache/calibration
 python -m unittest discover -s scripts/film -t scripts -p 'test_*.py'
 ```
 
-The scanner and receiver fits use the nine training stocks in the specified source export, independent of the selectable catalogue. Supply `--apd` plus `--bank` alone for the scanner or `--apd` plus `--paper` alone for paper. The combined command also calibrates both [Frontier inputs](../../assets/frontier/README.md#shared-scanner) using the [identified correction file](../../assets/frontier/provenance.json). APD is headerless numeric CSV: wavelength from 360 to 730 nm every 2 nm, then the three Academy responsivities. Input digests use row-major little-endian float64 values, independent of container metadata.
+The scanner and Frontier fits use the nine training stocks in the source export, independent of the selectable catalogue. Omit `--correction` for the scanner alone. The combined command also calibrates both [Frontier inputs](../../assets/frontier/README.md#shared-scanner) using the [identified correction file](../../assets/frontier/provenance.json). APD is headerless numeric CSV: wavelength from 360 to 730 nm every 2 nm, then the three Academy responsivities. Input digests use row-major little-endian float64 values, independent of container metadata.
 
-Compare `film-basis.json` to `K_DENSITY` and `K_TO_AP1`. JSON uses rows; Rust constructs these matrices from **columns**. The build inverts the installed pair when preparing a treatment. The [paper](../../assets/looks/direct-paper.json) and Frontier receivers take balanced density offsets, so their calibration is independent of the pair. For the [packed scanner matrices](../../assets/scan/README.md#coefficient-layout) in `characterization.f64`, finite differences amplify rounding; check coefficient errors as well as file identity across environments.
+Compare `film-basis.json` to `K_DENSITY` and `K_TO_AP1`. JSON uses rows; Rust constructs these matrices from **columns**. Changing the installed pair changes the [spectral reference negative](#spectral-reference-negative). For the [packed scanner matrices](../../assets/scan/README.md#coefficient-layout) in `characterization.f64`, finite differences amplify rounding; check coefficient errors as well as file identity across environments.
 
 ## Film-basis moments
 
@@ -61,6 +61,20 @@ Check the two derived files as a pair:
 - `frontier-density-rows.json` supplies `density_rows` in [positive.json](../../assets/frontier/positive.json), mapping balanced density offsets to the corrected scanner response.
 - [negative.json](../../assets/frontier/negative.json) stores the same bands and correction, with a scale derived from the positive gain and the nine stocks’ corrected neutral spans. Use catalogue dyes for these spans, not the empirical correction used to estimate the bands.
 
+## Spectral reference negative
+
+For [positive-input printing](../../assets/spektrafilm/README.md#paper-exposure), the Rust [build](../../crates/core/src/colour_treatments/records.rs) exports balanced density offsets at the exact production nodes, red fastest. Refit after changing the inversion matrices, default characteristic, weak-record protection, sampling grid or spectral model:
+
+```sh
+ANTITONE_REFERENCE_GRID="$PWD/.cache/grid" cargo test --locked --release --features project \
+  --lib export_reference_grid -- --ignored
+python -m scripts.film.reference --grid .cache/grid --apd apd.csv --output .cache/reference-print
+```
+
+The [fit](reference.py) takes nine donors from `--formation` (default: installed catalogue). At each donor’s S4 grey, invert the APD differential and scale by the relative +2 EV net densities. Average the resulting spectral directions and grey densities over supported donors at 400:5:700 nm. Extend endpoints only for APD integration.
+
+The target map uses the pooled APD differential on mean-zero changes and unit gain on the common component. Solve the nonlinear transmission integral by Newton iteration and check optical density after rounding the coefficients to float32. Inspect and install both outputs in [reference-print](../../assets/looks/reference-print/), then regenerate the catalogue below. The reference stays fixed when editing selectable materials; to adopt changed donors, refit explicitly against the candidate catalogue.
+
 ## Colour material library
 
 The [catalogue](../../assets/materials/catalogue.json) lists stable project IDs in display order. Edit the corresponding [negative](../../assets/materials/negative/) or [print medium](../../assets/materials/paper/) directly. `credit` travels with standalone looks. `origin` records sources and modifications; the compiler copies it into [provenance](../../assets/formation/provenance.json) without interpreting it.
@@ -77,7 +91,7 @@ python -m scripts.film.formation --output .cache/formation-candidate
 
 [Projection](projection.py) adapts AP1 to each stock white and integrates the [shared reconstruction](../../assets/materials/illumination/provenance.json) against the sensitivity curves. The compiler stores identical exposure grids once. [Readout](readout.py) integrates light through the developed print, solves for neutral grey and samples a 65³ density grid. The [fixed authoring transform](../../assets/ocio/authoring-reference.json) sets the reference gamut and grey target. Timing offsets preserve that grey when dye gains change.
 
-[Print calibration](printing.py) develops an AP1 18% patch through the generated stock table and S4. For every medium, it filters the lamp through the negative to match the ratios of the three target layer exposures, then sets a common exposure time. The target precedes dye-gain timing: the print developer applies that correction once, for both named negatives and direct paper.
+[Print calibration](printing.py) uses the fitted reference grey or develops an AP1 18% patch through the named stock table and S4. For every medium, it filters the lamp through the negative to match the ratios of the three target layer exposures, then sets a common exposure time. The target precedes dye-gain timing: the print developer applies that correction once, for both named negatives and direct paper.
 
 The solver tries each pair of filters at 0–300 CC (100 CC gives one optical density in the blocked band). It chooses the solution with the least total filtration and records the CMY settings in provenance. The native weights combine the filtered lamp with each layer’s sensitivity. If generation reports an unreachable grey, check the spectral overlap and grey placements for the named pair. The compiler rejects the catalogue rather than substituting a default.
 

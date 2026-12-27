@@ -6,7 +6,9 @@ import json
 from pathlib import Path
 import zlib
 
-from .materials import LIBRARY, ROOT, material_ids, unique_fields
+import numpy as np
+
+from .materials import LIBRARY, ROOT, material_ids, read, unique_fields
 from .printing import Enlarger, grey_transmission
 from .projection import PRIOR, project
 from .readout import AuthoringReference, time_medium
@@ -89,6 +91,18 @@ def generate(output, directory=LIBRARY):
         transmissions[key] = grey_transmission(film, table)
         negatives.append(film)
 
+    # The reference is a frozen calibration, not a moving average of the
+    # selectable catalogue. New papers need only its grey transmission.
+    reference_dir = ROOT / "assets/looks/reference-print"
+    model = read(reference_dir / "model.json")
+    origin = model.pop("origin")
+    coefficients = (reference_dir / "coefficients.f32.z").read_bytes()
+    if sha256(coefficients).hexdigest() != origin["coefficients_sha256"]:
+        raise ValueError("reference spectrum and coefficient grid do not match")
+    transmission = np.zeros(81)
+    transmission[4:65] = 10 ** -np.asarray(model["grey"])
+    transmissions[None] = transmission
+
     reference = AuthoringReference()
     papers = []
     pairs = []
@@ -100,7 +114,7 @@ def generate(output, directory=LIBRARY):
             raise ValueError(f"{key}: {error}") from error
         filtration[key] = {}
         for cc, pair in enlarger.calibrate(paper, medium["response"], transmissions):
-            filtration[key][pair["negative"]] = cc
+            filtration[key][pair["negative"] or "<reference>"] = cc
             pairs.append(pair)
         files[paper["scanner_file"]] = reference.table(
             medium["response"],
@@ -111,6 +125,8 @@ def generate(output, directory=LIBRARY):
         papers.append(paper)
 
     for name in (
+        "assets/looks/reference-print/model.json",
+        "assets/looks/reference-print/coefficients.f32.z",
         "scripts/film/formation.py",
         "scripts/film/materials.py",
         "scripts/film/projection.py",
@@ -125,7 +141,8 @@ def generate(output, directory=LIBRARY):
         sources[name] = sha256((ROOT / name).read_bytes()).hexdigest()
 
     runtime = {
-        "schema": 6,
+        "schema": 7,
+        "reference": model,
         "spectra_size": projection["spectra_size"],
         "wavelengths": projection["wavelengths"],
         "scanner_size": catalogue["scanner_size"],
@@ -169,6 +186,7 @@ def generate(output, directory=LIBRARY):
     (output / "index.rs").write_text("\n".join(index) + "\n", newline="\n")
     provenance = {
         "projection": projection,
+        "reference": origin,
         "enlarger": source["origin"],
         "filtration_cc": filtration,
         "revision": revision,

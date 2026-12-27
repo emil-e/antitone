@@ -5,6 +5,8 @@ and Frontier reproduction. The reference is S-2008-002, Academy Density
 Exchange Encoding (ADX) and the Spectral Responsivities Defining Academy
 Printing Density (APD), Version 1.1, November 18, 2010. The exposure and
 density matrices are adjusted for Antitone's reconstruction and receivers.
+Antitone fits a reference negative to changes in printing density using
+its own pooled spectral basis and balanced-density targets.
 No Academy endorsement or conformance to a later SMPTE revision is claimed.
 
 Source:

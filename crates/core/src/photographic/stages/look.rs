@@ -3,6 +3,8 @@
 mod acescct;
 mod scalar;
 pub(crate) use acescct::{decode, encode};
+#[cfg(feature = "project")]
+pub(crate) use scalar::tetrahedral;
 
 #[cfg(feature = "gpu")]
 mod operation;

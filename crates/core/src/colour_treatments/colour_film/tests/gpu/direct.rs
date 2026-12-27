@@ -118,13 +118,13 @@ fn direct_paper_gpu_output_matches_the_accepted_bake() {
             &cancel,
         )
         .unwrap();
-        let continuous = source(points.iter().map(|&x| {
+        let before_baking = source(points.iter().map(|&x| {
             model
                 .encoded(x)
                 .unwrap()
                 .map(crate::photographic::stages::look::decode)
         }));
-        let continuous = read(target.apply(continuous).unwrap());
+        let before_baking = read(target.apply(before_baking).unwrap());
         let asset = model
             .bake(crate::colour_treatments::authoring::DEFAULT_GRID, &cancel)
             .unwrap();
@@ -157,7 +157,7 @@ fn direct_paper_gpu_output_matches_the_accepted_bake() {
 
         let mut errors: Vec<_> = baked
             .iter()
-            .zip(&continuous)
+            .zip(&before_baking)
             .enumerate()
             .skip(probe_count)
             .map(|(i, (&a, &b))| (i, (lab(a) - lab(b)).length()))
@@ -168,7 +168,7 @@ fn direct_paper_gpu_output_matches_the_accepted_bake() {
 
         // Report the approximation separately from conformance to the accepted bake.
         println!(
-            "{}: continuous vs 65³ p95 ΔE76 {p95}, worst {worst} at {:?}",
+            "{}: interpolate negative vs finished 65³ print p95 ΔE76 {p95}, worst {worst} at {:?}",
             paper.id(),
             points[index]
         );

@@ -107,19 +107,29 @@ class Calibration(unittest.TestCase):
             np.testing.assert_allclose(bend, 0, atol=1e-8)
         np.testing.assert_allclose(fit[0, -9:].reshape(3, 3), rgb, atol=1e-12)
 
-    def test_flash_reduces_one_paper_pairs_sensitivity_before_averaging(self):
+    @unittest.skipUnless(find_spec("scipy"), "requires SciPy for reference calibration")
+    def test_reference_neutrality_belongs_to_the_meter_not_each_print_band(self):
         import numpy as np
-        from .fit import paper
+        from .fit import Observation
+        from .reference import solve
 
-        films = {"a": self.film(), "b": self.film()}
-        pairs = [
-            {"negative": "a", "paper": "p", "weights": self.dyes, "preflash": 0},
-            {"negative": "b", "paper": "p", "weights": self.dyes @ self.cycle.T, "preflash": 0.1},
-        ]
-        catalogue = {"pairs": pairs, "paper": [{"id": "p"}]}
-        media = paper(films, self.apd, catalogue)
-        # One OD transmits 0.1. Equal preflash halves the local sensitivity.
-        np.testing.assert_allclose(media["p"], (2 * self.eye + self.cycle) / 3)
+        # The red meter averages two bands with unequal absorption. A stop
+        # of attenuation in the integrated light is not a stop in either band.
+        meter = Observation(
+            self.eye[[0, 0, 1, 2]],
+            np.array([[0.5, 0, 0], [1.5, 0, 0], [0, 2, 0], [0, 0, 1]]),
+        )
+        offsets = np.array([[0, 0, 0], [0.3] * 3, [-0.3] * 3, [0.1, 0.2, -0.3]])
+        red, green, blue = solve(meter, offsets).T
+        flux = (10 ** (-0.5 * red) + 10 ** (-1.5 * red)) / 2
+        measured = np.column_stack((-np.log10(flux), 2 * green, blue))
+        # Equal changes keep unit slope; the mean-zero last step retains
+        # the original green differential of two.
+        expected = offsets.copy()
+        expected[-1, 1] = 0.4
+        np.testing.assert_allclose(measured, expected, atol=1e-12, rtol=0)
+        self.assertLess(0.5 * red[1], 0.3)
+        self.assertGreater(1.5 * red[1], 0.3)
 
     @unittest.skipUnless(find_spec("scipy"), "requires SciPy for the Frontier band optimizer")
     def test_frontier_bands_follow_the_corrected_observation_not_the_uncorrected_target(self):

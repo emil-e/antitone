@@ -1,6 +1,6 @@
 //! Rebuild balanced reference-negative density before the receiver observes it.
 use crate::processing::{
-    characteristic::{Curve, MIDDLE_GREY, Reference},
+    characteristic::{Curve, Reference},
     film_basis::{K_DENSITY, K_TO_AP1},
 };
 use glam::{DMat3, DVec3};
@@ -13,10 +13,6 @@ pub(super) struct Build {
 }
 
 impl Build {
-    pub(super) fn paper() -> Self {
-        Self::new(MIDDLE_GREY)
-    }
-
     pub(super) fn scanner(grey: f64) -> Self {
         // Frontier defines its own exact neutral trajectory. Remove the small
         // fitted white residuals on both sides of the nonlinear characteristic.
@@ -69,6 +65,62 @@ fn protect(records: DVec3) -> DVec3 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::processing::characteristic::MIDDLE_GREY;
+
+    fn paper_grid() -> impl Iterator<Item = DVec3> {
+        use crate::colour_treatments::{authoring::DEFAULT_GRID, sampling, smooth};
+
+        let build = Build::new(MIDDLE_GREY);
+        (0..(DEFAULT_GRID as usize).pow(3)).map(move |i| {
+            let input = smooth::scene(sampling::position(DEFAULT_GRID, i)).unwrap();
+            build.density_offset(input)
+        })
+    }
+
+    fn grid_digest(grid: impl Iterator<Item = DVec3>) -> String {
+        // Ignore last-bit differences in transcendental functions across platforms.
+        let mut hash = blake3::Hasher::new();
+        for d in grid.flat_map(|v| v.to_array()) {
+            hash.update(&((d * 1e6).round() as i32).to_le_bytes());
+        }
+        hash.finalize().to_hex().to_string()
+    }
+
+    #[test]
+    fn paper_coefficients_use_the_installed_inversion_and_smooth_grid() {
+        let model: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../assets/looks/reference-print/model.json"
+        ))
+        .unwrap();
+        assert_eq!(
+            model["grid"]["density_blake3"],
+            grid_digest(paper_grid()),
+            "regenerate the reference negative after changing the build or the grid"
+        );
+    }
+
+    #[test]
+    #[ignore = "set ANTITONE_REFERENCE_GRID to a fresh directory for offline paper calibration"]
+    fn export_reference_grid() {
+        use crate::colour_treatments::{authoring::DEFAULT_GRID, smooth};
+        use std::{fs, path::PathBuf};
+
+        let output = PathBuf::from(std::env::var_os("ANTITONE_REFERENCE_GRID").unwrap());
+        fs::create_dir(&output).unwrap();
+        let grid: Vec<_> = paper_grid().collect();
+        let description = serde_json::json!({
+            "size": DEFAULT_GRID,
+            "coordinates": smooth::CONTRACT,
+            "density_blake3": grid_digest(grid.iter().copied()),
+        });
+        fs::write(output.join("grid.json"), description.to_string()).unwrap();
+        let bytes: Vec<_> = grid
+            .into_iter()
+            .flat_map(|v| v.to_array())
+            .flat_map(f64::to_le_bytes)
+            .collect();
+        fs::write(output.join("offsets.f64"), bytes).unwrap();
+    }
 
     #[test]
     fn ungraded_records_recover_balanced_density_on_the_analytic_branch() {
@@ -83,7 +135,7 @@ mod tests {
             assert!(exposures.min_element() > 0.06 * exposures.max_element());
             let ap1 = K_TO_AP1 * exposures;
             let expected = balanced - DVec3::splat(grey);
-            let restored = Build::paper().density_offset(ap1);
+            let restored = Build::new(MIDDLE_GREY).density_offset(ap1);
             assert!((restored - expected).abs().max_element() < 1e-12);
 
             // Unit-white normalization changes the recovered exposure by
@@ -91,6 +143,14 @@ mod tests {
             let scanner = Build::scanner(MIDDLE_GREY).density_offset(ap1);
             assert!((scanner - expected).abs().max_element() < 4e-6);
         }
+    }
+
+    #[test]
+    fn all_nonpositive_inputs_reach_the_same_negative_toe() {
+        let build = Build::new(MIDDLE_GREY);
+        let black = build.density_offset(DVec3::ZERO);
+        assert_eq!(build.density_offset(DVec3::splat(-1.)), black);
+        assert!((build.density_offset(DVec3::splat(1e-10)) - black).length() < 1e-12);
     }
 
     #[test]
