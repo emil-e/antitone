@@ -24,6 +24,16 @@ use std::{
 
 type SourceKeys = Vec<(SourceId, Option<SourceKey>)>;
 
+fn source_keys(document: &Document) -> SourceKeys {
+    let mut sources: Vec<_> = document
+        .project
+        .source_ids()
+        .map(|id| (id, document.source_key(id).ok()))
+        .collect();
+    sources.sort_unstable_by_key(|(id, _)| id.0);
+    sources
+}
+
 #[derive(Clone, PartialEq)]
 struct Basis {
     interpretation: Negative<Option<Calibration>>,
@@ -39,17 +49,11 @@ impl Basis {
         let InputInterpretation::Negative(interpretation) = input.interpretation() else {
             return None;
         };
-        let mut sources: Vec<_> = document
-            .project
-            .source_ids()
-            .map(|id| (id, document.source_key(id).ok()))
-            .collect();
-        sources.sort_unstable_by_key(|(id, _)| id.0);
         Some(Self {
             interpretation,
             scan: input.scan_orientation(),
             field: input.flat_field().map(|settings| settings.map.clone()),
-            sources,
+            sources: source_keys(document),
             regions: document.spatial_metadata.clone(),
         })
     }
@@ -73,10 +77,7 @@ struct Input {
     areas: roll_fit::Approved,
 }
 
-pub(super) struct Turns {
-    pub poses: HashMap<SourceId, Orientation>,
-    basis: Basis,
-}
+pub(super) type Turns = HashMap<SourceId, Orientation>;
 
 type ResultEstimate = Result<Option<Arc<roll_fit::Estimate>>, String>;
 type Work = LocalBoxFuture<'static, ResultEstimate>;
@@ -114,8 +115,7 @@ impl Drop for Flight {
 }
 pub(super) type TurnWork = LocalBoxFuture<'static, Result<Turns, String>>;
 #[cfg(test)]
-type Programmed =
-    futures_channel::oneshot::Receiver<Result<HashMap<SourceId, Orientation>, String>>;
+type Programmed = futures_channel::oneshot::Receiver<Result<Turns, String>>;
 
 #[derive(Default)]
 struct State {
@@ -289,24 +289,22 @@ impl Editor {
 
     pub(super) fn prepare_photo_turns(
         &mut self,
+        negative: NegativeInput,
         cancelled: Cancellation,
         progress: Option<Reporter>,
     ) -> Option<TurnWork> {
-        let negative = self.auto_orient_inversion()?;
-        let document = self.document.capture();
-        let mut basis = Basis::new(&document)?;
         #[cfg(test)]
         if let Some(programmed) = self.document.photo_analysis.programmed.take() {
             return Some(
                 async move {
-                    let poses = programmed
+                    programmed
                         .await
-                        .map_err(|_| "programmed photo analysis retired")??;
-                    Ok(Turns { poses, basis })
+                        .map_err(|_| "programmed photo analysis retired")?
                 }
                 .boxed_local(),
             );
         }
+        let document = self.document.capture();
         let crate::editor::GpuHandles { evaluation, queue } = self.gpu.clone()?;
         let resources = roll_fit::Resources {
             correction: self.correction(),
@@ -320,7 +318,7 @@ impl Editor {
             .photo_analysis
             .state
             .borrow_mut()
-            .capture_photos(&basis.sources);
+            .capture_photos(&source_keys(&document));
         Some(
             async move {
                 let areas =
@@ -337,11 +335,6 @@ impl Editor {
                 .await
                 .map_err(|error| error.to_string())?
                 .ok_or("photo analysis cancelled")?;
-                basis.sources = roll
-                    .source_keys()
-                    .map(|(id, key)| (id, Some(key)))
-                    .collect();
-                basis.sources.sort_unstable_by_key(|(id, _)| id.0);
                 let photos = roll
                     .run_photos(cache, negative, &cancelled, move |done, total| {
                         if let Some(progress) = &progress {
@@ -351,23 +344,16 @@ impl Editor {
                     .await
                     .map_err(|error| error.to_string())?
                     .ok_or("photo analysis cancelled")?;
-                Ok(Turns {
-                    poses: photos.poses,
-                    basis,
-                })
+                Ok(photos.poses)
             }
             .boxed_local(),
         )
     }
 
-    pub(super) fn photo_turns_current(&self, turns: &Turns) -> bool {
-        Basis::new(&self.document.capture()).is_some_and(|basis| basis == turns.basis)
-    }
-
     #[cfg(test)]
     pub(super) fn program_photo_turns(
         &mut self,
-    ) -> futures_channel::oneshot::Sender<Result<HashMap<SourceId, Orientation>, String>> {
+    ) -> futures_channel::oneshot::Sender<Result<Turns, String>> {
         let (send, receive) = futures_channel::oneshot::channel();
         self.document.photo_analysis.programmed = Some(receive);
         send

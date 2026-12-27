@@ -1,5 +1,9 @@
+use super::editing::{
+    ProjectEdit,
+    session::{PhotoTarget, Writer},
+};
 use super::*;
-use crate::cancellation::Cancellation;
+use crate::{cancellation::Cancellation, coverage::Coverage};
 use std::future::Future;
 
 pub(super) mod query;
@@ -65,6 +69,34 @@ impl Services {
 
 pub(super) fn query_gpu(capture: Option<&GpuHandles>) -> Result<&GpuHandles, Error> {
     capture.ok_or_else(|| Error::Gpu("image-query services unavailable".into()))
+}
+
+/// Opening a picker only installs a tool. Submission starts the edit synchronously,
+/// so another edit before the waiting task resumes wins.
+pub(super) fn pick<'s>(
+    picker: &picking::Picker,
+    cx: &context::Context<'s>,
+    display: picking::Display,
+    writer: &Writer,
+    label: &'static str,
+    target: Option<PhotoTarget>,
+) -> impl Future<Output = Option<(Coverage, ProjectEdit)>> + use<'s> {
+    let writer = writer.clone();
+    let pick = picker.pick_with(cx, display, move |region| {
+        (region, writer.begin(label, target), writer)
+    });
+    let cx = cx.clone();
+    async move {
+        let (region, edit, writer) = pick.await?;
+        match edit {
+            Ok(edit) if writer.owns(&edit) => Some((region, edit)),
+            Ok(_) => None,
+            Err(error) => {
+                cx.status(error.to_string());
+                None
+            }
+        }
+    }
 }
 
 /// Await photographic work with cancellable measurement feedback, independently of selection.

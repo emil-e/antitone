@@ -64,6 +64,13 @@ fn estimate(
     }
 }
 
+fn prepare_turns(editor: &mut Editor) -> TurnWork {
+    let negative = editor.auto_orient_inversion().unwrap();
+    editor
+        .prepare_photo_turns(negative, Cancellation::default(), None)
+        .unwrap()
+}
+
 fn forwards(editor: &Editor) -> usize {
     editor
         .document
@@ -134,9 +141,7 @@ fn analyze_and_auto_orient_share_both_heads_in_either_order_and_when_overlapping
         let (mut editor, loader, loads, _directory) = cacheless_editor();
         editor.document.fixture().project.input = installed.into();
         let before = editor.document.accepted().project.clone();
-        let turns = editor
-            .prepare_photo_turns(Cancellation::default(), None)
-            .unwrap();
+        let turns = prepare_turns(&mut editor);
         let analyzed = estimate(&editor);
         let ((request, fit), turns) = match order {
             0 => {
@@ -163,8 +168,7 @@ fn analyze_and_auto_orient_share_both_heads_in_either_order_and_when_overlapping
         assert_eq!(fit.negative(), installed);
         assert_eq!(forwards(&editor), 2);
         assert_eq!(loads.load(Ordering::Relaxed), 2);
-        assert_eq!(turns.poses.len(), 2);
-        assert!(editor.photo_turns_current(&turns));
+        assert_eq!(turns.len(), 2);
         assert_eq!(editor.document.accepted().project, before);
 
         let outcome = Outcome::from_estimate(&request, &fit, || false)
@@ -189,16 +193,10 @@ fn analyze_and_auto_orient_share_both_heads_in_either_order_and_when_overlapping
             .turn_clockwise();
         accepted.project.sources.reverse();
         editor.document.install(accepted);
-        assert!(editor.photo_turns_current(&turns));
         let (_, reused) = pollster::block_on(estimate(&editor));
         assert!(Arc::ptr_eq(&fit, &reused));
-        let reused_turns = pollster::block_on(
-            editor
-                .prepare_photo_turns(Cancellation::default(), None)
-                .unwrap(),
-        )
-        .unwrap();
-        assert_eq!(reused_turns.poses, turns.poses);
+        let reused_turns = pollster::block_on(prepare_turns(&mut editor)).unwrap();
+        assert_eq!(reused_turns, turns);
         assert_eq!(forwards(&editor), 2);
         assert_eq!(loads.load(Ordering::Relaxed), 2);
         if order == 2 {
@@ -208,27 +206,16 @@ fn analyze_and_auto_orient_share_both_heads_in_either_order_and_when_overlapping
                 .fixture()
                 .project
                 .set_dmin(Some((installed.calibration.dmin * 1.05).to_array()));
-            assert!(!editor.photo_turns_current(&turns));
-            let changed_turns = pollster::block_on(
-                editor
-                    .prepare_photo_turns(Cancellation::default(), None)
-                    .unwrap(),
-            )
-            .unwrap();
-            assert!(editor.photo_turns_current(&changed_turns));
+            let changed_turns = pollster::block_on(prepare_turns(&mut editor)).unwrap();
+            assert_eq!(forwards(&editor), 4);
             // Analyze's provisional fit is still valid, but it does not supply these turns.
             let (_, reused_fit) = pollster::block_on(estimate(&editor));
             assert!(Arc::ptr_eq(&fit, &reused_fit));
-            pollster::block_on(
-                editor
-                    .prepare_photo_turns(Cancellation::default(), None)
-                    .unwrap(),
-            )
-            .unwrap();
+            let reused_turns = pollster::block_on(prepare_turns(&mut editor)).unwrap();
+            assert_eq!(reused_turns, changed_turns);
             assert_eq!(forwards(&editor), 4);
 
             editor.document.fixture().project.set_gamma(0.9);
-            assert!(!editor.photo_turns_current(&changed_turns));
             let (_, refitted) = pollster::block_on(estimate(&editor));
             assert!(!Arc::ptr_eq(&fit, &refitted));
             assert_eq!(forwards(&editor), 6);
@@ -257,14 +244,8 @@ fn black_and_white_analyze_skips_inference_but_auto_orient_can_read_the_fitted_p
     let project = outcome.project(&request.document.project);
     assert_eq!(forwards(&editor), 0);
     editor.document.fixture().project.input = project.input;
-    let turns = pollster::block_on(
-        editor
-            .prepare_photo_turns(Cancellation::default(), None)
-            .unwrap(),
-    )
-    .unwrap();
-    assert_eq!(turns.poses.len(), 2);
-    assert!(editor.photo_turns_current(&turns));
+    let turns = pollster::block_on(prepare_turns(&mut editor)).unwrap();
+    assert_eq!(turns.len(), 2);
     assert_eq!(forwards(&editor), 2);
 
     editor
@@ -273,7 +254,6 @@ fn black_and_white_analyze_skips_inference_but_auto_orient_can_read_the_fitted_p
         .project
         .input
         .set_material(Material::default());
-    assert!(!editor.photo_turns_current(&turns));
     let (_, colour) = pollster::block_on(estimate(&editor));
     assert!(colour.negative().is_colour());
     assert_eq!(forwards(&editor), 4);
@@ -308,14 +288,8 @@ fn an_installed_inversion_can_orient_a_roll_without_clear_rebate() {
     *editor.document.spatial.store() = crate::spatial_metadata::Store::restored(metadata);
     let before = editor.document.accepted().project.clone();
     assert!(editor.can_auto_orient());
-    let turns = pollster::block_on(
-        editor
-            .prepare_photo_turns(Cancellation::default(), None)
-            .unwrap(),
-    )
-    .unwrap();
-    assert_eq!(turns.poses.len(), 2);
-    assert!(editor.photo_turns_current(&turns));
+    let turns = pollster::block_on(prepare_turns(&mut editor)).unwrap();
+    assert_eq!(turns.len(), 2);
     assert_eq!(forwards(&editor), 2);
 
     let (_, fit) = pollster::block_on(estimate_result(&editor));

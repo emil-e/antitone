@@ -2,7 +2,7 @@ use crate::{
     application::UiContext,
     color::Balance,
     coverage::Coverage,
-    editor::{Editor, measurement, picking::Display, source, ui},
+    editor::{Editor, editing::ProjectEdit, measurement, picking::Display, source, ui},
     processing::{FilmInterpretation, Material},
 };
 use glam::DVec3;
@@ -154,15 +154,24 @@ fn reference_swatch(rgb: DVec3) -> egui::Color32 {
 impl Editor {
     pub(in crate::editor) fn start_dmin_pick(&mut self, cx: &UiContext<'_, Self>) {
         let ui = self.context(cx);
-        let pick = self.document.visit.picker.pick(&ui, DMIN);
+        let pick = measurement::pick(
+            &self.document.visit.picker,
+            &ui,
+            DMIN,
+            &self.document.editing.writer(),
+            "Calibration pick",
+            None,
+        );
         self.document.visit.conversion.dmin = cx.spawn(move |cx| async move {
-            let Some(region) = pick.await else { return };
+            let Some((region, edit)) = pick.await else {
+                return;
+            };
             let source = cx.read(Editor::source_capture);
             let Some((value, _)) = measure_reference(&cx, &ui, DMIN, region, source).await else {
                 return;
             };
             cx.update(|editor| {
-                if let Err(error) = set_dmin(editor, value) {
+                if let Err(error) = apply_dmin(editor, edit, value) {
                     editor.status.set(error);
                 }
             });
@@ -174,19 +183,19 @@ impl Editor {
 
     pub(in crate::editor) fn start_gamma_pick(&mut self, cx: &UiContext<'_, Self>) {
         let ui = self.context(cx);
-        let pick = self.document.visit.picker.pick(&ui, GAMMA);
+        let pick = measurement::pick(
+            &self.document.visit.picker,
+            &ui,
+            GAMMA,
+            &self.document.editing.writer(),
+            "Set gamma balance from patch",
+            None,
+        );
         self.document.visit.conversion.gamma = cx.spawn(move |cx| async move {
-            let Some(region) = pick.await else { return };
-            let (source, reader) =
-                cx.read(|editor| (editor.source_capture(), editor.document.editing.reader()));
-            let project = match reader.effective() {
-                Ok(project) => project,
-                Err(error) => {
-                    ui.status(error.to_string());
-                    return;
-                }
+            let Some((region, edit)) = pick.await else {
+                return;
             };
-            let Some(negative) = project.input.negative_input() else {
+            let Some(negative) = edit.initial().input.negative_input() else {
                 ui.status("Measure Dmin before picking gamma balance");
                 return;
             };
@@ -194,6 +203,7 @@ impl Editor {
                 ui.status("Gamma balance requires a colour negative");
                 return;
             };
+            let source = cx.read(Editor::source_capture);
             let calibration = negative.calibration;
             let Some((patch, matrix)) = measure_reference(&cx, &ui, GAMMA, region, source).await
             else {
@@ -202,7 +212,7 @@ impl Editor {
             cx.update(|editor| {
                 let result = query::span_balance(patch, calibration, light, matrix)
                     .map_err(|error| error.to_string())
-                    .and_then(|balance| set_gamma_balance(editor, calibration.dmin, balance));
+                    .and_then(|balance| set_gamma_balance(editor, edit, balance));
                 if let Err(error) = result {
                     editor.status.set(format!("Pick rejected: {error}"));
                 }
@@ -246,26 +256,21 @@ async fn measure_reference(
     .await
 }
 
-fn set_gamma_balance(editor: &mut Editor, dmin: DVec3, balance: Balance) -> Result<(), String> {
-    let mut edit = editor
-        .edit_project("Set gamma balance from patch")
-        .map_err(|error| error.to_string())?;
+fn set_gamma_balance(
+    editor: &mut Editor,
+    mut edit: ProjectEdit,
+    balance: Balance,
+) -> Result<(), String> {
     edit.try_update(|project| {
         let Some(FilmInterpretation::Negative {
-            dmin: Some(current_dmin),
             material: Material::Colour { gamma_balance },
             ..
         }) = project.input.film_interpretation_mut()
         else {
             return Err(crate::Error::InvalidParameter(
-                "Gamma balance requires a measured film base",
+                "Gamma balance requires a colour negative",
             ));
         };
-        if *current_dmin != dmin {
-            return Err(crate::Error::InvalidParameter(
-                "Film base changed during gamma balance pick",
-            ));
-        }
         *gamma_balance = balance;
         Ok(())
     })
@@ -277,10 +282,15 @@ fn set_gamma_balance(editor: &mut Editor, dmin: DVec3, balance: Balance) -> Resu
     Ok(())
 }
 
+#[cfg(test)]
 pub(in crate::editor) fn set_dmin(editor: &mut Editor, value: DVec3) -> Result<(), String> {
-    let mut draft = editor
+    let draft = editor
         .edit_project("Calibration pick")
         .map_err(|error| error.to_string())?;
+    apply_dmin(editor, draft, value)
+}
+
+fn apply_dmin(editor: &mut Editor, mut draft: ProjectEdit, value: DVec3) -> Result<(), String> {
     let was_calibrated = editor.calibration().is_some();
     draft
         .try_update(|project| {

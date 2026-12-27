@@ -249,6 +249,71 @@ fn gamma_picker_uses_film_base_at_submit_and_edits_only_gamma_balance() {
 }
 
 #[test]
+fn another_edit_supersedes_submitted_calibration_before_resume_or_after_measurement() {
+    let file = crate::raw_fixture::bayer_dng_with_rgb([7400, 8000, 8400]);
+    for case in [PickerCase::Dmin, PickerCase::Gamma] {
+        for after_work in [false, true] {
+            let mut editor = setup(file.path().to_str().unwrap());
+            let region = patch(&editor);
+            if case == PickerCase::Gamma {
+                let camera = measured_reference(&editor, region);
+                let dmin = camera * DVec3::new(0.8, 1., 1.25).exp();
+                editor.set_dmin(Some(dmin));
+                let negative = editor.input().negative_input().unwrap();
+                let matrix = editor.source_context().unwrap().source.camera_to_ap1();
+                let balance = query::span_balance(
+                    camera,
+                    negative.calibration,
+                    negative.illumination().unwrap(),
+                    matrix,
+                )
+                .unwrap();
+                assert_ne!(balance, editor.gamma_balance());
+            } else {
+                editor.set_dmin(None);
+                editor.document.view().set_source(true);
+            }
+            let gate = measurement::testing::Gate::after_work();
+            editor
+                .document
+                .visit
+                .measurement_gate
+                .replace(Some(gate.clone()));
+            with_application(editor, |app| {
+                app.enter(|editor, cx| {
+                    let earlier = editor.edit_project("Earlier").unwrap();
+                    editor.begin_test_picker(case, cx);
+                    let writer = editor.document.editing.writer();
+                    assert!(writer.owns(&earlier));
+                    editor.set_test_pick_region(Some(region));
+                    editor.apply_pick(cx);
+                    assert!(!writer.owns(&earlier));
+                });
+                let late = after_work.then(|| gate.next(app));
+                let changed = app.read(|editor| {
+                    editor.commit_project(editor.preview_exposure()).unwrap();
+                    editor.history_snapshot()
+                });
+                if let Some(late) = late {
+                    late.run();
+                }
+                app.run_until(Duration::from_secs(5), |editor| {
+                    editor.picker_task(case).unwrap().is_finished()
+                });
+                app.read(|editor| {
+                    assert_eq!(editor.history_snapshot(), changed);
+                    assert_eq!(editor.history_label(Direction::Undo), Some("Exposure"));
+                    assert_eq!(
+                        editor.document.view().showing_source(),
+                        case == PickerCase::Dmin
+                    );
+                });
+            });
+        }
+    }
+}
+
+#[test]
 fn gamma_picker_rejects_lighter_patches_and_out_of_range_balance_without_editing() {
     let file = crate::raw_fixture::bayer_dng_with_rgb([350, 600, 450]);
     for (spans, reason) in [

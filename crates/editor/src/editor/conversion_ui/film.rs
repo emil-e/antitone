@@ -33,18 +33,7 @@ impl Editor {
     fn switch_material(&mut self, material: Material) -> Result<(), Error> {
         let mut edit = self.edit_project("Film material")?;
         edit.update(|project| project.input.set_material(material))?;
-        self.commit_project(edit)?;
-        self.retire_film_measurements();
-        Ok(())
-    }
-
-    // Keep the visit, navigation and native development. Only measurements tied
-    // to the old conversion lose their right to publish.
-    pub(in crate::editor) fn retire_film_measurements(&mut self) {
-        self.document.gamma_pivot.retire_gesture();
-        self.document.visit.conversion = Default::default();
-        self.document.visit.picker.dismiss();
-        self.document.auto_orient = None;
+        self.commit_project(edit)
     }
 
     pub(super) fn scan_light_controls(&mut self, ui: &mut egui::Ui, light: Illumination) {
@@ -148,7 +137,6 @@ impl Editor {
                 .set(format!("Scan light edit rejected: {error}"));
             return;
         }
-        self.retire_film_measurements();
         self.commit_control(edit, response);
     }
 }
@@ -163,7 +151,7 @@ mod tests {
     };
 
     #[test]
-    fn changing_material_retires_submitted_calibration_and_open_layer_wb_in_the_same_visit() {
+    fn changing_material_supersedes_submitted_calibration_but_keeps_the_open_layer_picker() {
         let mut editor = authored_fixture(&["patches.dng"]);
         editor.set_dmin(Some(glam::DVec3::splat(0.25)));
         let visit = editor.visit_lifetime();
@@ -181,10 +169,36 @@ mod tests {
             app.pump();
             app.read(|editor| {
                 assert!(visit.is_live());
-                assert!(!editor.picking() && !editor.measurement_pending());
-                assert!(editor.picker_task(PickerCase::Dmin).is_none());
-                assert!(editor.picker_task(PickerCase::Wb).unwrap().is_finished());
+                assert_eq!(editor.test_pick(), Some(PickerCase::Wb.display()));
+                assert!(!editor.measurement_pending());
+                assert!(editor.picker_task(PickerCase::Dmin).unwrap().is_finished());
+                assert_eq!(editor.dmin(), Some(glam::DVec3::splat(0.25)));
             });
         });
+    }
+
+    #[test]
+    fn submitting_a_colour_pick_in_black_and_white_cannot_change_saved_settings() {
+        for case in [PickerCase::FilmWb, PickerCase::Gamma] {
+            let mut editor = authored_fixture(&["patches.dng"]);
+            editor.set_dmin(Some(glam::DVec3::splat(0.8)));
+            with_application(editor, |app| {
+                let before = app.enter(|editor, cx| {
+                    editor.begin_test_picker(case, cx);
+                    editor.switch_material(Material::BlackAndWhite {}).unwrap();
+                    assert_eq!(editor.test_pick(), Some(case.display()));
+                    let patch = Coverage::rectangle(editor.document.view().area().unwrap());
+                    editor.set_test_pick_region(Some(patch));
+                    editor.apply_pick(cx);
+                    editor.history_snapshot()
+                });
+                app.pump();
+                app.read(|editor| {
+                    assert!(editor.picker_task(case).unwrap().is_finished());
+                    assert!(editor.status.get().contains("requires a colour negative"));
+                    assert_eq!(editor.history_snapshot(), before);
+                });
+            });
+        }
     }
 }

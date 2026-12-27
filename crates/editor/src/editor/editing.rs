@@ -152,6 +152,11 @@ impl<T> Edit<T> {
     pub(super) fn description(&self) -> (&'static str, Option<crate::project::SourceId>) {
         (self.label, self.photo)
     }
+    /// Withdraw the last preview without relinquishing this gesture's edit.
+    pub(in crate::editor) fn clear_preview(&mut self) {
+        self.values.borrow_mut().preview = None;
+    }
+
     fn replace_snapshot(&mut self, values: Arc<T>) {
         self.values.borrow_mut().preview = Some(values);
     }

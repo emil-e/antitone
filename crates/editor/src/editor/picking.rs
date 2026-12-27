@@ -36,7 +36,6 @@ impl Display {
 pub(super) struct Picker {
     viewer: viewer::PhotoHandle,
     tools: tool::Tools,
-    installation: RefCell<tool::Installation>,
     #[cfg(test)]
     active: RefCell<Option<Active>>,
 }
@@ -52,22 +51,20 @@ impl Picker {
         Self {
             viewer,
             tools,
-            installation: Default::default(),
             #[cfg(test)]
             active: Default::default(),
         }
-    }
-
-    pub(super) fn dismiss(&self) {
-        self.installation.borrow().dismiss();
     }
 
     #[cfg(test)]
     pub(super) fn display(&self) -> Option<Display> {
         let active = self.active.borrow();
         let active = active.as_ref()?;
-        self.installation
+        active
+            .fixture
+            .upgrade()?
             .borrow()
+            .installation
             .is_active()
             .then_some(active.display)
     }
@@ -117,7 +114,6 @@ impl Picker {
         }));
         let installed = self.tools.install_shared(tool.clone())?;
         tool.borrow_mut().installation = installed.clone();
-        self.installation.replace(installed.clone());
         #[cfg(test)]
         self.active.replace(Some(Active {
             display,
@@ -128,6 +124,7 @@ impl Picker {
 
     /// Install now so a later executor turn cannot displace a newer tool.
     /// Dropping the returned future withdraws only this installation.
+    #[cfg(test)]
     pub(super) fn pick<'s>(
         &self,
         cx: &Context<'s>,

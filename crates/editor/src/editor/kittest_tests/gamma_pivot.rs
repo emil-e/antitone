@@ -2,7 +2,7 @@ use super::workflow::enter_numeric;
 use super::*;
 
 #[test]
-fn gamma_calculation_preserves_independent_control_updates_with_a_tiny_mask() {
+fn a_film_exposure_edit_supersedes_pending_gamma_with_a_tiny_mask() {
     tools::calibrated_harness(|mut h| {
         stage(&mut h, "Conversion");
         h.get_by_role_and_label(egui::accesskit::Role::Button, "Exposure")
@@ -71,29 +71,11 @@ fn gamma_calculation_preserves_independent_control_updates_with_a_tiny_mask() {
                 .accesskit_node()
                 .is_disabled()
         );
-        h.read(|editor| {
-            assert_eq!(editor.document.accepted().project.input.gamma(), 0.9);
-            assert_ne!(
-                editor.document.accepted().project.input.film_baseline().wb,
-                before.input.film_baseline().wb
-            );
-            assert_eq!(
-                editor
-                    .document
-                    .accepted()
-                    .project
-                    .input
-                    .film_baseline()
-                    .exposure,
-                0.75
-            );
-        });
-        for expected in [exposure, before] {
-            h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
-            h.step();
-            wait_for(&mut h, |editor| !editor.interaction_blocked());
-            h.read(|editor| assert_eq!(editor.document.accepted().project, expected));
-        }
+        h.read(|editor| assert_eq!(editor.document.accepted().project, exposure));
+        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+        h.step();
+        wait_for(&mut h, |editor| !editor.interaction_blocked());
+        h.read(|editor| assert_eq!(editor.document.accepted().project, before));
         h.update(|editor| {
             editor
                 .edit_adjustment_layers(|layers| layers.remove(tiny_mask))
@@ -104,13 +86,21 @@ fn gamma_calculation_preserves_independent_control_updates_with_a_tiny_mask() {
 }
 
 #[test]
-fn gamma_calculation_preserves_a_newer_noise_reduction_edit() {
+fn noise_reduction_supersedes_pending_gamma() {
     use egui::accesskit::Role;
 
     tools::calibrated_harness(|mut h| {
         stage(&mut h, "Conversion");
         let gate = crate::editor::measurement::testing::Gate::default();
         h.update(|editor| editor.document.gamma_pivot.edit_gate = Some(gate.clone()));
+        let mut expected = h.read(|editor| editor.input());
+        let InputSettings::Film {
+            noise_reduction, ..
+        } = &mut expected
+        else {
+            unreachable!()
+        };
+        noise_reduction.chroma = 0.55;
         enter_numeric(&mut h, "Gamma", "0.9");
         let solve = gate.next(&mut h.application);
 
@@ -126,9 +116,7 @@ fn gamma_calculation_preserves_a_newer_noise_reduction_edit() {
         solve.run();
         wait_gamma(&mut h);
         h.read(|editor| {
-            let input = editor.document.accepted().project.input.clone();
-            assert_eq!(input.gamma(), 0.9);
-            assert_eq!(input.noise_reduction().unwrap().chroma, 0.55);
+            assert_eq!(editor.document.accepted().project.input, expected);
         });
     });
 }
@@ -453,7 +441,7 @@ fn save_captures_accepted_values_during_gamma_calculation_and_source_preparation
 }
 
 #[test]
-fn a_committed_gamma_solve_survives_browsing_tabs_and_hidden_controls() {
+fn a_submitted_gamma_solve_survives_browsing_tabs_and_hidden_controls() {
     let directory = tempfile::tempdir().unwrap();
     let second = directory.path().join("second.dng");
     std::fs::copy(fixture("illuminated-patches.dng"), &second).unwrap();
@@ -804,7 +792,7 @@ fn gamma_pivot_numeric_wheel_history_and_reopen() {
 }
 
 #[test]
-fn orientation_during_gamma_preparation_is_preserved_by_narrow_publication() {
+fn turning_scans_supersedes_pending_gamma() {
     tools::calibrated_harness(|mut h| {
         stage(&mut h, "Conversion");
         show_scan_geometry(&mut h);
@@ -840,19 +828,11 @@ fn orientation_during_gamma_preparation_is_preserved_by_narrow_publication() {
         for _ in 0..3 {
             h.step();
         }
-        h.read(|editor| {
-            assert_eq!(editor.document.accepted().project.input.gamma(), 0.9);
-            assert_eq!(
-                editor.document.accepted().project.input.scan_orientation(),
-                oriented.input.scan_orientation()
-            );
-        });
-        for expected in [oriented, before] {
-            h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
-            h.step();
-            wait_for(&mut h, |editor| !editor.interaction_blocked());
-            h.read(|editor| assert_eq!(editor.document.accepted().project, expected));
-        }
+        h.read(|editor| assert_eq!(editor.document.accepted().project, oriented));
+        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+        h.step();
+        wait_for(&mut h, |editor| !editor.interaction_blocked());
+        h.read(|editor| assert_eq!(editor.document.accepted().project, before));
     });
 }
 
@@ -926,7 +906,7 @@ fn only_a_release_received_by_the_gamma_control_submits_its_calculation() {
             h.read(|editor| {
                 assert!(
                     !editor.editing(),
-                    "waiting for the first solve does not reserve an edit"
+                    "waiting for the first solve does not expose a preview"
                 );
                 assert!(editor.document.gamma_pivot.calculating());
                 assert_ne!(

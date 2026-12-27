@@ -131,9 +131,7 @@ impl Editor {
             }
             Ok(())
         })?;
-        self.commit_project(edit)?;
-        self.document.gamma_pivot.retire_gesture();
-        Ok(())
+        self.commit_project(edit)
     }
 
     pub(super) fn negative_response_controls(&mut self, ui: &mut egui::Ui) {

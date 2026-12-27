@@ -4,10 +4,7 @@ use super::{
     Balance, GpuHandles, SourceId,
     adjustment_layers::{HeldSelection, Target},
     context::Context,
-    editing::{
-        ProjectEdit,
-        session::{PhotoTarget, Writer},
-    },
+    editing::{ProjectEdit, session::Writer},
     measurement,
     picking::{Display, Picker},
     viewer::PhotoHandle,
@@ -107,40 +104,31 @@ enum Sample {
 }
 
 impl WhiteBalance {
-    fn pick<'s>(
-        &self,
-        cx: &Context<'s>,
-        display: Display,
-        target: Option<PhotoTarget>,
-    ) -> impl Future<Output = Option<(Coverage, ProjectEdit)>> + use<'s> {
-        let writer = self.writer.clone();
-        let pick = self.picker.pick_with(cx, display, move |region| {
-            (region, writer.begin("Calibration pick", target))
-        });
-        let cx = cx.clone();
-        async move {
-            let (region, edit) = pick.await?;
-            match edit {
-                Ok(edit) => Some((region, edit)),
-                Err(error) => {
-                    cx.status(error.to_string());
-                    None
-                }
-            }
-        }
-    }
-
     pub(super) fn start_film(
         self: Rc<Self>,
         cx: &Context<'_>,
     ) -> Option<crate::application::Task<()>> {
-        let pick = self.pick(cx, FILM_BASELINE, None);
+        let pick = measurement::pick(
+            &self.picker,
+            cx,
+            FILM_BASELINE,
+            &self.writer,
+            "Calibration pick",
+            None,
+        );
         cx.spawn(async move |cx| {
-            let Some(patch) = pick.await else {
+            let Some((region, edit)) = pick.await else {
                 return;
             };
+            if !edit.initial().input.is_colour_negative() {
+                cx.status("Film white balance requires a colour negative");
+                return;
+            }
             let input = film_wb_input(&self.viewer).map(Sample::Film);
-            let Some((value, edit)) = self.measure(&cx, FILM_BASELINE, patch, input).await else {
+            let Some((value, edit)) = self
+                .measure(&cx, FILM_BASELINE, (region, edit), input)
+                .await
+            else {
                 return;
             };
             match apply_film_balance(&self.writer, edit, value) {
@@ -155,7 +143,14 @@ impl WhiteBalance {
         cx: &Context<'_>,
         selection: HeldSelection,
     ) -> Option<crate::application::Task<()>> {
-        let pick = self.pick(cx, LAYER, Some(self.viewer.edit_target()));
+        let pick = measurement::pick(
+            &self.picker,
+            cx,
+            LAYER,
+            &self.writer,
+            "Calibration pick",
+            Some(self.viewer.edit_target()),
+        );
         cx.spawn(async move |cx| {
             let Some(patch) = pick.await else {
                 return;
@@ -185,9 +180,6 @@ impl WhiteBalance {
         (region, edit): (Coverage, ProjectEdit),
         input: Result<Sample, String>,
     ) -> Option<(Balance, ProjectEdit)> {
-        if !self.writer.owns(&edit) {
-            return None;
-        }
         #[cfg(test)]
         let gate = self.gate.borrow().clone();
         let value = measurement::run(cx, display.label, async move {

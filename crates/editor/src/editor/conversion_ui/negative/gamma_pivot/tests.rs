@@ -624,7 +624,7 @@ fn leaving_the_input_mode_retires_pending_gamma_even_after_returning() {
                     editor.apply_input(InputSettings::Digital {}, cx);
                 }
                 assert_eq!(editor.input(), InputSettings::Digital {});
-                assert!(!editor.document.gamma_pivot.calculating());
+                assert!(editor.document.gamma_pivot.requested_gamma().is_none());
                 if undo {
                     editor.restore_history(Direction::Redo, cx);
                 } else {
@@ -633,11 +633,8 @@ fn leaving_the_input_mode_retires_pending_gamma_even_after_returning() {
                 assert!(editor.input().is_negative());
                 editor.history_snapshot()
             });
-            app.pump();
-            assert!(late.cancelled.is_cancelled());
-            let completed = late.completed.clone();
             late.run();
-            completed.wait(app);
+            settle(app);
             app.read(|editor| assert_eq!(editor.document.accepted().project, returned));
         });
     }
@@ -684,82 +681,67 @@ fn a_no_net_gamma_gesture_preserves_redo_and_replay_restores_the_exact_pair() {
 }
 
 #[test]
-fn a_released_gamma_result_supersedes_a_live_preview_without_accepting_it() {
-    let (_file, editor) = setup();
-    with_application(editor, |app| {
-        let gate = measurement::testing::Gate::after_work();
-        app.update(|editor| editor.document.gamma_pivot.edit_gate = Some(gate.clone()));
-        let before = app.read(|editor| editor.history_snapshot());
-        propose(app, 0.8, false);
-        let solve = gate.next(app);
-        let mut exposure = app.read(|editor| editor.edit_project("Exposure").unwrap());
-        exposure
-            .update(|project| project.grade.exposure = 0.75)
-            .unwrap();
-        solve.run();
-        settle(app);
-        app.read(|editor| {
-            assert!(editor.commit_project(exposure).is_err());
-            let accepted = editor.history_snapshot();
-            assert_eq!(accepted.input.gamma(), 0.8);
-            assert_eq!(accepted.grade, before.grade);
-            assert_eq!(editor.document.project_snapshot(), accepted);
-            assert_eq!(
-                editor.history_label(Direction::Undo),
-                Some("Gamma & balance")
-            );
-            editor
-                .document
-                .editing
-                .restore(Direction::Undo)
-                .unwrap()
-                .unwrap();
-            assert_eq!(editor.history_snapshot(), before);
-        });
-    });
-}
-
-#[test]
-fn gamma_publication_preserves_independent_calibration_and_response_edits() {
-    for field in ["calibration", "response"] {
+fn a_later_preview_displaces_gamma_even_if_the_drag_continues() {
+    for held in [false, true] {
         let (_file, editor) = setup();
         with_application(editor, |app| {
             let gate = measurement::testing::Gate::after_work();
             app.update(|editor| editor.document.gamma_pivot.edit_gate = Some(gate.clone()));
-            propose(app, 0.8, false);
-            let late = gate.next(app);
-            let changed = app.enter(|editor, _| {
-                let mut edit = editor.edit_project("Newer control").unwrap();
-                edit.update(|project| match field {
-                    "calibration" => {
-                        project.set_dmin(Some([0.85; 3]));
-                    }
-                    "response" => {
-                        if let Some(FilmInterpretation::Negative { characteristic, .. }) =
-                            project.input.film_interpretation_mut()
-                        {
-                            characteristic.toe = 1.2;
-                        }
-                    }
-                    _ => unreachable!(),
-                })
+            let before = app.read(|editor| editor.history_snapshot());
+            propose(app, 0.8, held);
+            let solve = gate.next(app);
+            let mut exposure = app.read(|editor| editor.edit_project("Exposure").unwrap());
+            exposure
+                .update(|project| project.grade.exposure = 0.75)
                 .unwrap();
-                editor.commit_project(edit).unwrap();
-                editor.history_snapshot()
-            });
-            assert!(
-                !late.cancelled.is_cancelled(),
-                "accepted colour is independent of {field}"
-            );
-            late.run();
+            app.read(|editor| assert!(editor.document.gamma_pivot.requested_gamma().is_none()));
+            solve.run();
             settle(app);
+            if held {
+                propose(app, 0.85, true);
+                propose(app, 0.9, false);
+            }
             app.read(|editor| {
-                let mut expected = changed.as_ref().clone();
-                expected.set_gamma(0.8);
-                expected.input.film_baseline_mut().unwrap().wb =
-                    editor.document.accepted().project.input.film_baseline().wb;
-                assert_eq!(*editor.document.accepted().project, expected, "{field}");
+                assert_eq!(editor.history_snapshot(), before);
+                let mut expected = before.clone();
+                expected.grade.exposure = 0.75;
+                assert_eq!(editor.document.project_snapshot(), expected);
+                editor.commit_project(exposure).unwrap();
+                assert_eq!(editor.history_snapshot(), expected);
+                assert_eq!(editor.history_label(Direction::Undo), Some("Exposure"));
             });
         });
     }
+}
+
+#[test]
+fn replacing_a_solved_preview_displaces_the_next_pending_solution() {
+    let (_file, editor) = setup();
+    with_application(editor, |app| {
+        propose(app, 0.85, true);
+        settle(app);
+        let gate = measurement::testing::Gate::after_work();
+        app.update(|editor| editor.document.gamma_pivot.edit_gate = Some(gate.clone()));
+        propose(app, 0.8, true);
+        let late = gate.next(app);
+        let changed = app.read(|editor| {
+            assert_eq!(editor.document.project_snapshot().input.gamma(), 0.85);
+            let mut edit = editor.edit_project("New calibration").unwrap();
+            edit.update(|project| project.set_dmin(Some([0.85; 3])))
+                .unwrap();
+            editor.commit_project(edit).unwrap();
+            editor.history_snapshot()
+        });
+        late.run();
+        settle(app);
+        release(app);
+        app.read(|editor| {
+            assert_eq!(editor.document.project_snapshot(), changed);
+            assert_eq!(editor.history_snapshot(), changed);
+            assert_eq!(
+                editor.history_label(Direction::Undo),
+                Some("New calibration")
+            );
+        });
+    });
 }

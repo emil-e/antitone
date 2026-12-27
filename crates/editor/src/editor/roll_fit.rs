@@ -337,14 +337,6 @@ impl CapturedRoll {
         Ok((!cancelled()).then_some(photos))
     }
 
-    pub(super) fn source_keys(&self) -> impl Iterator<Item = (SourceId, SourceKey)> + '_ {
-        self.request
-            .document
-            .project
-            .source_ids()
-            .zip(self.frames.iter().map(|frame| frame.key.clone()))
-    }
-
     pub(super) async fn run_photos(
         self,
         cache: PhotoCache,

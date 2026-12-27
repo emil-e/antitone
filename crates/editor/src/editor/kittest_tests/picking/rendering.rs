@@ -93,7 +93,7 @@ fn film_base_alone_paints_the_positive_and_enables_gamma_picker() {
 }
 
 #[test]
-fn calibration_reset_retires_pending_gamma_and_undo_restores_the_grade() {
+fn calibration_reset_supersedes_pending_gamma_and_undo_restores_the_grade() {
     use crate::editor::history::Direction;
     use crate::processing::{Characteristic, DEFAULT_GAMMA, FilmInterpretation, Material};
     use egui::accesskit::Role;
@@ -142,7 +142,7 @@ fn calibration_reset_retires_pending_gamma_and_undo_restores_the_grade() {
         h.read(|editor| {
             assert_eq!(editor.document.accepted().project, expected);
             assert!(editor.document.view().showing_source());
-            assert!(!editor.document.gamma_pivot.calculating());
+            assert!(editor.document.gamma_pivot.requested_gamma().is_none());
             assert_eq!(editor.history_label(Direction::Undo), Some(reset));
         });
         h.enter(|editor, cx| editor.restore_history(Direction::Undo, cx));

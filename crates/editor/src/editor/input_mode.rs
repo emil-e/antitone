@@ -83,7 +83,6 @@ impl Editor {
     }
 
     pub(super) fn retire_input_mode(&mut self) {
-        self.retire_film_measurements();
         self.cancel_spatial();
         self.document.tools.end();
     }

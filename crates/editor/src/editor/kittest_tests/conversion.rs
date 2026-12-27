@@ -34,7 +34,7 @@ fn scan_light_reinterprets_the_loaded_scan_without_recalibration_or_a_stale_gamm
         white.input.scan_mut().unwrap().illumination = Illumination::White { temperature: 4500 };
         h.read(|e| {
             assert_eq!(e.document.accepted().project, white);
-            assert!(!e.document.gamma_pivot.calculating());
+            assert!(e.document.gamma_pivot.requested_gamma().is_none());
         });
         let completed = solve.completed.clone();
         solve.run();
@@ -126,6 +126,9 @@ fn film_material_is_one_undoable_change_and_only_colour_offers_colour_calibratio
         picking::open(&mut h, PickerCase::Gamma);
         h.read(|e| assert!(e.test_pick().is_some()));
         click(&mut h, Role::RadioButton, "B&W");
+        h.read(|e| assert_eq!(e.test_pick(), Some(calibration::GAMMA)));
+        h.key_press(egui::Key::Escape);
+        h.step();
         workflow::wait_settled(&mut h);
         for (role, label) in colour_controls {
             assert!(h.query_by_role_and_label(role, label).is_none(), "{label}");
