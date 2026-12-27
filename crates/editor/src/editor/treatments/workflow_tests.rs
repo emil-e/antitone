@@ -12,7 +12,7 @@ pub(super) fn pending(app: &mut TestApplication<'_, Editor>, source: Source) -> 
     let call = gate.next(app);
     assert!(call.valid);
     app.read(|editor| {
-        assert!(editor.document.lut.pending.is_some());
+        assert!(editor.document.rendering.pending_lut().is_some());
         assert!(!editor.editing());
         assert!(!editor.workspace_input.is_blocked());
         assert!(!editor.interaction_blocked());
@@ -23,7 +23,7 @@ pub(super) fn pending(app: &mut TestApplication<'_, Editor>, source: Source) -> 
 fn finish(app: &mut TestApplication<'_, Editor>, call: Call) {
     call.finish();
     app.run_until(Duration::from_secs(15), |editor| {
-        editor.document.lut.pending.is_none()
+        editor.document.rendering.pending_lut().is_none()
     });
 }
 
@@ -94,7 +94,7 @@ fn a_prepared_lut_replaces_a_live_preview_without_publishing_its_values() {
         app.read(|editor| {
             assert!(editor.commit_project(edit).is_err());
             assert_eq!(editor.document.accepted().project, expected);
-            assert_eq!(editor.treatments.loaded.len(), 1);
+            assert_eq!(editor.loaded_luts().len(), 1);
             assert!(!editor.dialogs.is_open());
         });
     });

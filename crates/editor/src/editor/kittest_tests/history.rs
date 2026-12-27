@@ -836,7 +836,7 @@ fn native_history_restores_accepted_creative_looks_and_shares_the_numeric_lut() 
         h.enter(|editor, cx| {
             editor.select_treatment(treatments::Source::Loaded(chosen.clone()), cx)
         });
-        wait_for(&mut h, |e| e.document.lut.pending.is_none());
+        wait_for(&mut h, |e| e.document.rendering.pending_lut().is_none());
         h.read(|editor| assert!(!editor.dialogs.is_open(), "{}", editor.status));
         let accepted = h.read(|editor| editor.document.accepted().project.clone());
         assert!(Arc::ptr_eq(

@@ -83,7 +83,7 @@ fn lightroom_send_uses_accepted_state_without_applying_crop_or_look_work() {
                     );
                 } else {
                     assert!(
-                        editor.document.lut.pending.is_some(),
+                        editor.document.rendering.pending_lut().is_some(),
                         "preparation stays independent until departure"
                     );
                 }

@@ -4,24 +4,17 @@ use crate::colour_treatments::{
     reproduction::{Reproduction, Selection},
 };
 
-impl Editor {
-    pub(in crate::editor) fn select_reproduction(&mut self, selection: Option<Selection>) {
-        if !self.treatment_request_allowed() || self.dialogs.is_open() {
-            return;
-        }
-        let result = self.edit_project("Reproduction").and_then(|mut edit| {
-            edit.update(|project| {
-                project.rendering.reproduction = selection.map(Selection::record)
-            })?;
-            self.commit_project(edit)
-        });
-        if let Err(error) = result {
-            self.treatment_failed(error.to_string());
-        }
+impl RenderingPanel {
+    pub(super) fn select_reproduction(&self, selection: Option<Selection>) -> Result<(), Error> {
+        let mut edit = self.writer.edit("Reproduction")?;
+        edit.update(|project| project.rendering.reproduction = selection.map(Selection::record))?;
+        self.writer.commit(edit)
     }
 
-    pub(super) fn reproduction_controls(&mut self, ui: &mut egui::Ui) {
-        let project = self.document.project_snapshot();
+    pub(in crate::editor) fn reproduction_controls(&self, ui: &mut egui::Ui, pass: &ui::Pass<'_>) {
+        let Ok(project) = self.writer.reader().effective() else {
+            return;
+        };
         let current = project.rendering.reproduction.as_ref();
         let resolved = current.map(Reproduction::resolve);
         let summary = match &resolved {
@@ -33,70 +26,68 @@ impl Editor {
         let mut next = None;
         let mut clear = false;
         let mut contrast = None;
-        ui.add_enabled_ui(self.treatment_request_allowed(), |ui| {
-            let (_, action) = ui::section_mixed(
-                ui,
-                "reproduction",
-                "Reproduction",
-                ui::SectionHeader {
-                    summary: &summary,
-                    changed: current.is_some(),
-                    reset: Some(current.is_some()),
-                    tool: None,
-                    default_open: Some(true),
-                },
-                ui::SectionLead::Following,
-                |body| {
-                    body.controls(|ui| {
-                        if let Some(crate::rendering::preview::DisplayIssue::Reproduction(error)) =
-                            self.project_display_issue()
-                        {
-                            ui::ContextualStatus::new(ui::StatusLevel::Warning, error.to_string())
-                                .compact(ui);
-                        }
-                        let process = current.map(Process::of);
-                        if let Some(choice) = dropdown(
-                            ui,
-                            "Process",
-                            Some(process),
-                            [
-                                None,
-                                Some(Process::ColourPrint),
-                                Some(Process::BlackAndWhitePrint),
-                                Some(Process::Frontier),
-                            ]
-                            .into_iter(),
-                            |choice| choice.map_or("None", Process::name),
-                        ) {
-                            clear = choice.is_none();
-                            next = choice.map(|choice| choice.start(current));
-                        }
-                        if let Some(record) = current {
-                            next = parameters(ui, record).or(next);
-                        }
-                    });
-                    if let Some(Ok(Selection::BlackAndWhitePrint(print))) = resolved {
-                        contrast = Some(body.parameters(|ui| contrast_filter(ui, print)));
+        let (_, action) = ui::section_mixed(
+            ui,
+            "reproduction",
+            "Reproduction",
+            ui::SectionHeader {
+                summary: &summary,
+                changed: current.is_some(),
+                reset: Some(current.is_some()),
+                tool: None,
+                default_open: Some(true),
+            },
+            ui::SectionLead::Following,
+            |body| {
+                body.controls(|ui| {
+                    if let Some(crate::rendering::preview::DisplayIssue::Reproduction(error)) =
+                        crate::rendering::preview::PreviewRenderer::display_issue(
+                            self.session.renderer.as_deref(),
+                            &project.rendering.treatments(),
+                        )
+                    {
+                        ui::ContextualStatus::new(ui::StatusLevel::Warning, error.to_string())
+                            .compact(ui);
                     }
-                },
-            );
-            clear |= action.reset;
-        });
+                    let process = current.map(Process::of);
+                    if let Some(choice) = dropdown(
+                        ui,
+                        "Process",
+                        Some(process),
+                        [
+                            None,
+                            Some(Process::ColourPrint),
+                            Some(Process::BlackAndWhitePrint),
+                            Some(Process::Frontier),
+                        ]
+                        .into_iter(),
+                        |choice| choice.map_or("None", Process::name),
+                    ) {
+                        clear = choice.is_none();
+                        next = choice.map(|choice| choice.start(current));
+                    }
+                    if let Some(record) = current {
+                        next = parameters(ui, record).or(next);
+                    }
+                });
+                if let Some(Ok(Selection::BlackAndWhitePrint(print))) = resolved {
+                    contrast = Some(body.parameters(|ui| contrast_filter(ui, print)));
+                }
+            },
+        );
+        clear |= action.reset;
 
-        if clear {
-            self.select_reproduction(None);
-        } else if let Some(selection) = next {
-            self.select_reproduction(Some(selection));
-        } else if let Some((response, print)) = contrast
-            && let Some(mut edit) = self.begin_control(response, "Contrast filter")
-        {
-            match edit.update(|project| {
+        if clear || next.is_some() {
+            let selection = if clear { None } else { next };
+            if let Err(error) = self.select_reproduction(selection) {
+                pass.cx.report(failure(error.to_string()));
+            }
+        } else if let Some((response, print)) = contrast {
+            pass.project_control(&self.writer, response, "Contrast filter", None, |project| {
                 project.rendering.reproduction =
                     Some(Selection::BlackAndWhitePrint(print).record());
-            }) {
-                Ok(()) => self.commit_control(edit, response),
-                Err(error) => self.status.set(format!("Edit rejected: {error}")),
-            }
+                Ok(())
+            });
         }
     }
 }

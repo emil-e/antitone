@@ -47,7 +47,7 @@ pub(super) struct DocumentScope {
     pub write: super::save::State,
     pub files: super::files::State,
     pub external_edit: super::external_edit::State,
-    pub lut: super::treatments::LutState,
+    pub rendering: super::rendering_ui::RenderingPanel,
     pub dialog_action: Option<crate::application::Task<()>>,
     pub repair_selection: super::repair::Selection,
 }
@@ -122,6 +122,7 @@ impl DocumentScope {
             disk,
             gpu,
             corrections,
+            self.rendering.session.clone(),
         );
         next.thumbnails = self.thumbnails.for_document(
             #[cfg(test)]
@@ -224,7 +225,15 @@ impl DocumentScope {
 
 impl From<Document> for DocumentScope {
     fn from(state: Document) -> Self {
-        Self::new(state, Default::default(), None, None, None, None)
+        Self::new(
+            state,
+            Default::default(),
+            None,
+            None,
+            None,
+            None,
+            Default::default(),
+        )
     }
 }
 
@@ -236,6 +245,7 @@ impl DocumentScope {
         disk: Option<crate::source::source_proxies::disk::DiskCache>,
         gpu: Option<super::GpuHandles>,
         corrections: Option<Arc<super::correction::Cache>>,
+        rendering: super::rendering_ui::Session,
     ) -> Self {
         let cache = Arc::new(crate::source::PixelCache::new(0));
         let tools = super::tool::ToolHost::default();
@@ -297,6 +307,7 @@ impl DocumentScope {
             sampling_inputs,
             photo_analysis: Default::default(),
 
+            rendering: super::rendering_ui::RenderingPanel::new(editing.writer(), rendering),
             editing,
             measurements,
             viewer,
@@ -306,7 +317,6 @@ impl DocumentScope {
             write: super::save::State::default(),
             files: super::files::State::default(),
             external_edit: super::external_edit::State::default(),
-            lut: Default::default(),
             dialog_action: None,
             repair_selection: Default::default(),
         }

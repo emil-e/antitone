@@ -351,7 +351,13 @@ fn cancelling_a_held_lut_import_keeps_the_reproduction_edited_during_it() {
         paint_until(&mut h, positive_ready);
 
         let selected = constant_asset(0.7);
-        h.update(|e| e.treatments.loaded.push(selected.clone()));
+        h.update(|e| {
+            e.document
+                .rendering
+                .session
+                .library
+                .remember(selected.clone())
+        });
         let gate = h.update(Gate::install);
         choose(&mut h, selected.name());
         let call = gate.next(&mut h.application);
@@ -368,11 +374,11 @@ fn cancelling_a_held_lut_import_keeps_the_reproduction_edited_during_it() {
                 e.document.accepted().project.rendering.lut.as_ref(),
                 Some(&accepted)
             );
-            assert!(e.document.lut.pending.is_some());
+            assert!(e.document.rendering.pending_lut().is_some());
         });
         h.get_by_label("Cancel LUT preparation").click();
         h.step();
-        wait_for(&mut h, |e| e.document.lut.pending.is_none());
+        wait_for(&mut h, |e| e.document.rendering.pending_lut().is_none());
         assert!(call.cancelled.is_cancelled());
         call.finish();
         paint_until(&mut h, positive_ready);

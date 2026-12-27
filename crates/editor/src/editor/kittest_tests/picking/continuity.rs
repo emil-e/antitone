@@ -103,7 +103,9 @@ fn look_history_updates_the_normal_positive_view_without_ending_the_picker() {
         h.enter(|editor, cx| {
             editor.select_treatment(treatments::Source::Loaded(asset.clone()), cx)
         });
-        wait_for(&mut h, |editor| editor.document.lut.pending.is_none());
+        wait_for(&mut h, |editor| {
+            editor.document.rendering.pending_lut().is_none()
+        });
         open(&mut h, PickerCase::Wb);
         workflow::wait_settled(&mut h);
         h.render().unwrap();

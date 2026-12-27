@@ -181,7 +181,6 @@ pub struct Editor {
     fullscreen: Option<Fullscreen>,
     canvas_frame: canvas::Frame,
     display: canvas::preview::Display,
-    treatments: treatments::Session,
     status: status::Status,
     workspace_input: workspace_input::WorkspaceInput,
     widgets: ui::Widgets,
@@ -312,7 +311,6 @@ impl Editor {
         self.welcome = false;
         self.apply_cache_budgets();
         self.canvas_frame = Default::default();
-        self.remember_imported_lut();
         self.status.set("Project ready");
     }
 
@@ -358,6 +356,7 @@ impl Editor {
     }
 
     fn initialize_viewer(&mut self, renderer: Arc<crate::rendering::preview::PreviewRenderer>) {
+        self.document.rendering.session.renderer = Some(renderer.clone());
         self.display = canvas::preview::Display::new(renderer);
         self.document
             .view()
@@ -391,7 +390,6 @@ impl Editor {
             panel: None,
             welcome: false,
             file_picker: file_picker::FilePicker::new(workspace_input.clone()),
-            treatments: Default::default(),
             status: "Add scans to begin".into(),
             activities: Activities::new(workspace_input.clone()),
             #[cfg(test)]

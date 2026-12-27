@@ -45,7 +45,7 @@ fn paint_until(harness: &mut Harness<'_, Editor>, done: impl Fn(&Editor) -> bool
 }
 fn positive_ready(editor: &Editor) -> bool {
     !editor.interaction_blocked()
-        && editor.document.lut.pending.is_none()
+        && editor.document.rendering.pending_lut().is_none()
         && editor
             .document
             .view()
@@ -122,7 +122,7 @@ fn fixture_editor_gpu<R>(
 }
 
 fn settle_controls(harness: &mut Harness<'_, Editor>) {
-    if harness.read(|editor| editor.document.lut.pending.is_some()) {
+    if harness.read(|editor| editor.document.rendering.pending_lut().is_some()) {
         // Held work keeps its spinner repainting; control discovery only needs layout passes.
         harness.run_steps(3);
     } else {
@@ -289,7 +289,7 @@ fn lut_browsing_exposes_import_without_accepting_a_change() {
             });
             settle_controls(&mut harness);
             assert!(!egui::Popup::is_any_open(&harness.ctx));
-            harness.read(|editor| assert!(editor.document.lut.pending.is_none()));
+            harness.read(|editor| assert!(editor.document.rendering.pending_lut().is_none()));
             harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
         }
     });
@@ -319,14 +319,18 @@ fn cancel_preparation_retires_feedback_and_keeps_the_dropdown_usable_before_clea
         });
         harness.step();
         harness.read(|editor| {
-            assert!(!editor.interaction_blocked() && editor.document.lut.pending.is_some())
+            assert!(
+                !editor.interaction_blocked() && editor.document.rendering.pending_lut().is_some()
+            )
         });
         harness.get_by_label("Cancel LUT preparation").click();
         harness.step();
-        wait_for(&mut harness, |editor| editor.document.lut.pending.is_none());
+        wait_for(&mut harness, |editor| {
+            editor.document.rendering.pending_lut().is_none()
+        });
         harness.read(|editor| {
             assert!(!editor.interaction_blocked());
-            assert!(editor.document.lut.pending.is_none());
+            assert!(editor.document.rendering.pending_lut().is_none());
             assert!(editor.activities.view().is_none());
             assert_eq!(
                 editor
@@ -379,7 +383,7 @@ fn held_lut_preparation_keeps_native_snapshots_history_browsing_and_tools_availa
             let call = gate.next(&mut h.application);
             assert!(call.valid);
             h.read(|editor| {
-                assert!(editor.document.lut.pending.is_some());
+                assert!(editor.document.rendering.pending_lut().is_some());
                 assert!(!editor.workspace_input.is_blocked());
                 assert!(!editor.editing());
             });
@@ -422,7 +426,7 @@ fn held_lut_preparation_keeps_native_snapshots_history_browsing_and_tools_availa
                     editor.document.export.summary.as_ref().unwrap().exported(),
                     count
                 );
-                assert!(editor.document.lut.pending.is_some());
+                assert!(editor.document.rendering.pending_lut().is_some());
                 assert!(editor.document.accepted().project.rendering.lut.is_none());
             });
             h.get_by_label("Done").click();
@@ -442,7 +446,7 @@ fn held_lut_preparation_keeps_native_snapshots_history_browsing_and_tools_availa
             native_file_action(&mut h, Action::Undo);
             h.read(|editor| {
                 assert_eq!(editor.photo_settings().exposure, 0.5);
-                assert!(editor.document.lut.pending.is_some());
+                assert!(editor.document.rendering.pending_lut().is_some());
             });
             native_file_action(&mut h, Action::Redo);
             h.read(|editor| assert_eq!(editor.photo_settings().exposure, 0.75));
@@ -477,7 +481,7 @@ fn held_lut_preparation_keeps_native_snapshots_history_browsing_and_tools_availa
             h.step();
             h.read(|editor| {
                 assert!(editor.cropping());
-                assert!(editor.document.lut.pending.is_some());
+                assert!(editor.document.rendering.pending_lut().is_some());
             });
             save_capture(
                 &h.render().unwrap(),
@@ -489,7 +493,9 @@ fn held_lut_preparation_keeps_native_snapshots_history_browsing_and_tools_availa
             );
             assert!(!call.cancelled.is_cancelled());
             call.finish();
-            wait_for(&mut h, |editor| editor.document.lut.pending.is_none());
+            wait_for(&mut h, |editor| {
+                editor.document.rendering.pending_lut().is_none()
+            });
             h.read(|editor| {
                 assert!(editor.cropping());
                 assert_eq!(editor.document.view().id(), Some(other));
@@ -855,7 +861,7 @@ fn loaded_luts_can_be_compared_after_deleting_files_without_persisting_the_sessi
             });
             choose(&mut harness, "Load LUT…");
             paint_until(&mut harness, |editor| {
-                positive_ready(editor) && editor.treatments.loaded.len() == index + 1
+                positive_ready(editor) && editor.loaded_luts().len() == index + 1
             });
             std::fs::remove_file(file).unwrap();
             assets.push(harness.read(|editor| {
@@ -925,7 +931,7 @@ fn loaded_luts_can_be_compared_after_deleting_files_without_persisting_the_sessi
                     assert!(editor.document.accepted().project.rendering.lut.is_none())
                 });
             }
-            harness.read(|editor| assert_eq!(editor.treatments.loaded.len(), 2));
+            harness.read(|editor| assert_eq!(editor.loaded_luts().len(), 2));
             harness.read(|editor| {
                 assert_eq!(
                     (
@@ -949,9 +955,9 @@ fn loaded_luts_can_be_compared_after_deleting_files_without_persisting_the_sessi
                 !editor.interaction_blocked() && editor.document.view().loaded().is_some()
             });
             reopened.read(|editor| assert!(!editor.dialogs.is_open()));
-            reopened.read(|editor| assert_eq!(editor.treatments.loaded.len(), 1));
+            reopened.read(|editor| assert_eq!(editor.loaded_luts().len(), 1));
             reopened.read(|editor| {
-                assert_eq!(editor.treatments.loaded[0].lut().id(), assets[0].lut().id())
+                assert_eq!(editor.loaded_luts()[0].lut().id(), assets[0].lut().id())
             });
             reopened.read(|editor| assert!(!editor.document.dirty()));
             open_project(&mut harness, path);
@@ -959,7 +965,7 @@ fn loaded_luts_can_be_compared_after_deleting_files_without_persisting_the_sessi
                 !editor.interaction_blocked() && editor.document.view().loaded().is_some()
             });
             harness.read(|editor| assert!(!editor.dialogs.is_open()));
-            harness.read(|editor| assert_eq!(editor.treatments.loaded.len(), 2));
+            harness.read(|editor| assert_eq!(editor.loaded_luts().len(), 2));
             harness.read(|editor| assert!(!editor.document.dirty()));
         });
     });
@@ -1099,7 +1105,7 @@ fn worker_save_reopen_embeds_both_sources_and_export_retains_its_accepted_snapsh
                         choices
                     )
                 });
-                reopened.read(|editor| assert!(editor.document.lut.pending.is_none()));
+                reopened.read(|editor| assert!(editor.document.rendering.pending_lut().is_none()));
                 reopened.read(|editor| assert!(!editor.document.dirty()));
                 if reopened.read(|editor| editor.document.view().showing_source()) {
                     reopened.get_by_label("View source").click();
@@ -1162,7 +1168,9 @@ fn narrow_import_preserves_grade_controls_and_picker_keeps_the_accepted_look() {
         harness.enter(|editor, cx| {
             editor.select_treatment(treatments::Source::Imported(path.clone()), cx)
         });
-        wait_for(&mut harness, |editor| editor.document.lut.pending.is_none());
+        wait_for(&mut harness, |editor| {
+            editor.document.rendering.pending_lut().is_none()
+        });
         std::fs::remove_file(path).unwrap();
         let accepted = harness.read(|editor| {
             editor
@@ -1264,7 +1272,7 @@ fn measurement_pickers_keep_the_selected_look_without_reframing_the_photo() {
         let asset = constant_asset(0.4);
         let label = asset.name().to_owned();
         let id = asset.id();
-        h.update(|editor| editor.treatments.loaded.push(asset));
+        h.update(|editor| editor.document.rendering.session.library.remember(asset));
         choose(&mut h, &label);
         paint_until(&mut h, positive_ready);
         for (size, width) in [

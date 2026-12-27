@@ -301,7 +301,10 @@ impl Editor {
                         self.disable_blocked_workspace(ui);
                         project_grade::show(ui, pass, &self.document.editing.writer());
                     }
-                    Rendering => self.rendering_controls(ui, cx),
+                    Rendering => self
+                        .document
+                        .rendering
+                        .show(ui, pass, &mut self.file_picker),
                 }
             });
         });

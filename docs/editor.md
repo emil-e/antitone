@@ -100,15 +100,15 @@ Accepted repair instructions participate in ordinary [project saving and dirty p
 
 ## Colour selection prepares before acceptance
 
-Rendering orders **Film texture**, **LUT**, **Reproduction**, then **Target**. Film texture groups coupled image-MTF/grain and separate halation. Its presets apply starting values while preserving enablement; edited values display Custom rather than retaining a preset identity.
+Each document owns a [Rendering panel](../crates/editor/src/editor/rendering_ui.rs) with **Film texture**, **LUT**, **Reproduction** and **Target**. Film texture groups coupled image-MTF/grain and separate halation. Its presets apply starting values while preserving enablement; edited values display Custom rather than retaining a preset identity.
 
 [Reproduction](../crates/editor/src/editor/treatments/reproduction.rs) starts at **Process: None**. Selecting a process applies a complete configuration: Colour print starts with Portra Endura, Black & white print with Ilford Multigrade RC Deluxe, and Frontier with Standard. The controls offer only that process's parameters. Switching between Colour print and Frontier carries over the simulated colour negative; switching to or from Black & white print clears it. **Simulated negative: None** uses the positive directly, independently of source inversion.
 
 Each Reproduction choice is an immediate undoable edit. [Rendering](colour-and-output.md#colour-treatments-precede-output-rendering) prepares the captured selection; failure leaves the edit intact.
 
-[Imported LUTs](../crates/editor/src/editor/treatments/lut.rs) need the supplied numbers. The [document task](../crates/editor/src/editor/treatments.rs) validates the asset and device limits before acquiring an edit to apply the LUT. Cancellation, replacement or document departure retires the pending import.
+The panel’s [preparation task](../crates/editor/src/editor/treatments.rs) validates an [imported LUT](../crates/editor/src/editor/treatments/lut.rs) against device limits before acquiring an edit. It can apply the LUT while the panel is hidden. Cancellation, a new choice or document replacement retires the task.
 
-Stock/media names retain upstream attribution. Imported names remain as saved. Successful imports enter the session comparison list across document changes; identical numeric payloads share an entry. [Project storage](projects.md#save-colour-treatment-choices) preserves imported LUTs and the reproduction settings independently of this list.
+Stock/media names retain upstream attribution. Imported names remain as saved. The session comparison list collects LUTs from successful imports and opened documents. Identical numeric payloads share an entry. [Project storage](projects.md#save-colour-treatment-choices) preserves imported LUTs and the reproduction settings independently of this list.
 
 ## Undo and redo
 

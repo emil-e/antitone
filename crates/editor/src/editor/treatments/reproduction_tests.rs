@@ -110,7 +110,7 @@ fn a_deferred_device_failure_warns_and_previews_the_import_without_rewriting_his
 
 #[test]
 fn a_reproduction_edit_supersedes_a_preview_without_accepting_it() {
-    let mut editor = fixture();
+    let editor = fixture();
     let before = editor.document.accepted().project.clone();
     let edit = editor.preview_exposure();
     let selection = Selection::BlackAndWhitePrint(

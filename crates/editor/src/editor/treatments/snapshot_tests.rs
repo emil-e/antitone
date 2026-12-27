@@ -28,13 +28,13 @@ fn save_as_keeps_its_written_asset_baseline_when_preparation_accepts_before_or_a
                     cx,
                 );
                 assert!(editor.document.write.pending());
-                assert!(editor.document.lut.pending.is_some());
+                assert!(editor.document.rendering.pending_lut().is_some());
             });
             app.pump();
             if accept_before_write {
                 call.finish();
                 app.run_until(Duration::from_secs(15), |editor| {
-                    editor.document.lut.pending.is_none()
+                    editor.document.rendering.pending_lut().is_none()
                 });
                 assert!(app.read(|editor| editor.document.write.pending()));
                 drop(hold);
@@ -49,12 +49,12 @@ fn save_as_keeps_its_written_asset_baseline_when_preparation_accepts_before_or_a
                 app.read(|editor| {
                     assert!(
                         !editor.document.accepted().dirty()
-                            && editor.document.lut.pending.is_some()
+                            && editor.document.rendering.pending_lut().is_some()
                     )
                 });
                 call.finish();
                 app.run_until(Duration::from_secs(15), |editor| {
-                    editor.document.lut.pending.is_none()
+                    editor.document.rendering.pending_lut().is_none()
                 });
             }
             assert_eq!(
@@ -110,7 +110,7 @@ fn export_form_captures_only_the_asset_accepted_at_confirmation_and_frozen_outpu
             let call = if accept_before_capture {
                 call.finish();
                 app.run_until(Duration::from_secs(15), |editor| {
-                    editor.document.lut.pending.is_none()
+                    editor.document.rendering.pending_lut().is_none()
                 });
                 None
             } else {
@@ -141,7 +141,7 @@ fn export_form_captures_only_the_asset_accepted_at_confirmation_and_frozen_outpu
             if let Some(call) = call {
                 call.finish();
                 app.run_until(Duration::from_secs(15), |editor| {
-                    editor.document.lut.pending.is_none()
+                    editor.document.rendering.pending_lut().is_none()
                 });
             }
             let after = app.update(|editor| {
