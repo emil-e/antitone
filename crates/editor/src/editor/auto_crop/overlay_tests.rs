@@ -175,7 +175,7 @@ fn batch_view_and_margin_edits_preserve_accepted_composition_and_normal_navigati
     let ctx = egui::Context::default();
     let paint = |editor: &mut Editor| {
         crate::editor::tests::app_frame(editor, &ctx, vec![]);
-        editor.canvas_frame.layout.unwrap().0
+        editor.canvas_layout().unwrap().0
     };
     assert_eq!(paint(&mut editor).composition.crop(), accepted);
     let project = editor.document.accepted().project.clone();

@@ -233,7 +233,7 @@ fn normal_close_is_admitted_and_application_retirement_withdraws_pending_publica
                 assert!(editor.application_menu_state().enabled(action));
             }
             editor.guard_transition(Transition::Close, cx);
-            assert!(editor.allow_close);
+            assert!(editor.document.files.allow_close());
         });
         app.close_execution();
         assert!(call.cancelled.is_cancelled());

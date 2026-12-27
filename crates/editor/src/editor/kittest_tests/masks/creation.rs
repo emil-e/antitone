@@ -26,7 +26,7 @@ fn creation_has_a_compact_drawer_with_cancel_and_no_apply_step() {
                     assert!(editor.mask_preview_geometry().is_none());
                     assert!(editor.masking());
                 });
-                let canvas = h.read(|editor| editor.canvas_frame.layout.unwrap().0.canvas);
+                let canvas = h.read(|editor| editor.canvas_layout().unwrap().0.canvas);
                 let hint = h
                     .get_by_label(if radial {
                         "Drag outward from the centre."
@@ -146,7 +146,7 @@ fn creation_captures_primary_drawing_without_disabling_independent_navigation() 
             click(&mut h, "100%");
             click(&mut h, "Zoom in");
             click(&mut h, "Zoom in");
-            let image = h.read(|editor| editor.canvas_frame.layout.unwrap().0.image);
+            let image = h.read(|editor| editor.canvas_layout().unwrap().0.image);
             let point = image.center();
             let before_pan = h.read(|editor| editor.document.view().viewport());
             h.hover_at(point);
@@ -174,7 +174,7 @@ fn creation_captures_primary_drawing_without_disabling_independent_navigation() 
                 );
                 assert!(editor.creating_mask() && !editor.mask_dragging());
             });
-            let layout = h.read(|editor| editor.canvas_frame.layout.unwrap().0);
+            let layout = h.read(|editor| editor.canvas_layout().unwrap().0);
             let start = layout.canvas.center() - egui::vec2(30., 25.);
             let end = start + egui::vec2(50., 40.);
             let anchor = layout
@@ -196,12 +196,12 @@ fn creation_captures_primary_drawing_without_disabling_independent_navigation() 
             h.step();
             h.read(|editor| {
                 assert_ne!(editor.document.view().viewport(), viewport);
-                assert_ne!(editor.canvas_frame.layout.unwrap().0.image, layout.image);
+                assert_ne!(editor.canvas_layout().unwrap().0.image, layout.image);
             });
             pointer(&mut h, end, false);
             h.read(|editor| {
                 assert!(editor.masking() && !editor.creating_mask() && !editor.mask_dragging());
-                let layout = editor.canvas_frame.layout.unwrap().0;
+                let layout = editor.canvas_layout().unwrap().0;
                 match accepted_mask(editor) {
                     AdjustmentLayerCoverage::Linear { start, end: fixed } => {
                         assert_eq!(fixed, anchor);
@@ -224,7 +224,7 @@ fn creation_captures_primary_drawing_without_disabling_independent_navigation() 
             });
             let (before, layout, grab) = h.read(|editor| {
                 let before = accepted_mask(editor);
-                let layout = editor.canvas_frame.layout.unwrap().0;
+                let layout = editor.canvas_layout().unwrap().0;
                 let point = match before {
                     AdjustmentLayerCoverage::Linear { end, .. } => end,
                     AdjustmentLayerCoverage::Radial { center, .. } => center,
@@ -245,7 +245,7 @@ fn creation_captures_primary_drawing_without_disabling_independent_navigation() 
             pointer(&mut h, end, false);
             h.read(|editor| {
                 assert!(!editor.mask_dragging());
-                let current = editor.canvas_frame.layout.unwrap().0;
+                let current = editor.canvas_layout().unwrap().0;
                 let press = layout.composition.frame_to_source(layout.frame_point(grab));
                 let release = current
                     .composition
@@ -280,7 +280,7 @@ fn creation_release_is_one_undoable_layer_and_replacement_does_not_publish_a_hel
         for radial in [false, true] {
             arm(&mut h, radial);
             let before = h.read(|editor| editor.document.accepted().project.clone());
-            let image = h.read(|editor| editor.canvas_frame.layout.unwrap().0.image);
+            let image = h.read(|editor| editor.canvas_layout().unwrap().0.image);
             let status = h.read(|editor| editor.status.get());
             pointer(&mut h, image.center(), true);
             h.read(|editor| assert!(editor.mask_dragging()));
@@ -313,7 +313,7 @@ fn creation_release_is_one_undoable_layer_and_replacement_does_not_publish_a_hel
                 assert!(editor.masking() && !editor.creating_mask() && !editor.mask_dragging());
                 if !radial {
                     let mask = accepted_mask(editor);
-                    let layout = editor.canvas_frame.layout.unwrap().0;
+                    let layout = editor.canvas_layout().unwrap().0;
                     let at_press = layout
                         .composition
                         .frame_to_source(layout.frame_point(image.center() - egui::vec2(30., 25.)));
@@ -371,7 +371,7 @@ fn creation_release_is_one_undoable_layer_and_replacement_does_not_publish_a_hel
             h.read(|editor| assert_eq!(editor.document.accepted().project, accepted));
 
             arm(&mut h, radial);
-            let image = h.read(|editor| editor.canvas_frame.layout.unwrap().0.image);
+            let image = h.read(|editor| editor.canvas_layout().unwrap().0.image);
             hold_drag(
                 &mut h,
                 image.center() - egui::vec2(35., 20.),

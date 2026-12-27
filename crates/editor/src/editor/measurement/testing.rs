@@ -78,7 +78,7 @@ impl Gate {
         let gate = Self::default();
         editor
             .document
-            .visit
+            .visit()
             .measurement_gate
             .replace(Some(gate.clone()));
         gate

@@ -50,7 +50,7 @@ pub(in crate::editor) fn start_review(
 
 impl AutoCrop {
     pub(super) fn current(&self) -> Option<Rc<RefCell<ReviewTool>>> {
-        self.fixture.upgrade()
+        self.fixture.borrow().upgrade()
     }
 
     pub(in crate::editor) fn reviewing(&self) -> bool {
@@ -82,7 +82,7 @@ impl Editor {
         }
         let inputs = Inputs::new(
             self.document.accepted(),
-            self.document.spatial.ready(),
+            self.document.photos.spatial.ready(),
             self.document.auto_crop.viewer.current().selected(),
         );
         let draft = Draft::capture(&inputs, photos, framing::DEFAULT_MARGIN_PERCENT);

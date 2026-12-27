@@ -16,6 +16,7 @@ use crate::paint::ImagePaint;
 #[cfg(test)]
 use crate::photographic::stages::grain::{GrainPreset, GrainSettings};
 use crate::platform::host;
+#[cfg(test)]
 use crate::processing::Calibration;
 #[cfg(test)]
 use crate::processing::FilmBaseline;
@@ -179,7 +180,6 @@ pub struct Editor {
     file_picker: file_picker::FilePicker,
     scopes: Scopes,
     fullscreen: Option<Fullscreen>,
-    canvas_frame: canvas::Frame,
     display: canvas::preview::Display,
     status: status::Status,
     workspace_input: workspace_input::WorkspaceInput,
@@ -189,14 +189,12 @@ pub struct Editor {
     fixture_activity: Option<Activity>,
     dialogs: dialogs::Dialogs,
 
-    inspector_tab: ui::InspectorTab,
     preferences: preferences::Preferences,
     preference_store: Option<preferences::Store>,
     memory_pressure: memory::Pressure,
     memory_watch: Option<crate::application::Task<()>>,
     document: DocumentScope,
 
-    allow_close: bool,
     // Shutdown closes the loader even if background jobs still hold a provider.
     source_loader: Option<source_loading::SourceLoader>,
     source_backend: Option<Arc<dyn source_loading::SourceProvider>>,
@@ -218,36 +216,15 @@ impl Editor {
         )
     }
 
-    fn photo_pick_available(&self) -> bool {
-        self.tool_start_available()
-            && self
-                .document
-                .view()
-                .id()
-                .is_some_and(|id| self.document.accepted().project.source(id).is_ok())
-    }
-
     fn regions(&self) -> spatial::Regions {
-        self.document.spatial.handle(self.source_backend.clone())
+        self.document.photos.spatial.handle(self.source_provider())
     }
 
+    #[cfg(test)]
     fn start_auto_crop(&mut self, photos: Vec<SourceId>, cx: &UiContext<'_, Self>) {
-        let regions = self.regions();
-        let context = self.context(cx);
-        if self
-            .document
-            .auto_crop
-            .start_review(photos, regions, &context)
-            .is_some()
-        {
-            self.enter_tool_view();
-        }
-    }
-
-    fn cancel_spatial(&mut self) {
-        if self.document.spatial.cancel() {
-            self.status.set(spatial::CANCELLED);
-        }
+        self.document
+            .photos
+            .start_auto_crop(&self.document.auto_crop, photos, &self.context(cx));
     }
 
     fn interaction_blocked(&self) -> bool {
@@ -310,7 +287,6 @@ impl Editor {
         self.document = self.replacement(document);
         self.welcome = false;
         self.apply_cache_budgets();
-        self.canvas_frame = Default::default();
         self.status.set("Project ready");
     }
 
@@ -383,7 +359,6 @@ impl Editor {
             dust_search: crate::inference::find_dust(),
             scopes: Scopes::default(),
             fullscreen: None,
-            canvas_frame: Default::default(),
             display: Default::default(),
             started: false,
             menus: menu::Menus::default(),
@@ -398,7 +373,6 @@ impl Editor {
             workspace_input,
             widgets: ui::Widgets::default(),
 
-            inspector_tab: ui::InspectorTab::default(),
             preferences,
             preference_store: None,
             #[cfg(not(test))]
@@ -408,7 +382,6 @@ impl Editor {
             memory_watch: None,
 
             document,
-            allow_close: false,
         };
         editor.apply_cache_budgets();
         editor
@@ -495,6 +468,7 @@ impl Editor {
         self.document.accepted().project.input.gamma()
     }
 
+    #[cfg(test)]
     fn calibration(&self) -> Option<Calibration> {
         self.document
             .accepted()

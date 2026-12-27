@@ -89,7 +89,11 @@ fn authored_history_restores_import_crop_repair_local_and_analysis_before_consum
     // Calibration is fixture setup; accepted picks have independent controller coverage.
     editor.set_dmin(Some(DVec3::splat(0.2)));
     editor.document.view().set_source(false);
-    editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
+    editor
+        .document
+        .photos
+        .inspector_tab
+        .set(crate::editor::ui::InspectorTab::Photo);
     let before_crop = editor.history_snapshot();
     editor.begin_crop();
     editor
@@ -241,9 +245,17 @@ fn cancelled_and_unchanged_gestures_preserve_redo_until_a_changed_gesture_finish
     let mut editor = crate::editor::tests::fixture();
     let id = egui::Id::new("exposure");
     for value in [1., 2.] {
-        editor.film_baseline_control(ui::ControlResponse::action(id, true), |roll| {
-            roll.exposure = value;
-        });
+        editor
+            .document
+            .interpretation
+            .negative
+            .film_baseline_control(
+                &editor.test_pass(),
+                ui::ControlResponse::action(id, true),
+                |roll| {
+                    roll.exposure = value;
+                },
+            );
     }
     editor.restore_history(Direction::Undo, &UiContext::render_only());
     let accepted = editor.history_snapshot();
@@ -253,7 +265,11 @@ fn cancelled_and_unchanged_gestures_preserve_redo_until_a_changed_gesture_finish
         ..ui::ControlResponse::action(id, true)
     };
     for cancelled in [true, false] {
-        editor.film_baseline_control(drag, |roll| roll.exposure = 1.5);
+        editor
+            .document
+            .interpretation
+            .negative
+            .film_baseline_control(&editor.test_pass(), drag, |roll| roll.exposure = 1.5);
         assert_eq!(
             editor
                 .document
@@ -266,27 +282,52 @@ fn cancelled_and_unchanged_gestures_preserve_redo_until_a_changed_gesture_finish
         assert_eq!(editor.history_snapshot(), accepted);
         assert_eq!(editor.document.editing.history().depths(), (1, 1));
         if !cancelled {
-            editor.film_baseline_control(drag, |roll| roll.exposure = 1.);
+            editor
+                .document
+                .interpretation
+                .negative
+                .film_baseline_control(&editor.test_pass(), drag, |roll| roll.exposure = 1.);
         }
-        editor.film_baseline_control(
-            ui::ControlResponse {
-                cancelled,
-                ..ui::ControlResponse::action(id, false)
-            },
-            |_| {},
-        );
+        editor
+            .document
+            .interpretation
+            .negative
+            .film_baseline_control(
+                &editor.test_pass(),
+                ui::ControlResponse {
+                    cancelled,
+                    ..ui::ControlResponse::action(id, false)
+                },
+                |_| {},
+            );
         assert!(!editor.editing());
         assert_eq!(editor.document.project_snapshot(), accepted);
         assert_eq!(editor.history_snapshot(), accepted);
         assert_eq!(editor.document.editing.history().depths(), (1, 1));
     }
 
-    editor.film_baseline_control(drag, |roll| roll.exposure = 1.5);
+    editor
+        .document
+        .interpretation
+        .negative
+        .film_baseline_control(&editor.test_pass(), drag, |roll| roll.exposure = 1.5);
     for value in [1., 1.75] {
-        editor.film_baseline_control(drag, |roll| roll.exposure = value);
+        editor
+            .document
+            .interpretation
+            .negative
+            .film_baseline_control(&editor.test_pass(), drag, |roll| roll.exposure = value);
     }
     assert_eq!(editor.history_snapshot(), accepted);
-    editor.film_baseline_control(ui::ControlResponse::action(id, false), |_| {});
+    editor
+        .document
+        .interpretation
+        .negative
+        .film_baseline_control(
+            &editor.test_pass(),
+            ui::ControlResponse::action(id, false),
+            |_| {},
+        );
     let history = editor.document.editing.history();
     assert_eq!(history.depths(), (2, 0));
     assert_eq!(history.undo[0].after, accepted);
@@ -484,7 +525,7 @@ fn save_as_rebases_both_sides_of_history_and_preserves_the_written_dirty_baselin
         .unwrap();
     let before = editor.history_snapshot();
     editor.set_test_photo_settings(|photo| photo.exposure = 1.);
-    editor.record_edit(before, "Exposure", editor.document.view().id());
+    editor.record_edit(before, "Exposure", editor.document.selected_id());
     let saved = editor
         .document
         .accepted()
@@ -900,7 +941,7 @@ fn restoration_is_immediate_without_services_and_does_not_change_when_facts_reso
         if resolved {
             let loader = crate::source::SourceLoader::new();
             assert!(
-                pollster::block_on(editor.document.sampling_inputs.access().acquire(
+                pollster::block_on(editor.document.photos.sampling_inputs.access().acquire(
                     &editor.document.accepted(),
                     id,
                     Arc::new(loader.clone()),
@@ -973,7 +1014,7 @@ fn grading_history_retains_lazy_camera_rasters_without_snapshotting_initializati
     let registered = editor.document.accepted().project.clone();
     assert!(editor.document.accepted().known_development(id).is_err());
     let loader = SourceLoader::new();
-    let samples = pollster::block_on(editor.document.sampling_inputs.access().acquire(
+    let samples = pollster::block_on(editor.document.photos.sampling_inputs.access().acquire(
         &editor.document.accepted(),
         id,
         Arc::new(loader.clone()),
@@ -1008,7 +1049,12 @@ fn grading_history_retains_lazy_camera_rasters_without_snapshotting_initializati
             );
             assert!(Arc::ptr_eq(
                 &grid,
-                &editor.document.sampling_inputs.get(id, &key).unwrap()
+                &editor
+                    .document
+                    .photos
+                    .sampling_inputs
+                    .get(id, &key)
+                    .unwrap()
             ));
             assert_eq!(editor.document.accepted().project, registered);
             assert_eq!(editor.document.accepted().source_key(id).unwrap(), key);

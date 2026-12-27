@@ -10,7 +10,7 @@ fn gradient_layers_then_global_finish_survive_save_open_source_return_and_gpu_ex
         let selected = harness.read(|editor| editor.document.view().id().unwrap());
         for (radial, exposure) in [(false, "0.35"), (true, "-0.125")] {
             arm(&mut harness, radial);
-            let geometry = harness.read(|editor| editor.canvas_frame.layout.unwrap().0);
+            let geometry = harness.read(|editor| editor.canvas_layout().unwrap().0);
             drag(
                 &mut harness,
                 geometry.image.min + egui::vec2(30., 40.),

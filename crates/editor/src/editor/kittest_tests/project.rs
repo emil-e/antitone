@@ -329,7 +329,7 @@ fn a_drop_does_not_preempt_a_queued_native_quit() {
         harness.update(host::App::request_quit);
         drop_paths(&mut harness, [fixture("patches.dng")]);
         harness.read(|editor| {
-            assert!(editor.allow_close);
+            assert!(editor.document.files.allow_close());
             assert!(editor.document.importing.is_none());
             assert!(editor.document.accepted().project.sources.is_empty());
         });
@@ -627,7 +627,12 @@ fn interpretation_numeric_edits_accept_extreme_valid_processing_and_reject_inval
         });
         stage(&mut harness, "Conversion");
         // Exercise the control domain without imposing an independent Film WB limit.
-        harness.update(Editor::toggle_gamma_pivot);
+        harness.update(|e| {
+            e.document
+                .interpretation
+                .negative
+                .toggle_gamma_pivot(&e.test_pass())
+        });
         let before = harness.read(|editor| editor.document.accepted().project.clone());
         enter_numeric(&mut harness, "Gamma", "0.1");
         harness.read(|editor| {
@@ -1011,7 +1016,7 @@ fn switching_to_digital_from_a_focused_film_control_can_be_cancelled_or_confirme
             harness.get_by_role_and_label(Role::Button, answer).click();
             harness.step();
             wait_for(&mut harness, |editor| {
-                editor.document.input_change.is_none()
+                !editor.document.interpretation.confirming()
             });
             harness.read(|editor| assert_eq!(editor.input().is_negative(), stays_negative));
         }
@@ -1112,7 +1117,7 @@ fn stage_widgets_accept_unavailable_nonunity_photos_without_an_eligibility_gate(
             .click();
         harness.step();
         wait_for(&mut harness, |editor| {
-            editor.document.input_change.is_none() && !editor.document.view().loading()
+            !editor.document.interpretation.confirming() && !editor.document.view().loading()
         });
         harness.read(|editor| {
             assert!(editor.document.accepted().project.input.is_negative());

@@ -160,15 +160,16 @@ fn preparation_exposes_modal_cancellation_and_apply_waits_for_ready_proposals() 
                 let (before, metadata, history) = h.read(|editor| {
                     (
                         editor.document.accepted().project.clone(),
-                        editor.document.spatial.ready(),
+                        editor.document.photos.spatial.ready(),
                         editor.history_label(crate::editor::history::Direction::Undo),
                     )
                 });
                 // Hold region publication while the real tool continuation waits for it.
                 let reply = h.update(|editor| {
-                    *editor.document.spatial.store() = crate::spatial_metadata::Store::default();
+                    *editor.document.photos.spatial.store() =
+                        crate::spatial_metadata::Store::default();
                     let (reply, receive) = futures_channel::oneshot::channel();
-                    editor.document.spatial.set_reply(receive);
+                    editor.document.photos.spatial.set_reply(receive);
                     reply
                 });
                 h.get_by_role_and_label(egui::accesskit::Role::Button, "Auto-crop roll")
@@ -179,9 +180,11 @@ fn preparation_exposes_modal_cancellation_and_apply_waits_for_ready_proposals() 
                 h.step();
                 h.step();
                 h.read(|editor| {
-                    assert!(editor.interaction_blocked() && editor.document.spatial.preparing());
                     assert!(
-                        !editor.document.spatial.has_reply(),
+                        editor.interaction_blocked() && editor.document.photos.spatial.preparing()
+                    );
+                    assert!(
+                        !editor.document.photos.spatial.has_reply(),
                         "producer must capture the held reply rather than reuse ready metadata"
                     );
                     assert!(
@@ -219,12 +222,13 @@ fn preparation_exposes_modal_cancellation_and_apply_waits_for_ready_proposals() 
                     .click();
                     h.step();
                     wait_for(&mut h, |editor| {
-                        !editor.document.spatial.preparing() && !editor.document.auto_crop.active()
+                        !editor.document.photos.spatial.preparing()
+                            && !editor.document.auto_crop.active()
                     });
                     h.read(|editor| {
                         assert!(!editor.document.auto_crop.active());
                         assert!(
-                            !editor.document.spatial.preparing(),
+                            !editor.document.photos.spatial.preparing(),
                             "modal Cancel stops the producer"
                         );
                         assert_eq!(editor.document.accepted().project, before);
@@ -233,7 +237,7 @@ fn preparation_exposes_modal_cancellation_and_apply_waits_for_ready_proposals() 
                 let sent = reply.send(Ok(Some((*metadata).clone())));
                 assert_eq!(sent.is_err(), cancel);
                 wait_for(&mut h, |editor| {
-                    !editor.document.spatial.preparing()
+                    !editor.document.photos.spatial.preparing()
                         && (cancel || editor.document.auto_crop.reviewing())
                 });
                 h.read(|editor| assert_eq!(editor.document.accepted().project, before));
@@ -255,7 +259,8 @@ fn preparation_exposes_modal_cancellation_and_apply_waits_for_ready_proposals() 
                         .click();
                     h.step();
                     wait_for(&mut h, |editor| {
-                        !editor.document.spatial.preparing() && !editor.document.auto_crop.active()
+                        !editor.document.photos.spatial.preparing()
+                            && !editor.document.auto_crop.active()
                     });
                     h.read(|editor| {
                         assert!(!editor.document.auto_crop.active());
@@ -286,7 +291,7 @@ fn grading_and_filmstrip_previews_stay_independent_of_batch_acceptance() {
                 set_layout(&mut h, size, width);
                 stage(&mut h, "Conversion");
                 let original = h.read(|e| e.document.accepted().project.clone());
-                let regions = h.read(|e| e.document.spatial.ready());
+                let regions = h.read(|e| e.document.photos.spatial.ready());
                 workflow::enter_numeric(&mut h, "Gamma", "0.73");
                 h.read(|e| assert_eq!(e.gamma(), 0.73, "{}", e.status));
                 stage(&mut h, "Photo");
@@ -300,7 +305,7 @@ fn grading_and_filmstrip_previews_stay_independent_of_batch_acceptance() {
                 click_action(&mut h, "Auto-crop roll");
                 overlay::wait_context(&mut h);
                 h.read(|e| {
-                    assert!(Arc::ptr_eq(&regions, &e.document.spatial.ready()));
+                    assert!(Arc::ptr_eq(&regions, &e.document.photos.spatial.ready()));
                     assert_eq!(e.photo_settings().exposure, 1.25);
                     for id in original.source_ids() {
                         assert_eq!(
@@ -321,7 +326,7 @@ fn grading_and_filmstrip_previews_stay_independent_of_batch_acceptance() {
                 h.step();
                 h.read(|e| {
                     assert!(
-                        Arc::ptr_eq(&regions, &e.document.spatial.ready()),
+                        Arc::ptr_eq(&regions, &e.document.photos.spatial.ready()),
                         "margin editing must reuse shared metadata"
                     );
                     let preview = e.document.thumbnails.preview();
@@ -343,7 +348,7 @@ fn grading_and_filmstrip_previews_stay_independent_of_batch_acceptance() {
                 h.step();
                 h.read(|e| {
                     assert!(
-                        Arc::ptr_eq(&regions, &e.document.spatial.ready()),
+                        Arc::ptr_eq(&regions, &e.document.photos.spatial.ready()),
                         "acceptance/cancellation must preserve shared metadata"
                     );
                     assert!(!e.has_hosted_tool());

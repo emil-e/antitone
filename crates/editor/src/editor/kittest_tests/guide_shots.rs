@@ -37,9 +37,9 @@ fn documented_states_render() {
         });
         wait_for_with_timeout(&mut harness, WAIT, |e| {
             !e.document.view().preview().working.updating
-                && e.canvas_frame.displayed.as_ref().is_some_and(|painted| {
+                && e.displayed_frame().is_some_and(|painted| {
                     painted.view().capture().is_inspection()
-                        && e.canvas_frame.layout.is_some_and(|(layout, _)| {
+                        && e.canvas_layout().is_some_and(|(layout, _)| {
                             painted.view().frame().composition == layout.composition
                         })
                 })
@@ -55,7 +55,7 @@ fn documented_states_render() {
             show_scan_geometry(&mut harness);
             click(&mut harness, "Auto-crop roll");
             wait_for_with_timeout(&mut harness, WAIT, |e| {
-                e.document.auto_crop.reviewing() && !e.document.spatial.preparing()
+                e.document.auto_crop.reviewing() && !e.document.photos.spatial.preparing()
             });
             click(&mut harness, "Apply");
             wait_for(&mut harness, |e| !e.document.auto_crop.reviewing());
@@ -231,7 +231,7 @@ fn analyze(harness: &mut Harness<'_, Editor>, authored_fixture: bool) {
     wait_for_with_timeout(harness, WAIT, |e| !e.interaction_blocked());
     harness.read(|e| assert!(e.document.analysis_review().is_some(), "{}", e.status));
     settle_inspection(harness);
-    let image = harness.read(|e| e.canvas_frame.layout.unwrap().0.image);
+    let image = harness.read(|e| e.canvas_layout().unwrap().0.image);
     let inset = image.size() * 0.2;
     drag(harness, image.min + inset, image.max - inset);
     harness.read(|e| assert!(e.test_pick_region().is_some()));
@@ -258,17 +258,13 @@ fn analyze(harness: &mut Harness<'_, Editor>, authored_fixture: bool) {
 
 fn settle_inspection(harness: &mut Harness<'_, Editor>) {
     wait_for_with_timeout(harness, WAIT, |editor| {
-        let working = &editor.document.view().preview().working;
+        let photo_view = editor.document.view();
+        let working = &photo_view.preview().working;
         !working.updating
             && working.displayed.as_ref().is_some_and(|image| {
-                editor
-                    .canvas_frame
-                    .displayed
-                    .as_ref()
-                    .is_some_and(|painted| {
-                        painted.view().capture().is_inspection()
-                            && Arc::ptr_eq(painted.view(), image)
-                    })
+                editor.displayed_frame().is_some_and(|painted| {
+                    painted.view().capture().is_inspection() && Arc::ptr_eq(painted.view(), image)
+                })
             })
     });
 }
@@ -384,7 +380,8 @@ fn frames(harness: &mut Harness<'_, Editor>) {
 /// earlier records the provisional preview instead of the graded view.
 fn settle_view(harness: &mut Harness<'_, Editor>) {
     wait_for_with_timeout(harness, Duration::from_secs(600), |e| {
-        let working = &e.document.view().preview().working;
+        let photo_view = e.document.view();
+        let working = &photo_view.preview().working;
         assert!(working.error().is_none(), "{:?}", working.error());
         if working.revision().is_none() {
             return false;

@@ -23,7 +23,7 @@ fn pending_stroke_shows_no_donor_and_accepts_one_result_after_real_search() {
         let before = h.read(|e| e.document.accepted().project.clone());
         let dirty = h.read(|e| e.document.dirty());
         let admission = crate::background::testing::pause();
-        h.update(|e| e.document.visit.repair.brush_size().set(12));
+        h.update(|e| e.document.visit().repair.brush_size().set(12));
         click_photo_at(&mut h, egui::pos2(96., 32.), egui::Modifiers::NONE);
         h.step();
         h.read(|e| {
@@ -34,7 +34,7 @@ fn pending_stroke_shows_no_donor_and_accepts_one_result_after_real_search() {
             assert!(e.document_command_available());
         });
         let (canvas, marked) = h.read(|e| {
-            let geometry = e.canvas_frame.layout.unwrap().0;
+            let geometry = e.canvas_layout().unwrap().0;
             let stroke = &e.pending_repair_strokes()[0];
             let [x, y] = stroke.mask.origin();
             let [width, height] = stroke.mask.size();
@@ -240,7 +240,7 @@ fn repaired_selected_preview_paints_until_the_detailed_view_is_actually_ready() 
         h.get_by_role_and_label(egui::accesskit::Role::Button, "Repair")
             .click();
         h.step();
-        h.update(|e| e.document.visit.repair.brush_size().set(12));
+        h.update(|e| e.document.visit().repair.brush_size().set(12));
         click_photo_at(&mut h, egui::pos2(96., 32.), egui::Modifiers::NONE);
         wait_for_repairs(&mut h, 1);
         wait_for(&mut h, |e| e.document.view().preview().working.idle());
@@ -256,11 +256,12 @@ fn repaired_selected_preview_paints_until_the_detailed_view_is_actually_ready() 
             timing
         });
         wait_for(&mut h, |e| {
-            e.canvas_frame.displayed.is_some()
+            e.displayed_frame().is_some()
                 && e.document.view().preview().fallback.rendered().is_some()
         });
         h.read(|e| {
-            let photo_preview = e.document.view().preview();
+            let photo_view = e.document.view();
+            let photo_preview = photo_view.preview();
             assert!(e.document.view().pending_proxy().is_some());
             assert!(photo_preview.working.displayed.is_none());
             let preview = photo_preview
@@ -361,7 +362,8 @@ fn failed_repairs_keep_the_photo_usable_and_show_error_outlines_only_in_repair()
                 editor.document.view().preview().working.idle()
             });
             h.read(|editor| {
-                let working = &editor.document.view().preview().working;
+                let photo_view = editor.document.view();
+                let working = &photo_view.preview().working;
                 assert!(working.error().is_none());
                 assert!(working.completed_capture().is_some());
                 assert!(!editor.repairing());
@@ -411,7 +413,7 @@ fn failed_repairs_keep_the_photo_usable_and_show_error_outlines_only_in_repair()
 
 fn failed_repair_outline(h: &Harness<'_, Editor>) -> bool {
     let color = h.ctx.global_style().visuals.error_fg_color;
-    let canvas = h.read(|editor| editor.canvas_frame.layout.unwrap().0.canvas);
+    let canvas = h.read(|editor| editor.canvas_layout().unwrap().0.canvas);
     h.output().shapes.iter().any(|shape| {
         matches!(
             &shape.shape,
@@ -487,7 +489,7 @@ fn authored_repair_save_new_open_restores_intent_exact_results_and_looked_view_s
         h.get_by_role_and_label(egui::accesskit::Role::Button, "Repair")
             .click();
         h.step();
-        h.update(|editor| editor.document.visit.repair.brush_size().set(32));
+        h.update(|editor| editor.document.visit().repair.brush_size().set(32));
         click_photo_at(&mut h, egui::pos2(96., 32.), egui::Modifiers::NONE);
         wait_for_repairs(&mut h, 1);
         click_photo_at(&mut h, egui::pos2(32., 96.), egui::Modifiers::NONE);
@@ -513,7 +515,7 @@ fn authored_repair_save_new_open_restores_intent_exact_results_and_looked_view_s
             point[0] as f32 + offset[0] as f32 + 0.5,
             point[1] as f32 + offset[1] as f32 + 0.5,
         );
-        let layout = h.read(|editor| editor.canvas_frame.layout.unwrap().0);
+        let layout = h.read(|editor| editor.canvas_layout().unwrap().0);
         drag(
             &mut h,
             layout.screen_point(start),

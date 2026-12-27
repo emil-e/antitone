@@ -49,14 +49,14 @@ fn tool_entry_replaces_the_owned_interaction_without_accepting_its_draft() {
         app.read(|editor| assert_eq!(editor.test_pick(), Some(PickerCase::Dmin.display())));
         app.enter(|editor, cx| {
             editor.request_analysis(cx);
-            assert!(editor.document.analysis.is_active());
+            assert!(editor.document._analysis.is_active());
             assert!(!editor.picking());
             assert!(editor.mask_preview_geometry().is_none());
             let reference = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
                 .join("tests/fixtures/raw/bare-light.dng");
             editor.begin_flat_edit(reference, None, cx);
             assert!(
-                editor.document.analysis.is_active(),
+                editor.document._analysis.is_active(),
                 "working modal rejects replacement"
             );
             editor.cancel_analysis();
@@ -194,7 +194,7 @@ fn owner_retirement_releases_running_preparation_and_fitting_while_physical_inpu
                         let request = editor.analysis_request().unwrap();
                         let outcome = super::tests::outcome(&request);
                         let proposed = outcome.project(&before);
-                        *editor.document.analysis.workers.fit.borrow_mut() = Some(held_work(
+                        *editor.document._analysis.workers.fit.borrow_mut() = Some(held_work(
                             |request: Request| request.document,
                             sources,
                             Box::new(outcome),
@@ -211,7 +211,7 @@ fn owner_retirement_releases_running_preparation_and_fitting_while_physical_inpu
                     } else {
                         let reviewed = editor.document.analysis_review().unwrap().approved.clone();
                         editor.finish_pick(cx);
-                        *editor.document.analysis.workers.preparation.borrow_mut() =
+                        *editor.document._analysis.workers.preparation.borrow_mut() =
                             Some(held_work(
                                 |document| document,
                                 sources,
@@ -329,7 +329,13 @@ fn a_retained_receiver_cannot_enter_review_or_report_over_its_successor() {
         });
         let document = testing::request(app, &mut reply);
         let retained = app.update(|editor| {
-            let receiver = editor.document.analysis.fixture.borrow().upgrade().unwrap();
+            let receiver = editor
+                .document
+                ._analysis
+                .fixture
+                .borrow()
+                .upgrade()
+                .unwrap();
             editor.install_flat_fixture(Default::default(), None);
             receiver
         });
@@ -423,15 +429,22 @@ fn review_projection_is_read_only_and_retirement_preserves_normal_navigation_wit
 #[test]
 fn explicit_dismissal_cancels_the_region_preparation_analyze_started() {
     let sources = source_loading::SourceLoader::new();
-    let mut editor = fixture(sources.clone());
+    let editor = fixture(sources.clone());
     let before = editor.document.accepted().project.clone();
     let (_reply, receive) = futures_channel::oneshot::channel();
-    editor.document.spatial.set_reply(receive);
+    editor.document.photos.spatial.set_reply(receive);
     with_application(editor, |app| {
         app.enter(|editor, cx| {
             editor.request_analysis(cx);
             assert!(
-                editor.document.spatial.activity().unwrap().view().is_some()
+                editor
+                    .document
+                    .photos
+                    .spatial
+                    .activity()
+                    .unwrap()
+                    .view()
+                    .is_some()
                     && editor.interaction_blocked()
             );
         });
@@ -439,7 +452,7 @@ fn explicit_dismissal_cancels_the_region_preparation_analyze_started() {
         app.update(|editor| editor.hosted_action(tool::Action::Dismiss));
         app.pump();
         app.read(|editor| {
-            assert!(!editor.has_hosted_tool() && !editor.document.spatial.preparing());
+            assert!(!editor.has_hosted_tool() && !editor.document.photos.spatial.preparing());
             assert!(!editor.interaction_blocked() && editor.activities.view().is_none());
             assert!(
                 editor.status.get().contains("cancelled"),

@@ -186,6 +186,10 @@ impl Viewer {
         (view, result)
     }
 
+    pub(super) fn acquisition(&self) -> Option<Acquisition> {
+        self.shared.acquisition.borrow().clone()
+    }
+
     pub(super) fn set_acquisition(&self, acquisition: Option<Acquisition>) {
         self.shared.acquisition.replace(acquisition);
     }

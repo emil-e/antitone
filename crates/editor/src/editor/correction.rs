@@ -58,6 +58,17 @@ pub(super) struct Handle {
 }
 
 impl Handle {
+    pub(super) fn display(
+        &self,
+        settings: Option<&FlatFieldSettings>,
+        executor: &Executor<'_>,
+    ) -> Resources {
+        self.entry
+            .upgrade()
+            .map(|state| State(state).request(settings, self.cache.as_ref(), executor))
+            .unwrap_or_default()
+    }
+
     pub(super) fn resolve(
         &self,
         settings: Option<&FlatFieldSettings>,

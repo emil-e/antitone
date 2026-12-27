@@ -194,7 +194,7 @@ fn fitting_uses_each_acquired_camera_mapping_across_development_modes_and_correc
         let mut scope: DocumentScope = document.into();
         let scheduler = source_loading::SourceLoader::new();
         let sources = scheduler.provider(None);
-        let sampling_inputs = scope.sampling_inputs.access();
+        let sampling_inputs = scope.photos.sampling_inputs.access();
         let document = scope.accepted();
         let mut acquired_matrices = Vec::new();
         for id in document.project.source_ids() {

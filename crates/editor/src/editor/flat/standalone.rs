@@ -95,7 +95,7 @@ fn the_reference_closes_on_apply_but_the_component_owns_the_pending_correction()
     with_application((), |app| {
         let cx = Context::new(app.access().executor(), &activities, &dialogs, &status);
         let open = |app: &mut TestApplication<'_, ()>| {
-            let mut flat = FlatField::new(
+            let flat = FlatField::new(
                 ViewingSettings::default(),
                 editing.writer(),
                 host.handle(),

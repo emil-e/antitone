@@ -6,7 +6,8 @@ fn done(editor: &Editor, count: usize) -> bool {
     let Some(source) = editor.document.view().id() else {
         return false;
     };
-    let working = &editor.document.view().preview().working;
+    let photo_view = editor.document.view();
+    let working = &photo_view.preview().working;
     !editor.donor_search_pending()
         && editor
             .document
@@ -116,14 +117,14 @@ fn profile_repair_pointer_to_gpu_display() {
     h.render().unwrap();
     eprintln!(
         "APP brush={}",
-        h.read(|e| e.document.visit.repair.brush_size().get())
+        h.read(|e| e.document.visit().repair.brush_size().get())
     );
     let area = h.read(|e| e.document.view().area().unwrap());
     for i in 0..12 {
         if large && i == 6 {
             let pixels_per_point = h.ctx.pixels_per_point();
             h.update(|e| {
-                let layout = e.canvas_frame.layout.unwrap().0;
+                let layout = e.canvas_layout().unwrap().0;
                 e.document.view().viewport_mut().pan(
                     layout,
                     pixels_per_point,
@@ -134,7 +135,7 @@ fn profile_repair_pointer_to_gpu_display() {
             h.render().unwrap();
             let acquisition_pending = h.read(|e| e.document.view().preview().working.preparing());
             h.update(|e| {
-                let layout = e.canvas_frame.layout.unwrap().0;
+                let layout = e.canvas_layout().unwrap().0;
                 e.document.view().viewport_mut().pan(
                     layout,
                     pixels_per_point,
@@ -150,7 +151,7 @@ fn profile_repair_pointer_to_gpu_display() {
         if large {
             h.update(|e| {
                 e.document
-                    .visit
+                    .visit()
                     .repair
                     .brush_size()
                     .set([90, 116, 58][i % 3])
@@ -169,7 +170,7 @@ fn profile_repair_pointer_to_gpu_display() {
         ]);
         let point = egui::pos2(source.0[0] as f32, source.0[1] as f32);
         h.read(|e| {
-            let layout = e.canvas_frame.layout.unwrap().0;
+            let layout = e.canvas_layout().unwrap().0;
             assert!(
                 layout.canvas.contains(layout.screen_point(point)),
                 "diagnostic source position must be visible before clicking"

@@ -97,7 +97,7 @@ fn control_state(h: &mut Harness<'_, Editor>, tool_active: bool) {
 fn mask_artwork(editor: &Editor) -> usize {
     let context = egui::Context::default();
     let mut output = context.run_ui(Default::default(), |ui| {
-        editor.paint_mask(ui, editor.canvas_frame.layout.unwrap().0);
+        editor.paint_mask(ui, editor.canvas_layout().unwrap().0);
     });
     output.textures_delta.clear();
     output
@@ -261,7 +261,7 @@ fn tools_allow_shared_grading_and_replace_mask_artwork_without_resuming_it_impli
         });
         stage(&mut h, "Photo");
         click(&mut h, "Add linear");
-        let image = h.read(|editor| editor.canvas_frame.layout.unwrap().0.image);
+        let image = h.read(|editor| editor.canvas_layout().unwrap().0.image);
         drag(
             &mut h,
             image.min + image.size() * 0.25,

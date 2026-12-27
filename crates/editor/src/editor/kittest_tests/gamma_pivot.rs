@@ -122,7 +122,7 @@ fn gamma_pivot_compensates_from_the_rendered_baseline_after_reopen() {
 
         enter_numeric(&mut h, "Gamma", "0.9");
         h.read(|editor| {
-            assert!(editor.document.hold_midtone_colour);
+            assert!(editor.document.interpretation.negative.hold_midtone_colour);
             assert_eq!(editor.input().gamma(), 0.9);
             let accepted = editor.input().film_baseline().wb;
             assert!((accepted.warmth - expected.warmth).abs() < 1e-6);
@@ -204,8 +204,8 @@ fn gamma_pivot_is_on_by_default_and_can_be_bypassed_without_a_project_edit() {
 
         enter_numeric(&mut h, "Gamma", "0.9");
         let adjusted = h.read(|editor| {
-            assert!(editor.document.hold_midtone_colour);
-            assert!(editor.document.visit.picker.display().is_none());
+            assert!(editor.document.interpretation.negative.hold_midtone_colour);
+            assert!(editor.document.visit().picker.display().is_none());
             let after = &editor.document.accepted().project;
             assert_eq!(after.input.gamma(), 0.9);
             assert_ne!(
@@ -216,7 +216,7 @@ fn gamma_pivot_is_on_by_default_and_can_be_bypassed_without_a_project_edit() {
         });
         click_pin(&mut h);
         h.read(|editor| {
-            assert!(!editor.document.hold_midtone_colour);
+            assert!(!editor.document.interpretation.negative.hold_midtone_colour);
             assert_eq!(editor.document.accepted().project, adjusted);
         });
         enter_numeric(&mut h, "Gamma", "0.8");
@@ -423,11 +423,11 @@ fn manual_wb_becomes_the_new_pivot_colour_and_reopen_restores_the_saved_pair() {
             final_grade.input.film_baseline()
         );
         click_pin(&mut h);
-        h.read(|editor| assert!(!editor.document.hold_midtone_colour));
+        h.read(|editor| assert!(!editor.document.interpretation.negative.hold_midtone_colour));
         open_project(&mut h, path);
         wait_for(&mut h, |editor| !editor.interaction_blocked());
         h.read(|editor| {
-            assert!(editor.document.hold_midtone_colour);
+            assert!(editor.document.interpretation.negative.hold_midtone_colour);
             assert_eq!(editor.document.accepted().project.input, final_grade.input);
             assert_eq!(
                 editor.document.accepted().project.input.film_baseline(),

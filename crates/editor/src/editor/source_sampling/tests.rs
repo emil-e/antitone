@@ -158,7 +158,7 @@ fn document_install_releases_removed_inputs_without_reviving_stale_retention() {
     let id = editor.document.accepted().project.sources[1].id;
     let loader = source::SourceLoader::new();
     let captured = editor.document.capture();
-    let job = editor.document.sampling_inputs.access();
+    let job = editor.document.photos.sampling_inputs.access();
     let samples = block_on(job.acquire(
         &captured,
         id,
@@ -169,12 +169,12 @@ fn document_install_releases_removed_inputs_without_reviving_stale_retention() {
     .unwrap();
     let weak = Arc::downgrade(&samples.grid);
     let weak_photo = Arc::downgrade(&samples.photo_grid);
-    assert!(editor.document.sampling_inputs.retained_bytes() > 0);
+    assert!(editor.document.photos.sampling_inputs.retained_bytes() > 0);
 
     let mut removed = captured.clone();
     removed.project.remove_from_filmstrip(id).unwrap();
     editor.document.install(removed);
-    assert_eq!(editor.document.sampling_inputs.retained_bytes(), 0);
+    assert_eq!(editor.document.photos.sampling_inputs.retained_bytes(), 0);
     assert!(
         weak.upgrade().is_some() && weak_photo.upgrade().is_some(),
         "a consumer retains both acquired grids"
@@ -194,9 +194,9 @@ fn document_install_releases_removed_inputs_without_reviving_stale_retention() {
     .unwrap()
     .unwrap();
     assert_eq!(late.key, captured.source_key(id).unwrap());
-    assert_eq!(editor.document.sampling_inputs.retained_bytes(), 0);
+    assert_eq!(editor.document.photos.sampling_inputs.retained_bytes(), 0);
     editor.document.install(captured);
-    assert_eq!(editor.document.sampling_inputs.retained_bytes(), 0);
+    assert_eq!(editor.document.photos.sampling_inputs.retained_bytes(), 0);
     loader.close();
 }
 
@@ -207,7 +207,7 @@ fn unrelated_document_publication_keeps_a_pending_grid_eligible_for_retention() 
     let mut editor = authored_fixture(&["roll-0.dng"]);
     let id = editor.document.accepted().project.sources[0].id;
     let captured = editor.document.capture();
-    let sampler = editor.document.sampling_inputs.access();
+    let sampler = editor.document.photos.sampling_inputs.access();
     let loader = source::SourceLoader::new();
     let (provider, control) = ProviderFixture::holding(loader.provider(None), |_, _| true);
     let cancelled = Cancellation::default();
@@ -223,6 +223,7 @@ fn unrelated_document_publication_keeps_a_pending_grid_eligible_for_retention() 
     let completed = block_on(pending).unwrap().unwrap();
     let retained = editor
         .document
+        .photos
         .sampling_inputs
         .get(id, &completed.key)
         .unwrap();

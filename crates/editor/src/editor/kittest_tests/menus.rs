@@ -66,7 +66,7 @@ fn settings_close_discards_private_text_and_preserves_a_confirmed_cache_limit() 
         assert!(harness.ctx.text_edit_focused());
         native_action(&mut harness, Action::Close);
         harness.read(|editor| assert!(editor.panel.is_none()));
-        harness.read(|editor| assert!(!editor.allow_close));
+        harness.read(|editor| assert!(!editor.document.files.allow_close()));
         harness.read(|editor| assert_eq!(editor.cache_limits().cpu_bytes, 37 * cache_limits::MIB));
         let saved_limits = preferences::Store::open(path, defaults)
             .unwrap()

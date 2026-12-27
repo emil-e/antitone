@@ -1,6 +1,6 @@
 //! Calibration queries use corrected camera light on the original sample grid.
 
-use super::*;
+use crate::color::Balance;
 use crate::photographic::stages::flat_field::GpuFlatField;
 use crate::{
     Error,
@@ -10,9 +10,10 @@ use crate::{
     roll_analysis::balance_from_spans,
     scan::DevelopedSource,
 };
+use glam::DVec3;
 use std::sync::Arc;
 
-pub(super) fn reference(
+pub(in crate::editor::conversion_ui) fn reference(
     gpu: &GpuHandles,
     source: &Arc<DevelopedSource>,
     field: Option<Arc<GpuFlatField>>,
@@ -30,7 +31,7 @@ pub(super) fn reference(
     Ok(mean)
 }
 
-pub(super) fn span_balance(
+pub(in crate::editor::conversion_ui) fn span_balance(
     patch: DVec3,
     calibration: Calibration,
     light: Illumination,

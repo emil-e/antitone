@@ -36,9 +36,9 @@ fn estimate_result(
         correction: editor.correction(),
         hold_correction: None,
         sources: editor.source_provider().unwrap(),
-        sampling_inputs: editor.document.sampling_inputs.access(),
+        sampling_inputs: editor.document.photos.sampling_inputs.access(),
     };
-    let analysis = editor.document.photo_analysis.access();
+    let analysis = editor.document.photos.photo_analysis.access();
     async move {
         let fit = analysis
             .estimate(
@@ -64,16 +64,21 @@ fn estimate(
     }
 }
 
-fn prepare_turns(editor: &mut Editor) -> TurnWork {
-    let negative = editor.auto_orient_inversion().unwrap();
-    editor
-        .prepare_photo_turns(negative, Cancellation::default(), None)
-        .unwrap()
+fn prepare_turns(editor: &Editor) -> impl Future<Output = Result<Turns, String>> + use<> {
+    let inputs = editor.analysis_inputs();
+    let document = editor.document.capture();
+    let negative = document.project.input.negative_input().unwrap();
+    async move {
+        inputs
+            .photo_turns(document, negative, &Cancellation::default(), None)
+            .await
+    }
 }
 
 fn forwards(editor: &Editor) -> usize {
     editor
         .document
+        .photos
         .photo_analysis
         .state
         .borrow()
@@ -141,7 +146,7 @@ fn analyze_and_auto_orient_share_both_heads_in_either_order_and_when_overlapping
         let (mut editor, loader, loads, _directory) = cacheless_editor();
         editor.document.fixture().project.input = installed.into();
         let before = editor.document.accepted().project.clone();
-        let turns = prepare_turns(&mut editor);
+        let turns = prepare_turns(&editor);
         let analyzed = estimate(&editor);
         let ((request, fit), turns) = match order {
             0 => {
@@ -195,7 +200,7 @@ fn analyze_and_auto_orient_share_both_heads_in_either_order_and_when_overlapping
         editor.document.install(accepted);
         let (_, reused) = pollster::block_on(estimate(&editor));
         assert!(Arc::ptr_eq(&fit, &reused));
-        let reused_turns = pollster::block_on(prepare_turns(&mut editor)).unwrap();
+        let reused_turns = pollster::block_on(prepare_turns(&editor)).unwrap();
         assert_eq!(reused_turns, turns);
         assert_eq!(forwards(&editor), 2);
         assert_eq!(loads.load(Ordering::Relaxed), 2);
@@ -206,12 +211,12 @@ fn analyze_and_auto_orient_share_both_heads_in_either_order_and_when_overlapping
                 .fixture()
                 .project
                 .set_dmin(Some((installed.calibration.dmin * 1.05).to_array()));
-            let changed_turns = pollster::block_on(prepare_turns(&mut editor)).unwrap();
+            let changed_turns = pollster::block_on(prepare_turns(&editor)).unwrap();
             assert_eq!(forwards(&editor), 4);
             // Analyze's provisional fit is still valid, but it does not supply these turns.
             let (_, reused_fit) = pollster::block_on(estimate(&editor));
             assert!(Arc::ptr_eq(&fit, &reused_fit));
-            let reused_turns = pollster::block_on(prepare_turns(&mut editor)).unwrap();
+            let reused_turns = pollster::block_on(prepare_turns(&editor)).unwrap();
             assert_eq!(reused_turns, changed_turns);
             assert_eq!(forwards(&editor), 4);
 
@@ -244,7 +249,7 @@ fn black_and_white_analyze_skips_inference_but_auto_orient_can_read_the_fitted_p
     let project = outcome.project(&request.document.project);
     assert_eq!(forwards(&editor), 0);
     editor.document.fixture().project.input = project.input;
-    let turns = pollster::block_on(prepare_turns(&mut editor)).unwrap();
+    let turns = pollster::block_on(prepare_turns(&editor)).unwrap();
     assert_eq!(turns.len(), 2);
     assert_eq!(forwards(&editor), 2);
 
@@ -277,18 +282,18 @@ fn black_and_white_analyze_skips_inference_but_auto_orient_can_read_the_fitted_p
 
 #[test]
 fn an_installed_inversion_can_orient_a_roll_without_clear_rebate() {
-    let (mut editor, loader, loads, _directory) = cacheless_editor();
-    let mut metadata = (*editor.document.spatial.ready()).clone();
+    let (editor, loader, loads, _directory) = cacheless_editor();
+    let mut metadata = (*editor.document.photos.spatial.ready()).clone();
     for row in &mut metadata.roll.as_mut().unwrap().sources {
         let mut sampling = serde_json::to_value(&row.sampling).unwrap();
         let cells = sampling["film_support"]["cells"].as_str().unwrap();
         sampling["film_support"]["cells"] = serde_json::Value::String(cells.replace('C', "A"));
         row.sampling = serde_json::from_value(sampling).unwrap();
     }
-    *editor.document.spatial.store() = crate::spatial_metadata::Store::restored(metadata);
+    *editor.document.photos.spatial.store() = crate::spatial_metadata::Store::restored(metadata);
     let before = editor.document.accepted().project.clone();
-    assert!(editor.can_auto_orient());
-    let turns = pollster::block_on(prepare_turns(&mut editor)).unwrap();
+    assert!(editor.document._auto_orient.available(&editor.test_pass()));
+    let turns = pollster::block_on(prepare_turns(&editor)).unwrap();
     assert_eq!(turns.len(), 2);
     assert_eq!(forwards(&editor), 2);
 
@@ -325,7 +330,12 @@ fn undoing_an_import_releases_its_camera_grids_and_the_old_roll_estimate() {
     let released_fit = Arc::downgrade(&fit);
     drop(fit);
     let key = editor.document.accepted().source_key(removed).unwrap();
-    let raster = editor.document.sampling_inputs.get(removed, &key).unwrap();
+    let raster = editor
+        .document
+        .photos
+        .sampling_inputs
+        .get(removed, &key)
+        .unwrap();
     let released_raster = Arc::downgrade(&raster);
     drop(raster);
     assert!(released_fit.upgrade().is_some() && released_raster.upgrade().is_some());

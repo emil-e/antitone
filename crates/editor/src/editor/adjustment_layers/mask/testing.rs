@@ -2,7 +2,7 @@ use super::*;
 
 impl Editor {
     pub(in crate::editor) fn mask_edit(&self) -> Option<Rc<RefCell<MaskEdit>>> {
-        self.document.visit.panel.layers.masks.active()
+        self.document.visit().panel.layers.masks.active()
     }
 
     pub(in crate::editor) fn mask_creation(&self) -> Option<Rc<RefCell<MaskEdit>>> {
@@ -24,11 +24,11 @@ impl Editor {
     }
 
     pub(in crate::editor) fn mask_target(&self) -> Option<AdjustmentLayerId> {
-        self.document.visit.panel.layers.masks.target()
+        self.document.visit().panel.layers.masks.target()
     }
 
     pub(in crate::editor) fn selected_mask(&self) -> Option<AdjustmentLayer> {
-        selected_mask(&self.document.visit.panel.layers.stack)
+        selected_mask(&self.document.visit().panel.layers.stack)
     }
 
     pub(in crate::editor) fn begin_linear_mask(&mut self, id: Option<AdjustmentLayerId>) {
@@ -40,7 +40,7 @@ impl Editor {
     }
 
     pub(in crate::editor) fn cancel_mask(&mut self) {
-        self.document.visit.panel.layers.masks.cancel();
+        self.document.visit().panel.layers.masks.cancel();
     }
 
     pub(in crate::editor) fn finish_mask(&mut self, accept: bool) {
@@ -49,8 +49,8 @@ impl Editor {
         } else if let Some(edit) = self.mask_edit() {
             hosted::finish(
                 &edit,
-                &self.document.visit.panel.layers.stack,
-                &self.document.visit.panel.layers.masks.installation,
+                &self.document.visit().panel.layers.stack,
+                &self.document.visit().panel.layers.masks.installation,
                 &self.status.handle(),
             );
         }
@@ -92,7 +92,7 @@ impl Editor {
                 ui,
                 layout,
                 self.selected_mask(),
-                self.document.visit.panel.layers.show_coverage(),
+                self.document.visit().panel.layers.show_coverage(),
             );
         }
     }

@@ -1,20 +1,18 @@
 //! The Photo inspector and its interactions for one visit.
-use super::{
-    adjustment_layers::Layers, context::Context, photo_grade, ui, white_balance::WhiteBalance,
-};
+use super::{adjustment_layers::Layers, context::Context, measurement::Visit, photo_grade, ui};
 use std::rc::Rc;
 
 pub(super) struct PhotoPanel {
     pub layers: Layers,
-    balance: Rc<WhiteBalance>,
+    measurements: Rc<Visit>,
     white_balance: Option<crate::application::Task<()>>,
 }
 
 impl PhotoPanel {
-    pub(super) fn new(layers: Layers, balance: Rc<WhiteBalance>) -> Self {
+    pub(super) fn new(layers: Layers, measurements: Rc<Visit>) -> Self {
         Self {
             layers,
-            balance,
+            measurements,
             white_balance: None,
         }
     }
@@ -33,7 +31,7 @@ impl PhotoPanel {
 
     fn pick_white_balance(&mut self, cx: &Context<'_>) {
         self.white_balance = self
-            .balance
+            .measurements
             .clone()
             .start_layer(cx, self.layers.hold_selection());
         if self.white_balance.is_none() {
@@ -94,7 +92,7 @@ mod tests {
         let mut scope = DocumentScope::from(document);
         scope.reset_view(Some(photo));
         let before = scope.accepted();
-        let selected = scope.visit.panel.layers.selected().unwrap();
+        let selected = scope.visit().panel.layers.selected().unwrap();
 
         let loader = SourceLoader::new();
         let (device, queue) = fixture_gpu();
@@ -116,10 +114,10 @@ mod tests {
         let status = Status::default();
         with_application((), |app| {
             let cx = Context::new(app.access().executor(), &activities, &dialogs, &status);
-            scope.visit.panel.pick_white_balance(&cx);
-            assert!(scope.tools.occupied());
+            scope.visit_mut().panel.pick_white_balance(&cx);
+            assert!(scope.photos.tools.occupied());
             scope
-                .visit
+                .visit()
                 .picker
                 .set_region(Some(Coverage::rectangle(crate::raw::Rect {
                     x: 16,
@@ -127,11 +125,11 @@ mod tests {
                     width: 32,
                     height: 32,
                 })));
-            scope.tools.handle().action(Action::Primary, &cx);
-            assert!(!scope.tools.occupied());
+            scope.photos.tools.handle().action(Action::Primary, &cx);
+            assert!(!scope.photos.tools.occupied());
             app.run_until(std::time::Duration::from_secs(10), |_| {
                 scope
-                    .visit
+                    .visit()
                     .panel
                     .white_balance_task()
                     .unwrap()
@@ -139,7 +137,7 @@ mod tests {
             });
         });
         assert!(scope.view().loaded().is_none());
-        let result = scope.visit.panel.layers.selected().unwrap();
+        let result = scope.visit().panel.layers.selected().unwrap();
         assert_eq!(result.id, selected.id);
         assert_ne!(
             result.adjustment.grade.wb,
@@ -164,7 +162,7 @@ mod tests {
         let picker = Rc::new(Picker::new(viewer.handle(), host.handle()));
         let correction = correction::State::default();
         let services = measurement::Services::new(correction.handle(None), None, None);
-        let balance = Rc::new(WhiteBalance {
+        let measurements = Rc::new(Visit {
             picker: picker.clone(),
             viewer: viewer.handle(),
             writer: editing.writer(),
@@ -172,7 +170,7 @@ mod tests {
             gate: Default::default(),
         });
         let layers = Layers::new(viewer.handle(), editing.writer(), host.handle());
-        let panel = PhotoPanel::new(layers, balance);
+        let panel = PhotoPanel::new(layers, measurements);
         let original = panel.layers.selected().unwrap();
         let mut app = Application::new(|| {}, || {});
         let input = WorkspaceInput::default();

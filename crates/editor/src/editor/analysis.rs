@@ -366,6 +366,7 @@ impl Analyze {
                     && let Some(event) = owner.launch(Some(document), inputs, &cx, notify.clone())
                 {
                     notify(event);
+                    cx.request_repaint();
                 }
             });
             self.decision.replace(task);
@@ -967,6 +968,7 @@ impl Operation {
             }
             let decision = self.open_review(approved, cx);
             notify(Event::Reviewing);
+            cx.request_repaint();
             return decision.await.ok();
         };
 

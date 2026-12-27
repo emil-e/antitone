@@ -1,5 +1,7 @@
 //! Document-scoped Analyze fits and photo predictions reusable by Auto Orient.
-use super::{Document, Editor, activity::Reporter, roll_fit};
+#[cfg(test)]
+use super::Editor;
+use super::{Document, GpuHandles, activity::Reporter, analysis, roll_fit};
 use crate::{
     cancellation::Cancellation,
     evaluation,
@@ -113,7 +115,7 @@ impl Drop for Flight {
         self.stop.cancel();
     }
 }
-pub(super) type TurnWork = LocalBoxFuture<'static, Result<Turns, String>>;
+
 #[cfg(test)]
 type Programmed = futures_channel::oneshot::Receiver<Result<Turns, String>>;
 
@@ -124,6 +126,8 @@ struct State {
     sources: Option<SourceKeys>,
     generation: u64,
     photos: roll_fit::PhotoCache,
+    #[cfg(test)]
+    programmed: Option<Programmed>,
 }
 
 impl State {
@@ -138,8 +142,6 @@ impl State {
 #[derive(Default)]
 pub(super) struct Analysis {
     state: Rc<RefCell<State>>,
-    #[cfg(test)]
-    programmed: Option<Programmed>,
 }
 
 #[derive(Clone)]
@@ -275,87 +277,88 @@ impl Access {
         state.pending.push((input, Rc::downgrade(&flight)));
         flight
     }
+
+    async fn turns(
+        &self,
+        document: Document,
+        negative: NegativeInput,
+        gpu: GpuHandles,
+        resources: roll_fit::Resources,
+        cancelled: &Cancellation,
+        progress: Option<Reporter>,
+    ) -> Result<Turns, String> {
+        let cache = self.0.borrow_mut().capture_photos(&source_keys(&document));
+        let areas = roll_fit::assemble_review(&document, || cancelled.is_cancelled(), |_, _| {})
+            .map_err(|error| error.to_string())?
+            .ok_or("photo analysis cancelled")?;
+        let roll = roll_fit::CapturedRoll::acquire(
+            gpu.evaluation,
+            gpu.queue,
+            roll_fit::Request { document, areas },
+            resources,
+            cancelled,
+        )
+        .await
+        .map_err(|error| error.to_string())?
+        .ok_or("photo analysis cancelled")?;
+        let photos = roll
+            .run_photos(cache, negative, cancelled, move |done, total| {
+                if let Some(progress) = &progress {
+                    progress.progress(done, total);
+                }
+            })
+            .await
+            .map_err(|error| error.to_string())?
+            .ok_or("photo analysis cancelled")?;
+        Ok(photos.poses)
+    }
 }
 
-impl Editor {
-    pub(super) fn auto_orient_inversion(&self) -> Option<NegativeInput> {
-        self.document
-            .accepted()
-            .project
-            .input
-            .negative_input()
-            .filter(|negative| negative.validate().is_ok())
-    }
-
-    pub(super) fn prepare_photo_turns(
-        &mut self,
+impl analysis::Inputs {
+    pub(super) async fn photo_turns(
+        self,
+        document: Document,
         negative: NegativeInput,
-        cancelled: Cancellation,
+        cancelled: &Cancellation,
         progress: Option<Reporter>,
-    ) -> Option<TurnWork> {
+    ) -> Result<Turns, String> {
         #[cfg(test)]
-        if let Some(programmed) = self.document.photo_analysis.programmed.take() {
-            return Some(
-                async move {
-                    programmed
-                        .await
-                        .map_err(|_| "programmed photo analysis retired")?
-                }
-                .boxed_local(),
-            );
+        {
+            let programmed = self.photo_analysis.0.borrow_mut().programmed.take();
+            if let Some(programmed) = programmed {
+                return programmed
+                    .await
+                    .map_err(|_| "programmed photo analysis retired")?;
+            }
         }
-        let document = self.document.capture();
-        let crate::editor::GpuHandles { evaluation, queue } = self.gpu.clone()?;
+        let gpu = self.gpu.ok_or("photo analysis is unavailable")?;
         let resources = roll_fit::Resources {
-            correction: self.correction(),
+            correction: self
+                .correction
+                .resolve(document.project.input.flat_field())?,
             #[cfg(test)]
             hold_correction: None,
-            sources: self.source_provider()?,
-            sampling_inputs: self.document.sampling_inputs.access(),
+            sources: self.sources.ok_or("photo analysis is unavailable")?,
+            sampling_inputs: self.sampling_inputs,
         };
-        let cache = self
-            .document
-            .photo_analysis
-            .state
-            .borrow_mut()
-            .capture_photos(&source_keys(&document));
-        Some(
-            async move {
-                let areas =
-                    roll_fit::assemble_review(&document, || cancelled.is_cancelled(), |_, _| {})
-                        .map_err(|error| error.to_string())?
-                        .ok_or("photo analysis cancelled")?;
-                let roll = roll_fit::CapturedRoll::acquire(
-                    evaluation,
-                    queue,
-                    roll_fit::Request { document, areas },
-                    resources,
-                    &cancelled,
-                )
-                .await
-                .map_err(|error| error.to_string())?
-                .ok_or("photo analysis cancelled")?;
-                let photos = roll
-                    .run_photos(cache, negative, &cancelled, move |done, total| {
-                        if let Some(progress) = &progress {
-                            progress.progress(done, total);
-                        }
-                    })
-                    .await
-                    .map_err(|error| error.to_string())?
-                    .ok_or("photo analysis cancelled")?;
-                Ok(photos.poses)
-            }
-            .boxed_local(),
-        )
+        self.photo_analysis
+            .turns(document, negative, gpu, resources, cancelled, progress)
+            .await
     }
+}
 
-    #[cfg(test)]
+#[cfg(test)]
+impl Editor {
     pub(super) fn program_photo_turns(
         &mut self,
     ) -> futures_channel::oneshot::Sender<Result<Turns, String>> {
         let (send, receive) = futures_channel::oneshot::channel();
-        self.document.photo_analysis.programmed = Some(receive);
+        self.document
+            .photos
+            .photo_analysis
+            .state
+            .borrow_mut()
+            .programmed = Some(receive);
         send
     }
 }

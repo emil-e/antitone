@@ -65,9 +65,10 @@ fn publish_regions(editor: &mut Editor, metadata: crate::spatial_metadata::Metad
     let document = editor.document.accepted();
     let inputs = document.spatial_inputs();
     let scope = &mut editor.document;
-    let request = scope.spatial.store().begin().unwrap();
+    let request = scope.photos.spatial.store().begin().unwrap();
     assert!(
         scope
+            .photos
             .spatial
             .store()
             .publish(request, metadata, &document.project, &inputs)
@@ -76,7 +77,7 @@ fn publish_regions(editor: &mut Editor, metadata: crate::spatial_metadata::Metad
 }
 
 fn unavailable_regions(editor: &mut Editor, ids: &[SourceId]) {
-    let mut metadata = (*editor.document.spatial.ready()).clone();
+    let mut metadata = (*editor.document.photos.spatial.ready()).clone();
     for row in &mut metadata.roll.as_mut().unwrap().sources {
         if ids.contains(&row.input.source) {
             row.picture = None;
@@ -93,7 +94,7 @@ fn click_action(h: &mut Harness<'_, Editor>, label: &str) {
         .click();
     h.step();
     h.step();
-    wait_for(h, |editor| !editor.document.spatial.preparing());
+    wait_for(h, |editor| !editor.document.photos.spatial.preparing());
 }
 
 fn prior_crop(h: &mut Harness<'_, Editor>) -> Crop {
@@ -116,7 +117,8 @@ fn prior_crop(h: &mut Harness<'_, Editor>) -> Crop {
 fn wait_crop(h: &mut Harness<'_, Editor>, crop: Crop) {
     h.read(|editor| assert!(!editor.document.auto_crop.reviewing()));
     wait_for(h, |e| {
-        let working = &e.document.view().preview().working;
+        let photo_view = e.document.view();
+        let working = &photo_view.preview().working;
         assert!(working.error().is_none(), "{:?}", working.error());
         !working.updating
             && working
@@ -124,12 +126,7 @@ fn wait_crop(h: &mut Harness<'_, Editor>, crop: Crop) {
                 .as_ref()
                 .is_some_and(|v| v.frame().composition.crop() == crop)
     });
-    h.read(|editor| {
-        assert_eq!(
-            editor.canvas_frame.layout.unwrap().0.composition.crop(),
-            crop
-        )
-    });
+    h.read(|editor| assert_eq!(editor.canvas_layout().unwrap().0.composition.crop(), crop));
     let timing = h.read(|editor| {
         Arc::new(SelectionTiming::new(
             editor.document.view().id(),
@@ -166,7 +163,7 @@ fn assert_lifecycle(h: &Harness<'_, Editor>, size: egui::Vec2) {
             .crop_edit()
             .and_then(|e| e.layout)
             .map(|l| l.canvas)
-            .or_else(|| editor.canvas_frame.layout.map(|(l, _)| l.canvas))
+            .or_else(|| editor.canvas_layout().map(|(l, _)| l.canvas))
             .unwrap()
     });
     for label in ["Apply", "Cancel"] {
@@ -202,7 +199,7 @@ fn unavailable_outlines_have_compact_tool_and_thumbnail_cues_at_both_layouts() {
                     .collect::<Vec<_>>()
             });
             h.update(|e| {
-                let mut metadata = (*e.document.spatial.ready()).clone();
+                let mut metadata = (*e.document.photos.spatial.ready()).clone();
                 let rows = &mut metadata.roll.as_mut().unwrap().sources;
                 rows[0].picture = None;
                 rows[1].picture.as_mut().unwrap().boundaries[0] =
@@ -218,7 +215,7 @@ fn unavailable_outlines_have_compact_tool_and_thumbnail_cues_at_both_layouts() {
             h.read(|editor| {
                 assert!(
                     editor
-                        .auto_crop_outline(editor.canvas_frame.layout.unwrap().0)
+                        .auto_crop_outline(editor.canvas_layout().unwrap().0)
                         .is_none()
                 )
             });
@@ -285,7 +282,7 @@ fn unavailable_outlines_have_compact_tool_and_thumbnail_cues_at_both_layouts() {
             h.read(|editor| {
                 assert!(
                     editor
-                        .auto_crop_outline(editor.canvas_frame.layout.unwrap().0)
+                        .auto_crop_outline(editor.canvas_layout().unwrap().0)
                         .is_some()
                 )
             });
@@ -794,7 +791,7 @@ fn missing_film_does_not_remove_roll_proposals_or_trim_their_applied_nominal_fra
             h.set_size(size);
             h.step();
             let expected = h.update(|editor| {
-                let mut metadata = (*editor.document.spatial.ready()).clone();
+                let mut metadata = (*editor.document.photos.spatial.ready()).clone();
                 let roll = metadata.roll.as_mut().unwrap();
                 let expected: Vec<_> = roll
                     .sources
@@ -1064,7 +1061,7 @@ fn fullscreen_keeps_auto_crop_review_editable_and_escape_preserves_the_draft() {
                 .is_disabled()
         );
         overlay::wait_context(&mut h);
-        let layout = h.read(|editor| editor.canvas_frame.layout.unwrap().0);
+        let layout = h.read(|editor| editor.canvas_layout().unwrap().0);
         let q = h.read(|editor| editor.auto_crop_outline(layout).unwrap());
         let end =
             q[0] + ((q[1] - q[0]).normalized() + (q[3] - q[0]).normalized()) * layout.scale * 6.;

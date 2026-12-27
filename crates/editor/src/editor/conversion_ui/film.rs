@@ -1,10 +1,19 @@
-use super::{Editor, Error, ui};
-use crate::processing::{Illumination, Material};
+use super::Negative;
+use crate::{
+    Error,
+    editor::ui,
+    processing::{Illumination, Material},
+};
 
-impl Editor {
-    pub(super) fn material_control(&mut self, ui: &mut egui::Ui, mut colour: bool) {
+impl Negative {
+    pub(super) fn material_control(
+        &self,
+        ui: &mut egui::Ui,
+        pass: &ui::Pass<'_>,
+        mut colour: bool,
+    ) {
         let changed = ui
-            .add_enabled_ui(!self.interaction_blocked(), |ui| {
+            .add_enabled_ui(!pass.cx.has_modal(), |ui| {
                 ui::Segments {
                     choices: &[
                         (true, ui::Icon::Colour, "Colour"),
@@ -25,18 +34,23 @@ impl Editor {
                 Material::BlackAndWhite {}
             };
             if let Err(error) = self.switch_material(material) {
-                self.status.set(format!("Film change rejected: {error}"));
+                pass.cx.status(format!("Film change rejected: {error}"));
             }
         }
     }
 
-    fn switch_material(&mut self, material: Material) -> Result<(), Error> {
-        let mut edit = self.edit_project("Film material")?;
+    fn switch_material(&self, material: Material) -> Result<(), Error> {
+        let mut edit = self.writer.edit("Film material")?;
         edit.update(|project| project.input.set_material(material))?;
-        self.commit_project(edit)
+        self.writer.commit(edit)
     }
 
-    pub(super) fn scan_light_controls(&mut self, ui: &mut egui::Ui, light: Illumination) {
+    pub(super) fn scan_light_controls(
+        &self,
+        ui: &mut egui::Ui,
+        pass: &ui::Pass<'_>,
+        light: Illumination,
+    ) {
         const WHITE: &str = "White light";
         const RGB: &str = "Narrowband RGB";
         let (source, summary) = match light {
@@ -44,7 +58,7 @@ impl Editor {
             Illumination::NarrowbandRgb {} => (RGB, RGB.to_owned()),
         };
         let changed = light != Illumination::default();
-        let editable = !self.interaction_blocked();
+        let editable = !pass.cx.has_modal();
         let (_, action) = ui::section_mixed(
             ui,
             "scan-light",
@@ -77,6 +91,7 @@ impl Editor {
                         );
                         if white != was_white {
                             self.edit_light(
+                                pass,
                                 ui::ControlResponse::action(selection.response.id, true),
                                 if white {
                                     Illumination::default()
@@ -102,6 +117,7 @@ impl Editor {
                                     .show(ui, &mut value)
                                     .edit;
                             self.edit_light(
+                                pass,
                                 response,
                                 Illumination::White {
                                     temperature: value.round() as u16,
@@ -114,30 +130,22 @@ impl Editor {
         );
         if action.reset {
             self.edit_light(
+                pass,
                 ui::ControlResponse::action(ui.make_persistent_id("reset-scan-light"), true),
                 Illumination::default(),
             );
         }
     }
 
-    fn edit_light(&mut self, response: ui::ControlResponse, light: Illumination) {
-        let Some(mut edit) = self.begin_control(response, "Scan light") else {
-            return;
-        };
-        let result = edit.try_update(|project| {
+    fn edit_light(&self, pass: &ui::Pass<'_>, response: ui::ControlResponse, light: Illumination) {
+        pass.project_control(&self.writer, response, "Scan light", None, |project| {
             let scan = project
                 .input
                 .scan_mut()
                 .ok_or(Error::InvalidParameter("Scan light requires Film input"))?;
             scan.illumination = light.validate()?;
-            Ok::<_, Error>(())
+            Ok(())
         });
-        if let Err(error) = result {
-            self.status
-                .set(format!("Scan light edit rejected: {error}"));
-            return;
-        }
-        self.commit_control(edit, response);
     }
 }
 
@@ -164,7 +172,12 @@ mod tests {
                 assert!(!editor.picking());
                 editor.begin_test_picker(PickerCase::Wb, cx);
                 assert!(editor.picking());
-                editor.switch_material(Material::BlackAndWhite {}).unwrap();
+                editor
+                    .document
+                    .interpretation
+                    .negative
+                    .switch_material(Material::BlackAndWhite {})
+                    .unwrap();
             });
             app.pump();
             app.read(|editor| {
@@ -185,7 +198,12 @@ mod tests {
             with_application(editor, |app| {
                 let before = app.enter(|editor, cx| {
                     editor.begin_test_picker(case, cx);
-                    editor.switch_material(Material::BlackAndWhite {}).unwrap();
+                    editor
+                        .document
+                        .interpretation
+                        .negative
+                        .switch_material(Material::BlackAndWhite {})
+                        .unwrap();
                     assert_eq!(editor.test_pick(), Some(case.display()));
                     let patch = Coverage::rectangle(editor.document.view().area().unwrap());
                     editor.set_test_pick_region(Some(patch));

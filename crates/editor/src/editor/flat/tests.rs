@@ -290,7 +290,7 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
         );
         output.textures_delta.clear();
         app.update(|editor| {
-            let layout = editor.canvas_frame.layout.unwrap().0;
+            let layout = editor.canvas_layout().unwrap().0;
             let mut ordinary = editor.document.view().viewport();
             let restored = ordinary.layout_composition(canvas, composition, 1.);
             assert_eq!(restored.image, working_layout.image);
@@ -342,7 +342,7 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
                 composition
             );
             assert!(
-                e.canvas_frame.layout.is_none(),
+                e.canvas_layout().is_none(),
                 "retirement cannot leave reference navigation metadata"
             );
             e.begin_crop();

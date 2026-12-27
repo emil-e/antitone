@@ -17,13 +17,18 @@ mod tests;
 #[derive(Clone)]
 pub(super) struct Services(std::rc::Rc<std::cell::RefCell<Resources>>);
 
-struct Resources {
-    correction: correction::Handle,
-    sources: Option<Arc<dyn crate::source::SourceProvider>>,
-    gpu: Option<GpuHandles>,
+#[derive(Clone)]
+pub(super) struct Resources {
+    pub correction: correction::Handle,
+    pub sources: Option<Arc<dyn crate::source::SourceProvider>>,
+    pub gpu: Option<GpuHandles>,
 }
 
 impl Services {
+    pub(super) fn current(&self) -> Resources {
+        self.0.borrow().clone()
+    }
+
     pub(super) fn new(
         correction: correction::Handle,
         sources: Option<Arc<dyn crate::source::SourceProvider>>,
@@ -71,31 +76,78 @@ pub(super) fn query_gpu(capture: Option<&GpuHandles>) -> Result<&GpuHandles, Err
     capture.ok_or_else(|| Error::Gpu("image-query services unavailable".into()))
 }
 
-/// Opening a picker only installs a tool. Submission starts the edit synchronously,
-/// so another edit before the waiting task resumes wins.
-pub(super) fn pick<'s>(
-    picker: &picking::Picker,
-    cx: &context::Context<'s>,
-    display: picking::Display,
-    writer: &Writer,
-    label: &'static str,
-    target: Option<PhotoTarget>,
-) -> impl Future<Output = Option<(Coverage, ProjectEdit)>> + use<'s> {
-    let writer = writer.clone();
-    let pick = picker.pick_with(cx, display, move |region| {
-        (region, writer.begin(label, target), writer)
-    });
-    let cx = cx.clone();
-    async move {
-        let (region, edit, writer) = pick.await?;
-        match edit {
-            Ok(edit) if writer.owns(&edit) => Some((region, edit)),
-            Ok(_) => None,
-            Err(error) => {
-                cx.status(error.to_string());
-                None
+/// The selection and measurement dependencies of a single photographic visit.
+pub(super) struct Visit {
+    pub picker: std::rc::Rc<picking::Picker>,
+    pub viewer: viewer::PhotoHandle,
+    pub writer: Writer,
+    pub services: Services,
+    #[cfg(test)]
+    pub gate: std::rc::Rc<std::cell::RefCell<Option<testing::Gate>>>,
+}
+
+impl Visit {
+    /// Opening a picker only installs a tool. Submission starts the edit synchronously,
+    /// so another edit before the waiting task resumes wins.
+    pub(super) fn pick<'s>(
+        &self,
+        cx: &context::Context<'s>,
+        display: picking::Display,
+        label: &'static str,
+        target: Option<PhotoTarget>,
+    ) -> impl Future<Output = Option<(Coverage, ProjectEdit)>> + use<'s> {
+        let writer = self.writer.clone();
+        let pick = self.picker.pick_with(cx, display, move |region| {
+            (region, writer.begin(label, target), writer)
+        });
+        let cx = cx.clone();
+        async move {
+            let (region, edit, writer) = pick.await?;
+            match edit {
+                Ok(edit) if writer.owns(&edit) => Some((region, edit)),
+                Ok(_) => None,
+                Err(error) => {
+                    cx.status(error.to_string());
+                    None
+                }
             }
         }
+    }
+
+    pub(super) async fn measure<T: Send + 'static>(
+        &self,
+        cx: &context::Context<'_>,
+        display: picking::Display,
+        (region, edit): (Coverage, ProjectEdit),
+        sample: impl FnOnce(
+            &GpuHandles,
+            &source::Context,
+            Coverage,
+            &dyn Fn() -> bool,
+        ) -> Result<T, Error>
+        + Send
+        + 'static,
+    ) -> Option<(T, ProjectEdit)> {
+        #[cfg(test)]
+        let gate = self.gate.borrow().clone();
+        let value = run(cx, display.label, async move {
+            let (source, gpu) = self
+                .services
+                .inputs(self.viewer.clone(), self.writer.reader());
+            let context = source.capture()?.await?;
+            query(
+                #[cfg(test)]
+                gate,
+                move |cancelled| {
+                    let gpu = query_gpu(gpu.as_ref())?;
+                    sample(gpu, &context, region, &|| cancelled.is_cancelled())
+                },
+            )
+            .await
+        })
+        .await?;
+        // Film edits belong to the roll, but the pick belongs to this visit.
+        (self.viewer.is_live() && self.writer.owns(&edit)).then_some((value, edit))
     }
 }
 

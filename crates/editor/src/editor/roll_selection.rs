@@ -110,7 +110,7 @@ impl Editor {
         };
         self.document
             .roll_selection
-            .reconcile(&document.project, self.document.view().id());
+            .reconcile(&document.project, self.document.selected_id());
         let active = if modifiers.matches_any(RANGE_CLICK) {
             let anchor = self.document.roll_selection.anchor.unwrap_or(id);
             let start = order
@@ -190,8 +190,7 @@ impl Editor {
     pub(super) fn select_active_photo_only(&mut self) {
         if let Some(id) = self
             .document
-            .view()
-            .id()
+            .selected_id()
             .filter(|id| self.document.accepted().project.contains_source(*id))
         {
             self.document.roll_selection.only(id);
@@ -205,7 +204,7 @@ impl Editor {
         let document = self.document.accepted();
         self.document
             .roll_selection
-            .reconcile(&document.project, self.document.view().id());
+            .reconcile(&document.project, self.document.selected_id());
         let ids: Vec<_> = document
             .project
             .source_ids()

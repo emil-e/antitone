@@ -3,7 +3,7 @@ use super::{
     source_sampling::SamplingInputs,
 };
 use crate::project::SourceId;
-use std::sync::Arc;
+use std::{cell::RefCell, rc::Rc, sync::Arc};
 
 #[cfg(test)]
 mod tests;
@@ -16,34 +16,26 @@ mod spatial_tests;
 pub(super) struct DocumentScope {
     pub thumbnails: super::Thumbnails,
     pub editing: Editing,
-    pub hold_midtone_colour: bool,
+    pub interpretation: super::conversion_ui::InterpretationPanel,
 
     pub roll_selection: super::RollSelection,
     pub roll_order: super::roll_order::View,
-    pub viewer_mode: super::viewer_ui::Mode,
     pub lightbox: super::lightbox::View,
     pub filmstrip: super::filmstrip::State,
 
     pub export: super::export::State,
     pub importing: Option<crate::application::Task<()>>,
-    pub input_change: Option<crate::application::Task<()>>,
-    pub auto_orient: Option<crate::application::Task<()>>,
     pub correction: super::correction::State,
 
-    pub tools: super::tool::ToolHost,
-    pub analysis: std::rc::Rc<super::analysis::Analyze>,
-    pub auto_crop: super::auto_crop::AutoCrop,
-    pub flat: super::flat::FlatField,
+    pub _analysis: Rc<super::analysis::Analyze>,
+    pub _auto_orient: Rc<super::auto_orient::AutoOrient>,
+    pub auto_crop: Rc<super::auto_crop::AutoCrop>,
+    pub flat: Rc<super::flat::FlatField>,
 
     pub cache: Arc<crate::source::PixelCache>,
     pub acquisition: Option<crate::acquisition::Acquisition>,
-    pub spatial: super::spatial::Service,
-    pub sampling_inputs: SamplingInputs,
-    pub photo_analysis: super::photo_analysis::Analysis,
 
-    measurements: super::measurement::Services,
-    viewer: super::viewer::Viewer,
-    pub visit: PhotoScope,
+    pub photos: Rc<super::photo_scope::Photos>,
     pub write: super::save::State,
     pub files: super::files::State,
     pub external_edit: super::external_edit::State,
@@ -59,40 +51,16 @@ impl DocumentScope {
         gpu: Option<super::GpuHandles>,
         cache: Option<Arc<super::correction::Cache>>,
     ) {
-        self.measurements.install(
+        self.photos.measurements.install(
             self.correction.handle(cache),
             acquisition.as_ref().map(|a| a.photos.sources.clone()),
             gpu,
         );
-        self.viewer.set_acquisition(acquisition.clone());
-        self.acquisition = acquisition;
-    }
-
-    pub(super) fn select<'scope>(
-        &mut self,
-        id: SourceId,
-        executor: &crate::application::Executor<'scope>,
-        arrived: impl FnOnce(super::source::Completion<'_>) + 'scope,
-    ) -> Result<(), crate::Error> {
-        let (view, result) = self
+        self.photos
             .viewer
-            .select(id, self.view().fresh_preview(), executor, arrived);
-        self.visit = self.photo_scope(view);
-        result
-    }
-
-    pub(super) fn reset_view(&mut self, id: Option<SourceId>) {
-        let view = self.viewer.visit(id, self.view().fresh_preview());
-        self.visit = self.photo_scope(view);
-    }
-
-    fn photo_scope(&self, view: super::viewer::PhotoView) -> PhotoScope {
-        PhotoScope::new(
-            &self.tools,
-            view,
-            self.editing.writer(),
-            self.measurements.clone(),
-        )
+            .borrow()
+            .set_acquisition(acquisition.clone());
+        self.acquisition = acquisition;
     }
 
     pub(super) fn active_index(&self) -> Option<usize> {
@@ -124,6 +92,9 @@ impl DocumentScope {
             corrections,
             self.rendering.session.clone(),
         );
+        next.photos
+            .inspector_tab
+            .set(self.photos.inspector_tab.get());
         next.thumbnails = self.thumbnails.for_document(
             #[cfg(test)]
             next.cache.clone(),
@@ -177,7 +148,7 @@ impl DocumentScope {
 
     pub fn capture(&self) -> Document {
         let mut document = (*self.accepted()).clone();
-        document.spatial_metadata = self.spatial.ready();
+        document.spatial_metadata = self.photos.spatial.ready();
 
         document
     }
@@ -210,9 +181,7 @@ impl DocumentScope {
     }
 
     pub(super) fn retain_source_evidence(&self) {
-        let accepted = self.accepted();
-        self.sampling_inputs.retain(&accepted);
-        self.photo_analysis.retain(&accepted);
+        self.photos.retain_source_evidence();
     }
 
     pub fn source_preview(&self, source: &crate::project::Source) -> crate::raw::SourcePreview {
@@ -252,8 +221,7 @@ impl DocumentScope {
 
         let sampling_inputs = SamplingInputs::for_document(&state);
         let editing = Editing::new(state).expect("opened or newly created document");
-        let spatial =
-            super::spatial::Service::new(&editing, cache.clone(), sampling_inputs.access());
+        let spatial = super::spatial::Service::new(&editing, sampling_inputs.access());
         let acquisition = backend
             .map(|backend| crate::acquisition::Acquisition::new(backend, cache.clone(), disk));
         let correction = super::correction::State::default();
@@ -278,7 +246,36 @@ impl DocumentScope {
             acquisition.as_ref().map(|a| a.photos.sources.clone()),
             gpu,
         );
+        let files = super::files::State::default();
+        let auto_orient = super::auto_orient::AutoOrient::new(
+            editing.writer(),
+            viewer.handle(),
+            tools.handle(),
+            files.departure(),
+        );
+        let auto_crop = Rc::new(auto_crop);
+        let flat = Rc::new(flat);
         let visit = PhotoScope::new(&tools, view, editing.writer(), measurements.clone());
+        let photos = Rc::new(super::photo_scope::Photos {
+            visit: RefCell::new(visit),
+            viewer: RefCell::new(viewer),
+            writer: editing.writer(),
+            measurements,
+            tools,
+            spatial,
+            sampling_inputs,
+            photo_analysis: Default::default(),
+            canvas_frame: Default::default(),
+            viewer_mode: Default::default(),
+            inspector_tab: Default::default(),
+        });
+        let interpretation = super::conversion_ui::InterpretationPanel::new(
+            &photos,
+            &analysis,
+            &auto_crop,
+            &auto_orient,
+            &flat,
+        );
         Self {
             #[cfg(test)]
             thumbnails: super::Thumbnails::for_sources(cache.clone()),
@@ -287,35 +284,26 @@ impl DocumentScope {
 
             correction,
             flat,
-            tools,
-            analysis,
+            _analysis: analysis,
             auto_crop,
 
             roll_selection: super::RollSelection::default(),
             roll_order: Default::default(),
-            viewer_mode: Default::default(),
             lightbox: Default::default(),
             filmstrip: Default::default(),
 
             export: Default::default(),
             importing: None,
-            input_change: None,
-            auto_orient: None,
-            hold_midtone_colour: true,
-
-            spatial,
-            sampling_inputs,
-            photo_analysis: Default::default(),
+            _auto_orient: auto_orient,
+            interpretation,
 
             rendering: super::rendering_ui::RenderingPanel::new(editing.writer(), rendering),
             editing,
-            measurements,
-            viewer,
+            photos,
             acquisition,
             cache,
-            visit,
             write: super::save::State::default(),
-            files: super::files::State::default(),
+            files,
             external_edit: super::external_edit::State::default(),
             dialog_action: None,
             repair_selection: Default::default(),

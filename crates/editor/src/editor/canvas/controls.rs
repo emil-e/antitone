@@ -71,7 +71,7 @@ impl Editor {
     }
 
     pub(in crate::editor) fn showing_lightbox(&self) -> bool {
-        self.document.viewer_mode == Mode::Lightbox
+        self.document.photos.viewer_mode.get() == Mode::Lightbox
     }
 
     pub(in crate::editor) fn view_mode_available(&self) -> bool {
@@ -81,11 +81,11 @@ impl Editor {
     }
 
     pub(in crate::editor) fn set_view_mode(&mut self, mode: Mode) {
-        if self.document.viewer_mode == mode {
+        if self.document.photos.viewer_mode.get() == mode {
             return;
         }
-        self.document.viewer_mode = mode;
-        self.canvas_frame = Default::default();
+        self.document.photos.viewer_mode.set(mode);
+        self.document.photos.canvas_frame.take();
         if mode == Mode::Lightbox {
             self.document.lightbox.enter();
             self.document.view().clear();
@@ -167,7 +167,7 @@ impl Editor {
                 if show_mode_switch {
                     self.view_mode_switch(ui);
                 }
-                match self.document.viewer_mode {
+                match self.document.photos.viewer_mode.get() {
                     Mode::Lightbox => (self.lightbox_bar(ui, fullscreen), PhotoBar::default()),
                     Mode::Photo => self.photo_bar(ui, fullscreen, hosted.as_ref(), &cx.executor()),
                 }
@@ -192,7 +192,7 @@ impl Editor {
     fn view_mode_switch(&mut self, ui: &mut egui::Ui) {
         use ui::icons::Icon;
 
-        let mut mode = self.document.viewer_mode;
+        let mut mode = self.document.photos.viewer_mode.get();
         ui.add_enabled_ui(self.view_mode_available(), |ui| {
             ui::Segments {
                 choices: &[
@@ -222,21 +222,25 @@ impl Editor {
 
         let mut cancel = false;
         let mut apply = false;
-        let navigating = self.canvas_frame.layout.is_some() && !self.interaction_blocked();
+        let (layout, displayed) = {
+            let frame = self.document.photos.canvas_frame.borrow();
+            (frame.layout, frame.displayed.is_some())
+        };
+        let navigating = layout.is_some() && !self.interaction_blocked();
 
         let tool_group = hosted
             .filter(|_| fullscreen)
             .map(|tool| tool.controls(self.interaction_blocked()));
 
         let warning = hosted.and_then(|tool| tool.warning.as_deref());
-        let viewer = self.document.view();
-        let view_pending =
-            viewer.loading() || viewer.updating(self.canvas_frame.displayed.is_some());
+        let view_pending = {
+            let viewer = self.document.view();
+            viewer.loading() || viewer.updating(displayed)
+        };
 
         const SPINNER_SIZE: f32 = 16.;
         let trailing_width = tool_group.map_or(SPINNER_SIZE, |group| group.width_actions(ui));
-        let layout = self.canvas_frame.layout.map(|(layout, _)| layout);
-        let zoom = layout.map_or("—".into(), |layout| {
+        let zoom = layout.map_or("—".into(), |(layout, _)| {
             format!("{:.0}%", 100. * layout.scale * ui.ctx().pixels_per_point())
         });
         let zoom_button = TextAction::new(&zoom)
@@ -247,7 +251,7 @@ impl Editor {
             .help("Zoom to 100% (one image pixel per display pixel).");
         let inspection = hosted.map_or(Inspection::Photograph, |tool| tool.inspection);
         let inspection_icons = match inspection {
-            Inspection::Photograph if viewer.showing_source() => 2.,
+            Inspection::Photograph if self.document.view().showing_source() => 2.,
             _ => 1.,
         };
         let icon_slot = ToolBar::VIEWER.height() + ToolBar::GAP;

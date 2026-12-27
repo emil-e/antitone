@@ -12,7 +12,7 @@ fn handles(image: egui::Rect) -> [(egui::Pos2, [i8; 2]); 8] {
 
 impl DocumentScope {
     fn crop_fixture(&self) -> Rc<RefCell<CropTool>> {
-        self.visit.crop.fixture.upgrade().expect("active crop")
+        self.visit().crop.fixture.upgrade().expect("active crop")
     }
 
     pub(in crate::editor) fn crop_edit(&self) -> Option<CropEdit> {
@@ -20,11 +20,11 @@ impl DocumentScope {
     }
 
     pub(in crate::editor) fn crop_state(&self) -> Option<Rc<RefCell<CropEdit>>> {
-        Some(self.visit.crop.fixture.upgrade()?.borrow().edit.clone())
+        Some(self.visit().crop.fixture.upgrade()?.borrow().edit.clone())
     }
 
     pub(in crate::editor) fn crop_auto_crop_pending(&self) -> bool {
-        self.visit.crop.fixture.upgrade().is_some_and(|crop| {
+        self.visit().crop.fixture.upgrade().is_some_and(|crop| {
             crop.borrow()
                 .auto_crop_task
                 .as_ref()
@@ -150,7 +150,7 @@ fn crop_canvas_starts_from_the_accepted_crop_then_uses_its_own_draft_and_zoom() 
     editor.begin_crop();
     let context = egui::Context::default();
     app_frame(&mut editor, &context, vec![]);
-    let initial = editor.canvas_frame.layout.unwrap().0;
+    let initial = editor.canvas_layout().unwrap().0;
     assert_eq!(initial.composition.crop(), Crop::from_region(PATCH));
     assert_eq!(initial.composition.size(), [PATCH.height, PATCH.width]);
     assert_eq!(initial.composition.handedness(), -1.);
@@ -165,7 +165,7 @@ fn crop_canvas_starts_from_the_accepted_crop_then_uses_its_own_draft_and_zoom() 
         .with_crop_viewport(|viewport| viewport.zoom = Some(2.5));
     for _ in 0..3 {
         app_frame(&mut editor, &context, vec![]);
-        let (layout, density) = editor.canvas_frame.layout.unwrap();
+        let (layout, density) = editor.canvas_layout().unwrap();
         assert_eq!(layout.composition.crop(), changed);
         assert_eq!(layout.composition.size(), [28, 42]);
         assert_eq!(layout.composition.handedness(), -1.);
@@ -210,7 +210,7 @@ fn a_retained_crop_cannot_apply_to_a_later_visit_to_the_same_photo() {
     let crop = editor.document.crop_fixture();
     let draft = editor.document.crop_edit().unwrap().draft;
 
-    editor.replace_photo_scope(editor.document.view().id());
+    editor.replace_photo_scope(editor.document.selected_id());
     editor.document.view().viewport_mut().zoom = Some(2.);
     editor.begin_crop();
     editor.document.crop_state().unwrap().borrow_mut().draft = draft;
@@ -237,7 +237,8 @@ fn photo_scope_drop_discards_crop_navigation_without_copying_it_into_the_next_vi
     assert_ne!(h.editor.document.crop_viewport(), normal);
     let project = h.editor.document.accepted().project.clone();
     let status = h.editor.status.get();
-    h.editor.replace_photo_scope(h.editor.document.view().id());
+    h.editor
+        .replace_photo_scope(h.editor.document.selected_id());
     assert!(h.editor.document.crop_edit().is_none());
     assert_eq!(h.editor.document.view().viewport(), normal);
     assert!(h.editor.photo_crop().is_none());

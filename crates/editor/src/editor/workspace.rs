@@ -11,7 +11,7 @@ impl Editor {
         let context = ui.ctx().clone();
         self.activities.set_context(&context);
         self.workspace_input.set_context(&context);
-        if self.allow_close {
+        if self.document.files.allow_close() {
             context.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
         }
@@ -98,7 +98,7 @@ impl Editor {
         }
         self.show_document_overlays(&context, cx, !popup_was_open);
 
-        if self.allow_close {
+        if self.document.files.allow_close() {
             context.send_viewport_cmd(egui::ViewportCommand::Close);
         }
         self.menus.text_focused = context.text_edit_focused();
@@ -151,11 +151,8 @@ impl Editor {
             return;
         }
 
-        if ui.memory(|memory| {
-            memory
-                .focused()
-                .is_none_or(|id| Some(id) == self.canvas_frame.input_id)
-        }) {
+        let canvas_input = self.document.photos.canvas_frame.borrow().input_id;
+        if ui.memory(|memory| memory.focused().is_none_or(|id| Some(id) == canvas_input)) {
             self.select_active_shortcut(ui.ctx());
             self.tool_shortcuts(ui, cx);
             if !self.showing_lightbox() {
@@ -278,7 +275,8 @@ impl Editor {
             scroll = scroll.vertical_scroll_offset(0.);
         }
         scroll.show(ui, |ui| {
-            let drawer_enabled = self.document.tools.owns_current() || !self.interaction_blocked();
+            let drawer_enabled =
+                self.document.photos.tools.owns_current() || !self.interaction_blocked();
             self.hosted_drawer(ui, cx, drawer_enabled, &drawer_painter);
 
             if let Some(action) = drawer_action {
@@ -286,17 +284,23 @@ impl Editor {
                 ui.ctx().request_repaint();
             }
 
-            let previous_tab = self.inspector_tab;
-            ui::inspector_tabs(ui, &mut self.inspector_tab);
-            if self.inspector_tab != previous_tab {
+            let previous_tab = self.document.photos.inspector_tab.get();
+            let mut tab = previous_tab;
+            ui::inspector_tabs(ui, &mut tab);
+            if tab != previous_tab {
+                self.document.photos.inspector_tab.set(tab);
                 ui.ctx().request_repaint();
             }
 
-            ui.push_id(self.inspector_tab, |ui| {
+            ui.push_id(tab, |ui| {
                 use ui::InspectorTab::{Conversion, Photo, Project, Rendering};
-                match self.inspector_tab {
-                    Conversion => self.conversion_controls(ui, cx),
-                    Photo => self.document.visit.panel.show(ui, pass),
+                match tab {
+                    Conversion => {
+                        self.document
+                            .interpretation
+                            .show(ui, pass, &mut self.file_picker)
+                    }
+                    Photo => self.document.visit_mut().panel.show(ui, pass),
                     Project => {
                         self.disable_blocked_workspace(ui);
                         project_grade::show(ui, pass, &self.document.editing.writer());

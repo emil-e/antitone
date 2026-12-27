@@ -569,7 +569,7 @@ fn reference_session_keeps_its_prepared_input_when_the_display_visit_retires() {
         begin(app, "bare-light.dng");
         wait(app);
         app.update(|e| {
-            e.replace_photo_scope(e.document.view().id());
+            e.replace_photo_scope(e.document.selected_id());
             assert!(e.document.view().loaded().is_none());
             assert!(
                 e.document
@@ -607,7 +607,7 @@ fn history_interpretation_change_retires_the_old_stage_reference_scope() {
         import(app);
         app.enter(|e, cx| e.request_input(crate::processing::InputSettings::Digital {}, cx));
         app.update(|e| {
-            if e.document.input_change.is_some() {
+            if e.document.interpretation.confirming() {
                 e.dialogs.answer_for_test("Switch stage");
             }
         });
@@ -755,7 +755,7 @@ fn accepted_correction_completes_after_the_display_visit_retires() {
         let publication = app.read(|e| e.document.editing.project_preview());
         app.pump();
         app.update(|e| {
-            e.replace_photo_scope(e.document.view().id());
+            e.replace_photo_scope(e.document.selected_id());
             e.finish_flat_edit();
             assert!(publication.active());
             assert!(e.interaction_blocked() && !e.has_hosted_tool());
@@ -806,7 +806,7 @@ fn reference_failure_after_a_visit_change_finishes_its_own_preparation_activity(
             ))
         });
         app.update(|e| {
-            e.replace_photo_scope(e.document.view().id());
+            e.replace_photo_scope(e.document.selected_id());
         });
         wait(app);
         app.read(|e| {

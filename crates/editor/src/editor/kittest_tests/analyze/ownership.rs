@@ -186,7 +186,7 @@ fn fullscreen_keeps_recovery_editing_and_its_navigation() {
             ("narrow", egui::vec2(800., 600.), 270.),
         ] {
             set_layout(&mut harness, size, width);
-            let image = harness.read(|editor| editor.canvas_frame.layout.unwrap().0.image);
+            let image = harness.read(|editor| editor.canvas_layout().unwrap().0.image);
             drag(
                 &mut harness,
                 image.min + image.size() * 0.3,
@@ -213,18 +213,14 @@ fn fullscreen_keeps_recovery_editing_and_its_navigation() {
             harness.try_run_realtime().unwrap();
             harness.read(|editor| {
                 assert!(editor.fullscreen.is_some());
-                let painted = editor
-                    .canvas_frame
-                    .displayed
-                    .as_ref()
-                    .expect("fullscreen source painted");
+                let painted = editor.displayed_frame().expect("fullscreen source painted");
                 assert!(painted.view().capture().is_inspection());
                 assert!(painted.view().look_resources().is_empty());
             });
             assert!(harness.query_by_label("Analyze roll").is_some());
             assert!(harness.query_by_label("Cancel").is_some());
             let corner = harness.read(|editor| {
-                let layout = editor.canvas_frame.layout.unwrap().0;
+                let layout = editor.canvas_layout().unwrap().0;
                 layout.screen_coverage(draft).min
             });
             drag(&mut harness, corner, corner + egui::vec2(20., 15.));
@@ -405,7 +401,7 @@ fn selected_mask_artwork_stays_out_of_recovery_during_moved_out_painting() {
     fn artwork(editor: &Editor) -> usize {
         let context = egui::Context::default();
         let mut output = context.run_ui(Default::default(), |ui| {
-            editor.paint_mask(ui, editor.canvas_frame.layout.unwrap().0);
+            editor.paint_mask(ui, editor.canvas_layout().unwrap().0);
         });
         output.textures_delta.clear();
         output
@@ -420,8 +416,8 @@ fn selected_mask_artwork_stays_out_of_recovery_during_moved_out_painting() {
         harness.get_by_label("Add linear").scroll_to_me();
         harness.run_steps(2);
         harness.get_by_label("Add linear").click();
-        wait_for(&mut harness, |editor| editor.canvas_frame.layout.is_some());
-        let image = harness.read(|editor| editor.canvas_frame.layout.unwrap().0.image);
+        wait_for(&mut harness, |editor| editor.canvas_layout().is_some());
+        let image = harness.read(|editor| editor.canvas_layout().unwrap().0.image);
         drag(
             &mut harness,
             image.min + image.size() * 0.25,
@@ -449,7 +445,7 @@ fn selected_mask_artwork_stays_out_of_recovery_during_moved_out_painting() {
                 .unwrap();
         });
         harness.get_by_label("Cancel").click();
-        wait_for(&mut harness, |editor| editor.canvas_frame.layout.is_some());
+        wait_for(&mut harness, |editor| editor.canvas_layout().is_some());
         harness.read(|editor| {
             assert_eq!(
                 artwork(editor),

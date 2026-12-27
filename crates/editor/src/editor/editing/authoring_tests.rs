@@ -3,10 +3,15 @@ use crate::adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage};
 use crate::geometry::SourcePoint;
 
 fn author_supported_controls(editor: &mut Editor) {
-    editor.film_baseline_control(
-        ui::ControlResponse::action(egui::Id::new("authoring-exposure"), true),
-        |roll| roll.exposure = 1.25,
-    );
+    editor
+        .document
+        .interpretation
+        .negative
+        .film_baseline_control(
+            &editor.test_pass(),
+            ui::ControlResponse::action(egui::Id::new("authoring-exposure"), true),
+            |roll| roll.exposure = 1.25,
+        );
     assert_eq!(
         editor
             .document
@@ -19,13 +24,15 @@ fn author_supported_controls(editor: &mut Editor) {
         "{}",
         editor.status
     );
-    editor.gamma_control(
+    editor.document.interpretation.negative.gamma_control(
+        &editor.test_pass(),
         ui::ControlResponse::action(egui::Id::new("authoring-gamma"), true),
         |gamma, _| *gamma = 0.9,
     );
     assert_eq!(editor.input().gamma(), 0.9, "{}", editor.status);
 
-    editor.response_control(
+    editor.document.interpretation.negative.response_control(
+        &editor.test_pass(),
         ui::ControlResponse::action(egui::Id::new("authoring-response"), true),
         |response| response.toe = 1.1,
     );

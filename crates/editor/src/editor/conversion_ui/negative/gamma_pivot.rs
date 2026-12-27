@@ -1,17 +1,24 @@
+use super::Negative;
 use crate::{
     color::Balance,
-    editor::{Editor, ui},
+    editor::ui,
     processing::{FilmInterpretation, InputSettings, Material, gamma_pivot_wb},
 };
 
 #[cfg(test)]
 mod tests;
 
-impl Editor {
-    pub(super) fn gamma_pivot_tool(&self) -> ui::SectionTool<'static> {
-        let calibrated = self.calibration().is_some();
-        let available = self.tool_start_available() && calibrated;
-        let active = available && self.document.hold_midtone_colour;
+impl Negative {
+    pub(super) fn gamma_pivot_tool(&self, pass: &ui::Pass<'_>) -> ui::SectionTool<'static> {
+        let calibrated = self
+            .writer
+            .reader()
+            .accepted()
+            .ok()
+            .and_then(|document| document.project.input.calibration())
+            .is_some_and(|calibration| calibration.validate().is_ok());
+        let available = !pass.input.is_blocked() && calibrated;
+        let active = available && self.hold_midtone_colour;
         ui::SectionTool {
             icon: ui::icons::Icon::Pin {
                 active,
@@ -29,10 +36,9 @@ impl Editor {
         }
     }
 
-    pub(in crate::editor) fn toggle_gamma_pivot(&mut self) {
-        let pinned = &mut self.document.hold_midtone_colour;
-        *pinned = !*pinned;
-        self.status.set(if *pinned {
+    pub(in crate::editor) fn toggle_gamma_pivot(&mut self, pass: &ui::Pass<'_>) {
+        self.hold_midtone_colour = !self.hold_midtone_colour;
+        pass.cx.status(if self.hold_midtone_colour {
             "Gamma midtone lock on"
         } else {
             "Gamma midtone lock off"
@@ -40,18 +46,24 @@ impl Editor {
     }
 
     pub(in crate::editor) fn gamma_control(
-        &mut self,
+        &self,
+        pass: &ui::Pass<'_>,
         response: ui::ControlResponse,
         write: impl FnOnce(&mut f64, &mut Balance),
     ) {
-        let Some(mut edit) = self.begin_control(response, "Gamma & balance") else {
+        let status = pass.cx.status_handle();
+        let Some(mut edit) =
+            pass.widgets
+                .begin(response, &self.writer, &status, "Gamma & balance", None)
+        else {
             return;
         };
         // Use the gesture's original pair, not the previous preview's rounded WB.
         let start = edit.initial();
-        let pivot = start.input.negative_input().filter(|negative| {
-            self.document.hold_midtone_colour && negative.calibration.validate().is_ok()
-        });
+        let pivot = start
+            .input
+            .negative_input()
+            .filter(|negative| self.hold_midtone_colour && negative.calibration.validate().is_ok());
         match edit.try_update(|project| {
             let InputSettings::Film {
                 interpretation:
@@ -76,8 +88,8 @@ impl Editor {
             }
             Ok(())
         }) {
-            Ok(()) => self.commit_control(edit, response),
-            Err(error) => self.status.set(format!("Edit rejected: {error}")),
+            Ok(()) => pass.widgets.finish(edit, response, &self.writer, &status),
+            Err(error) => status.set(format!("Edit rejected: {error}")),
         }
     }
 }

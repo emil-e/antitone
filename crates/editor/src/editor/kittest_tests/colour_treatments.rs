@@ -75,7 +75,8 @@ fn selected_reproduction(
 }
 
 fn applied_reproduction(editor: &Editor) -> crate::colour_treatments::LutId {
-    let working = &editor.document.view().preview().working;
+    let photo_view = editor.document.view();
+    let working = &photo_view.preview().working;
     let view = working.displayed.as_ref().unwrap();
     let treatments = &view.capture().recipe().unwrap().treatments;
     assert!(treatments.reproduction.is_some());
@@ -575,7 +576,8 @@ fn rendering_widgets_share_reproduction_with_views_scopes_and_other_photos() {
                 )
             });
             harness.read(|editor| {
-                let working = &editor.document.view().preview().working;
+                let photo_view = editor.document.view();
+                let working = &photo_view.preview().working;
                 let view = working.displayed.as_ref().unwrap();
                 assert!(
                     same_detail(editor, view, &original),
@@ -670,7 +672,7 @@ fn rendering_widgets_share_reproduction_with_views_scopes_and_other_photos() {
 fn constant_scene_lut_changes_view_thumbnails_and_scope_contents_and_none_restores_pixels() {
     fn pixels(harness: &Harness<'_, Editor>, capture: &Rc<RefCell<FloatCapture>>) -> Vec<[f32; 4]> {
         let positions = [
-            harness.read(|editor| editor.canvas_frame.layout.unwrap().0.image.center()),
+            harness.read(|editor| editor.canvas_layout().unwrap().0.image.center()),
             harness.get_by_label("roll-0.dng").rect().center(),
             harness.get_by_label("roll-1.dng").rect().center(),
         ];
@@ -767,7 +769,8 @@ fn constant_scene_lut_changes_view_thumbnails_and_scope_contents_and_none_restor
         paint_until(&mut harness, ready);
         harness.read(|editor| assert!(evaluated.same_definition(&editor.repair_images()[0])));
         harness.read(|editor| {
-            let working = &editor.document.view().preview().working;
+            let photo_view = editor.document.view();
+            let working = &photo_view.preview().working;
             let view = working.displayed.as_ref().unwrap();
             assert!(same_detail(editor, view, &graded));
             assert!(graded.look_resources().is_empty());
@@ -1213,7 +1216,8 @@ fn narrow_import_preserves_grade_controls_and_picker_keeps_the_accepted_look() {
         harness.step();
         paint_until(&mut harness, positive_ready);
         harness.read(|editor| {
-            let view = editor.canvas_frame.displayed.as_ref().unwrap().view();
+            let paint = editor.displayed_frame().unwrap();
+            let view = paint.view();
             assert_eq!(view.look_resources()[0].id(), accepted);
         });
         harness.read(|editor| {
@@ -1295,30 +1299,21 @@ fn measurement_pickers_keep_the_selected_look_without_reframing_the_photo() {
                     },
                 );
                 paint_until(&mut h, |editor| {
-                    let working = &editor.document.view().preview().working;
+                    let photo_view = editor.document.view();
+                    let working = &photo_view.preview().working;
                     working.idle()
                         && positive_ready(editor)
-                        && editor
-                            .canvas_frame
-                            .displayed
-                            .as_ref()
-                            .is_some_and(|painted| {
-                                working
-                                    .displayed
-                                    .as_ref()
-                                    .is_some_and(|view| Arc::ptr_eq(view, painted.view()))
-                            })
+                        && editor.displayed_frame().is_some_and(|painted| {
+                            working
+                                .displayed
+                                .as_ref()
+                                .is_some_and(|view| Arc::ptr_eq(view, painted.view()))
+                        })
                 });
                 let (view, composition, viewport, revision) = h.read(|editor| {
                     (
-                        editor
-                            .canvas_frame
-                            .displayed
-                            .as_ref()
-                            .unwrap()
-                            .view()
-                            .clone(),
-                        editor.canvas_frame.layout.unwrap().0.composition,
+                        editor.displayed_frame().unwrap().view().clone(),
+                        editor.canvas_layout().unwrap().0.composition,
                         editor.document.view().viewport(),
                         editor.document.view().revision(),
                     )
@@ -1329,15 +1324,9 @@ fn measurement_pickers_keep_the_selected_look_without_reframing_the_photo() {
                     assert_eq!(editor.test_pick(), Some(kind.display()));
                     assert!(!editor.document.view().showing_source());
                     assert_eq!(view.look_resources()[0].id(), id);
-                    assert!(Arc::ptr_eq(
-                        editor.canvas_frame.displayed.as_ref().unwrap().view(),
-                        &view
-                    ));
+                    assert!(Arc::ptr_eq(editor.displayed_frame().unwrap().view(), &view));
                     assert_eq!(editor.document.view().revision(), revision);
-                    assert_eq!(
-                        editor.canvas_frame.layout.unwrap().0.composition,
-                        composition
-                    );
+                    assert_eq!(editor.canvas_layout().unwrap().0.composition, composition);
                     assert_eq!(editor.document.view().viewport(), viewport);
                 });
                 h.get_by_role_and_label(egui::accesskit::Role::Button, "Cancel")

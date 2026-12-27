@@ -38,7 +38,7 @@ pub(super) fn calibrated_harness_with_thumbnails<R>(
 fn drag_patch(harness: &mut Harness<'_, Editor>, point: egui::Pos2) {
     harness.get_by_label("Fit").click();
     harness.step();
-    let layout = harness.read(|editor| editor.canvas_frame.layout.unwrap().0);
+    let layout = harness.read(|editor| editor.canvas_layout().unwrap().0);
     let center = layout.screen_point(point);
     let half_side = egui::Vec2::splat(16. * layout.scale);
     let patch = egui::Rect::from_center_size(center, half_side * 2.);
@@ -72,7 +72,7 @@ fn capture_tool(harness: &mut Harness<'_, Editor>, name: &str, size: egui::Vec2)
     let png = harness.render().unwrap();
     assert!(timing.ready_was_painted());
     if let Some(region) = harness.read(|editor| editor.test_pick_region()) {
-        let (layout, ppp) = harness.read(|editor| editor.canvas_frame.layout.unwrap());
+        let (layout, ppp) = harness.read(|editor| editor.canvas_layout().unwrap());
         assert!(layout.canvas.expand(0.1).contains_rect(layout.image));
         assert!(
             layout
@@ -206,11 +206,12 @@ fn pickers_paint_the_normal_source_and_positive_in_straightened_frames() {
             h.step();
             h.render().unwrap();
             let (layout, target, matrix, pipeline) = h.read(|e| {
-                let preview = e.document.view().preview();
+                let photo_view = e.document.view();
+                let preview = photo_view.preview();
                 let proxy = preview.developed_proxy().unwrap();
                 assert!(proxy.size().into_iter().all(|edge| edge <= 2));
                 assert!(Arc::ptr_eq(
-                    e.canvas_frame.displayed.as_ref().unwrap().view(),
+                    e.displayed_frame().unwrap().view(),
                     preview.working.displayed.as_ref().unwrap(),
                 ));
                 let matrix = e
@@ -221,7 +222,7 @@ fn pickers_paint_the_normal_source_and_positive_in_straightened_frames() {
                     .developed
                     .camera_to_ap1();
                 (
-                    e.canvas_frame.layout.unwrap().0,
+                    e.canvas_layout().unwrap().0,
                     e.document.target(),
                     matrix,
                     matches!(kind, PickerCase::Wb).then(|| {
@@ -489,7 +490,7 @@ fn picker_drags_keep_press_origin_for_resize_move_and_new_selection() {
                 harness
                     .update(|editor| editor.set_test_pick_region(initial.map(Coverage::rectangle)));
                 harness.step();
-                let geometry = harness.read(|editor| editor.canvas_frame.layout.unwrap().0);
+                let geometry = harness.read(|editor| editor.canvas_layout().unwrap().0);
                 let start = geometry.screen_point(start);
                 let end = geometry.screen_point(end);
                 assert!(start.distance(end) > 8.);
@@ -526,7 +527,7 @@ fn picker_drags_keep_press_origin_for_resize_move_and_new_selection() {
                 });
                 harness.step();
                 harness.read(|editor| {
-                    assert_eq!(editor.canvas_frame.layout.unwrap().0.image, geometry.image)
+                    assert_eq!(editor.canvas_layout().unwrap().0.image, geometry.image)
                 });
                 harness.read(|editor| assert_eq!(editor.test_pick_region(), selection));
                 harness.read(|editor| assert_eq!(editor.document.accepted().project, before));

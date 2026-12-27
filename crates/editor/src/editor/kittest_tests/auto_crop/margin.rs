@@ -5,7 +5,7 @@ pub(super) fn expected_crop(h: &Harness<'_, Editor>, source: SourceId, percent: 
         let active = e.document.accepted().fixture_area(source).into();
         // This is the UI/adaptor consistency oracle, not independent border truth. Pure
         // geometry tests separately check source conversion, containment and rounding.
-        let metadata = e.document.spatial.ready();
+        let metadata = e.document.photos.spatial.ready();
         let regions = metadata.source(source).unwrap();
         crate::auto_crop::inward_margin(
             crate::auto_crop::propose_spatial(regions).unwrap(),
@@ -62,7 +62,7 @@ fn live_slider_and_precise_numeric_drafts_preserve_the_background_and_zero_resto
             h.get_by_label("100%").click();
             h.step();
             overlay::wait_context(&mut h);
-            let layout = h.read(|editor| editor.canvas_frame.layout.unwrap().0);
+            let layout = h.read(|editor| editor.canvas_layout().unwrap().0);
             let viewport = h.read(|editor| editor.document.view().viewport());
             let image = h.read(|editor| {
                 editor
@@ -135,7 +135,7 @@ fn live_slider_and_precise_numeric_drafts_preserve_the_background_and_zero_resto
                 )
             });
             overlay::wait_context(&mut h);
-            h.read(|editor| assert_eq!(editor.canvas_frame.layout.unwrap().0.image, layout.image));
+            h.read(|editor| assert_eq!(editor.canvas_layout().unwrap().0.image, layout.image));
             h.read(|editor| assert_eq!(editor.document.view().viewport(), viewport));
             h.read(|editor| {
                 assert!(Arc::ptr_eq(

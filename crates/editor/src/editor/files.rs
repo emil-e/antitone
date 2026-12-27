@@ -73,7 +73,24 @@ fn project_save_directory(document: &Document) -> Option<PathBuf> {
 #[derive(Default)]
 pub(super) struct State {
     action: Option<Pending>,
+    departure: std::rc::Rc<std::cell::RefCell<DepartureState>>,
+}
+
+#[derive(Default)]
+struct DepartureState {
     open: Option<crate::application::Task<()>>,
+    closing: bool,
+}
+
+pub(super) struct Departure(std::rc::Weak<std::cell::RefCell<DepartureState>>);
+
+impl Departure {
+    pub(super) fn leaving(&self) -> bool {
+        self.0.upgrade().is_none_or(|state| {
+            let state = state.borrow();
+            state.closing || state.open.as_ref().is_some_and(|task| !task.is_finished())
+        })
+    }
 }
 
 struct Pending {
@@ -82,8 +99,20 @@ struct Pending {
 }
 
 impl State {
+    pub(super) fn departure(&self) -> Departure {
+        Departure(std::rc::Rc::downgrade(&self.departure))
+    }
+
+    pub(super) fn allow_close(&self) -> bool {
+        self.departure.borrow().closing
+    }
+
     pub fn opening(&self) -> bool {
-        self.open.as_ref().is_some_and(|task| !task.is_finished())
+        self.departure
+            .borrow()
+            .open
+            .as_ref()
+            .is_some_and(|task| !task.is_finished())
     }
 
     pub fn pending(&self) -> bool {
@@ -186,7 +215,7 @@ impl Editor {
                 editor.document.retain_source_evidence();
                 editor.document.roll_selection.reconcile(
                     &editor.document.accepted().project,
-                    editor.document.view().id(),
+                    editor.document.selected_id(),
                 );
                 editor.welcome = false;
                 editor.status.set("Photos added");
@@ -204,7 +233,10 @@ impl Editor {
 
     pub(super) fn new_project(&mut self) {
         self.install_project(Document::default());
-        self.inspector_tab = crate::editor::ui::InspectorTab::Conversion;
+        self.document
+            .photos
+            .inspector_tab
+            .set(crate::editor::ui::InspectorTab::Conversion);
         self.preferences
             .sections
             .insert("roll-calibration".into(), true);
@@ -215,7 +247,7 @@ impl Editor {
             .activities
             .start(ActivityOptions::new("Opening project…").modal());
         let block = self.workspace_input.block();
-        self.document.files.open = cx.spawn(move |cx| async move {
+        self.document.files.departure.borrow_mut().open = cx.spawn(move |cx| async move {
             let _workspace = block;
             let read_path = path.clone();
             let result = crate::background::run(move |_| Document::open(&read_path))
@@ -253,7 +285,9 @@ impl Editor {
         match transition {
             Transition::New => self.new_project(),
             Transition::Open(path) => self.open_project(path, cx),
-            Transition::Close => self.allow_close = true,
+            Transition::Close => {
+                self.document.files.departure.borrow_mut().closing = true;
+            }
         }
     }
 
@@ -404,7 +438,7 @@ impl Editor {
     }
 
     pub(super) fn document_command_available(&self) -> bool {
-        !self.workspace_input.is_blocked() && !self.editing() && !self.allow_close
+        !self.workspace_input.is_blocked() && !self.editing() && !self.document.files.allow_close()
     }
 
     pub(super) fn file_command_available(&self) -> bool {

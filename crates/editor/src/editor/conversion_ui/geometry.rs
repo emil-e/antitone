@@ -1,11 +1,12 @@
-use super::super::{Editor, Error, Orientation, UiContext, ui};
+use super::Negative;
+use crate::{Error, editor::ui, geometry::Orientation};
 use ui::{Icon, SectionHeader, ToolButton};
 
-impl Editor {
+impl Negative {
     pub(super) fn scan_geometry_controls(
-        &mut self,
+        &self,
         ui: &mut egui::Ui,
-        cx: &UiContext<'_, Self>,
+        pass: &ui::Pass<'_>,
         orientation: Orientation,
         can_auto_crop: bool,
     ) {
@@ -23,26 +24,25 @@ impl Editor {
             },
             ui::SectionLead::Following,
             |body| {
-                body.controls(|ui| self.scan_orientation_controls(ui, changed));
-                body.controls(|ui| self.automatic_geometry_controls(ui, cx, can_auto_crop));
+                body.controls(|ui| self.scan_orientation_controls(ui, pass, changed));
+                body.controls(|ui| self.automatic_geometry_controls(ui, pass, can_auto_crop));
             },
         );
     }
 
-    fn scan_orientation_controls(&mut self, ui: &mut egui::Ui, changed: bool) {
-        let enabled = !self.interaction_blocked()
-            && self.document.view().area().is_some()
-            && !self.has_hosted_tool()
-            && !self.dialogs.is_open();
+    fn scan_orientation_controls(&self, ui: &mut egui::Ui, pass: &ui::Pass<'_>, changed: bool) {
+        let enabled = !pass.input.is_blocked()
+            && self.viewer.current().area().is_some()
+            && self.tools.vacant();
         ui::ToolBar::INSPECTOR.show(ui, |ui| {
-            let mut command = |ui: &mut egui::Ui, icon, name, help, action| {
+            let command = |ui: &mut egui::Ui, icon, name, help, action| {
                 let reset = matches!(action, OrientationAction::Reset);
                 if ToolButton::command(icon, name, help)
                     .enabled(enabled && (!reset || changed))
                     .show(ui)
                     .clicked()
                 {
-                    self.apply_scan_orientation(action);
+                    self.apply_scan_orientation(pass, action);
                 }
             };
             command(
@@ -86,26 +86,32 @@ impl Editor {
     }
 
     fn automatic_geometry_controls(
-        &mut self,
+        &self,
         ui: &mut egui::Ui,
-        cx: &UiContext<'_, Self>,
+        pass: &ui::Pass<'_>,
         can_auto_crop: bool,
     ) {
+        let (Some(orienter), Some(cropper), Some(photos)) = (
+            self.auto_orient.upgrade(),
+            self.auto_crop.upgrade(),
+            self.photos.upgrade(),
+        ) else {
+            return;
+        };
         let orient = ToolButton::command(
             Icon::Wand,
             "Auto-orient roll",
             "Turn individual photos upright across the whole roll.",
         )
-        .enabled(self.can_auto_orient());
-        let active = self.document.auto_crop.active();
+        .enabled(orienter.available(pass));
+        let active = cropper.active();
         let help = if active {
             "Exit roll Auto-crop without applying the proposals."
         } else {
             "Review proposed crops and straightening for the whole roll."
         };
-        let crop = ToolButton::tool(Icon::BatchCrop, "Auto-crop roll", help, active).enabled(
-            active || (self.tool_start_available() && self.document.auto_crop.review_available()),
-        );
+        let crop = ToolButton::tool(Icon::BatchCrop, "Auto-crop roll", help, active)
+            .enabled(active || (!pass.input.is_blocked() && cropper.review_available()));
         let (orient, crop) = if can_auto_crop {
             let [turn, frame] = ToolButton::inspector_pair(
                 ui,
@@ -116,19 +122,20 @@ impl Editor {
             (orient.show(ui).clicked(), false)
         };
         if orient {
-            self.auto_orient_roll(cx);
+            orienter.start(photos.analysis_inputs(), &pass.cx);
         } else if crop {
             if active {
-                self.end_tool();
-            } else {
-                self.start_auto_crop(self.document.accepted().project.source_ids().collect(), cx);
+                photos.end_tool();
+            } else if let Ok(document) = self.writer.reader().accepted() {
+                let ids = document.project.source_ids().collect();
+                photos.start_auto_crop(&cropper, ids, &pass.cx);
             }
         }
     }
 
-    fn apply_scan_orientation(&mut self, action: OrientationAction) {
+    fn apply_scan_orientation(&self, pass: &ui::Pass<'_>, action: OrientationAction) {
         let result = (|| -> Result<(), Error> {
-            let mut draft = self.edit_project("Scan orientation")?;
+            let mut draft = self.writer.edit("Scan orientation")?;
             draft.try_update(|project| {
                 let orientation =
                     project
@@ -146,13 +153,13 @@ impl Editor {
                 }
                 Ok::<_, Error>(())
             })?;
-            self.commit_project(draft)
+            self.writer.commit(draft)
         })();
         if let Err(error) = result {
-            self.status.set(format!("Orientation rejected: {error}"));
+            pass.cx.status(format!("Orientation rejected: {error}"));
             return;
         }
-        self.document.view().fit();
+        self.viewer.current().fit();
     }
 }
 

@@ -60,7 +60,7 @@ fn fullscreen_hides_workspace_and_keeps_view_edits_after_window_return() {
         editor.document.view().showing_source(),
         editor.document.view().viewing().exposure,
         editor.document.view().viewing().white_balance,
-        editor.inspector_tab,
+        editor.document.photos.inspector_tab.get(),
     );
     let output = frame(&mut editor, &context, Some(false), key(egui::Key::F));
     assert!(editor.fullscreen_requested());
@@ -115,7 +115,7 @@ fn fullscreen_hides_workspace_and_keeps_view_edits_after_window_return() {
             editor.document.view().showing_source(),
             editor.document.view().viewing().exposure,
             editor.document.view().viewing().white_balance,
-            editor.inspector_tab
+            editor.document.photos.inspector_tab.get()
         ),
         (
             !before.0,
@@ -204,7 +204,11 @@ fn fullscreen_entry_and_escape_keep_crop_and_picker_drafts() {
 fn fullscreen_preserves_normal_navigation_anchor_with_or_without_a_hosted_interaction() {
     for repairing in [false, true] {
         let mut editor = ready();
-        editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
+        editor
+            .document
+            .photos
+            .inspector_tab
+            .set(crate::editor::ui::InspectorTab::Photo);
         let context = egui::Context::default();
         if repairing {
             editor.begin_repair();
@@ -213,14 +217,14 @@ fn fullscreen_preserves_normal_navigation_anchor_with_or_without_a_hosted_intera
         frame(&mut editor, &context, Some(false), vec![]);
         editor.document.view().viewport_mut().zoom = Some(2.);
         frame(&mut editor, &context, Some(false), vec![]);
-        let layout = editor.canvas_frame.layout.unwrap().0;
+        let layout = editor.canvas_layout().unwrap().0;
         editor
             .document
             .view()
             .viewport_mut()
             .pan(layout, 1., egui::vec2(80., -20.));
         frame(&mut editor, &context, Some(false), vec![]);
-        let before = editor.canvas_frame.layout.unwrap().0;
+        let before = editor.canvas_layout().unwrap().0;
         let anchor = before
             .composition
             .frame_to_source(before.frame_point(before.canvas.center()));
@@ -232,7 +236,7 @@ fn fullscreen_preserves_normal_navigation_anchor_with_or_without_a_hosted_intera
             egui::vec2(1920., 1080.),
             vec![],
         );
-        let after = editor.canvas_frame.layout.unwrap().0;
+        let after = editor.canvas_layout().unwrap().0;
         let actual = after
             .composition
             .frame_to_source(after.frame_point(after.canvas.center()));
@@ -246,7 +250,7 @@ fn fullscreen_preserves_normal_navigation_anchor_with_or_without_a_hosted_intera
         frame(&mut editor, &context, Some(true), key(egui::Key::Escape));
         editor.fullscreen_changed(false);
         frame(&mut editor, &context, Some(false), vec![]);
-        let returned = editor.canvas_frame.layout.unwrap().0;
+        let returned = editor.canvas_layout().unwrap().0;
         assert_eq!(returned.scale, before.scale);
         assert!(
             returned
@@ -278,7 +282,7 @@ fn fullscreen_navigation_uses_the_same_crop_view_without_touching_normal_navigat
             width: 400,
             height: 300,
         }));
-    editor.canvas_frame.layout = None;
+    editor.document.photos.canvas_frame.borrow_mut().layout = None;
     frame(&mut editor, &context, Some(false), vec![]);
     let draft = editor.document.crop_edit().unwrap().draft;
     let crop_view = editor.document.crop_viewport();
@@ -286,9 +290,9 @@ fn fullscreen_navigation_uses_the_same_crop_view_without_touching_normal_navigat
     let project = editor.document.accepted().project.clone();
     frame(&mut editor, &context, Some(false), key(egui::Key::F));
     frame(&mut editor, &context, Some(true), vec![]);
-    let composition = editor.canvas_frame.layout.unwrap().0.composition;
+    let composition = editor.canvas_layout().unwrap().0.composition;
     assert_eq!(composition.crop(), draft);
-    let layout = editor.canvas_frame.layout.unwrap().0;
+    let layout = editor.canvas_layout().unwrap().0;
     let center = layout.canvas.center();
     frame(
         &mut editor,
@@ -348,7 +352,7 @@ fn fullscreen_navigation_uses_the_same_crop_view_without_touching_normal_navigat
         );
     }
     let fitted = editor.document.crop_viewport();
-    let fitted_layout = editor.canvas_frame.layout.unwrap().0;
+    let fitted_layout = editor.canvas_layout().unwrap().0;
     let size = fitted_layout.composition.size();
     let expected = ((fitted_layout.canvas.width() - 40.) / size[0] as f32)
         .min((fitted_layout.canvas.height() - 40.) / size[1] as f32);
@@ -359,7 +363,7 @@ fn fullscreen_navigation_uses_the_same_crop_view_without_touching_normal_navigat
         Some(true),
         vec![egui::Event::PointerMoved(center), egui::Event::Zoom(2.)],
     );
-    assert!(editor.canvas_frame.layout.unwrap().0.scale > expected);
+    assert!(editor.canvas_layout().unwrap().0.scale > expected);
     let tap_z = || {
         let mut events = key(egui::Key::Z);
         events.push(egui::Event::Key {
@@ -374,22 +378,19 @@ fn fullscreen_navigation_uses_the_same_crop_view_without_touching_normal_navigat
     frame(&mut editor, &context, Some(true), tap_z());
     assert_eq!(editor.document.crop_viewport(), fitted);
 
-    let (layout, density) = editor.canvas_frame.layout.unwrap();
+    let (layout, density) = editor.canvas_layout().unwrap();
     editor
         .document
         .with_crop_viewport(|viewport| viewport.pan(layout, density, egui::vec2(20., 10.)));
     frame(&mut editor, &context, Some(true), vec![]);
-    let shifted = editor.canvas_frame.layout.unwrap().0;
+    let shifted = editor.canvas_layout().unwrap().0;
     assert_eq!(shifted.scale, fitted_layout.scale);
     assert_ne!(shifted.image.center(), fitted_layout.image.center());
     frame(&mut editor, &context, Some(true), tap_z());
-    assert_eq!(
-        editor.canvas_frame.layout.unwrap().0.image,
-        fitted_layout.image
-    );
+    assert_eq!(editor.canvas_layout().unwrap().0.image, fitted_layout.image);
 
     frame(&mut editor, &context, Some(true), tap_z());
-    let (actual_size, density) = editor.canvas_frame.layout.unwrap();
+    let (actual_size, density) = editor.canvas_layout().unwrap();
     assert_eq!(actual_size.scale * density, 1.);
     assert_ne!(actual_size.scale, expected);
     frame(&mut editor, &context, Some(true), tap_z());
@@ -501,9 +502,7 @@ fn fullscreen_source_replacement_retires_the_departed_image_not_window_presentat
             assert!(editor.fullscreen_requested());
             assert_ne!(editor.document.view().id(), before);
             assert!(!editor.has_hosted_tool());
-            assert!(
-                editor.canvas_frame.layout.is_none() && editor.canvas_frame.displayed.is_none()
-            );
+            assert!(editor.canvas_layout().is_none() && editor.displayed_frame().is_none());
             assert!(editor.document.view().loaded().is_none());
             assert!(editor.document.view().drawable_area().is_none());
             assert!(editor.document.view().preview().working.displayed.is_none());
@@ -545,7 +544,7 @@ fn completed_new_cannot_reuse_the_departed_photos_fullscreen_evidence_before_a_p
         let context = egui::Context::default();
         frame(app, &context, Some(false), vec![]);
         app.read(|editor| {
-            assert!(editor.canvas_frame.layout.is_some());
+            assert!(editor.canvas_layout().is_some());
             assert!(editor.fullscreen_available());
         });
         app.enter(|editor, _| editor.new_project());
@@ -573,7 +572,7 @@ fn cold_photo_switch_cannot_reuse_the_previous_photos_fullscreen_evidence_before
         let context = egui::Context::default();
         frame(app, &context, Some(false), vec![]);
         let before = app.read(|editor| {
-            assert!(editor.canvas_frame.layout.is_some());
+            assert!(editor.canvas_layout().is_some());
             assert!(editor.fullscreen_available());
             editor.document.view().id()
         });

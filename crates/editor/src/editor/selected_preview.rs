@@ -53,6 +53,6 @@ impl Editor {
                 .clone()
                 .map(|timing| move |stage| timing.painted(stage)),
         );
-        self.document.visit.selection_timing = timing;
+        self.document.visit_mut().selection_timing = timing;
     }
 }

@@ -245,7 +245,7 @@ fn a_retired_photo_owner_cannot_publish_into_a_new_scope() {
     crate::editor::tests::add_ready_fixture(&mut editor);
     let original = editor.document.accepted().project.clone();
     let mut old = editor.edit_photo("Old photo").unwrap();
-    editor.replace_photo_scope(editor.document.view().id());
+    editor.replace_photo_scope(editor.document.selected_id());
     old.update(|project| project.input.film_baseline_mut().unwrap().exposure = 0.75)
         .unwrap();
     let current = editor.edit_photo("Current photo").unwrap();
@@ -348,7 +348,7 @@ fn photo_project_draft_contains_layer_strength_and_grade_and_retires_with_the_vi
     assert_eq!(editor.photo_settings().exposure, 0.75);
     assert_eq!(editor.document.accepted().project, accepted);
     assert!(!editor.document_command_available());
-    editor.replace_photo_scope(editor.document.view().id());
+    editor.replace_photo_scope(editor.document.selected_id());
     assert!(!editor.editing());
     assert!(editor.commit_project(edit).is_err());
     assert_eq!(editor.photo_settings().exposure, 0.);

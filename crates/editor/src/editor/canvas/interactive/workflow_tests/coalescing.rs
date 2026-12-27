@@ -21,7 +21,8 @@ fn capture(base: &Demand, gamma_delta: f64, warmth: f64) -> Demand {
 }
 
 fn assert_coherent(editor: &mut Editor, wanted: &Demand) -> Arc<DisplayFrame> {
-    let working = &mut editor.document.view().preview_mut().working;
+    let photo_view = editor.document.view();
+    let working = &mut photo_view.preview_mut().working;
     working.render(&egui::Context::default()).unwrap();
     let frame = working.prepared().unwrap();
     assert!(frame.satisfies(wanted));
@@ -136,7 +137,8 @@ fn the_first_coherent_pair_can_paint_while_the_latest_grade_is_waiting_for_input
         app.enter(|editor, cx| {
             editor.request_working(repaint, cx);
             {
-                let work = &editor.document.view().preview().working;
+                let photo_view = editor.document.view();
+                let work = &photo_view.preview().working;
                 assert!(work.preparing() && !work.support_ready());
             }
             assert_coherent(editor, &first);
@@ -183,11 +185,13 @@ fn suspended_support_refresh_resumes_without_another_paint_and_keeps_previous_pi
         );
         release.send(()).unwrap();
         app.run_until(Duration::from_secs(15), |e| {
-            let working = &e.document.view().preview().working;
+            let photo_view = e.document.view();
+            let working = &photo_view.preview().working;
             !working.preparing() && working.error() == Some(&error)
         });
         app.read(|editor| {
-            let working = &editor.document.view().preview().working;
+            let photo_view = editor.document.view();
+            let working = &photo_view.preview().working;
             assert!(Arc::ptr_eq(working.regional().unwrap(), &before));
             assert!(!working.needs_preparation());
         });
@@ -269,7 +273,8 @@ fn running_capture_coalesces_superseded_controls_and_finishes_with_the_latest_co
         app.enter(|editor, cx| editor.request_working(last.clone(), cx));
         app.pump();
         app.read(|editor| {
-            let working = &editor.document.view().preview().working;
+            let photo_view = editor.document.view();
+            let working = &photo_view.preview().working;
             assert!(working.preparing() && working.prepared().is_none());
             assert!(
                 working.mailbox.0.lock().unwrap().progress.is_none(),

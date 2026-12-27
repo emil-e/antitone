@@ -10,7 +10,8 @@ fn inspection_capture(editor: &Editor, ev: f64) -> PhotographRequest {
 }
 
 fn preview_image(editor: &Editor, input: &PhotographRequest) -> Arc<DisplayTexture> {
-    let preview = editor.document.view().preview();
+    let photo_view = editor.document.view();
+    let preview = photo_view.preview();
     let view = preview
         .fallback
         .rendered()
@@ -22,7 +23,7 @@ fn preview_image(editor: &Editor, input: &PhotographRequest) -> Arc<DisplayTextu
     assert_eq!(view.target(), editor.document.target());
     assert_eq!(
         view.frame().composition,
-        editor.canvas_frame.layout.unwrap().0.composition
+        editor.canvas_layout().unwrap().0.composition
     );
     assert!(
         !view.in_flight(),
@@ -273,7 +274,7 @@ fn pending_preview_paints_current_composition_and_geometry_tools_use_metadata_no
                         assert!(editor.document.view().loaded().is_none());
                         assert!(editor.document.view().pending_proxy().is_some());
                         assert_eq!(
-                            editor.canvas_frame.layout.unwrap().0.composition.size(),
+                            editor.canvas_layout().unwrap().0.composition.size(),
                             [400, 600]
                         );
                         draw(&device, &queue, &context, &mut renderer, output);
@@ -291,7 +292,8 @@ fn pending_preview_paints_current_composition_and_geometry_tools_use_metadata_no
                                 .all(|pixel| pixel.iter().all(|channel| channel.is_finite())
                                     && pixel[3] > 0.)
                         );
-                        let preview = editor.document.view().preview();
+                        let photo_view = editor.document.view();
+                        let preview = photo_view.preview();
                         assert!(
                             !preview.working.preparing()
                                 && preview.working.requested_source().is_none()
@@ -427,7 +429,7 @@ fn pending_replacements_ignore_old_ready_and_clear_on_failure_or_document_work()
                 crate::editor::source::testing::complete(editor, Err("current load failed".into()));
                 assert!(!editor.interaction_blocked());
                 assert!(editor.document.view().pending_proxy().is_none());
-                assert!(editor.document.visit.selection_timing.is_none());
+                assert!(editor.document.visit().selection_timing.is_none());
                 assert_eq!(editor.status.get(), "current load failed");
 
                 let failed = editor.visit_lifetime();
@@ -444,7 +446,7 @@ fn pending_replacements_ignore_old_ready_and_clear_on_failure_or_document_work()
                 editor.new_project();
                 assert!(
                     editor.document.view().pending_proxy().is_none()
-                        && editor.document.visit.selection_timing.is_none()
+                        && editor.document.visit().selection_timing.is_none()
                 );
                 assert!(!editor.interaction_blocked());
                 assert!(editor.document.accepted().project.sources.is_empty());
@@ -507,7 +509,8 @@ fn incompatible_cached_sources_keep_the_loading_placeholder() {
                 assert!(editor.document.view().loading());
 
                 assert_eq!(editor.document.view().id(), Some(id));
-                let acquisition = editor.document.view().acquisition();
+                let photo_view = editor.document.view();
+                let acquisition = photo_view.acquisition();
                 assert_eq!(acquisition.requested_file().unwrap().path(), changed);
                 assert!(
                     editor.document.accepted().source_key(id).is_err(),
@@ -653,7 +656,8 @@ fn a_working_frame_retires_the_cached_proxy_only_when_it_can_paint() {
         });
         app.read(|editor| {
             let cached = &editor.document.view().pending_proxy().unwrap();
-            let preview = editor.document.view().preview();
+            let photo_view = editor.document.view();
+            let preview = photo_view.preview();
             assert!(!preview.preparing_proxy());
             assert!(preview.developed_proxy().unwrap().same_source(cached));
         });
@@ -661,14 +665,12 @@ fn a_working_frame_retires_the_cached_proxy_only_when_it_can_paint() {
             assert!(!editor.interaction_blocked());
             editor.document.view().set_source(false);
             let area = editor.document.view().loaded().unwrap().area();
-            editor.canvas_frame.layout = Some((
-                editor.document.view().viewport_mut().layout(
-                    egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800., 600.)),
-                    area,
-                    1.,
-                ),
+            let layout = editor.document.view().viewport_mut().layout(
+                egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800., 600.)),
+                area,
                 1.,
-            ));
+            );
+            editor.document.photos.canvas_frame.borrow_mut().layout = Some((layout, 1.));
             assert!(
                 editor.scope_request().is_none(),
                 "readiness and layout are not a displayed image"
@@ -699,14 +701,14 @@ fn a_working_frame_retires_the_cached_proxy_only_when_it_can_paint() {
         paint(app);
         app.read(|editor| {
             assert!(editor.document.view().preview().working.displayed.is_some());
-            assert!(editor.canvas_frame.displayed.is_none());
+            assert!(editor.displayed_frame().is_none());
             assert!(editor.document.view().pending_proxy().is_some());
         });
 
         // A later pass must not mistake the rejected candidate for a drawable frame.
         paint(app);
         app.update(|editor| {
-            assert!(editor.canvas_frame.displayed.is_none());
+            assert!(editor.displayed_frame().is_none());
             assert!(editor.document.view().pending_proxy().is_some());
             editor.document.view().preview_mut().presentation = presentation;
             editor.document.view().preview_mut().working.clear();
@@ -729,12 +731,14 @@ fn a_working_frame_retires_the_cached_proxy_only_when_it_can_paint() {
             let scope = editor.scope_request().unwrap();
             let ready = editor.document.view().loaded().unwrap();
             assert!(scope.view().matches_camera(&ready.developed));
-            let preview = editor.document.view().preview();
+            let photo_view = editor.document.view();
+            let preview = photo_view.preview();
             let working = preview.working.displayed.as_ref().unwrap();
             assert!(Arc::ptr_eq(scope.view(), working));
             assert!(editor.document.view().pending_proxy().is_none());
             assert!(preview.fallback.demand().is_none());
-            let timing = editor.document.visit.selection_timing.as_ref().unwrap();
+            let visit = editor.document.visit();
+            let timing = visit.selection_timing.as_ref().unwrap();
             assert!(
                 timing.ready_was_painted(),
                 "the first preferred paint must count as ready"
@@ -886,7 +890,8 @@ fn local_snapshots_reach_pending_previews_without_rebuilding_camera_sources() {
                         if !source_mode {
                             positive_pixels = Some(actual);
                         }
-                        let preview = editor.document.view().preview();
+                        let photo_view = editor.document.view();
+                        let preview = photo_view.preview();
                         assert!(
                             !preview.working.preparing()
                                 && preview.working.requested_source().is_none(),

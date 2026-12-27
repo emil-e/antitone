@@ -34,7 +34,11 @@ fn editor() -> Editor {
     let mut editor = super::super::tests::fixture();
     super::super::tests::add_ready_fixture(&mut editor);
     editor.document.view().set_source(false);
-    editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
+    editor
+        .document
+        .photos
+        .inspector_tab
+        .set(crate::editor::ui::InspectorTab::Photo);
     let source = editor.document.view().id().unwrap();
     let id = {
         let document = editor.document.accepted();
@@ -165,14 +169,14 @@ fn held_repair_stroke_keeps_painting_past_512_source_pixels_until_primary_releas
             let source = e.document.view().id().unwrap();
             e.reset_repairs(source);
             e.begin_repair();
-            e.document.visit.repair.brush_size().set(8);
+            e.document.visit().repair.brush_size().set(8);
             e.preferences.scopes_visible = false;
             let ctx = egui::Context::default();
             for _ in 0..3 {
                 frame(e, &ctx, vec![], cx);
             }
             let project = e.document.accepted().project.clone();
-            let layout = e.canvas_frame.layout.unwrap().0;
+            let layout = e.canvas_layout().unwrap().0;
             let start = layout.screen_point(egui::pos2(100., 200.));
             frame(
                 e,
@@ -250,7 +254,7 @@ fn over_budget_held_strokes_are_visible_and_discarded_without_partial_new_or_exi
                     e.reset_repairs(source);
                 }
                 e.begin_repair();
-                e.document.visit.repair.brush_size().set(64);
+                e.document.visit().repair.brush_size().set(64);
                 e.preferences.scopes_visible = false;
                 let before = e
                     .document
@@ -263,7 +267,7 @@ fn over_budget_held_strokes_are_visible_and_discarded_without_partial_new_or_exi
                     frame(e, &ctx, vec![], cx);
                 }
                 let project = e.document.accepted().project.clone();
-                let layout = e.canvas_frame.layout.unwrap().0;
+                let layout = e.canvas_layout().unwrap().0;
                 let modifiers = if edit_existing {
                     egui::Modifiers::SHIFT
                 } else {
@@ -737,7 +741,7 @@ fn input_keeps_repair_instructions_and_new_retires_them() {
                     }
                 });
                 app.run_until(std::time::Duration::from_secs(5), |e| {
-                    e.document.input_change.is_none()
+                    !e.document.interpretation.confirming()
                 });
                 app.read(|e| {
                     assert_eq!(

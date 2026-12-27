@@ -52,8 +52,7 @@ fn film_base_alone_paints_the_positive_and_enables_gamma_picker() {
         open(&mut h, PickerCase::Dmin);
         let point = h.read(|editor| {
             editor
-                .canvas_frame
-                .layout
+                .canvas_layout()
                 .unwrap()
                 .0
                 .screen_point(egui::pos2(32., 32.))
@@ -74,9 +73,7 @@ fn film_base_alone_paints_the_positive_and_enables_gamma_picker() {
             assert!(!editor.document.view().showing_source());
             assert!(
                 !editor
-                    .canvas_frame
-                    .displayed
-                    .as_ref()
+                    .displayed_frame()
                     .unwrap()
                     .view()
                     .capture()
@@ -172,7 +169,8 @@ fn working_rendering_progresses_while_modal_input_is_reserved() {
         h.render().unwrap();
         h.read(|editor| {
             assert!(editor.interaction_blocked());
-            let displayed = editor.canvas_frame.displayed.as_ref().unwrap().view();
+            let paint = editor.displayed_frame().unwrap();
+            let displayed = paint.view();
             assert!(displayed.capture() != before.capture());
             assert!(Arc::ptr_eq(
                 displayed,
@@ -240,8 +238,9 @@ fn picker_preserves_display_and_manual_source_navigation() {
                     });
                     h.step();
                     h.update(|editor| {
-                        let (layout, density) = editor.canvas_frame.layout.unwrap();
-                        let mut viewport = editor.document.view().viewport_mut();
+                        let (layout, density) = editor.canvas_layout().unwrap();
+                        let photo_view = editor.document.view();
+                        let mut viewport = photo_view.viewport_mut();
                         viewport.zoom_at(
                             layout,
                             density,
@@ -257,14 +256,8 @@ fn picker_preserves_display_and_manual_source_navigation() {
                     h.render().unwrap();
                     let (view, composition, viewport, project) = h.read(|editor| {
                         (
-                            editor
-                                .canvas_frame
-                                .displayed
-                                .as_ref()
-                                .unwrap()
-                                .view()
-                                .clone(),
-                            editor.canvas_frame.layout.unwrap().0.composition,
+                            editor.displayed_frame().unwrap().view().clone(),
+                            editor.canvas_layout().unwrap().0.composition,
                             editor.document.view().viewport(),
                             editor.document.accepted().project.clone(),
                         )
@@ -276,15 +269,9 @@ fn picker_preserves_display_and_manual_source_navigation() {
                         assert_eq!(editor.document.view().showing_source(), source);
                         assert_eq!(editor.document.view().showing_source(), source);
                         assert_eq!(editor.document.view().viewport(), viewport);
-                        assert_eq!(
-                            editor.canvas_frame.layout.unwrap().0.composition,
-                            composition
-                        );
+                        assert_eq!(editor.canvas_layout().unwrap().0.composition, composition);
                         assert!(
-                            Arc::ptr_eq(
-                                editor.canvas_frame.displayed.as_ref().unwrap().view(),
-                                &view
-                            ),
+                            Arc::ptr_eq(editor.displayed_frame().unwrap().view(), &view),
                             "opening {kind:?} must retain the rendered image"
                         );
                         assert_eq!(editor.document.accepted().project, project);
@@ -298,20 +285,10 @@ fn picker_preserves_display_and_manual_source_navigation() {
                         assert_eq!(editor.document.view().showing_source(), !source);
                         assert_eq!(editor.document.view().showing_source(), !source);
                         assert!(
-                            editor
-                                .canvas_frame
-                                .displayed
-                                .as_ref()
-                                .unwrap()
-                                .view()
-                                .capture()
-                                != view.capture()
+                            editor.displayed_frame().unwrap().view().capture() != view.capture()
                         );
                         assert_eq!(editor.document.view().viewport(), viewport);
-                        assert_eq!(
-                            editor.canvas_frame.layout.unwrap().0.composition,
-                            composition
-                        );
+                        assert_eq!(editor.canvas_layout().unwrap().0.composition, composition);
                     });
                     h.get_by_label("100%").click();
                     h.step();

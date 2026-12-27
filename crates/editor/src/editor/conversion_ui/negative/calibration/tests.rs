@@ -1,12 +1,46 @@
 use super::*;
 use crate::project_fixtures::ProjectFixture;
 use crate::{
-    application::test_support::with_application,
-    editor::{PickerCase, history::Direction},
-    processing::Calibration,
+    application::{UiContext, test_support::with_application},
+    editor::{Editor, PickerCase, history::Direction, measurement},
+    processing::{Calibration, FilmInterpretation, Material},
     raw::Rect,
 };
 use std::time::Duration;
+
+impl Editor {
+    pub(in crate::editor) fn start_dmin_pick(&self, cx: &UiContext<'_, Self>) {
+        self.document
+            .visit()
+            .conversion
+            .start_dmin(&self.context(cx));
+    }
+
+    pub(in crate::editor) fn start_gamma_pick(&self, cx: &UiContext<'_, Self>) {
+        self.document
+            .visit()
+            .conversion
+            .start_gamma(&self.context(cx));
+    }
+
+    pub(in crate::editor) fn start_film_balance(&self, cx: &UiContext<'_, Self>) {
+        self.document
+            .visit()
+            .conversion
+            .start_film(&self.context(cx));
+    }
+}
+
+pub(in crate::editor) fn set_dmin(editor: &mut Editor, value: DVec3) -> Result<(), String> {
+    editor
+        .document
+        .visit()
+        .conversion
+        .set_dmin(value)
+        .map_err(|error| error.to_string())?;
+    editor.status.set("Dmin measured");
+    Ok(())
+}
 
 fn setup(path: &str) -> Editor {
     let mut editor = crate::editor::tests::authored_fixture(&[path]);
@@ -276,7 +310,7 @@ fn another_edit_supersedes_submitted_calibration_before_resume_or_after_measurem
             let gate = measurement::testing::Gate::after_work();
             editor
                 .document
-                .visit
+                .visit()
                 .measurement_gate
                 .replace(Some(gate.clone()));
             with_application(editor, |app| {

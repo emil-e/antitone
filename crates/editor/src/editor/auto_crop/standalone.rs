@@ -131,17 +131,18 @@ fn with_album(test: impl FnOnce(&mut TestApplication<'_, Album>, AutoCrop, &spat
     let loader = SourceLoader::new();
     let backend = loader.provider(None);
     let cache = Arc::new(PixelCache::new(0));
-    let previews = crate::acquisition::Acquisition::new(backend.clone(), cache.clone(), None);
+    let previews = crate::acquisition::Acquisition::new(backend, cache, None);
     let samples = SamplingInputs::for_document(&document);
     let editing = Editing::new(document).unwrap();
-    let regions = spatial::Service::new(&editing, cache, samples.access());
+    let regions = spatial::Service::new(&editing, samples.access());
 
     let input = WorkspaceInput::default();
+    let sources = previews.photos.sources.clone();
     let album = Album {
         viewer: Browser::new(editing.reader(), display().photo_preview(), Some(previews)),
         editing,
         host: Default::default(),
-        regions: regions.handle(Some(backend)),
+        regions: regions.handle(Some(sources)),
         activities: Activities::new(input.clone()),
         dialogs: Dialogs::new(input.clone()),
         input,
@@ -188,7 +189,7 @@ fn browse(app: &mut TestApplication<'_, Album>, id: SourceId) {
 
 #[test]
 fn a_retired_host_cannot_start_a_modal_review_on_a_live_document() {
-    with_album(|app, mut crop, regions| {
+    with_album(|app, crop, regions| {
         app.enter(|album, cx| {
             let ids = album.editing.accepted().project.source_ids().collect();
             assert!(crop.review_available());
@@ -244,7 +245,7 @@ fn dropping_a_photo_suggestion_leaves_preparation_available_for_the_next_request
 
 #[test]
 fn preparation_can_finish_without_access_to_the_album_and_only_the_batch_survives_browsing() {
-    with_album(|app, mut crop, regions| {
+    with_album(|app, crop, regions| {
         let ids = app.read(|album| {
             album
                 .editing
@@ -300,7 +301,7 @@ fn preparation_can_finish_without_access_to_the_album_and_only_the_batch_survive
 
 #[test]
 fn a_live_host_and_identical_photos_do_not_retarget_a_retired_review_or_waiter() {
-    with_album(|app, mut crop, regions| {
+    with_album(|app, crop, regions| {
         let before = app.read(|album| album.editing.accepted());
         app.enter(|album, cx| {
             crop.start_review(
@@ -405,7 +406,7 @@ fn manual_crop_can_resize_cancel_and_apply_through_the_same_host() {
 
 #[test]
 fn detect_browse_drag_and_apply_with_an_intervening_grade() {
-    with_album(|app, mut crop, regions| {
+    with_album(|app, crop, regions| {
         let before = app.read(|album| album.editing.accepted().project.clone());
         let tools = app.read(|album| album.host.handle());
         app.enter(|album, cx| {

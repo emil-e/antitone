@@ -45,11 +45,11 @@ fn photo_framing_errors_are_visible_only_until_the_tool_supplies_its_own_layout(
 
             editor.install_flat_fixture(None, None);
             assert!(paint(editor));
-            assert!(editor.canvas_frame.layout.is_none());
+            assert!(editor.canvas_layout().is_none());
 
             paused_reference_fixture(editor, reference, None);
             assert!(!paint(editor));
-            assert!(editor.canvas_frame.layout.is_some());
+            assert!(editor.canvas_layout().is_some());
         });
     });
 }
@@ -269,7 +269,7 @@ fn source_inspection_uses_acquired_pixels_while_the_cached_proxy_is_still_select
 
                     let response = ui.allocate_rect(canvas, egui::Sense::hover());
                     let viewer = editor.document.view().handle();
-                    editor.canvas_frame.displayed = viewer.paint_source(
+                    let displayed = viewer.paint_source(
                         &mut Canvas::new(
                             ui,
                             &response,
@@ -279,6 +279,7 @@ fn source_inspection_uses_acquired_pixels_while_the_cached_proxy_is_still_select
                         layout.view(),
                         &cx.executor(),
                     );
+                    editor.document.photos.canvas_frame.borrow_mut().displayed = displayed;
                 });
             });
             output.textures_delta.clear();
@@ -300,7 +301,8 @@ fn source_inspection_uses_acquired_pixels_while_the_cached_proxy_is_still_select
         paint_sample();
         app.read(|editor| {
             assert!(editor.document.view().pending_proxy().is_some());
-            let working = &editor.document.view().preview().working;
+            let photo_view = editor.document.view();
+            let working = &photo_view.preview().working;
             assert!(Arc::ptr_eq(working.requested_source().unwrap(), &source));
             assert!(working.capture().unwrap() == &expected);
             assert!(!editor.document.view().showing_source());
@@ -436,7 +438,7 @@ fn proxy_and_working_image_keep_the_same_crop_after_apply_and_source_revisit() {
         let document = editor.document.accepted();
         let metadata = auto_crop::declared_picture_regions(&document, &geometry);
         let (reply, receive) = futures_channel::oneshot::channel();
-        editor.document.spatial.set_reply(receive);
+        editor.document.photos.spatial.set_reply(receive);
         let first = document.project.sources[0].id;
         let second = document.project.sources[1].id;
         with_application(editor, |app| {
@@ -487,17 +489,14 @@ fn hold_proxy(
         .developed_proxy()
         .cloned()
         .unwrap();
-    let frame = preview_frame(
-        editor.canvas_frame.layout.unwrap().0.composition,
-        proxy.size(),
-    )
-    .unwrap();
+    let frame = preview_frame(editor.canvas_layout().unwrap().0.composition, proxy.size()).unwrap();
     let capture = PhotographRequest::Inspection(
         InspectionView::new(glam::DMat3::IDENTITY, 0.).unwrap(),
         None,
     );
     let renderer = editor.document.view().preview().working.renderer.clone();
-    let preview = &mut editor.document.view().preview_mut().fallback;
+    let photo_view = editor.document.view();
+    let preview = &mut photo_view.preview_mut().fallback;
     let held = preview.hold_next_delivery();
     let demand = fallback::Demand {
         proxy,
@@ -525,7 +524,8 @@ fn panicking_proxy_production_settles_without_a_paint_or_a_frame() {
             e.document.view().preview().fallback.error().is_some()
         });
         app.read(|e| {
-            let preview = &e.document.view().preview().fallback;
+            let photo_view = e.document.view();
+            let preview = &photo_view.preview().fallback;
             assert!(matches!(preview.error(), Some(Error::Gpu(_))));
             assert!(!preview.pending() && preview.rendered().is_none());
         });
@@ -541,6 +541,7 @@ fn a_last_surface_can_consume_its_proxy_after_another_surface_draws_first() {
             viewer.preview_mut().fallback.begin_canvas(1);
             viewer.preview_mut().fallback.retire_current();
             viewer.preview_mut().fallback.begin_canvas(1);
+            drop(viewer);
             hold_proxy(editor, cx, OutputTarget::DisplayP3)
         });
         app.run_until(Duration::from_secs(15), |_| last.produced());
@@ -549,7 +550,8 @@ fn a_last_surface_can_consume_its_proxy_after_another_surface_draws_first() {
             e.document.view().preview().fallback.rendered().is_some()
         });
         app.enter(|editor, cx| {
-            let mut view = editor.document.view().preview_mut();
+            let photo_view = editor.document.view();
+            let mut view = photo_view.preview_mut();
             let renderer = view.renderer();
             let preview = &mut view.fallback;
             let demand = preview.demand().unwrap().clone();
@@ -590,7 +592,8 @@ fn replaced_proxy_cannot_publish_into_a_new_request_for_the_same_capture() {
             "a retired producer must lose its continuation"
         );
         app.read(|editor| {
-            let preview = &editor.document.view().preview().fallback;
+            let photo_view = editor.document.view();
+            let preview = &photo_view.preview().fallback;
             assert!(preview.pending() && preview.rendered().is_none());
         });
 
@@ -599,7 +602,8 @@ fn replaced_proxy_cannot_publish_into_a_new_request_for_the_same_capture() {
             e.document.view().preview().fallback.rendered().is_some()
         });
         app.read(|editor| {
-            let preview = editor.document.view().preview();
+            let photo_view = editor.document.view();
+            let preview = photo_view.preview();
             let frame = preview.fallback.rendered().unwrap();
             assert!(frame.capture().is_inspection());
             assert_eq!(frame.target(), OutputTarget::Srgb);

@@ -1,11 +1,7 @@
-use super::CONTROL_LABEL;
+use super::{CONTROL_LABEL, Negative};
 use crate::{
-    application::UiContext,
     color::Balance,
-    editor::{
-        Editor,
-        ui::{self, SectionHeader},
-    },
+    editor::ui::{self, SectionHeader},
     processing::{
         Characteristic, FilmInterpretation, InputSettings, MAX_GAMMA, MAX_SHOULDER, MAX_TOE,
         MIN_GAMMA, MIN_TOE, Material,
@@ -15,9 +11,11 @@ use crate::{
 pub(in crate::editor) mod calibration;
 mod gamma_pivot;
 
-impl Editor {
-    pub(super) fn calibration_controls(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) {
-        let input = self.input();
+impl Negative {
+    pub(super) fn calibration_controls(&mut self, ui: &mut egui::Ui, pass: &ui::Pass<'_>) {
+        let Some(input) = self.input() else {
+            return;
+        };
         let InputSettings::Film {
             interpretation:
                 FilmInterpretation::Negative {
@@ -33,8 +31,8 @@ impl Editor {
         let default_gamma = material.default_characteristic().gamma;
         let mut gamma = characteristic.gamma;
         let mut balance = input.gamma_balance();
-        let editable = !self.interaction_blocked();
-        let can_pick = self.photo_pick_available();
+        let editable = !pass.cx.has_modal();
+        let can_pick = self.photo_pick_available(pass);
         let calibrated = dmin.is_some();
         let changed = calibrated || gamma != default_gamma || balance != Balance::default();
         let pick_tool = ui::SectionTool {
@@ -45,7 +43,7 @@ impl Editor {
             },
             ..ui::balance_pick_tool(can_pick && calibrated, calibration::GAMMA_PICK_LABEL)
         };
-        let pivot_tool = self.gamma_pivot_tool();
+        let pivot_tool = self.gamma_pivot_tool(pass);
         let base_summary = if calibrated {
             "Dmin set"
         } else {
@@ -64,7 +62,7 @@ impl Editor {
             },
             ui::SectionLead::Following,
             |body| {
-                self.film_base_controls(body, cx, dmin, can_pick);
+                self.film_base_controls(body, pass, dmin, can_pick);
                 body.parameters(|ui| {
                     let mut gamma_row = |ui: &mut egui::Ui| {
                         ui.add_enabled_ui(editable, |ui| {
@@ -76,17 +74,17 @@ impl Editor {
                         .inner
                     };
                     if !material.is_colour() {
-                        self.response_control(gamma_row(ui), |value| value.gamma = gamma);
+                        self.response_control(pass, gamma_row(ui), |value| value.gamma = gamma);
                         return [false; 2];
                     }
                     let control =
                         ui::BalanceControl::new("balance", ui::ColorControl::GammaBalance);
                     let (response, tools) =
                         control.leading_row(ui, [pivot_tool, pick_tool], gamma_row);
-                    self.gamma_control(response, |value, _| *value = gamma);
+                    self.gamma_control(pass, response, |value, _| *value = gamma);
                     ui.add_enabled_ui(editable, |ui| {
                         for response in control.show(ui, &mut balance) {
-                            self.gamma_control(response, |_, value| *value = balance);
+                            self.gamma_control(pass, response, |_, value| *value = balance);
                         }
                     });
                     tools
@@ -95,21 +93,21 @@ impl Editor {
         );
         if header.reset {
             if let Err(error) = self.reset_calibration() {
-                self.status.set(format!("Reset rejected: {error}"));
+                pass.cx.status(format!("Reset rejected: {error}"));
             }
             return;
         }
         let [pivot, pick] = tools.unwrap_or_default();
-        if pick {
-            self.start_gamma_pick(cx);
+        if pick && let Some(picks) = self.picks() {
+            picks.start_gamma(&pass.cx);
         }
         if pivot {
-            self.toggle_gamma_pivot();
+            self.toggle_gamma_pivot(pass);
         }
     }
 
-    fn reset_calibration(&mut self) -> Result<(), crate::Error> {
-        let mut edit = self.edit_project("Reset Calibration")?;
+    fn reset_calibration(&self) -> Result<(), crate::Error> {
+        let mut edit = self.writer.edit("Reset Calibration")?;
         edit.try_update(|project| {
             let Some(FilmInterpretation::Negative {
                 dmin,
@@ -128,11 +126,11 @@ impl Editor {
             }
             Ok(())
         })?;
-        self.commit_project(edit)
+        self.writer.commit(edit)
     }
 
-    pub(super) fn negative_response_controls(&mut self, ui: &mut egui::Ui) {
-        let InputSettings::Film {
+    pub(super) fn negative_response_controls(&self, ui: &mut egui::Ui, pass: &ui::Pass<'_>) {
+        let Some(InputSettings::Film {
             interpretation:
                 FilmInterpretation::Negative {
                     characteristic: mut response,
@@ -140,11 +138,11 @@ impl Editor {
                     ..
                 },
             ..
-        } = self.input()
+        }) = self.input()
         else {
             return;
         };
-        let editable = !self.interaction_blocked();
+        let editable = !pass.cx.has_modal();
         let defaults = material.default_characteristic();
         let changed = response.toe != defaults.toe || response.shoulder != defaults.shoulder;
         let summary = format!(
@@ -168,7 +166,7 @@ impl Editor {
                         .default_value(defaults.toe)
                         .show(ui, &mut response.toe)
                         .edit;
-                    self.response_control(edit, |value| value.toe = response.toe);
+                    self.response_control(pass, edit, |value| value.toe = response.toe);
 
                     let edit = ui::ParameterRow::new("shoulder", "Shoulder", 0.0..=MAX_SHOULDER)
                         .default_value(defaults.shoulder)
@@ -177,12 +175,13 @@ impl Editor {
                         .help("Highlight roll-off; 0 turns the shoulder off.")
                         .show(ui, &mut response.shoulder)
                         .edit;
-                    self.response_control(edit, |value| value.shoulder = response.shoulder);
+                    self.response_control(pass, edit, |value| value.shoulder = response.shoulder);
                 });
             },
         );
         if action.reset {
             self.response_control(
+                pass,
                 ui::ControlResponse::action(ui.make_persistent_id("reset-response"), true),
                 |response| {
                     response.toe = defaults.toe;
@@ -193,22 +192,18 @@ impl Editor {
     }
 
     pub(in crate::editor) fn response_control(
-        &mut self,
-        edit: ui::ControlResponse,
+        &self,
+        pass: &ui::Pass<'_>,
+        response: ui::ControlResponse,
         write: impl FnOnce(&mut Characteristic),
     ) {
-        let Some(mut draft) = self.begin_control(edit, CONTROL_LABEL) else {
-            return;
-        };
-        match draft.update(|project| {
+        pass.project_control(&self.writer, response, CONTROL_LABEL, None, |project| {
             if let Some(FilmInterpretation::Negative { characteristic, .. }) =
                 project.input.film_interpretation_mut()
             {
                 write(characteristic);
             }
-        }) {
-            Ok(()) => self.commit_control(draft, edit),
-            Err(error) => self.status.set(format!("Edit rejected: {error}")),
-        }
+            Ok(())
+        });
     }
 }

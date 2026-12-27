@@ -91,7 +91,7 @@ fn truncate_filmstrip(editor: &mut Editor, keep: usize) {
     }
     editor.document.roll_selection.reconcile(
         &editor.document.accepted().project,
-        editor.document.view().id(),
+        editor.document.selected_id(),
     );
 }
 
@@ -474,7 +474,7 @@ fn filmstrip_departure_retires_each_picker_without_accepting_a_measurement() {
                 assert!(editor.picker_task(pick).is_none());
                 assert!(!editor.measurement_pending());
                 assert!(editor.document.view().loading());
-                assert!(editor.document.visit.selection_timing.is_some());
+                assert!(editor.document.visit().selection_timing.is_some());
                 assert_eq!(editor.document.accepted().project, before);
                 assert_eq!(editor.history_label(history::Direction::Undo), history);
             });

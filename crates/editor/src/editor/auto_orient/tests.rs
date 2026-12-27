@@ -1,7 +1,9 @@
 use super::*;
 use crate::{
     application::test_support::{TestApplication, with_application},
-    editor::{analysis::testing::AuthoredRebate, history::Direction, tests::authored_fixture},
+    editor::{
+        Editor, analysis::testing::AuthoredRebate, history::Direction, tests::authored_fixture,
+    },
     geometry::QuarterTurns,
 };
 use glam::DVec3;
@@ -35,8 +37,11 @@ fn invoke(
 ) -> futures_channel::oneshot::Sender<Result<Turns, String>> {
     app.enter(|editor, cx| {
         let reply = editor.program_photo_turns();
-        editor.auto_orient_roll(cx);
-        assert!(editor.document.auto_orient.is_some());
+        let orient = &editor.document._auto_orient;
+        assert!(orient.available(&editor.test_pass()));
+        orient.start(editor.analysis_inputs(), &editor.context(cx));
+        assert!(orient.running());
+        assert!(!orient.available(&editor.test_pass()));
         reply
     })
 }
@@ -112,7 +117,7 @@ fn a_whole_roll_action_ignores_selection_preserves_mirrors_and_undoes_only_photo
         let reply = start(app);
         app.read(|editor| assert_eq!(editor.document.accepted().project, before));
         reply.send(Ok(turns.clone())).unwrap();
-        app.run_until(LIMIT, |editor| editor.document.auto_orient.is_none());
+        app.run_until(LIMIT, |editor| !editor.document._auto_orient.running());
         app.read(|editor| {
             assert_eq!(editor.document.accepted().project, expected);
             assert_eq!(editor.history_label(Direction::Undo), Some("Auto Orient"));
@@ -125,7 +130,7 @@ fn a_whole_roll_action_ignores_selection_preserves_mirrors_and_undoes_only_photo
         app.read(|editor| assert_eq!(editor.document.accepted().project, expected));
 
         start(app).send(Ok(turns)).unwrap();
-        app.run_until(LIMIT, |editor| editor.document.auto_orient.is_none());
+        app.run_until(LIMIT, |editor| !editor.document._auto_orient.running());
         app.read(|editor| {
             assert_eq!(
                 editor.document.accepted().project,
@@ -175,7 +180,7 @@ fn a_roll_prediction_survives_browsing_and_a_crop_draft() {
         let draft = app.read(|editor| editor.document.crop_edit().unwrap().draft);
 
         reply.send(Ok(HashMap::from([(shown, turn)]))).unwrap();
-        app.run_until(LIMIT, |editor| editor.document.auto_orient.is_none());
+        app.run_until(LIMIT, |editor| !editor.document._auto_orient.running());
         app.read(|editor| {
             assert_eq!(editor.document.accepted().project, expected);
             assert_eq!(editor.history_label(Direction::Undo), Some("Auto Orient"));
@@ -206,7 +211,7 @@ fn a_later_orientation_preview_keeps_its_right_to_commit() {
         edit.update(|project| project.source_mut(shown).unwrap().orientation = Some(manual_turn))
             .unwrap();
         reply.send(Ok(HashMap::from([(shown, turn)]))).unwrap();
-        app.run_until(LIMIT, |editor| editor.document.auto_orient.is_none());
+        app.run_until(LIMIT, |editor| !editor.document._auto_orient.running());
         app.read(|editor| {
             assert_eq!(editor.document.accepted().project, before);
             assert_eq!(editor.photo_orientation(), manual_turn);
@@ -243,7 +248,7 @@ fn a_pending_open_cannot_gain_an_edit_after_its_departure_check() {
             assert!(editor.document.files.opening() && !editor.editing());
         });
         reply.send(Ok(HashMap::from([(shown, turn)]))).unwrap();
-        app.run_until(LIMIT, |editor| editor.document.auto_orient.is_none());
+        app.run_until(LIMIT, |editor| !editor.document._auto_orient.running());
         app.read(|editor| {
             assert!(editor.document.files.opening());
             assert_eq!(editor.document.accepted().project, before);
@@ -277,9 +282,28 @@ fn reopening_the_same_roll_retires_the_original_command() {
         });
         app.pump();
         app.read(|editor| {
-            assert!(editor.document.auto_orient.is_none());
+            assert!(!editor.document._auto_orient.running());
             assert_eq!(editor.document.accepted().project, before);
             assert_eq!(editor.history_label(Direction::Undo), None);
+            assert_eq!(editor.status.get(), "Replacement roll");
+        });
+    });
+}
+
+#[test]
+fn a_retained_command_cannot_report_into_the_replacement_document() {
+    let editor = fixture();
+    let command = editor.document._auto_orient.clone();
+    with_application(editor, |app| {
+        let reply = start(app);
+        app.update(|editor| {
+            editor.document = editor.replacement(editor.document.capture());
+            editor.status.set("Replacement roll");
+        });
+        reply.send(Err("Prediction failed".into())).unwrap();
+        app.run_until(LIMIT, |_| !command.running());
+        app.read(|editor| {
+            assert!(!command.available(&editor.test_pass()));
             assert_eq!(editor.status.get(), "Replacement roll");
         });
     });
@@ -302,7 +326,7 @@ fn one_manual_turn_supersedes_predictions_for_the_whole_roll() {
             editor.document.accepted().project.clone()
         });
         reply.send(Ok(turns.clone())).unwrap();
-        app.run_until(LIMIT, |editor| editor.document.auto_orient.is_none());
+        app.run_until(LIMIT, |editor| !editor.document._auto_orient.running());
         app.read(|editor| {
             assert_eq!(editor.document.accepted().project, changed);
             assert_eq!(
@@ -317,7 +341,7 @@ fn one_manual_turn_supersedes_predictions_for_the_whole_roll() {
             source.orientation = Some(turns[&source.id]);
         }
         start(app).send(Ok(turns)).unwrap();
-        app.run_until(LIMIT, |editor| editor.document.auto_orient.is_none());
+        app.run_until(LIMIT, |editor| !editor.document._auto_orient.running());
         app.read(|editor| assert_eq!(editor.document.accepted().project, expected));
         app.enter(|editor, cx| editor.restore_history(Direction::Undo, cx));
         app.read(|editor| assert_eq!(editor.document.accepted().project, changed));
@@ -336,7 +360,7 @@ fn an_unrelated_edit_supersedes_auto_orient_from_invocation_through_prediction()
                 editor.document.accepted().project.clone()
             });
             reply.send(Ok(turns)).unwrap();
-            app.run_until(LIMIT, |editor| editor.document.auto_orient.is_none());
+            app.run_until(LIMIT, |editor| !editor.document._auto_orient.running());
             app.read(|editor| {
                 assert_eq!(editor.document.accepted().project, changed);
                 assert_eq!(editor.history_label(Direction::Undo), Some("Exposure"));
@@ -355,7 +379,7 @@ fn undo_supersedes_pending_turns_and_preserves_redo() {
         let reply = start(app);
         app.enter(|editor, cx| editor.restore_history(Direction::Undo, cx));
         reply.send(Ok(turns)).unwrap();
-        app.run_until(LIMIT, |editor| editor.document.auto_orient.is_none());
+        app.run_until(LIMIT, |editor| !editor.document._auto_orient.running());
         app.read(|editor| {
             assert_eq!(editor.document.accepted().project, before);
             assert_eq!(editor.history_label(Direction::Redo), Some("Exposure"));
@@ -377,7 +401,7 @@ fn cancellation_wins_even_if_predictions_are_ready() {
             assert_eq!(activity.cancel_label(), Some("Cancel Auto Orient"));
             activity.request_cancel();
         });
-        app.run_until(LIMIT, |editor| editor.document.auto_orient.is_none());
+        app.run_until(LIMIT, |editor| !editor.document._auto_orient.running());
         app.read(|editor| {
             assert_eq!(editor.document.accepted().project, before);
             assert_eq!(editor.history_label(Direction::Undo), prior_undo);
@@ -406,7 +430,7 @@ fn replacing_installed_dmin_rejects_pending_photo_turns() {
             editor.document.accepted().project.clone()
         });
         reply.send(Ok(HashMap::from([(shown, turn)]))).unwrap();
-        app.run_until(LIMIT, |editor| editor.document.auto_orient.is_none());
+        app.run_until(LIMIT, |editor| !editor.document._auto_orient.running());
         app.read(|editor| {
             assert_eq!(editor.document.accepted().project, changed);
             assert_eq!(
@@ -428,7 +452,7 @@ fn failed_analysis_does_not_accept_an_orientation_edit() {
         start(app)
             .send(Err("Photo prediction failed".into()))
             .unwrap();
-        app.run_until(LIMIT, |editor| editor.document.auto_orient.is_none());
+        app.run_until(LIMIT, |editor| !editor.document._auto_orient.running());
         app.read(|editor| {
             assert_eq!(editor.document.accepted().project, before);
             assert_eq!(editor.history_label(Direction::Undo), prior_undo);

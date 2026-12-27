@@ -6,7 +6,11 @@ fn authored_editor() -> Editor {
     let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
     editor.set_dmin(Some(DVec3::splat(0.8)));
     editor.document.view().set_source(false);
-    editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
+    editor
+        .document
+        .photos
+        .inspector_tab
+        .set(crate::editor::ui::InspectorTab::Photo);
     let source = editor.document.view().id().unwrap();
     let id = {
         let mut document = editor.document.fixture();

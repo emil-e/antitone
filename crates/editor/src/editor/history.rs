@@ -121,7 +121,7 @@ impl Editor {
     }
 
     pub(super) fn history_available(&self) -> bool {
-        !self.workspace_input.is_blocked() && !self.editing() && !self.allow_close
+        !self.workspace_input.is_blocked() && !self.editing() && !self.document.files.allow_close()
     }
 
     pub(super) fn restore_history(&mut self, direction: Direction, cx: &UiContext<'_, Self>) {
@@ -163,7 +163,7 @@ impl Editor {
         let stage_changed = before.input.is_negative() != project.input.is_negative();
         self.reconcile_source_visit(selected, cx);
         if stage_changed {
-            self.retire_input_mode();
+            self.document.photos.retire_input_mode(&self.context(cx));
         }
         self.document.roll_selection.reconcile(project, selected);
         self.status.set(format!("{} {label}", direction.verb()));

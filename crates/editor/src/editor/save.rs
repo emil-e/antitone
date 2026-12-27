@@ -42,7 +42,7 @@ impl Editor {
         let save = match self
             .document
             .editing
-            .begin_save(self.document.spatial.ready())
+            .begin_save(self.document.photos.spatial.ready())
         {
             Ok(save) => save,
             Err(_) => {

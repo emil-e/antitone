@@ -1,5 +1,5 @@
 //! Selection, original-sample measurement and publication without a workspace.
-use super::{Context, GpuHandles, Picker, WhiteBalance, measurement::testing::Gate};
+use super::{Context, GpuHandles, measurement::testing::Gate};
 use crate::{
     application::test_support::with_application,
     coverage::Coverage,
@@ -10,7 +10,9 @@ use crate::{
         dialogs::Dialogs,
         editing::session::Editing,
         history::Direction,
-        measurement, prepare_source,
+        measurement,
+        picking::Picker,
+        prepare_source,
         status::Status,
         tests::fixture_gpu,
         tool::{Action, ToolHost},
@@ -97,7 +99,7 @@ fn exercise(display: super::Display, finishes: &[Finish]) {
         let layers = Layers::new(viewer.handle(), editing.writer(), tools.clone());
         let correction = correction::State::default();
         let gate = Gate::after_work();
-        let wb = Rc::new(WhiteBalance {
+        let wb = Rc::new(measurement::Visit {
             picker: picker.clone(),
             viewer: viewer.handle(),
             writer: editing.writer(),

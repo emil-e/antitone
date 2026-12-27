@@ -35,7 +35,8 @@ fn history_preserves_the_current_viewer_button_choice_at_both_layouts() {
                     );
                 });
                 wait_for(&mut h, |editor| {
-                    let working = &editor.document.view().preview().working;
+                    let photo_view = editor.document.view();
+                    let working = &photo_view.preview().working;
                     working.support_ready()
                         && working
                             .displayed
@@ -46,9 +47,7 @@ fn history_preserves_the_current_viewer_button_choice_at_both_layouts() {
                 h.read(|editor| {
                     assert_eq!(
                         editor
-                            .canvas_frame
-                            .displayed
-                            .as_ref()
+                            .displayed_frame()
                             .unwrap()
                             .view()
                             .capture()
@@ -67,7 +66,8 @@ fn undo_waits_for_the_next_paint_instead_of_preparing_the_obsolete_grade() {
         let original = h.read(|editor| editor.document.view().photograph().unwrap());
         enter_numeric(&mut h, "Exposure", "1.25");
         h.update(|editor| {
-            let mut preview = editor.document.view().preview_mut();
+            let photo_view = editor.document.view();
+            let mut preview = photo_view.preview_mut();
             preview.clear();
             preview.working.proxy_only = true;
         });
@@ -76,7 +76,8 @@ fn undo_waits_for_the_next_paint_instead_of_preparing_the_obsolete_grade() {
             let edited = editor.document.view().photograph().unwrap();
             assert_ne!(edited, original);
             {
-                let working = &mut editor.document.view().preview_mut().working;
+                let photo_view = editor.document.view();
+                let working = &mut photo_view.preview_mut().working;
                 assert_eq!(
                     working.capture().unwrap().recipe().unwrap().as_ref(),
                     &edited
@@ -95,7 +96,8 @@ fn undo_waits_for_the_next_paint_instead_of_preparing_the_obsolete_grade() {
         h.step();
         super::workflow::wait_settled(&mut h);
         h.read(|editor| {
-            let shown = editor.canvas_frame.displayed.as_ref().unwrap().view();
+            let paint = editor.displayed_frame().unwrap();
+            let shown = paint.view();
             assert_eq!(shown.capture().recipe().unwrap().as_ref(), &original);
         });
     });

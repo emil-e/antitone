@@ -68,7 +68,7 @@ fn clean_new_and_close_accept_unapplied_crop_or_armed_mask_without_a_draft_loss_
                         assert!(!editor.has_hosted_tool());
                         assert!(!editor.document.dirty());
                     } else {
-                        assert!(editor.allow_close);
+                        assert!(editor.document.files.allow_close());
                         assert_eq!(editor.document.accepted().project, accepted);
                     }
                 });
@@ -101,7 +101,7 @@ fn dirty_departure_keeps_save_discard_cancel_and_never_applies_the_crop_proposal
                 app.enter(|editor, cx| editor.file_action(action, cx));
                 app.run_until(Duration::from_secs(15), |editor| editor.dialogs.is_open());
                 app.read(|editor| {
-                    assert!(!editor.allow_close);
+                    assert!(!editor.document.files.allow_close());
                     assert_eq!(editor.document.crop_edit().unwrap().draft, draft);
                     assert_eq!(editor.document.accepted().project, accepted);
                 });
@@ -109,7 +109,7 @@ fn dirty_departure_keeps_save_discard_cancel_and_never_applies_the_crop_proposal
                 settle(app);
                 app.read(|editor| {
                     if answer == "Cancel" {
-                        assert!(!editor.allow_close);
+                        assert!(!editor.document.files.allow_close());
                         assert_eq!(editor.document.crop_edit().unwrap().draft, draft);
                         assert_eq!(editor.document.accepted().project, accepted);
                         assert!(editor.document.dirty());
@@ -117,7 +117,7 @@ fn dirty_departure_keeps_save_discard_cancel_and_never_applies_the_crop_proposal
                         assert!(!editor.has_hosted_tool());
                         assert!(editor.document.accepted().project.sources.is_empty());
                     } else {
-                        assert!(editor.allow_close);
+                        assert!(editor.document.files.allow_close());
                         assert_eq!(editor.document.accepted().project, accepted);
                     }
                     assert!(!editor.dialogs.is_open());
@@ -175,7 +175,7 @@ fn failed_open_after_discard_preserves_the_original_document_and_crop_proposal()
                 assert!(view.is_live());
                 assert_eq!(editor.document.crop_edit().unwrap().draft, draft);
                 assert_eq!(editor.document.dirty(), dirty);
-                assert!(!editor.allow_close);
+                assert!(!editor.document.files.allow_close());
                 let notice = editor
                     .dialogs
                     .message()
@@ -248,7 +248,7 @@ fn native_fallback_and_viewport_departure_routes_keep_the_dirty_crop_until_the_d
             app.read(|editor| {
                 assert_eq!(editor.document.accepted().project, accepted);
                 assert_eq!(editor.document.crop_edit().unwrap().draft, draft);
-                assert!(!editor.allow_close);
+                assert!(!editor.document.files.allow_close());
             });
             app.update(|editor| editor.dialogs.answer_for_test("Cancel"));
             settle(app);
@@ -325,7 +325,7 @@ fn live_edit_and_input_reservation_reject_direct_departure_without_retiring_thei
                     assert!(
                         !editor.document.files.pending()
                             && !editor.dialogs.is_open()
-                            && !editor.allow_close
+                            && !editor.document.files.allow_close()
                     );
                     assert_eq!(editor.editing(), !reserved);
                     assert_eq!(editor.workspace_input.is_blocked(), reserved);

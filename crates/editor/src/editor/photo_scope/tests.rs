@@ -29,7 +29,7 @@ fn retiring_a_visit_discards_its_manual_crop_without_accepting_or_recording_it()
         .borrow_mut()
         .draft
         .size = [256, 256];
-    editor.replace_photo_scope(editor.document.view().id());
+    editor.replace_photo_scope(editor.document.selected_id());
     assert!(editor.document.crop_edit().is_none());
     editor.hosted_action(tool::Action::Primary);
     assert_eq!(editor.document.accepted().project, accepted);
@@ -44,7 +44,11 @@ fn retiring_a_visit_discards_local_tool_state_without_changing_accepted_adjustme
     pollster::block_on(async {
         for radial in [false, true] {
             let (mut editor, _, _) = crate::editor::processing::tests::fixture().await;
-            editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
+            editor
+                .document
+                .photos
+                .inspector_tab
+                .set(crate::editor::ui::InspectorTab::Photo);
             let source = editor.document.view().id().unwrap();
             let id = editor
                 .document
@@ -58,7 +62,7 @@ fn retiring_a_visit_discards_local_tool_state_without_changing_accepted_adjustme
                 .records()[0]
                 .id;
             editor.select_adjustment_layer(crate::editor::adjustment_layers::Target::Layer(id));
-            editor.document.visit.panel.layers.set_show_coverage(true);
+            editor.document.visit().panel.layers.set_show_coverage(true);
             if radial {
                 editor.begin_radial_mask(None);
             } else {
@@ -69,9 +73,9 @@ fn retiring_a_visit_discards_local_tool_state_without_changing_accepted_adjustme
             let before = editor
                 .history_label(crate::editor::history::Direction::Undo)
                 .map(str::to_owned);
-            editor.replace_photo_scope(editor.document.view().id());
+            editor.replace_photo_scope(editor.document.selected_id());
             assert!(!editor.masking());
-            assert!(!editor.document.visit.panel.layers.show_coverage());
+            assert!(!editor.document.visit().panel.layers.show_coverage());
             assert_eq!(
                 editor.adjustment_layer_target(),
                 crate::editor::adjustment_layers::Target::Layer(id)
@@ -95,9 +99,8 @@ fn source_navigation_retires_measurement_independently_of_photographic_validatio
         app.enter(|editor, access| editor.begin_test_picker(PickerCase::Dmin, access));
         app.pump();
         app.enter(|editor, access| {
-            editor.set_test_pick_region(Some(Coverage::rectangle(
-                editor.document.view().loaded().unwrap().area(),
-            )));
+            let area = editor.document.view().loaded().unwrap().area();
+            editor.set_test_pick_region(Some(Coverage::rectangle(area)));
             editor.apply_pick(access);
         });
         app.pump();
@@ -154,9 +157,8 @@ fn revisiting_the_same_source_does_not_restore_its_departed_measurement() {
         app.enter(|editor, access| editor.begin_test_picker(PickerCase::Dmin, access));
         app.pump();
         app.enter(|editor, access| {
-            editor.set_test_pick_region(Some(Coverage::rectangle(
-                editor.document.view().loaded().unwrap().area(),
-            )));
+            let area = editor.document.view().loaded().unwrap().area();
+            editor.set_test_pick_region(Some(Coverage::rectangle(area)));
             editor.apply_pick(access);
         });
         app.pump();
@@ -215,9 +217,8 @@ fn successful_source_revisit_cannot_restore_departed_measurement_results() {
         app.enter(|editor, access| editor.begin_test_picker(PickerCase::Dmin, access));
         app.pump();
         app.enter(|editor, access| {
-            editor.set_test_pick_region(Some(Coverage::rectangle(
-                editor.document.view().loaded().unwrap().area(),
-            )));
+            let area = editor.document.view().loaded().unwrap().area();
+            editor.set_test_pick_region(Some(Coverage::rectangle(area)));
             editor.apply_pick(access);
         });
         app.pump();
@@ -297,9 +298,8 @@ fn leaving_a_visit_retires_its_real_measurement_without_releasing_running_inputs
         app.enter(|editor, cx| editor.begin_test_picker(PickerCase::Dmin, cx));
         app.pump();
         app.enter(|editor, cx| {
-            editor.set_test_pick_region(Some(Coverage::rectangle(
-                editor.document.view().loaded().unwrap().area(),
-            )));
+            let area = editor.document.view().loaded().unwrap().area();
+            editor.set_test_pick_region(Some(Coverage::rectangle(area)));
             editor.apply_pick(cx);
         });
         let call = gate.next(app);

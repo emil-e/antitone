@@ -13,7 +13,7 @@ fn apply(editor: &mut Editor) {
 
 fn suggest_photo_crop(app: &mut TestApplication<'_, Editor>) {
     app.enter(|editor, cx| {
-        request_auto_crop(editor.document.view().id().unwrap(), editor, cx);
+        request_auto_crop(editor.document.selected_id().unwrap(), editor, cx);
         assert!(editor.document.crop_auto_crop_pending());
     });
     app.run_until(Duration::from_secs(5), |editor| {
@@ -24,6 +24,7 @@ fn suggest_photo_crop(app: &mut TestApplication<'_, Editor>) {
 fn prepared_crop(editor: &Editor, source: SourceId) -> Crop {
     editor
         .document
+        .photos
         .spatial
         .ready()
         .source(source)
@@ -52,19 +53,20 @@ pub(super) fn hold_preparation(
     Metadata,
 ) {
     let metadata = declared_regions(&editor.document.accepted());
-    *editor.document.spatial.store() = Default::default();
+    *editor.document.photos.spatial.store() = Default::default();
     let (reply, receive) = futures_channel::oneshot::channel();
-    editor.document.spatial.set_reply(receive);
+    editor.document.photos.spatial.set_reply(receive);
     (reply, metadata)
 }
 
 fn publish_regions(editor: &mut Editor, metadata: Metadata) {
     let document = editor.document.accepted();
     let inputs = document.spatial_inputs();
-    let request = editor.document.spatial.store().begin().unwrap();
+    let request = editor.document.photos.spatial.store().begin().unwrap();
     assert!(
         editor
             .document
+            .photos
             .spatial
             .store()
             .publish(request, metadata, &document.project, &inputs)
@@ -73,7 +75,7 @@ fn publish_regions(editor: &mut Editor, metadata: Metadata) {
 }
 
 fn edit_regions(editor: &mut Editor, edit: impl FnOnce(&mut [SourceRegions])) {
-    let mut metadata = (*editor.document.spatial.ready()).clone();
+    let mut metadata = (*editor.document.photos.spatial.ready()).clone();
     let roll = metadata.roll.as_mut().unwrap();
     edit(&mut roll.sources);
     roll.common_size = CommonSize::fit(&roll.sources);
@@ -103,7 +105,8 @@ pub(super) fn unprepared_fixture() -> (Editor, tempfile::TempDir) {
         .unwrap()
         .path = path.clone();
     let development = {
-        let mut ready = editor.document.view().loaded_mut().unwrap();
+        let photo_view = editor.document.view();
+        let mut ready = photo_view.loaded_mut().unwrap();
         let development = ready.key.development().clone();
         ready.key = crate::source::SourceKey::new(&path, &development);
         development
@@ -166,7 +169,10 @@ fn browse(editor: &mut Editor, index: usize, cx: &UiContext<'_, Editor>) {
 fn batch_crop_closes_local_editing_and_preserves_masks_on_apply_and_cancel() {
     for apply in [false, true] {
         let (mut e, _directory) = fixture();
-        e.inspector_tab = crate::editor::ui::InspectorTab::Photo;
+        e.document
+            .photos
+            .inspector_tab
+            .set(crate::editor::ui::InspectorTab::Photo);
         e.document.view().set_source(false);
         let id = e.document.view().id().unwrap();
         let mut layers = crate::project::AdjustmentLayers::default();
@@ -350,7 +356,7 @@ fn all_failed_attempts_stay_selected_with_reasons_but_cannot_apply_or_edit_crops
 #[test]
 fn applying_prepared_crops_saves_crops_without_spatial_evidence() {
     let (mut editor, directory) = fixture();
-    let detected = editor.document.spatial.ready();
+    let detected = editor.document.photos.spatial.ready();
     let mut expected = editor.document.accepted().project.clone();
     let ids = expected.source_ids().collect::<Vec<_>>();
     editor.begin_auto_crop_review(ids.clone());
@@ -368,7 +374,7 @@ fn applying_prepared_crops_saves_crops_without_spatial_evidence() {
         "{}",
         editor.status
     );
-    assert_eq!(*editor.document.spatial.ready(), *detected);
+    assert_eq!(*editor.document.photos.spatial.ready(), *detected);
     let saved = editor
         .document
         .capture()
@@ -891,7 +897,8 @@ fn unavailable_photo_proposal_does_not_replace_a_manual_draft() {
     let before = e.document.accepted().project.clone();
     let viewport = e.document.view().viewport();
     {
-        let mut ready = e.document.view().loaded_mut().unwrap();
+        let photo_view = e.document.view();
+        let mut ready = photo_view.loaded_mut().unwrap();
         let mut incompatible = ready.key.development().clone();
         incompatible.camera_to_ap1[0][0] *= 1.01;
         ready.key = crate::source::SourceKey::for_load(
@@ -948,7 +955,7 @@ fn photo_keeps_its_manual_draft_when_preparation_cannot_offer_a_crop() {
         with_application(e, |app| {
             let reply = app.enter(|e, cx| {
                 let (reply, receive) = futures_channel::oneshot::channel();
-                e.document.spatial.set_reply(receive);
+                e.document.photos.spatial.set_reply(receive);
                 request_auto_crop(before.sources[0].id, e, cx);
                 assert!(e.document.crop_auto_crop_pending());
                 reply

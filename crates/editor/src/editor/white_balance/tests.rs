@@ -587,7 +587,7 @@ fn check_submitted_wb(next: NextTool) {
     let gate = testing::Gate::after_work();
     editor
         .document
-        .visit
+        .visit()
         .measurement_gate
         .replace(Some(gate.clone()));
     crate::application::test_support::with_application(editor, |app| {
@@ -662,7 +662,11 @@ fn check_submitted_wb(next: NextTool) {
 fn the_modal_measurement_blocks_layer_list_input_until_completion() {
     let file = crate::raw_fixture::bayer_dng_with_rgb([350, 600, 450]);
     let mut editor = crate::editor::tests::authored_fixture(&[file.path().to_str().unwrap()]);
-    editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
+    editor
+        .document
+        .photos
+        .inspector_tab
+        .set(crate::editor::ui::InspectorTab::Photo);
     editor = crate::editor::tests::accepted_input(editor, InputSettings::Digital {});
     let source = editor.document.view().id().unwrap();
     let first = editor
@@ -818,7 +822,7 @@ fn completed_wb_measurement_cannot_publish_after_cancellation_photo_or_document_
         let gate = testing::Gate::after_work();
         editor
             .document
-            .visit
+            .visit()
             .measurement_gate
             .replace(Some(gate.clone()));
         crate::application::test_support::with_application(editor, |app| {

@@ -62,7 +62,7 @@ fn missing_photos_do_not_gate_input_intent_save_or_undo_without_services_or_gpu(
             editor.dialogs.answer_for_test("Switch stage");
         });
         app.run_until(Duration::from_secs(5), |editor| {
-            editor.document.input_change.is_none()
+            !editor.document.interpretation.confirming()
         });
         app.read(|editor| {
             assert_eq!(
@@ -205,7 +205,7 @@ fn map_only_switch_owns_one_edit_across_confirmation_and_cancel_is_lossless() {
             editor.dialogs.answer_for_test("Cancel");
         });
         app.run_until(Duration::from_secs(5), |editor| {
-            editor.document.input_change.is_none()
+            !editor.document.interpretation.confirming()
         });
         app.read(|editor| {
             assert_eq!(editor.document.accepted().project, before);
@@ -215,7 +215,7 @@ fn map_only_switch_owns_one_edit_across_confirmation_and_cancel_is_lossless() {
         app.enter(|editor, cx| editor.request_input(InputSettings::Digital {}, cx));
         app.update(|editor| editor.dialogs.answer_for_test("Switch stage"));
         app.run_until(Duration::from_secs(5), |editor| {
-            editor.document.input_change.is_none()
+            !editor.document.interpretation.confirming()
         });
         app.read(|editor| {
             assert_eq!(

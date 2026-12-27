@@ -1,16 +1,12 @@
-use crate::{
-    application::UiContext,
-    color::Balance,
-    coverage::Coverage,
-    editor::{Editor, editing::ProjectEdit, measurement, picking::Display, source, ui},
-    processing::{FilmInterpretation, Material},
-};
+use crate::editor::{picking::Display, ui};
 use glam::DVec3;
 
-mod query;
+pub(in crate::editor::conversion_ui) mod query;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(in crate::editor) use tests::set_dmin;
 
 pub(in crate::editor) const DMIN: Display = Display {
     guidance: "Click or drag over unexposed film.",
@@ -23,67 +19,18 @@ pub(in crate::editor) const GAMMA: Display = Display {
 };
 pub(in crate::editor) const GAMMA_PICK_LABEL: &str = "Set gamma balance from neutral patch";
 
-impl Editor {
+impl super::Negative {
     pub(super) fn film_base_controls(
-        &mut self,
+        &self,
         body: &mut ui::SectionBody<'_>,
-        cx: &UiContext<'_, Self>,
+        pass: &ui::Pass<'_>,
         dmin: Option<DVec3>,
         can_pick: bool,
     ) {
-        body.lead_action(|ui| self.analyze_roll_control(ui, cx, dmin.is_none()));
+        body.lead_action(|ui| self.analyze_roll_control(ui, pass, dmin.is_none()));
         let pick = body.controls(|ui| dmin_control(ui, dmin, can_pick));
-        if pick {
-            self.start_dmin_pick(cx);
-        }
-    }
-
-    fn analyze_roll_control(
-        &mut self,
-        ui: &mut egui::Ui,
-        cx: &UiContext<'_, Self>,
-        uncalibrated: bool,
-    ) {
-        let active = self.document.analysis.is_active();
-        let (label, help) = if active && self.tool_start_available() {
-            (
-                "Close review",
-                "Exit analysis without applying the proposal.",
-            )
-        } else if self.input().is_black_and_white() {
-            (
-                "Analyze roll…",
-                "Set film base and exposure from the roll. If clear film is scarce, estimate Dmin from picture shadows.",
-            )
-        } else {
-            (
-                "Analyze roll…",
-                "Set film base, gamma balance, white balance and exposure from the roll. If clear film is scarce, estimate Dmin from picture shadows.",
-            )
-        };
-        let enabled = self.tool_start_available() && self.document.view().id().is_some();
-        let manual = (!active).then_some(ui::SectionTool {
-            icon: ui::Icon::Edit,
-            name: "Set picture area for roll",
-            help: "Draw one picture area for all scans if Analyze misses the picture or includes borders.",
-            enabled,
-        });
-        let (launch, edit) = ui::InspectorAction::new(label, help)
-            .with_icon(ui::Icon::Analyze, label)
-            .enabled(enabled)
-            .show_split(
-                ui,
-                enabled && uncalibrated && !self.has_hosted_tool(),
-                manual,
-            );
-        if launch.clicked() {
-            if active {
-                self.end_tool();
-            } else {
-                self.request_analysis(cx);
-            }
-        } else if edit.is_some_and(|button| button.clicked()) {
-            self.request_manual_analysis(cx);
+        if pick && let Some(picks) = self.picks() {
+            picks.start_dmin(&pass.cx);
         }
     }
 }
@@ -149,169 +96,4 @@ fn reference_swatch(rgb: DVec3) -> egui::Color32 {
     // camera-channel ratios; there is no source profile attached to a roll anchor.
     let display = (rgb / (0.5 + rgb.max_element())).as_vec3();
     egui::Rgba::from_rgb(display.x, display.y, display.z).into()
-}
-
-impl Editor {
-    pub(in crate::editor) fn start_dmin_pick(&mut self, cx: &UiContext<'_, Self>) {
-        let ui = self.context(cx);
-        let pick = measurement::pick(
-            &self.document.visit.picker,
-            &ui,
-            DMIN,
-            &self.document.editing.writer(),
-            "Calibration pick",
-            None,
-        );
-        self.document.visit.conversion.dmin = cx.spawn(move |cx| async move {
-            let Some((region, edit)) = pick.await else {
-                return;
-            };
-            let source = cx.read(Editor::source_capture);
-            let Some((value, _)) = measure_reference(&cx, &ui, DMIN, region, source).await else {
-                return;
-            };
-            cx.update(|editor| {
-                if let Err(error) = apply_dmin(editor, edit, value) {
-                    editor.status.set(error);
-                }
-            });
-        });
-        if self.document.visit.conversion.dmin.is_none() {
-            self.status.set("Application stopped");
-        }
-    }
-
-    pub(in crate::editor) fn start_gamma_pick(&mut self, cx: &UiContext<'_, Self>) {
-        let ui = self.context(cx);
-        let pick = measurement::pick(
-            &self.document.visit.picker,
-            &ui,
-            GAMMA,
-            &self.document.editing.writer(),
-            "Set gamma balance from patch",
-            None,
-        );
-        self.document.visit.conversion.gamma = cx.spawn(move |cx| async move {
-            let Some((region, edit)) = pick.await else {
-                return;
-            };
-            let Some(negative) = edit.initial().input.negative_input() else {
-                ui.status("Measure Dmin before picking gamma balance");
-                return;
-            };
-            let Some(light) = negative.illumination() else {
-                ui.status("Gamma balance requires a colour negative");
-                return;
-            };
-            let source = cx.read(Editor::source_capture);
-            let calibration = negative.calibration;
-            let Some((patch, matrix)) = measure_reference(&cx, &ui, GAMMA, region, source).await
-            else {
-                return;
-            };
-            cx.update(|editor| {
-                let result = query::span_balance(patch, calibration, light, matrix)
-                    .map_err(|error| error.to_string())
-                    .and_then(|balance| set_gamma_balance(editor, edit, balance));
-                if let Err(error) = result {
-                    editor.status.set(format!("Pick rejected: {error}"));
-                }
-            });
-        });
-        if self.document.visit.conversion.gamma.is_none() {
-            self.status.set("Application stopped");
-        }
-    }
-}
-
-async fn measure_reference(
-    cx: &UiContext<'_, Editor>,
-    ui: &crate::editor::context::Context<'_>,
-    display: Display,
-    region: Coverage,
-    source: source::Capture,
-) -> Option<(DVec3, glam::DMat3)> {
-    let gpu = cx.read(|editor| editor.gpu.clone());
-    #[cfg(test)]
-    let gate = cx.read(|editor| editor.document.visit.measurement_gate.borrow().clone());
-    measurement::run(ui, display.label, async move {
-        let context = source.capture()?.await?;
-        let field = context
-            .correction
-            .gpu()
-            .map_err(|error| error.to_string())?;
-        measurement::query(
-            #[cfg(test)]
-            gate,
-            move |cancelled| {
-                let gpu = measurement::query_gpu(gpu.as_ref())?;
-                query::reference(gpu, &context.source, field, region, &|| {
-                    cancelled.is_cancelled()
-                })
-                .map(|sample| (sample, context.source.camera_to_ap1()))
-            },
-        )
-        .await
-    })
-    .await
-}
-
-fn set_gamma_balance(
-    editor: &mut Editor,
-    mut edit: ProjectEdit,
-    balance: Balance,
-) -> Result<(), String> {
-    edit.try_update(|project| {
-        let Some(FilmInterpretation::Negative {
-            material: Material::Colour { gamma_balance },
-            ..
-        }) = project.input.film_interpretation_mut()
-        else {
-            return Err(crate::Error::InvalidParameter(
-                "Gamma balance requires a colour negative",
-            ));
-        };
-        *gamma_balance = balance;
-        Ok(())
-    })
-    .map_err(|e| e.to_string())?;
-    editor
-        .commit_project(edit)
-        .map_err(|error| error.to_string())?;
-    editor.status.set("Gamma balance set");
-    Ok(())
-}
-
-#[cfg(test)]
-pub(in crate::editor) fn set_dmin(editor: &mut Editor, value: DVec3) -> Result<(), String> {
-    let draft = editor
-        .edit_project("Calibration pick")
-        .map_err(|error| error.to_string())?;
-    apply_dmin(editor, draft, value)
-}
-
-fn apply_dmin(editor: &mut Editor, mut draft: ProjectEdit, value: DVec3) -> Result<(), String> {
-    let was_calibrated = editor.calibration().is_some();
-    draft
-        .try_update(|project| {
-            let Some(FilmInterpretation::Negative { dmin, .. }) =
-                project.input.film_interpretation_mut()
-            else {
-                return Err(crate::Error::InvalidParameter(
-                    "Film base picks require a negative input",
-                ));
-            };
-            *dmin = Some(value);
-            Ok(())
-        })
-        .map_err(|e| e.to_string())?;
-    editor
-        .commit_project(draft)
-        .map_err(|error| error.to_string())?;
-
-    if !was_calibrated && editor.calibration().is_some() {
-        editor.document.view().set_source(false);
-    }
-    editor.status.set("Dmin measured");
-    Ok(())
 }

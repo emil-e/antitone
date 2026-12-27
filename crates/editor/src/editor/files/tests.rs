@@ -269,7 +269,11 @@ fn numeric_save(route: SaveInput) {
         .save(&path, crate::project::Save::New)
         .unwrap();
     let id = editor.document.view().id().unwrap();
-    editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
+    editor
+        .document
+        .photos
+        .inspector_tab
+        .set(crate::editor::ui::InspectorTab::Photo);
     for section in ["photo-white-balance", "photo-contrast", "photo-saturation"] {
         editor.preferences.sections.insert(section.into(), false);
     }
@@ -341,7 +345,7 @@ fn numeric_save(route: SaveInput) {
             assert!(e.application_menu_state().enabled(Action::Save));
             assert!(e.application_menu_state().enabled(Action::Quit));
             assert!(!e.document.files.pending() && !e.document.write.pending());
-            assert!(!e.allow_close);
+            assert!(!e.document.files.allow_close());
             assert_eq!(e.photo_settings().exposure, 0.);
         });
         assert_eq!(
@@ -400,7 +404,7 @@ fn numeric_save(route: SaveInput) {
             app.read(|e| {
                 assert!(e.document.files.closing());
                 assert_eq!(host::App::quit_state(e), Some(host::QuitState::Pending));
-                assert!(!e.allow_close);
+                assert!(!e.document.files.allow_close());
             });
             let deadline = std::time::Instant::now() + Duration::from_secs(5);
             let save = loop {
@@ -434,7 +438,7 @@ fn numeric_save(route: SaveInput) {
         app.read(|e| {
             assert!(!e.dialogs.is_open() && !e.document.dirty(), "{}", e.status);
             assert_eq!(
-                e.allow_close,
+                e.document.files.allow_close(),
                 matches!(route, SaveInput::PasteThenSystemQuit)
             );
         });
@@ -474,7 +478,7 @@ fn viewport_close_is_vetoed_until_the_dirty_document_decision() {
             );
             app.read(|editor| {
                 assert!(editor.document.files.closing());
-                assert!(!editor.allow_close);
+                assert!(!editor.document.files.allow_close());
                 assert!(
                     !editor.document.write.pending() && editor.document.export.operation.is_none()
                 );
@@ -557,7 +561,7 @@ fn document_and_export_decisions_ignore_outside_clicks_and_cancel_without_dispat
                         !editor.document.write.pending()
                             && editor.document.export.operation.is_none()
                     );
-                    assert!(!editor.allow_close && !editor.interaction_blocked());
+                    assert!(!editor.document.files.allow_close() && !editor.interaction_blocked());
                     assert_eq!(editor.document.accepted().project, before);
                 });
                 assert_eq!(std::fs::read(&path).unwrap(), b"unchanged destination");
@@ -591,7 +595,7 @@ fn save_decision_queues_the_snapshot_with_its_original_continuation() {
             .center();
         click(app, &context, point);
         app.read(|e| {
-            assert!(!e.dialogs.is_open() && !e.allow_close);
+            assert!(!e.dialogs.is_open() && !e.document.files.allow_close());
             assert!(e.document.files.closing());
             assert!(e.document.write.pending());
         });
@@ -611,7 +615,7 @@ fn save_decision_queues_the_snapshot_with_its_original_continuation() {
             1.25
         );
         app.read(|e| {
-            assert!(e.allow_close && !e.document.dirty() && !e.dialogs.is_open());
+            assert!(e.document.files.allow_close() && !e.document.dirty() && !e.dialogs.is_open());
             assert!(!e.document.files.pending());
         });
     });
@@ -1193,7 +1197,7 @@ fn dirty_open_new_and_close_are_guarded_without_dispatching_or_allowing_close() 
                 assert!(
                     !editor.document.write.pending() && editor.document.export.operation.is_none()
                 );
-                assert!(!editor.allow_close);
+                assert!(!editor.document.files.allow_close());
             });
         });
     }

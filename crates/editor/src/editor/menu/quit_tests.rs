@@ -115,7 +115,7 @@ fn system_quit_joins_one_dirty_decision_and_cancel_retires_it_without_mutation()
                 host::App::quit_state(editor),
                 Some(host::QuitState::Running)
             );
-            assert!(!editor.allow_close);
+            assert!(!editor.document.files.allow_close());
             assert_eq!(editor.document.accepted().project, before);
             assert!(!editor.document.write.pending() && editor.document.export.operation.is_none());
         });
@@ -140,7 +140,7 @@ fn a_clean_system_quit_approves_without_saving_again() {
         host::App::quit_state(&editor),
         Some(host::QuitState::Approved)
     );
-    assert!(editor.allow_close && !editor.document.dirty());
+    assert!(editor.document.files.allow_close() && !editor.document.dirty());
     assert!(!editor.document.write.pending());
 }
 
@@ -163,7 +163,7 @@ fn blocked_system_quit_preserves_live_edits_and_existing_decisions() {
             host::App::quit_state(&editor),
             Some(host::QuitState::Running)
         );
-        assert!(!editor.allow_close && editor.menus.pending.is_empty());
+        assert!(!editor.document.files.allow_close() && editor.menus.pending.is_empty());
         assert_eq!(editor.document.accepted().project, before);
         assert_eq!(editor.editing(), gate == 1);
         drop(edit);
@@ -204,7 +204,7 @@ fn system_quit_waits_for_save_success_and_cannot_approve_a_failed_or_stale_save(
             click(app, &context, "Save changes");
             app.read(|e| {
                 assert_eq!(host::App::quit_state(e), Some(host::QuitState::Pending));
-                assert!(!e.allow_close && e.document.write.pending());
+                assert!(!e.document.files.allow_close() && e.document.write.pending());
             });
             app.run_until(Duration::from_secs(15), |e| !e.document.write.pending());
             if success {
@@ -223,7 +223,7 @@ fn system_quit_waits_for_save_success_and_cannot_approve_a_failed_or_stale_save(
             } else {
                 app.read(|e| {
                     assert_eq!(host::App::quit_state(e), Some(host::QuitState::Pending));
-                    assert!(!e.allow_close && e.document.dirty());
+                    assert!(!e.document.files.allow_close() && e.document.dirty());
                     assert_eq!(e.document.accepted().project, before);
                     assert!(e.dialogs.is_open());
                 });
@@ -261,7 +261,7 @@ fn cancelling_project_replacement_retires_the_native_close_continuation() {
                 host::App::quit_state(editor),
                 Some(host::QuitState::Running)
             );
-            assert!(!editor.allow_close);
+            assert!(!editor.document.files.allow_close());
             assert!(!editor.document.write.pending() && editor.document.export.operation.is_none());
         });
         assert_eq!(std::fs::read(&destination).unwrap(), b"existing project");

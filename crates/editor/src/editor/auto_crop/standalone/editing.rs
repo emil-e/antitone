@@ -62,7 +62,7 @@ impl Exposure {
 
 #[test]
 fn preview_follows_the_drag_and_atomic_crop_acceptance_preserves_the_single_exposure_step() {
-    with_album(|app, mut crop, regions| {
+    with_album(|app, crop, regions| {
         let reader = crop.writer.reader();
         let initial = reader.accepted().unwrap();
         let [peer, target] = [0, 1].map(|i| initial.project.sources[i].id);

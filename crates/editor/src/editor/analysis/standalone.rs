@@ -69,8 +69,8 @@ fn one_manual_picture_area_survives_browsing_and_fits_the_roll_in_one_edit() {
     let loader = SourceLoader::new();
     let backend = loader.provider(None);
     let cache = Arc::new(PixelCache::new(0));
-    let previews = crate::acquisition::Acquisition::new(backend.clone(), cache.clone(), None);
-    let spatial = spatial::Service::new(&editing, cache, samples.access());
+    let previews = crate::acquisition::Acquisition::new(backend, cache, None);
+    let spatial = spatial::Service::new(&editing, samples.access());
     let photo_analysis = photo_analysis::Analysis::default();
     let correction = correction::State::default();
     let (device, queue) = fixture_gpu();
@@ -81,7 +81,7 @@ fn one_manual_picture_area_survives_browsing_and_fits_the_roll_in_one_edit() {
         Arc::new(Looks::new(device)),
     );
     let inputs = Inputs {
-        regions: spatial.handle(Some(backend)),
+        regions: spatial.handle(Some(previews.photos.sources.clone())),
         photo_analysis: photo_analysis.access(),
         correction: correction.handle(Some(renderer.corrections().clone())),
         sources: Some(previews.photos.sources.clone()),

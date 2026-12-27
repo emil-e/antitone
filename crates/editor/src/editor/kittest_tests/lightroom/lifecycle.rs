@@ -199,7 +199,7 @@ fn lightroom_project_save_failure_keeps_edits_without_rendering_or_publishing() 
         });
         wait_for(&mut h, |editor| editor.dialogs.is_open());
         h.read(|editor| {
-            assert!(!editor.allow_close);
+            assert!(!editor.document.files.allow_close());
             assert!(
                 editor.document.dirty(),
                 "failed persistence cannot accept a saved baseline"

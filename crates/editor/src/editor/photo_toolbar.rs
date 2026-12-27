@@ -62,12 +62,12 @@ const ORIENTATION_COMMANDS: [(Action, ui::Icon, &str, &str); 4] = [
 
 impl Editor {
     pub(super) fn repairing(&self) -> bool {
-        self.document.visit.repair.active()
+        self.document.visit().repair.active()
     }
 
     pub(super) fn begin_repair(&mut self) {
         let source = self.source_capture();
-        let installed = self.document.visit.repair.install(
+        let installed = self.document.visit_mut().repair.install(
             self.document.repair_selection.clone(),
             source,
             self.gpu.clone(),
@@ -93,7 +93,7 @@ impl Editor {
         let crop_enabled = cropping || tool_ready;
         let document = self.document.accepted();
         let repair_enabled =
-            repairing || self.tool_start_available() && self.document.visit.repair.available();
+            repairing || self.tool_start_available() && self.document.visit().repair.available();
         let repairs_changed = self
             .document
             .view()

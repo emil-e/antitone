@@ -81,7 +81,7 @@ fn fullscreen_widgets_fill_the_canvas_and_restore_the_workspace_at_both_densitie
                 let preferences = harness.read(|editor| editor.preferences.clone());
                 let project = harness.read(|editor| editor.document.accepted().project.clone());
                 let viewport = harness.read(|editor| editor.document.view().viewport());
-                let workspace = harness.read(|editor| editor.canvas_frame.layout.unwrap().0.canvas);
+                let workspace = harness.read(|editor| editor.canvas_layout().unwrap().0.canvas);
                 harness.get_by_label("Fullscreen viewing").click();
                 harness.step();
                 harness.read(|editor| assert!(editor.fullscreen.is_some()));
@@ -102,7 +102,7 @@ fn fullscreen_widgets_fill_the_canvas_and_restore_the_workspace_at_both_densitie
                         "fullscreen hides {label}"
                     );
                 }
-                let canvas = harness.read(|editor| editor.canvas_frame.layout.unwrap().0.canvas);
+                let canvas = harness.read(|editor| editor.canvas_layout().unwrap().0.canvas);
                 assert_eq!(canvas, egui::Rect::from_min_size(egui::Pos2::ZERO, size));
                 assert!(canvas.width() > workspace.width() && canvas.height() > workspace.height());
                 let exit = harness.get_by_label("Exit fullscreen").rect();
@@ -122,17 +122,17 @@ fn fullscreen_widgets_fill_the_canvas_and_restore_the_workspace_at_both_densitie
                 harness.read(|editor| {
                     assert!(editor.fullscreen.is_some(), "popover owns first Escape")
                 });
-                let fitted = harness.read(|editor| editor.canvas_frame.layout.unwrap().0);
+                let fitted = harness.read(|editor| editor.canvas_layout().unwrap().0);
                 assert_ne!(fitted.scale * density, 1.);
                 key(&mut harness, egui::Key::Z);
                 harness.read(|editor| {
-                    let (layout, density) = editor.canvas_frame.layout.unwrap();
+                    let (layout, density) = editor.canvas_layout().unwrap();
                     assert_eq!(layout.scale * density, 1.);
                     assert_eq!(layout.image.center(), layout.canvas.center());
                 });
                 key(&mut harness, egui::Key::Z);
                 harness.read(|editor| {
-                    assert_eq!(editor.canvas_frame.layout.unwrap().0.image, fitted.image);
+                    assert_eq!(editor.canvas_layout().unwrap().0.image, fitted.image);
                 });
                 let png = harness.render().unwrap();
                 save_capture(&png, &format!("fullscreen-{layout}-{density}x-offscreen"));
@@ -162,9 +162,8 @@ fn fullscreen_widgets_fill_the_canvas_and_restore_the_workspace_at_both_densitie
                         (true, 1.234567)
                     )
                 });
-                harness.read(|editor| {
-                    assert_eq!(editor.canvas_frame.layout.unwrap().0.canvas, workspace)
-                });
+                harness
+                    .read(|editor| assert_eq!(editor.canvas_layout().unwrap().0.canvas, workspace));
             });
         }
     }

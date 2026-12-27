@@ -52,7 +52,7 @@ fn native_new_keeps_a_changed_crop_on_cancel_then_saves_only_accepted_changes_be
             h.read(|editor| {
                 assert_eq!(editor.document.accepted().project, accepted);
                 assert_eq!(editor.document.crop_edit().unwrap().draft, draft);
-                assert!(!editor.allow_close);
+                assert!(!editor.document.files.allow_close());
             });
             native_file_action(&mut h, Action::New);
             wait_for(&mut h, |editor| editor.dialogs.is_open());
@@ -98,7 +98,7 @@ fn system_quit_with_a_clean_project_and_armed_mask_needs_no_extra_draft_prompt()
                     host::App::quit_state(editor),
                     Some(host::QuitState::Approved)
                 );
-                assert!(editor.allow_close);
+                assert!(editor.document.files.allow_close());
                 assert!(!editor.dialogs.is_open() && !editor.document.files.pending());
                 assert!(!editor.document.write.pending());
                 assert_eq!(editor.document.accepted().project, accepted);

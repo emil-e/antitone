@@ -27,7 +27,7 @@ fn positive_remains_available_after_repicking_film_base() {
             h.step();
         }
         open(h, PickerCase::Dmin);
-        let layout = h.read(|editor| editor.canvas_frame.layout.unwrap().0);
+        let layout = h.read(|editor| editor.canvas_layout().unwrap().0);
         let first = layout.screen_point(point - egui::vec2(8., 8.));
         let last = layout.screen_point(point + egui::vec2(8., 8.));
         h.hover_at(first);
@@ -152,7 +152,7 @@ fn measurement_modes_own_apply_readiness_and_leave_normal_view_preferences_intac
                 if std::env::var_os("ANTITONE_UI_CAPTURE").is_some() {
                     save_capture(&h.render().unwrap(), &format!("picker-{kind:?}-{suffix}"));
                 }
-                let point = h.read(|editor| editor.canvas_frame.layout.unwrap().0.image.center());
+                let point = h.read(|editor| editor.canvas_layout().unwrap().0.image.center());
                 let half_side = egui::vec2(10., 10.);
                 drag(&mut h, point - half_side, point + half_side);
                 assert!(h.query_by_label(step).is_none());
@@ -213,7 +213,7 @@ fn apply_keeps_the_current_view_and_measurement_uses_only_cancellable_activity()
             });
             let gate = h.update(crate::editor::measurement::testing::Gate::install);
             open(&mut h, PickerCase::Dmin);
-            let point = h.read(|editor| editor.canvas_frame.layout.unwrap().0.image.center());
+            let point = h.read(|editor| editor.canvas_layout().unwrap().0.image.center());
             let half_side = egui::vec2(10., 10.);
             drag(&mut h, point - half_side, point + half_side);
             h.get_by_role_and_label(egui::accesskit::Role::Button, "Apply")

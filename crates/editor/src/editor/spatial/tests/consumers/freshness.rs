@@ -9,13 +9,13 @@ fn a_completed_reply_cannot_publish_after_a_peer_changes_or_the_roll_grows() {
         let accepted = editor.document.accepted().project.clone();
         let peer = accepted.sources[1].id;
         let metadata = supplied(&mut editor);
-        *editor.document.spatial.store() = crate::spatial_metadata::Store::default();
+        *editor.document.photos.spatial.store() = crate::spatial_metadata::Store::default();
         let reply = programmed(&mut editor);
         editor.document.roll_selection = Default::default();
         editor
             .document
             .roll_selection
-            .reconcile(&accepted, editor.document.view().id());
+            .reconcile(&accepted, editor.document.selected_id());
 
         with_application(editor, |app| {
             app.enter(|editor, cx| {
@@ -31,11 +31,11 @@ fn a_completed_reply_cannot_publish_after_a_peer_changes_or_the_roll_grows() {
                     cx,
                 );
                 assert!(
-                    editor.document.spatial.preparing(),
+                    editor.document.photos.spatial.preparing(),
                     "positive control must start the producer, not use the ready shortcut"
                 );
                 assert!(
-                    !editor.document.spatial.has_reply(),
+                    !editor.document.photos.spatial.has_reply(),
                     "producer must capture the programmed reply"
                 );
                 if add_peer {
@@ -68,7 +68,7 @@ fn a_completed_reply_cannot_publish_after_a_peer_changes_or_the_roll_grows() {
             reply.send(Ok(Some(metadata))).unwrap();
             app.run_until(LIMIT, |editor| !editor.document.auto_crop.active());
             app.read(|editor| {
-                assert!(editor.document.spatial.ready().roll.is_none());
+                assert!(editor.document.photos.spatial.ready().roll.is_none());
                 assert!(
                     !editor.document.auto_crop.reviewing(),
                     "stale peer dimensions reached a consumer"
@@ -107,12 +107,12 @@ fn a_ready_waiter_cannot_resume_against_a_replacement_publication() {
             let photos = editor.document.accepted().project.source_ids().collect();
             auto_crop::start_review(editor, photos, cx);
             assert!(editor.document.auto_crop.active());
-            assert!(!editor.document.spatial.preparing());
+            assert!(!editor.document.photos.spatial.preparing());
             assert_eq!(supplied(editor), original);
         });
         app.run_until(LIMIT, |editor| !editor.document.auto_crop.active());
         app.read(|editor| {
-            assert_eq!(*editor.document.spatial.ready(), original);
+            assert_eq!(*editor.document.photos.spatial.ready(), original);
             assert!(!editor.document.auto_crop.reviewing());
         });
     });
@@ -166,7 +166,7 @@ fn save_as_rebased_relative_locators_do_not_retire_a_completed_shared_result() {
     }
 
     let metadata = supplied(&mut editor);
-    *editor.document.spatial.store() = crate::spatial_metadata::Store::default();
+    *editor.document.photos.spatial.store() = crate::spatial_metadata::Store::default();
     // Keep the saved project on the sources' volume: a relative locator cannot span volumes,
     // and the system temporary directory may live on another drive than the checkout.
     let temporary =
@@ -200,7 +200,7 @@ fn save_as_rebased_relative_locators_do_not_retire_a_completed_shared_result() {
         reply.send(Ok(Some(metadata.clone()))).unwrap();
         app.run_until(LIMIT, |editor| editor.document.auto_crop.reviewing());
         app.read(|editor| {
-            assert_eq!(*editor.document.spatial.ready(), metadata);
+            assert_eq!(*editor.document.photos.spatial.ready(), metadata);
             assert!(editor.document.auto_crop.reviewing(), "{}", editor.status);
             assert!(!editor.document.dirty());
         });

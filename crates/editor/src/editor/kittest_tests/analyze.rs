@@ -97,7 +97,8 @@ fn wait_for_recovery(harness: &mut Harness<'_, Editor>) {
         assert!(!editor.analysis_fitting());
     });
     wait_for(harness, |editor| {
-        let working = &editor.document.view().preview().working;
+        let photo_view = editor.document.view();
+        let working = &photo_view.preview().working;
         editor.document.view().loaded().is_some()
             && !working.updating
             && working.displayed.as_ref().is_some_and(|view| {
@@ -111,7 +112,8 @@ fn wait_for_recovery(harness: &mut Harness<'_, Editor>) {
         let source = editor
             .source_parameters(editor.document.view().viewing().exposure)
             .unwrap();
-        let working = &editor.document.view().preview().working;
+        let photo_view = editor.document.view();
+        let working = &photo_view.preview().working;
         let shown = working.displayed.as_ref().unwrap();
         let correction = editor.correction();
         let expected = crate::rendering::preview::PhotographRequest::inspection(source)
@@ -134,10 +136,7 @@ fn wait_for_recovery(harness: &mut Harness<'_, Editor>) {
         let scope_binding = editor.scope_request().unwrap();
         let view = scope_binding.view().clone();
         assert!(view.capture().is_inspection());
-        assert!(Arc::ptr_eq(
-            &view,
-            editor.canvas_frame.displayed.as_ref().unwrap().view()
-        ));
+        assert!(Arc::ptr_eq(&view, editor.displayed_frame().unwrap().view()));
     });
     assert!(
         harness
@@ -195,7 +194,8 @@ fn settled_targets(harness: &mut Harness<'_, Editor>, case: &str) {
         project.rendering.display_target = target;
         super::workflow::wait_settled(harness);
         harness.read(|editor| {
-            let working = &editor.document.view().preview().working;
+            let photo_view = editor.document.view();
+            let working = &photo_view.preview().working;
             let view = working.displayed.as_ref().unwrap();
             assert_eq!(
                 [
@@ -259,11 +259,9 @@ fn exercise_analyze(
         }
         editor.document.view().set_source(false);
         editor.photo_orientation_mut().flip_horizontal = true;
-        *editor.photo_crop_mut() = Some(
-            Crop::from_region(picture)
-                .straightened(editor.document.view().loaded().unwrap().area(), 0.05)
-                .unwrap(),
-        );
+        let area = editor.document.view().loaded().unwrap().area();
+        *editor.photo_crop_mut() =
+            Some(Crop::from_region(picture).straightened(area, 0.05).unwrap());
         editor.set_test_photo_settings(|photo| photo.exposure = 0.5);
         editor.set_test_photo_settings(|photo| {
             photo.wb = Balance {
@@ -512,7 +510,7 @@ fn install_roll_support(editor: &mut Editor, picture: Option<SourceId>) {
             assert!(row.sampling_areas().picture.is_none());
         }
     }
-    *editor.document.spatial.store() = crate::spatial_metadata::Store::restored(metadata);
+    *editor.document.photos.spatial.store() = crate::spatial_metadata::Store::restored(metadata);
 }
 
 #[test]
@@ -867,7 +865,7 @@ fn recovery_shares_one_editable_outline_across_layouts_and_photo_visits() {
             for rect in [apply.rect(), cancel.rect()] {
                 harness.read(|editor| {
                     assert!(
-                        rect.min.x >= editor.canvas_frame.layout.unwrap().0.canvas.right()
+                        rect.min.x >= editor.canvas_layout().unwrap().0.canvas.right()
                             && rect.max.x <= size.x
                             && rect.max.y <= size.y,
                         "{layout}: {rect:?}"
@@ -940,7 +938,7 @@ fn recovery_shares_one_editable_outline_across_layouts_and_photo_visits() {
         );
         harness.run();
         let prior = harness.read(|editor| editor.test_pick_region().unwrap());
-        let geometry = harness.read(|editor| editor.canvas_frame.layout.unwrap().0);
+        let geometry = harness.read(|editor| editor.canvas_layout().unwrap().0);
         let corner = geometry.screen_coverage(prior).min;
         drag(&mut harness, corner, corner + egui::vec2(12., 12.));
         let edited = harness.read(|editor| editor.test_pick_region().unwrap());
@@ -952,7 +950,8 @@ fn recovery_shares_one_editable_outline_across_layouts_and_photo_visits() {
         harness.read(|editor| assert_ne!(editor.document.view().id(), first));
         assert!(!visit.is_live());
         wait_for(&mut harness, |editor| {
-            let working = &editor.document.view().preview().working;
+            let photo_view = editor.document.view();
+            let working = &photo_view.preview().working;
             working.displayed.as_ref().is_some_and(|view| {
                 view.is_inspection()
                     && view.matches_camera(&editor.document.view().loaded().unwrap().developed)

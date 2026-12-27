@@ -2,8 +2,9 @@ use super::{margin::expected_crop, *};
 
 pub(super) fn wait_context(h: &mut Harness<'_, Editor>) {
     wait_for(h, |e| {
-        let working = &e.document.view().preview().working;
-        if e.document.spatial.preparing() || !e.document.auto_crop.reviewing() {
+        let photo_view = e.document.view();
+        let working = &photo_view.preview().working;
+        if e.document.photos.spatial.preparing() || !e.document.auto_crop.reviewing() {
             return false;
         }
         assert!(e.auto_crop_context());
@@ -28,7 +29,7 @@ pub(super) fn wait_context(h: &mut Harness<'_, Editor>) {
     h.render().unwrap();
     assert!(timing.ready_was_painted());
     h.read(|e| {
-        let layout = e.canvas_frame.layout.unwrap().0;
+        let layout = e.canvas_layout().unwrap().0;
         assert_eq!(
             layout.composition.crop(),
             Crop::from_region(e.document.view().loaded().unwrap().area())
@@ -94,7 +95,7 @@ fn representative_batch_preview_reuses_the_image_browses_freely_and_commits_only
             wait_context(&mut h);
             workflow::wait_settled(&mut h);
             assert_lifecycle(&h, size);
-            let layout = h.read(|editor| editor.canvas_frame.layout.unwrap().0);
+            let layout = h.read(|editor| editor.canvas_layout().unwrap().0);
             let outline = h.read(|editor| editor.auto_crop_outline(layout).unwrap());
             assert!(outline.iter().all(|p| layout.image.contains(*p)));
             assert!(egui::Rect::from_points(&outline).width() < layout.image.width());
@@ -127,7 +128,7 @@ fn representative_batch_preview_reuses_the_image_browses_freely_and_commits_only
             h.read(|editor| assert!(!editor.document.dirty()));
             h.read(|editor| assert_eq!(editor.photo_crop(), None));
             h.read(|editor| assert_eq!(editor.document.view().viewport(), viewport));
-            h.read(|editor| assert_eq!(editor.canvas_frame.layout.unwrap().0.image, layout.image));
+            h.read(|editor| assert_eq!(editor.canvas_layout().unwrap().0.image, layout.image));
             h.read(|editor| {
                 assert!(editor.document.view().revision() == demand);
             });
@@ -209,7 +210,7 @@ fn representative_batch_preview_reuses_the_image_browses_freely_and_commits_only
                 h.read(|editor| {
                     assert_eq!(
                         editor
-                            .auto_crop_outline(editor.canvas_frame.layout.unwrap().0)
+                            .auto_crop_outline(editor.canvas_layout().unwrap().0)
                             .is_some(),
                         index == 2
                     )
@@ -382,15 +383,11 @@ fn scan_geometry_wand_applies_an_undoable_photo_turn_only_after_dmin() {
         });
         reply.send(Ok([(shown, proposed)].into())).unwrap();
         wait_for(&mut h, |editor| {
-            editor.document.auto_orient.is_none()
+            !editor.document._auto_orient.running()
                 && !editor.document.view().preview().working.updating
-                && editor
-                    .canvas_frame
-                    .displayed
-                    .as_ref()
-                    .is_some_and(|painted| {
-                        painted.view().frame().composition == expected_composition
-                    })
+                && editor.displayed_frame().is_some_and(|painted| {
+                    painted.view().frame().composition == expected_composition
+                })
         });
         h.read(|editor| {
             assert_eq!(editor.document.accepted().project, expected);
@@ -437,7 +434,7 @@ fn numeric_popup_disabled_and_hidden_artwork_input_cannot_accidentally_accept_or
         h.step();
         assert!(!egui::Popup::is_any_open(&h.ctx));
         h.read(|editor| assert!(editor.document.auto_crop.reviewing()));
-        let layout = h.read(|editor| editor.canvas_frame.layout.unwrap().0);
+        let layout = h.read(|editor| editor.canvas_layout().unwrap().0);
         let q = h.read(|editor| editor.auto_crop_outline(layout).unwrap());
         let end = q[0] + (q[2] - q[0]) * 0.1;
         for checkbox in [false, true] {

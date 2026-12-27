@@ -379,11 +379,13 @@ fn impossible_stroke_is_rejected_whole_without_changing_existing_repairs() {
                 width: 96,
                 height: 96,
             };
-            let mut ready = e.document.view().loaded_mut().unwrap();
+            let photo_view = e.document.view();
+            let mut ready = photo_view.loaded_mut().unwrap();
             let mut development = ready.key.development().clone();
             development.layout.active_area = [active.x, active.y, active.width, active.height];
             ready.key = crate::source::SourceKey::new(ready.key.path(), &development);
             drop(ready);
+            drop(photo_view);
 
             let before = e.history_snapshot();
             e.begin_repair_mask(None);
@@ -735,7 +737,8 @@ fn graph_completion_keeps_photo_basis_and_does_not_invalidate_an_independent_ref
                 .is_some()
         });
         let completed = app.read(|e| {
-            let preview = e.document.view().preview();
+            let photo_view = e.document.view();
+            let preview = photo_view.preview();
             let completed = preview
                 .working
                 .completed_capture()
@@ -820,7 +823,10 @@ fn navigation_discards_the_unfinished_stroke_and_returning_can_start_a_new_one()
     let mut e = super::super::super::tests::authored_fixture(&["patches.dng", "roll-0.dng"]);
     e.set_dmin(Some(DVec3::splat(0.8)));
     e.document.view().set_source(false);
-    e.inspector_tab = crate::editor::ui::InspectorTab::Photo;
+    e.document
+        .photos
+        .inspector_tab
+        .set(crate::editor::ui::InspectorTab::Photo);
     with_search(e, |app, gate| {
         let old = app.read(|e| e.document.view().id().unwrap());
         let (other, index) = app.read(|e| {
@@ -1000,7 +1006,8 @@ fn rapid_stroke_batches_publish_every_accepted_repair_with_the_latest_grade_afte
             e.document.view().preview().working.support_ready()
         });
         app.read(|e| {
-            let preview = e.document.view().preview();
+            let photo_view = e.document.view();
+            let preview = photo_view.preview();
             let completed = preview
                 .working
                 .completed_capture()
@@ -1037,7 +1044,11 @@ fn stroke_tasks_return_their_outcome_and_completion_withdraws_pending_geometry()
         let mut editor = crate::editor::tests::fixture();
         crate::editor::tests::add_ready_fixture(&mut editor);
         editor.document.view().set_source(false);
-        editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
+        editor
+            .document
+            .photos
+            .inspector_tab
+            .set(crate::editor::ui::InspectorTab::Photo);
         let gate = Gate::install(&mut editor);
         let expected = match &choice {
             Ok(SearchOutcome::Candidate(_)) => Ok(Some(RepairId(1))),

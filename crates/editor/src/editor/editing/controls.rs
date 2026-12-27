@@ -2,7 +2,7 @@
 //! remains widget-local: a completed field needs only one instantaneous edit.
 
 use super::{
-    Editor, ProjectEdit,
+    ProjectEdit,
     session::{PhotoTarget, Writer},
     ui,
 };
@@ -10,7 +10,7 @@ use crate::Error;
 use crate::editor::status;
 
 impl ui::Widgets {
-    fn begin(
+    pub(in crate::editor) fn begin(
         &self,
         response: ui::ControlResponse,
         writer: &Writer,
@@ -42,7 +42,7 @@ impl ui::Widgets {
         writer.begin(label, target).ok()
     }
 
-    fn finish(
+    pub(in crate::editor) fn finish(
         &self,
         edit: ProjectEdit,
         response: ui::ControlResponse,
@@ -81,31 +81,6 @@ impl ui::Pass<'_> {
 fn accept(writer: &Writer, edit: ProjectEdit, status: &status::Handle) {
     if let Err(error) = writer.commit(edit) {
         status.set(format!("Edit rejected: {error}"));
-    }
-}
-
-impl Editor {
-    pub(in crate::editor) fn begin_control(
-        &self,
-        response: ui::ControlResponse,
-        label: &'static str,
-    ) -> Option<ProjectEdit> {
-        let writer = self.document.editing.writer();
-        let status = self.status.handle();
-        self.widgets.begin(response, &writer, &status, label, None)
-    }
-
-    pub(in crate::editor) fn commit_control(
-        &self,
-        edit: ProjectEdit,
-        response: ui::ControlResponse,
-    ) {
-        self.widgets.finish(
-            edit,
-            response,
-            &self.document.editing.writer(),
-            &self.status.handle(),
-        );
     }
 }
 
@@ -183,53 +158,75 @@ mod tests {
             ..ui::ControlResponse::action(egui::Id::new("exposure"), true)
         };
         let pass = editor.test_pass();
-        editor.film_baseline_control(response, |roll| roll.exposure = 1.25);
+        editor
+            .document
+            .interpretation
+            .negative
+            .film_baseline_control(&pass, response, |roll| roll.exposure = 1.25);
         drop(pass);
         assert!(editor.editing());
 
         editor.install_project(editor.document.capture());
         let original = editor.document.accepted();
         for active in [true, false] {
-            let _pass = editor.test_pass();
-            editor.film_baseline_control(ui::ControlResponse { active, ..response }, |_| {
-                panic!("motion or release from the previous document")
-            });
+            let pass = editor.test_pass();
+            editor
+                .document
+                .interpretation
+                .negative
+                .film_baseline_control(&pass, ui::ControlResponse { active, ..response }, |_| {
+                    panic!("motion or release from the previous document")
+                });
         }
         assert!(!editor.editing());
         assert_eq!(editor.document.accepted().project, original.project);
         assert_eq!(editor.history_label(Direction::Undo), None);
 
-        let _pass = editor.test_pass();
-        editor.film_baseline_control(
-            ui::ControlResponse {
-                active: false,
-                ..response
-            },
-            |roll| roll.exposure = 0.75,
-        );
+        let pass = editor.test_pass();
+        editor
+            .document
+            .interpretation
+            .negative
+            .film_baseline_control(
+                &pass,
+                ui::ControlResponse {
+                    active: false,
+                    ..response
+                },
+                |roll| roll.exposure = 0.75,
+            );
         assert_eq!(editor.input().film_baseline().exposure, 0.75);
     }
 
     #[test]
     fn an_unclaimed_preview_is_discarded_after_a_stationary_pass() {
-        let mut editor = fixture();
+        let editor = fixture();
         let original = editor.document.accepted();
         let response = ui::ControlResponse {
             active: true,
             ..ui::ControlResponse::action(egui::Id::new("exposure"), true)
         };
         let pass = editor.test_pass();
-        editor.film_baseline_control(response, |roll| roll.exposure = 1.25);
+        editor
+            .document
+            .interpretation
+            .negative
+            .film_baseline_control(&pass, response, |roll| roll.exposure = 1.25);
         drop(pass);
 
         let pass = editor.test_pass();
-        editor.film_baseline_control(
-            ui::ControlResponse {
-                changed: false,
-                ..response
-            },
-            |_| panic!("a pause should not rewrite a gesture"),
-        );
+        editor
+            .document
+            .interpretation
+            .negative
+            .film_baseline_control(
+                &pass,
+                ui::ControlResponse {
+                    changed: false,
+                    ..response
+                },
+                |_| panic!("a pause should not rewrite a gesture"),
+            );
         drop(pass);
         let preview = editor.document.project_snapshot();
         assert_ne!(preview, original.project);

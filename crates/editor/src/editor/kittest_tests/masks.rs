@@ -62,7 +62,7 @@ fn endpoint(editor: &Editor) -> egui::Pos2 {
     let AdjustmentLayerCoverage::Linear { end, .. } = accepted_mask(editor) else {
         unreachable!()
     };
-    let layout = editor.canvas_frame.layout.unwrap().0;
+    let layout = editor.canvas_layout().unwrap().0;
     layout.screen_frame_point(layout.composition.source_to_frame(end))
 }
 
@@ -71,7 +71,7 @@ fn drawing_accepts_on_release_and_keeps_mask_editing_and_exposure_available() {
     workflow::calibrated_workflow(|mut harness, _, _directory| {
         let before = harness.read(|editor| editor.document.accepted().project.clone());
         arm(&mut harness, false);
-        let image = harness.read(|editor| editor.canvas_frame.layout.unwrap().0.image);
+        let image = harness.read(|editor| editor.canvas_layout().unwrap().0.image);
         pointer(&mut harness, image.center(), true);
         pointer(&mut harness, image.center(), false);
         harness.read(|editor| {
@@ -94,7 +94,7 @@ fn drawing_accepts_on_release_and_keeps_mask_editing_and_exposure_available() {
         harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
         harness.read(|editor| assert!(!editor.masking()));
         arm(&mut harness, false);
-        let image = harness.read(|editor| editor.canvas_frame.layout.unwrap().0.image);
+        let image = harness.read(|editor| editor.canvas_layout().unwrap().0.image);
         drag(
             &mut harness,
             image.center() - egui::vec2(80., 40.),
@@ -160,7 +160,7 @@ fn selected_linear_handles_preview_commit_and_cancel_individual_gestures_through
         });
         harness.step();
         arm(&mut harness, false);
-        let image = harness.read(|editor| editor.canvas_frame.layout.unwrap().0.image);
+        let image = harness.read(|editor| editor.canvas_layout().unwrap().0.image);
         drag(
             &mut harness,
             image.center() - egui::vec2(30., 50.),
@@ -177,7 +177,7 @@ fn selected_linear_handles_preview_commit_and_cancel_individual_gestures_through
             let (input, snapshot, layout, start) = harness.read(|editor| {
                 let input = editor.document.view().photograph().unwrap();
                 let snapshot = input.grade.clone();
-                let layout = editor.canvas_frame.layout.unwrap().0;
+                let layout = editor.canvas_layout().unwrap().0;
                 let start = endpoint(editor);
                 (input, snapshot, layout, start)
             });
@@ -245,7 +245,7 @@ fn selected_linear_handles_preview_commit_and_cancel_individual_gestures_through
                 assert_eq!(editor.document.accepted().project, accepted);
             });
             click(&mut harness, "Edit Linear 2");
-            let layout = harness.read(|editor| editor.canvas_frame.layout.unwrap().0);
+            let layout = harness.read(|editor| editor.canvas_layout().unwrap().0);
             let outside = layout.canvas.min + egui::vec2(8., 20.);
             drag(&mut harness, outside, outside + egui::vec2(5., 70.));
             harness.read(|editor| assert!(editor.masking() && !editor.mask_dragging()));
@@ -343,7 +343,7 @@ fn gradients_remain_editable_across_tabs_and_views() {
         for radial in [false, true] {
             arm(&mut h, radial);
             stage(&mut h, "Conversion");
-            let image = h.read(|editor| editor.canvas_frame.layout.unwrap().0.image);
+            let image = h.read(|editor| editor.canvas_layout().unwrap().0.image);
             drag(
                 &mut h,
                 image.center() - egui::vec2(30., 30.),
@@ -356,7 +356,7 @@ fn gradients_remain_editable_across_tabs_and_views() {
                 accepted_mask(editor)
             });
 
-            if !h.read(|editor| editor.document.visit.panel.layers.show_coverage()) {
+            if !h.read(|editor| editor.document.visit().panel.layers.show_coverage()) {
                 click(&mut h, "Mask overlay");
             }
             stage(&mut h, "Rendering");
@@ -364,9 +364,9 @@ fn gradients_remain_editable_across_tabs_and_views() {
                 click(&mut h, "View source");
                 workflow::wait_settled(&mut h);
                 let canvas = h.read(|editor| {
-                    let painted = editor.canvas_frame.displayed.as_ref().unwrap();
+                    let painted = editor.displayed_frame().unwrap();
                     assert_eq!(painted.view().capture().is_inspection(), source);
-                    editor.canvas_frame.layout.unwrap().0.canvas
+                    editor.canvas_layout().unwrap().0.canvas
                 });
                 assert!(adjustment_layers::canvas_handles(&h) > 0);
                 assert!(
@@ -438,7 +438,7 @@ fn keyboard_departure_discards_held_creation_and_refinement_before_a_late_releas
             for radial in [false, true] {
                 for refining in [false, true] {
                     arm(&mut harness, radial);
-                    let image = harness.read(|editor| editor.canvas_frame.layout.unwrap().0.image);
+                    let image = harness.read(|editor| editor.canvas_layout().unwrap().0.image);
                     let first = image.center() - egui::vec2(35., 25.);
                     let last = image.center() + egui::vec2(35., 25.);
                     let start = if refining {
@@ -450,7 +450,7 @@ fn keyboard_departure_discards_held_creation_and_refinement_before_a_late_releas
                                 AdjustmentLayerCoverage::Radial { center, .. } => center,
                                 AdjustmentLayerCoverage::Global {} => unreachable!(),
                             };
-                            let layout = editor.canvas_frame.layout.unwrap().0;
+                            let layout = editor.canvas_layout().unwrap().0;
                             layout.screen_frame_point(layout.composition.source_to_frame(source))
                         })
                     } else {
@@ -488,13 +488,13 @@ fn captured_mask_gestures_leave_shared_navigation_commands_available() {
     workflow::calibrated_workflow(|mut h, _, _directory| {
         for radial in [false, true] {
             arm(&mut h, radial);
-            let image = h.read(|editor| editor.canvas_frame.layout.unwrap().0.image);
+            let image = h.read(|editor| editor.canvas_layout().unwrap().0.image);
             drag(
                 &mut h,
                 image.center() - egui::vec2(30., 30.),
                 image.center() + egui::vec2(30., 30.),
             );
-            let layout = h.read(|editor| editor.canvas_frame.layout.unwrap().0);
+            let layout = h.read(|editor| editor.canvas_layout().unwrap().0);
             h.update(|editor| {
                 editor.document.view().viewport_mut().zoom_at(
                     layout,
@@ -504,7 +504,7 @@ fn captured_mask_gestures_leave_shared_navigation_commands_available() {
                 )
             });
             h.step();
-            let layout = h.read(|editor| editor.canvas_frame.layout.unwrap().0);
+            let layout = h.read(|editor| editor.canvas_layout().unwrap().0);
             let mask = h.read(|editor| {
                 adjustment_layers::layers(editor)
                     .records()
@@ -562,7 +562,7 @@ fn captured_mask_gestures_leave_shared_navigation_commands_available() {
                 h.step();
             }
             h.read(|editor| assert_ne!(editor.document.view().viewport(), viewport));
-            h.read(|editor| assert_ne!(editor.canvas_frame.layout.unwrap().0.image, layout.image));
+            h.read(|editor| assert_ne!(editor.canvas_layout().unwrap().0.image, layout.image));
             let preview = h.read(|editor| {
                 editor
                     .mask_preview_source()
@@ -601,7 +601,7 @@ fn captured_mask_gestures_leave_shared_navigation_commands_available() {
 fn fullscreen_keeps_the_mask_gesture_and_accepts_release_in_the_current_view() {
     workflow::calibrated_workflow(|mut harness, _, _directory| {
         arm(&mut harness, false);
-        let layout = harness.read(|editor| editor.canvas_frame.layout.unwrap().0);
+        let layout = harness.read(|editor| editor.canvas_layout().unwrap().0);
         let start = layout.image.center() - egui::vec2(40., 40.);
         let end = layout.image.center() + egui::vec2(40., 40.);
         hold_drag(&mut harness, start, end);
@@ -625,7 +625,7 @@ fn fullscreen_keeps_the_mask_gesture_and_accepts_release_in_the_current_view() {
             assert!(editor.mask_dragging());
             assert_eq!(editor.document.accepted().project, before);
         });
-        let layout = harness.read(|editor| editor.canvas_frame.layout.unwrap().0);
+        let layout = harness.read(|editor| editor.canvas_layout().unwrap().0);
         let end = layout.image.center() + egui::vec2(80., 50.);
         let source_end = layout.source_point(end);
         pointer(&mut harness, end, false);

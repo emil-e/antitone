@@ -140,7 +140,8 @@ impl Image {
 impl Editor {
     pub(in crate::editor) fn repair_images(&self) -> Vec<Arc<Image>> {
         let capture = self.document.repair_preview().unwrap();
-        let preview = self.document.view().preview();
+        let photo_view = self.document.view();
+        let preview = photo_view.preview();
         let Some(completed) = preview
             .working
             .completed_capture()

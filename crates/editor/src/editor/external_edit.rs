@@ -168,7 +168,7 @@ impl Editor {
             && !self.document.write.pending()
             && !self.workspace_input.is_blocked()
             && !self.editing()
-            && !self.allow_close
+            && !self.document.files.allow_close()
             && self.document.accepted().project.input.ready()
     }
 

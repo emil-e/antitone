@@ -215,7 +215,7 @@ fn successful_new_from_photo_or_rendering_selects_roll_and_opens_calibration_onl
         let editor = fixture();
         crate::application::test_support::with_application(editor, |app| {
             app.enter(|editor, _| {
-                editor.inspector_tab = tab;
+                editor.document.photos.inspector_tab.set(tab);
                 editor
                     .preferences
                     .sections
@@ -231,7 +231,7 @@ fn successful_new_from_photo_or_rendering_selects_roll_and_opens_calibration_onl
                 let before = editor.preferences.clone();
                 editor.new_project();
                 assert_eq!(
-                    editor.inspector_tab,
+                    editor.document.photos.inspector_tab.get(),
                     crate::editor::ui::InspectorTab::Conversion
                 );
                 assert!(!editor.interaction_blocked());
@@ -248,8 +248,12 @@ fn successful_new_from_photo_or_rendering_selects_roll_and_opens_calibration_onl
 
 #[test]
 fn cancelling_guarded_new_from_rendering_preserves_tab_document_and_preferences() {
-    let mut editor = fixture();
-    editor.inspector_tab = crate::editor::ui::InspectorTab::Rendering;
+    let editor = fixture();
+    editor
+        .document
+        .photos
+        .inspector_tab
+        .set(crate::editor::ui::InspectorTab::Rendering);
     let project = editor.document.accepted().project.clone();
     let context = egui::Context::default();
     crate::application::test_support::with_application(editor, |app| {
@@ -258,7 +262,7 @@ fn cancelling_guarded_new_from_rendering_preserves_tab_document_and_preferences(
         app.update(|editor| {
             assert!(editor.document.files.pending() && editor.dialogs.is_open());
             assert_eq!(
-                editor.inspector_tab,
+                editor.document.photos.inspector_tab.get(),
                 crate::editor::ui::InspectorTab::Rendering
             );
             for _ in 0..3 {
@@ -282,7 +286,7 @@ fn cancelling_guarded_new_from_rendering_preserves_tab_document_and_preferences(
         app.read(|editor| {
             assert!(!editor.document.files.pending());
             assert_eq!(
-                editor.inspector_tab,
+                editor.document.photos.inspector_tab.get(),
                 crate::editor::ui::InspectorTab::Rendering
             );
             assert_eq!(editor.document.accepted().project, project);
@@ -296,7 +300,11 @@ fn failed_open_and_successful_import_preserve_the_selected_tab() {
     let editor = fixture();
     crate::application::test_support::with_application(editor, |app| {
         let before = app.update(|editor| {
-            editor.inspector_tab = crate::editor::ui::InspectorTab::Rendering;
+            editor
+                .document
+                .photos
+                .inspector_tab
+                .set(crate::editor::ui::InspectorTab::Rendering);
             editor.document.accepted().project.clone()
         });
         app.enter(|editor, cx| editor.open_project("missing-project.antitone".into(), cx));
@@ -305,7 +313,7 @@ fn failed_open_and_successful_import_preserve_the_selected_tab() {
         });
         app.read(|editor| {
             assert_eq!(
-                editor.inspector_tab,
+                editor.document.photos.inspector_tab.get(),
                 crate::editor::ui::InspectorTab::Rendering
             );
             assert_eq!(editor.document.accepted().project, before);
@@ -325,7 +333,7 @@ fn failed_open_and_successful_import_preserve_the_selected_tab() {
         });
         app.read(|editor| {
             assert_eq!(
-                editor.inspector_tab,
+                editor.document.photos.inspector_tab.get(),
                 crate::editor::ui::InspectorTab::Rendering
             );
             assert_eq!(editor.document.accepted().project.sources.len(), 1);
@@ -364,7 +372,11 @@ fn section_scope_and_filmstrip_preferences_restore_in_a_fresh_context_without_pr
     let defaults = editor.cache_limits();
     editor.preference_store = Some(preferences::Store::open(path.clone(), defaults).unwrap().0);
     click_section_header(&mut editor, &context, "Calibration");
-    editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
+    editor
+        .document
+        .photos
+        .inspector_tab
+        .set(crate::editor::ui::InspectorTab::Photo);
     click_section_header(&mut editor, &context, "White balance");
     click_section_header(&mut editor, &context, "Exposure");
     editor.scopes.visible = false;
@@ -406,11 +418,15 @@ fn section_scope_and_filmstrip_preferences_restore_in_a_fresh_context_without_pr
     assert_eq!(reopened.scopes.height_ratio, 1.125);
     assert_eq!(reopened.preferences.filmstrip_height, 210.);
     assert_eq!(
-        reopened.inspector_tab,
+        reopened.document.photos.inspector_tab.get(),
         crate::editor::ui::InspectorTab::Conversion
     );
     assert_eq!(reopened.document.view().viewing().exposure, 0.);
-    reopened.inspector_tab = crate::editor::ui::InspectorTab::Photo;
+    reopened
+        .document
+        .photos
+        .inspector_tab
+        .set(crate::editor::ui::InspectorTab::Photo);
     let photo = controls_frame(&mut reopened, &fresh, 315., vec![]);
     assert_eq!(
         photo
@@ -445,7 +461,7 @@ fn all_stage_controls_are_reachable_at_normal_and_narrow_inspector_sizes() {
             ),
         ] {
             let mut editor = fixture();
-            editor.inspector_tab = tab;
+            editor.document.photos.inspector_tab.set(tab);
             for name in [
                 "roll-orientation",
                 "roll-flat-field",
@@ -516,7 +532,11 @@ fn all_stage_controls_are_reachable_at_normal_and_narrow_inspector_sizes() {
 fn crop_inspector_provides_draft_transaction_controls() {
     let mut editor = fixture();
     add_ready_fixture(&mut editor);
-    editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
+    editor
+        .document
+        .photos
+        .inspector_tab
+        .set(crate::editor::ui::InspectorTab::Photo);
     editor.begin_crop();
     let draft = editor.document.crop_edit().unwrap().draft;
     for (width, height) in [(315., 800.), (270., 600.)] {
@@ -544,7 +564,11 @@ fn crop_inspector_provides_draft_transaction_controls() {
 #[test]
 fn rendering_target_and_reset_preserve_grading_and_the_live_crop_draft() {
     let mut editor = fixture();
-    editor.inspector_tab = crate::editor::ui::InspectorTab::Rendering;
+    editor
+        .document
+        .photos
+        .inspector_tab
+        .set(crate::editor::ui::InspectorTab::Rendering);
     let grade = (
         editor.document.accepted().project.input.film_baseline(),
         editor.photo_settings(),
@@ -603,7 +627,11 @@ fn rendering_target_and_reset_preserve_grading_and_the_live_crop_draft() {
     editor.document.set_target(OutputTarget::Srgb);
     click_section_reset(&mut editor, &context, "Target");
     assert_eq!(editor.document.target(), OutputTarget::DisplayP3);
-    editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
+    editor
+        .document
+        .photos
+        .inspector_tab
+        .set(crate::editor::ui::InspectorTab::Photo);
     let context = egui::Context::default();
     let photo = controls_frame(&mut editor, &context, 315., vec![]);
     assert!(!photo.iter().any(|(s, _)| s == "Target"));

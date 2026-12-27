@@ -441,7 +441,7 @@ fn undo_restores_an_incompatible_crop_without_losing_the_raw_or_panicking_on_pai
                 &e.document.view().loaded().unwrap().developed,
                 &raw
             ));
-            assert!(e.canvas_frame.layout.is_none());
+            assert!(e.canvas_layout().is_none());
             assert!(!e.document.dirty());
         });
     });

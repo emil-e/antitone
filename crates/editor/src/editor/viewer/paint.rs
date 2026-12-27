@@ -102,6 +102,12 @@ impl PhotoHandle {
             .is_some_and(|state| state.shared.source.get())
     }
 
+    pub(in crate::editor) fn set_source(&self, source: bool) {
+        if let Some(state) = self.0.upgrade() {
+            PhotoView(state).set_source(source);
+        }
+    }
+
     pub(in crate::editor) fn request(&self) -> Result<PhotographRequest, Error> {
         self.request_with(|| self.photograph())
     }

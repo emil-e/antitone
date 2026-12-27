@@ -34,12 +34,12 @@ use std::{
 pub(super) struct FlatField {
     settings: viewer::ViewingSettings,
     tools: tool::Tools,
-    installation: tool::Installation,
-    pub(super) reference_picker: Option<Task<()>>,
+    installation: RefCell<tool::Installation>,
+    reference_picker: RefCell<Option<Task<()>>>,
     changes: Rc<Changes>,
-    bypass: std::sync::Weak<crate::flat_field::FlatField>,
+    bypass: RefCell<std::sync::Weak<crate::flat_field::FlatField>>,
     #[cfg(test)]
-    fixture: Weak<RefCell<FlatTool>>,
+    fixture: RefCell<Weak<RefCell<FlatTool>>>,
 }
 
 struct Changes {
@@ -50,7 +50,7 @@ struct Changes {
 
 impl Drop for FlatField {
     fn drop(&mut self) {
-        self.installation.dismiss();
+        self.installation.borrow().dismiss();
     }
 }
 
@@ -65,7 +65,7 @@ impl FlatField {
             settings,
             tools,
             installation: Default::default(),
-            reference_picker: None,
+            reference_picker: Default::default(),
             changes: Rc::new(Changes {
                 writer,
                 publisher,
@@ -73,12 +73,12 @@ impl FlatField {
             }),
             bypass: Default::default(),
             #[cfg(test)]
-            fixture: Weak::new(),
+            fixture: Default::default(),
         }
     }
 
     pub(super) fn active(&self) -> bool {
-        self.installation.is_active()
+        self.installation.borrow().is_active()
     }
 
     fn project(&self) -> Option<Arc<crate::project::Project>> {
@@ -95,7 +95,8 @@ impl FlatField {
     }
 
     fn bypasses(&self, map: Option<&Arc<crate::flat_field::FlatField>>) -> bool {
-        self.tools.vacant() && map.is_some_and(|map| self.bypass.ptr_eq(&Arc::downgrade(map)))
+        self.tools.vacant()
+            && map.is_some_and(|map| self.bypass.borrow().ptr_eq(&Arc::downgrade(map)))
     }
 
     pub(super) fn apply_preview_bypass(&self, request: &mut PhotographRequest) {
@@ -109,8 +110,8 @@ impl FlatField {
         }
     }
 
-    fn set_bypass(&mut self, bypass: bool) {
-        self.bypass = self
+    fn set_bypass(&self, bypass: bool) {
+        *self.bypass.borrow_mut() = self
             .current_map()
             .filter(|_| bypass)
             .map(|map| Arc::downgrade(&map))
@@ -123,8 +124,51 @@ impl FlatField {
         }
     }
 
+    pub(super) fn controls(
+        self: &Rc<Self>,
+        ui: &mut egui::Ui,
+        photos: &Rc<super::photo_scope::Photos>,
+        picker: &mut FilePicker,
+        cx: &Context<'_>,
+    ) {
+        let Ok(project) = self.changes.writer.reader().effective() else {
+            return;
+        };
+        let correction = photos
+            .measurements
+            .current()
+            .correction
+            .display(project.input.flat_field(), &cx.executor());
+        if let Some(choice) = self.show(ui, &correction, picker, cx) {
+            let flat = Rc::downgrade(self);
+            let photos = Rc::downgrade(photos);
+            self.reference_picker.replace(cx.spawn(async move |cx| {
+                if let Some(path) = choice.await
+                    && let (Some(flat), Some(photos)) = (flat.upgrade(), photos.upgrade())
+                {
+                    flat.begin(&photos, path, None, &cx);
+                    cx.request_repaint();
+                }
+            }));
+        }
+    }
+
+    fn begin(
+        &self,
+        photos: &super::photo_scope::Photos,
+        path: std::path::PathBuf,
+        region: Option<crate::raw::Rect>,
+        cx: &Context<'_>,
+    ) {
+        let sources = photos.viewer.borrow().acquisition();
+        let view = canvas::SourceView::from_preview(&photos.visit.borrow().view.fresh_preview());
+        if self.open(path, region, sources, view, cx).is_some() {
+            photos.enter_tool_view();
+        }
+    }
+
     pub(super) fn show<'s>(
-        &mut self,
+        &self,
         ui: &mut egui::Ui,
         correction: &correction::Resources,
         picker: &mut FilePicker,
@@ -136,8 +180,8 @@ impl FlatField {
         let configured = settings.is_some();
         let available = self.tools.is_live() && cx.input_available();
         let vacant = self.tools.vacant();
-        let bypassed =
-            settings.is_some_and(|settings| self.bypass.ptr_eq(&Arc::downgrade(&settings.map)));
+        let bypassed = settings
+            .is_some_and(|settings| self.bypass.borrow().ptr_eq(&Arc::downgrade(&settings.map)));
         let mut choose = false;
         let summary = match settings {
             Some(_) if correction.error().is_some() => "Unavailable",
@@ -214,7 +258,7 @@ impl FlatField {
     }
 
     pub(super) fn open(
-        &mut self,
+        &self,
         path: PathBuf,
         region: Option<Rect>,
         sources: Option<crate::acquisition::Acquisition>,
@@ -240,7 +284,7 @@ impl FlatField {
                 .map(|display| display.corrections().clone()),
         })?;
         let owner = Rc::downgrade(&tool);
-        let installation = self.installation.clone();
+        let installation = self.installation.borrow().clone();
         let task = cx.spawn(async move |cx| {
             let result = match sources.zip(display) {
                 Some((sources, display)) => preview(path, sources, display).await,
@@ -273,7 +317,7 @@ impl FlatField {
             }
         });
         let Some(task) = task else {
-            self.installation.dismiss();
+            self.installation.borrow().dismiss();
             return None;
         };
         tool.borrow_mut().task = Some(task);
@@ -281,12 +325,13 @@ impl FlatField {
         Some(())
     }
 
-    fn install(&mut self, tool: FlatTool) -> Option<Rc<RefCell<FlatTool>>> {
+    fn install(&self, tool: FlatTool) -> Option<Rc<RefCell<FlatTool>>> {
         let tool = Rc::new(RefCell::new(tool));
-        self.installation = self.tools.install_shared(tool.clone())?;
+        let installation = self.tools.install_shared(tool.clone())?;
+        self.installation.replace(installation);
         #[cfg(test)]
         {
-            self.fixture = Rc::downgrade(&tool);
+            self.fixture.replace(Rc::downgrade(&tool));
         }
         Some(tool)
     }

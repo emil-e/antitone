@@ -6,7 +6,7 @@ use super::{
     context::Context,
     editing::{ProjectEdit, session::Writer},
     measurement,
-    picking::{Display, Picker},
+    picking::Display,
     viewer::PhotoHandle,
 };
 use crate::{
@@ -49,7 +49,7 @@ impl LayerInput {
         Self::for_target(
             &editor.document.editing.reader(),
             editor.document.view().id().ok_or("No selected source")?,
-            editor.document.visit.panel.layers.target(),
+            editor.document.visit().panel.layers.target(),
         )
     }
 
@@ -88,34 +88,17 @@ impl LayerInput {
     }
 }
 
-/// Dependencies of one white balance pick on a fixed photographic visit.
-pub(super) struct WhiteBalance {
-    pub picker: Rc<Picker>,
-    pub viewer: PhotoHandle,
-    pub writer: Writer,
-    pub services: measurement::Services,
-    #[cfg(test)]
-    pub gate: Rc<std::cell::RefCell<Option<measurement::testing::Gate>>>,
-}
-
 enum Sample {
     Film(ImageRecipe),
     Layer(LayerInput),
 }
 
-impl WhiteBalance {
+impl measurement::Visit {
     pub(super) fn start_film(
         self: Rc<Self>,
         cx: &Context<'_>,
     ) -> Option<crate::application::Task<()>> {
-        let pick = measurement::pick(
-            &self.picker,
-            cx,
-            FILM_BASELINE,
-            &self.writer,
-            "Calibration pick",
-            None,
-        );
+        let pick = self.pick(cx, FILM_BASELINE, "Calibration pick", None);
         cx.spawn(async move |cx| {
             let Some((region, edit)) = pick.await else {
                 return;
@@ -126,7 +109,7 @@ impl WhiteBalance {
             }
             let input = film_wb_input(&self.viewer).map(Sample::Film);
             let Some((value, edit)) = self
-                .measure(&cx, FILM_BASELINE, (region, edit), input)
+                .measure_balance(&cx, FILM_BASELINE, (region, edit), input)
                 .await
             else {
                 return;
@@ -143,11 +126,9 @@ impl WhiteBalance {
         cx: &Context<'_>,
         selection: HeldSelection,
     ) -> Option<crate::application::Task<()>> {
-        let pick = measurement::pick(
-            &self.picker,
+        let pick = self.pick(
             cx,
             LAYER,
-            &self.writer,
             "Calibration pick",
             Some(self.viewer.edit_target()),
         );
@@ -163,7 +144,7 @@ impl WhiteBalance {
 
             let input =
                 LayerInput::for_target(&self.writer.reader(), photo, target).map(Sample::Layer);
-            let Some((value, edit)) = self.measure(&cx, LAYER, patch, input).await else {
+            let Some((value, edit)) = self.measure_balance(&cx, LAYER, patch, input).await else {
                 return;
             };
             match apply_layer_balance(&self.writer, edit, value, (photo, target)) {
@@ -173,48 +154,34 @@ impl WhiteBalance {
         })
     }
 
-    async fn measure(
+    async fn measure_balance(
         &self,
         cx: &Context<'_>,
         display: Display,
-        (region, edit): (Coverage, ProjectEdit),
+        patch: (Coverage, ProjectEdit),
         input: Result<Sample, String>,
     ) -> Option<(Balance, ProjectEdit)> {
-        #[cfg(test)]
-        let gate = self.gate.borrow().clone();
-        let value = measurement::run(cx, display.label, async move {
-            let input = input?;
-            let (source, gpu) = self
-                .services
-                .inputs(self.viewer.clone(), self.writer.reader());
-            let context = source.capture()?.await?;
-            let field = context
-                .correction
-                .gpu()
-                .map_err(|error| error.to_string())?;
-            measurement::query(
-                #[cfg(test)]
-                gate,
-                move |cancelled| {
-                    let gpu = measurement::query_gpu(gpu.as_ref())?;
-                    let source = &context.source;
-                    let reference = context.reference.as_ref();
-                    let stopped = || cancelled.is_cancelled();
-                    match input {
-                        Sample::Film(recipe) => {
-                            query::baseline(gpu, source, reference, field, region, recipe, &stopped)
-                        }
-                        Sample::Layer(layer) => {
-                            query::layer(gpu, source, reference, field, region, layer, &stopped)
-                        }
-                    }
-                },
-            )
-            .await
+        let input = match input {
+            Ok(input) => input,
+            Err(error) => {
+                cx.status(error);
+                return None;
+            }
+        };
+        self.measure(cx, display, patch, move |gpu, context, region, stopped| {
+            let source = &context.source;
+            let reference = context.reference.as_ref();
+            let field = context.correction.gpu()?;
+            match input {
+                Sample::Film(recipe) => {
+                    query::baseline(gpu, source, reference, field, region, recipe, stopped)
+                }
+                Sample::Layer(layer) => {
+                    query::layer(gpu, source, reference, field, region, layer, stopped)
+                }
+            }
         })
-        .await?;
-        // Film edits belong to the roll, but the pick belongs to this visit.
-        (self.viewer.is_live() && self.writer.owns(&edit)).then_some((value, edit))
+        .await
     }
 }
 

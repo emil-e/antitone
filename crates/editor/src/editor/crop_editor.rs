@@ -202,7 +202,7 @@ fn reframe_crop(
 
 impl Editor {
     pub(super) fn cropping(&self) -> bool {
-        self.document.visit.crop.installation.is_active()
+        self.document.visit().crop.installation.is_active()
     }
 
     pub(super) fn begin_crop(&mut self) {
@@ -222,9 +222,9 @@ impl Editor {
             self.document.editing.writer(),
             self.document.auto_crop.suggestions(self.regions()),
         );
-        let visit = &mut self.document.visit;
-        if let Some(active) = crop.install(&visit.tools.handle()) {
-            visit.crop = active;
+        let tools = self.document.visit().tools.handle();
+        if let Some(active) = crop.install(&tools) {
+            self.document.visit_mut().crop = active;
             self.enter_tool_view();
             self.status.set("Crop draft; changes are not applied");
         }

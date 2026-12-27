@@ -241,7 +241,7 @@ fn actual_fit_and_acceptance_ignore_unrelated_look_capacity_and_replace_old_grad
                 .collect::<Vec<_>>()
             {
                 assert!(
-                    pollster::block_on(editor.document.sampling_inputs.access().acquire(
+                    pollster::block_on(editor.document.photos.sampling_inputs.access().acquire(
                         &editor.document.accepted(),
                         id,
                         loader.provider(),

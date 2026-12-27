@@ -179,7 +179,7 @@ fn input_stage_switch_accepts_intent_and_consumers_acquire_each_photographs_wb()
                 }
             });
             app.run_until(Duration::from_secs(15), |e| {
-                !e.interaction_blocked() && e.document.input_change.is_none()
+                !e.interaction_blocked() && !e.document.interpretation.confirming()
             });
             let (snapshot, provider) = app.read(|e| {
                 assert_eq!(e.document.accepted().project.input, target, "{}", e.status);
@@ -291,7 +291,8 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
         // before checking that switching to Digital drops the live map.
         app.read(|e| {
             let ready = e.document.view().loaded().unwrap();
-            let preview = e.document.view().preview();
+            let photo_view = e.document.view();
+            let preview = photo_view.preview();
             let proxy = preview.developed_proxy().unwrap();
             let corrected = proxy_pixels(e, &ready, proxy, negative.clone());
             let mut bypass = negative.clone();

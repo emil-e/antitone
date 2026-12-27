@@ -11,6 +11,17 @@ impl FlatField {
 }
 
 impl Editor {
+    pub(in crate::editor) fn begin_flat_edit(
+        &self,
+        path: std::path::PathBuf,
+        region: Option<crate::raw::Rect>,
+        cx: &UiContext<'_, Self>,
+    ) {
+        self.document
+            .flat
+            .begin(&self.document.photos, path, region, &self.context(cx));
+    }
+
     pub(in crate::editor) fn finish_flat_edit(&mut self) {
         if self.document.flat.active() {
             self.end_tool();
@@ -67,7 +78,7 @@ impl DocumentScope {
         if !self.flat.active() {
             return None;
         }
-        self.flat.fixture.upgrade()
+        self.flat.fixture.borrow().upgrade()
     }
 
     pub(in crate::editor) fn flat_viewport(&self) -> Viewport {
@@ -79,6 +90,6 @@ impl DocumentScope {
     }
 
     pub(in crate::editor) fn dismiss_flat(&self) {
-        self.flat.installation.dismiss();
+        self.flat.installation.borrow().dismiss();
     }
 }

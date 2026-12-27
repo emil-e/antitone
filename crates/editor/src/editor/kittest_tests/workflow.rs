@@ -122,7 +122,8 @@ pub(super) fn wait_settled(harness: &mut Harness<'_, Editor>) {
                 }
                 PhotographRequest::Recipe(Arc::new(recipe))
             };
-        let working = &e.document.view().preview().working;
+        let photo_view = e.document.view();
+        let working = &photo_view.preview().working;
         !working.updating
             && working.displayed.as_ref().is_some_and(|view| {
                 view.matches_photograph(&expected) && view.target() == e.document.target()
@@ -193,7 +194,7 @@ fn uncalibrated_source_working_view_uses_saved_roll_wb_in_both_targets_without_i
                         harness.step();
                     }
                     harness.render().unwrap();
-                    let geometry = harness.read(|editor| editor.canvas_frame.layout.unwrap().0);
+                    let geometry = harness.read(|editor| editor.canvas_layout().unwrap().0);
                     let output = capture.borrow();
                     for [x, y] in [[96, 32], [32, 160], [224, 32]] {
                         let point = geometry.screen_point(egui::pos2(x as f32, y as f32));
@@ -279,7 +280,7 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
         assert!(harness.get_by_label("Apply").accesskit_node().is_disabled());
         // Keep the support inside the uniform swatch, including the demosaicer's
         // neighbours: the authored 32-pixel ramps can influence selection edges.
-        let layout = harness.read(|editor| editor.canvas_frame.layout.unwrap().0);
+        let layout = harness.read(|editor| editor.canvas_layout().unwrap().0);
         let first = layout.screen_point(point - egui::vec2(8., 8.));
         let last = layout.screen_point(point + egui::vec2(8., 8.));
         harness.hover_at(first);
@@ -409,8 +410,7 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
             assert!(timing.ready_was_painted());
             let point = harness.read(|editor| {
                 editor
-                    .canvas_frame
-                    .layout
+                    .canvas_layout()
                     .unwrap()
                     .0
                     .screen_point(egui::pos2(32., 32.))
@@ -449,10 +449,7 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
             let scope_binding = editor.scope_request().unwrap();
             let view = scope_binding.view().clone();
             assert!(view.capture().is_inspection());
-            assert!(Arc::ptr_eq(
-                &view,
-                editor.canvas_frame.displayed.as_ref().unwrap().view()
-            ));
+            assert!(Arc::ptr_eq(&view, editor.displayed_frame().unwrap().view()));
         });
         harness.get_by_label("View source").click();
         harness.step();
@@ -566,7 +563,8 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
 
 fn warm_regraded_view(harness: &mut Harness<'_, Editor>) {
     let resident = |editor: &Editor| {
-        let view = &editor.document.view().preview().working;
+        let photo_view = editor.document.view();
+        let view = &photo_view.preview().working;
         view.support_ready() && view.idle() && !view.preparing()
     };
     wait_for(harness, resident);
@@ -654,7 +652,8 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
             harness.step();
             harness.render().unwrap();
             harness.read(|editor| {
-                let working = &editor.document.view().preview().working;
+                let photo_view = editor.document.view();
+                let working = &photo_view.preview().working;
                 assert!(working.error().is_none(), "{:?}", working.error());
                 let displayed = working.displayed.as_ref().unwrap();
                 assert!(same_detail(editor, displayed, &initial));
@@ -674,7 +673,7 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
             incompatible.camera_to_ap1[0][0] *= 1.01;
             bad.neutral.binding = incompatible.into();
             let bad = PhotographRequest::Recipe(Arc::new(bad));
-            let (layout, _) = editor.canvas_frame.layout.unwrap();
+            let (layout, _) = editor.canvas_layout().unwrap();
             let viewer = editor.document.view();
 
             let context = egui::Context::default();
@@ -698,7 +697,8 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
         harness.render().unwrap();
         harness.read(|editor| assert!(editor.document.view().preview().working.error().is_none()));
         harness.read(|editor| {
-            let working = &editor.document.view().preview().working;
+            let photo_view = editor.document.view();
+            let working = &photo_view.preview().working;
             let shown = working.displayed.as_ref().unwrap();
             assert!(same_detail(editor, shown, &initial));
             let expected = editor.document.view().photograph().unwrap();
@@ -740,7 +740,8 @@ fn physical_view_global_widgets_keep_detail_through_edits_idle_and_target_switch
             enter_numeric(&mut harness, label, value);
             harness.render().unwrap();
             harness.read(|editor| {
-                let preview = editor.document.view().preview();
+                let photo_view = editor.document.view();
+                let preview = photo_view.preview();
                 let current = preview.working.displayed.as_ref().unwrap();
                 assert!(
                     same_detail(editor, current, &first),
@@ -774,7 +775,8 @@ fn physical_view_global_widgets_keep_detail_through_edits_idle_and_target_switch
             harness.step();
             harness.render().unwrap();
             harness.read(|editor| {
-                let preview = editor.document.view().preview();
+                let photo_view = editor.document.view();
+                let preview = photo_view.preview();
                 let view = preview.working.displayed.as_ref().unwrap();
                 assert!(
                     same_detail(editor, view, &first),
@@ -831,7 +833,8 @@ fn physical_view_global_widgets_keep_detail_through_edits_idle_and_target_switch
         stage(&mut harness, "Rendering");
         select_target(&mut harness, OutputTarget::Srgb);
         wait_for(&mut harness, |editor| {
-            let working = &editor.document.view().preview().working;
+            let photo_view = editor.document.view();
+            let working = &photo_view.preview().working;
             working
                 .displayed
                 .as_ref()
@@ -898,7 +901,8 @@ fn physical_view_global_widgets_keep_detail_through_edits_idle_and_target_switch
             "100% must acquire a new sampling frame"
         );
         harness.read(|editor| {
-            let working = &editor.document.view().preview().working;
+            let photo_view = editor.document.view();
+            let working = &photo_view.preview().working;
             assert_eq!(Some(navigated.frame()), working.current_frame());
             assert!(Arc::ptr_eq(&navigated, working.regional().unwrap()));
         });

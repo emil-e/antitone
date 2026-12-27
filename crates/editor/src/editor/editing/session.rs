@@ -292,6 +292,12 @@ impl State {
 }
 
 impl Reader {
+    pub(in crate::editor) fn busy(&self) -> bool {
+        self.0
+            .upgrade()
+            .is_none_or(|owner| owner.borrow().working.busy())
+    }
+
     pub(in crate::editor) fn accepted(&self) -> Result<Arc<Document>, Error> {
         Ok(self.0.upgrade().ok_or(RETIRED)?.borrow().accepted.clone())
     }

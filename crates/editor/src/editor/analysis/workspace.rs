@@ -1,60 +1,80 @@
 //! Workspace presentation around the document's Analyze operation.
-use super::{Event, Inputs, Mode};
-use crate::{
-    application::UiContext,
-    editor::{Editor, ui},
-};
+use super::{Analyze, Event, Inputs, Mode};
+use crate::editor::{context::Context, photo_scope::Photos, ui};
+use std::rc::Rc;
 
-impl Editor {
-    pub(in crate::editor) fn request_analysis(&mut self, cx: &UiContext<'_, Self>) {
-        self.start_analysis(Mode::Automatic, cx);
-    }
-
-    pub(in crate::editor) fn request_manual_analysis(&mut self, cx: &UiContext<'_, Self>) {
-        self.start_analysis(Mode::Manual, cx);
-    }
-
-    fn start_analysis(&mut self, mode: Mode, cx: &UiContext<'_, Self>) {
-        if let Some(event) = self.document.analysis.start(
+impl Analyze {
+    pub(in crate::editor) fn request(
+        self: &Rc<Self>,
+        mode: Mode,
+        photos: &Rc<Photos>,
+        cx: &Context<'_>,
+    ) {
+        if let Some(event) = self.start(
             mode,
-            self.analysis_inputs(),
-            &self.context(cx),
-            Self::analysis_presentation(cx),
+            photos.analysis_inputs(),
+            cx,
+            photos.analysis_presentation(),
         ) {
-            self.analysis_event(event);
+            photos.analysis_event(event);
         }
     }
+}
 
-    pub(super) fn analysis_inputs(&self) -> Inputs {
+impl Photos {
+    pub(in crate::editor) fn analysis_inputs(&self) -> Inputs {
+        let services = self.measurements.current();
         Inputs {
-            regions: self.regions(),
-            photo_analysis: self.document.photo_analysis.access(),
-            correction: self.document.correction.handle(self.correction_cache()),
-            sources: self.source_provider(),
-            sampling_inputs: self.document.sampling_inputs.access(),
-            gpu: self.gpu.clone(),
+            regions: self.spatial.handle(services.sources.clone()),
+            photo_analysis: self.photo_analysis.access(),
+            correction: services.correction,
+            sources: services.sources,
+            sampling_inputs: self.sampling_inputs.access(),
+            gpu: services.gpu,
         }
     }
 
-    pub(super) fn analysis_presentation<'s>(
-        cx: &UiContext<'s, Self>,
-    ) -> impl Fn(Event) + Clone + 's {
-        let cx = cx.clone();
+    pub(super) fn analysis_presentation(self: &Rc<Self>) -> impl Fn(Event) + Clone + use<> {
+        let owner = Rc::downgrade(self);
         move |event| {
-            cx.update(|editor| editor.analysis_event(event));
+            if let Some(photos) = owner.upgrade() {
+                photos.analysis_event(event);
+            }
         }
     }
 
-    pub(super) fn analysis_event(&mut self, event: Event) {
+    pub(super) fn analysis_event(&self, event: Event) {
         match event {
             Event::Started => self.enter_tool_view(),
-            Event::Reviewing => self.inspector_tab = ui::InspectorTab::Conversion,
+            Event::Reviewing => self.inspector_tab.set(ui::InspectorTab::Conversion),
             Event::Finished { accepted } => {
-                self.canvas_frame = Default::default();
+                self.canvas_frame.take();
                 if accepted {
-                    self.document.view().set_source(false);
+                    self.visit.borrow().view.set_source(false);
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+impl crate::editor::Editor {
+    pub(in crate::editor) fn request_analysis(&self, cx: &crate::application::UiContext<'_, Self>) {
+        self.document
+            ._analysis
+            .request(Mode::Automatic, &self.document.photos, &self.context(cx));
+    }
+
+    pub(in crate::editor) fn request_manual_analysis(
+        &self,
+        cx: &crate::application::UiContext<'_, Self>,
+    ) {
+        self.document
+            ._analysis
+            .request(Mode::Manual, &self.document.photos, &self.context(cx));
+    }
+
+    pub(in crate::editor) fn analysis_inputs(&self) -> Inputs {
+        self.document.photos.analysis_inputs()
     }
 }

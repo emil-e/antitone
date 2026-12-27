@@ -71,9 +71,18 @@ pub(super) struct AutoCrop {
     viewer: viewer::Handle,
     writer: Writer,
     tools: tool::Tools,
-    installation: tool::Installation,
+    installation: RefCell<tool::Installation>,
     #[cfg(test)]
-    fixture: std::rc::Weak<RefCell<ReviewTool>>,
+    fixture: RefCell<std::rc::Weak<RefCell<ReviewTool>>>,
+}
+
+impl super::photo_scope::Photos {
+    pub(super) fn start_auto_crop(&self, crop: &AutoCrop, ids: Vec<SourceId>, cx: &Context<'_>) {
+        let regions = self.spatial.handle(self.measurements.current().sources);
+        if crop.start_review(ids, regions, cx).is_some() {
+            self.enter_tool_view();
+        }
+    }
 }
 
 impl AutoCrop {
@@ -97,7 +106,7 @@ impl AutoCrop {
     }
 
     pub(super) fn active(&self) -> bool {
-        self.installation.is_active()
+        self.installation.borrow().is_active()
     }
 
     pub(super) fn review_available(&self) -> bool {
@@ -111,7 +120,7 @@ impl AutoCrop {
     }
 
     pub(super) fn start_review(
-        &mut self,
+        &self,
         photos: Vec<SourceId>,
         regions: Regions,
         cx: &Context<'_>,
@@ -149,11 +158,11 @@ impl AutoCrop {
             draft
         })?;
         self.install(evidence, proposals, cx)?;
-        installed.send(self.installation.clone()).ok()
+        installed.send(self.installation.borrow().clone()).ok()
     }
 
     fn install(
-        &mut self,
+        &self,
         regions: Evidence,
         proposals: Task<Option<Draft>>,
         cx: &Context<'_>,
@@ -172,10 +181,11 @@ impl AutoCrop {
         let tool = Rc::new(RefCell::new(tool));
         #[cfg(test)]
         let fixture = Rc::downgrade(&tool);
-        self.installation = self.tools.install_shared(tool)?;
+        let installation = self.tools.install_shared(tool)?;
+        self.installation.replace(installation);
         #[cfg(test)]
         {
-            self.fixture = fixture;
+            self.fixture.replace(fixture);
         }
         Some(())
     }

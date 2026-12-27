@@ -6,10 +6,10 @@ use std::time::Duration;
 
 fn open(editor: &mut Editor, cx: &UiContext<'_, Editor>) -> Rc<RefCell<Review>> {
     Review::open(
-        editor.document.view(),
+        &editor.document.view(),
         editor.document.editing.writer(),
         editor.dust_services(),
-        &editor.document.visit.tools.handle(),
+        &editor.document.visit().tools.handle(),
         &editor.context(cx),
     )
     .unwrap()

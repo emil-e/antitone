@@ -34,7 +34,7 @@ fn pending_preview_pixels_follow_turn_and_flip_buttons_before_source_completion(
         });
         held.wait_entered(&mut h);
         wait_for(&mut h, |editor| {
-            editor.canvas_frame.displayed.is_some()
+            editor.displayed_frame().is_some()
                 && editor
                     .document
                     .view()
@@ -54,8 +54,10 @@ fn pending_preview_pixels_follow_turn_and_flip_buttons_before_source_completion(
         let read_preview = |editor: &Editor| {
             assert!(editor.document.view().loading());
             assert!(editor.document.view().loaded().is_none());
-            let displayed = editor.canvas_frame.displayed.as_ref().unwrap().view();
-            let photo_preview = editor.document.view().preview();
+            let paint = editor.displayed_frame().unwrap();
+            let displayed = paint.view();
+            let photo_view = editor.document.view();
+            let photo_preview = photo_view.preview();
             let preview = photo_preview.fallback.rendered().unwrap();
             assert!(Arc::ptr_eq(displayed, preview));
             let image = &preview.texture();

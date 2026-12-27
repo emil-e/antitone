@@ -64,12 +64,13 @@ fn tool_composes_layout_and_wraps_or_omits_navigation_with_its_chosen_viewport()
                 editor.document.view().viewport_mut().zoom = Some(1.);
                 let mut viewport = Viewport::default();
                 viewport.zoom = Some(1.);
+                let photo = editor.document.view().handle();
                 assert!(
                     editor
                         .activate_tool(
                             Placement::Photo,
                             AroundCanvas {
-                                photo: editor.document.view().handle(),
+                                photo,
                                 call_shared,
                                 viewport: private_viewport.then_some(viewport),
                                 trace: trace.clone(),

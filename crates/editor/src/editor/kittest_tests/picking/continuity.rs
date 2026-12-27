@@ -40,7 +40,7 @@ fn metadata_replay(completed: bool) {
         let hold = (!completed).then(crate::background::testing::pause);
         if !completed {
             h.update(|editor| {
-                let (layout, density) = editor.canvas_frame.layout.unwrap();
+                let (layout, density) = editor.canvas_layout().unwrap();
                 editor.document.view().viewport_mut().zoom_at(
                     layout,
                     density,
@@ -56,14 +56,16 @@ fn metadata_replay(completed: bool) {
             workflow::wait_settled(&mut h);
         }
         let (revision, image) = h.read(|editor| {
-            let working = &editor.document.view().preview().working;
+            let photo_view = editor.document.view();
+            let working = &photo_view.preview().working;
             (working.revision(), working.displayed.clone())
         });
         for (direction, expected) in [(Direction::Undo, &before), (Direction::Redo, &after)] {
             h.enter(|editor, cx| editor.restore_history(direction, cx));
             h.step();
             h.read(|editor| {
-                let working = &editor.document.view().preview().working;
+                let photo_view = editor.document.view();
+                let working = &photo_view.preview().working;
                 assert_eq!(&editor.document.accepted().project, expected);
                 assert_eq!(working.revision(), revision);
                 if completed {
@@ -82,7 +84,7 @@ fn metadata_replay(completed: bool) {
         h.render().unwrap();
         h.read(|editor| {
             assert!(Arc::ptr_eq(
-                editor.canvas_frame.displayed.as_ref().unwrap().view(),
+                editor.displayed_frame().unwrap().view(),
                 editor
                     .document
                     .view()
@@ -109,15 +111,7 @@ fn look_history_updates_the_normal_positive_view_without_ending_the_picker() {
         open(&mut h, PickerCase::Wb);
         workflow::wait_settled(&mut h);
         h.render().unwrap();
-        let selected = h.read(|editor| {
-            editor
-                .canvas_frame
-                .displayed
-                .as_ref()
-                .unwrap()
-                .view()
-                .clone()
-        });
+        let selected = h.read(|editor| editor.displayed_frame().unwrap().view().clone());
         h.update(Editor::clear_lut);
         for expected in [None, Some(asset.lut().id()), None] {
             workflow::wait_settled(&mut h);
@@ -125,9 +119,7 @@ fn look_history_updates_the_normal_positive_view_without_ending_the_picker() {
             h.read(|editor| {
                 assert_eq!(
                     editor
-                        .canvas_frame
-                        .displayed
-                        .as_ref()
+                        .displayed_frame()
                         .unwrap()
                         .view()
                         .look_resources()
@@ -139,7 +131,7 @@ fn look_history_updates_the_normal_positive_view_without_ending_the_picker() {
                 if expected.is_none() {
                     assert!(!Arc::ptr_eq(
                         &selected,
-                        editor.canvas_frame.displayed.as_ref().unwrap().view()
+                        editor.displayed_frame().unwrap().view()
                     ));
                 }
             });
@@ -199,13 +191,7 @@ fn changed_inputs(edit: impl FnOnce(&mut Editor)) {
         let (revision, image) = h.read(|editor| {
             (
                 editor.document.view().revision(),
-                editor
-                    .canvas_frame
-                    .displayed
-                    .as_ref()
-                    .unwrap()
-                    .view()
-                    .clone(),
+                editor.displayed_frame().unwrap().view().clone(),
             )
         });
         let hold = crate::background::testing::pause();
@@ -216,8 +202,10 @@ fn changed_inputs(edit: impl FnOnce(&mut Editor)) {
         workflow::wait_settled(&mut h);
         h.render().unwrap();
         h.read(|editor| {
-            let working = &editor.document.view().preview().working;
-            let displayed = editor.canvas_frame.displayed.as_ref().unwrap().view();
+            let photo_view = editor.document.view();
+            let working = &photo_view.preview().working;
+            let paint = editor.displayed_frame().unwrap();
+            let displayed = paint.view();
             assert!(!Arc::ptr_eq(displayed, &image));
             assert!(displayed.capture() == working.completed_capture().unwrap());
             assert_eq!(editor.test_pick(), Some(PickerCase::Wb.display()));
@@ -249,7 +237,7 @@ fn native_and_keyboard_history_keep_each_real_picker_and_its_selected_region() {
                 });
                 let after = h.read(|editor| editor.document.accepted().project.clone());
                 open(&mut h, kind);
-                let image = h.read(|editor| editor.canvas_frame.layout.unwrap().0.image);
+                let image = h.read(|editor| editor.canvas_layout().unwrap().0.image);
                 drag(
                     &mut h,
                     image.center() - egui::vec2(10., 10.),
@@ -315,16 +303,7 @@ fn photographic_history_replaces_the_working_image_without_ending_the_picker() {
         h.read(|editor| {
             assert_eq!(editor.photo_settings().exposure, 0.);
             assert_eq!(editor.test_pick(), Some(PickerCase::Wb.display()));
-            assert!(
-                editor
-                    .canvas_frame
-                    .displayed
-                    .as_ref()
-                    .unwrap()
-                    .view()
-                    .capture()
-                    != previous.capture()
-            );
+            assert!(editor.displayed_frame().unwrap().view().capture() != previous.capture());
         });
     });
 }
