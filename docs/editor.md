@@ -60,9 +60,7 @@ For Colour, **Scan light** selects White light with a temperature in kelvin or N
 
 ### Gamma colour pivot
 
-**Hold midtone colour** is on by default for a calibrated colour negative. The pin toggles compensation for future manual gamma and balance adjustments without changing the grade or history. Each gesture captures the selected photo when it first changes gamma; browsing does not change the grade or retarget a pending edit.
-
-The first change acquires one edit. The controls display the proposal while the GPU calculation runs off-thread. Each solved preview shows gamma, balance and compensating Film white balance together. Release commits the latest solution or withdraws the earlier preview and transfers the edit with its pending calculation to the document. It can finish after browsing or changing tabs, but a subsequent edit or history restore supersedes it. Replay restores accepted values without compensating again. [Processing](processing.md#gamma-colour-pivot) owns the measurement and numerical model.
+**Hold midtone colour** is on by default for calibrated colour negatives. The pin toggles [fixed-grey compensation](processing.md#gamma-colour-pivot) for manual Gamma and Gamma Balance edits without changing the grade or history. Each preview uses the gesture’s starting values. The control commits the adjustment and Film white balance together, so Undo and Redo restore the exact pair.
 
 ### Auto-orient roll applies Photo turns directly
 

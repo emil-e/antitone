@@ -1,6 +1,6 @@
 use super::{workflow::enter_numeric, *};
 use crate::{
-    editor::{history::Direction, measurement::testing::Gate},
+    editor::history::Direction,
     processing::{Characteristic, Illumination, InputSettings},
 };
 use egui::accesskit::Role;
@@ -12,7 +12,7 @@ fn click(h: &mut Harness<'_, Editor>, role: Role, name: &str) {
 }
 
 #[test]
-fn scan_light_reinterprets_the_loaded_scan_without_recalibration_or_a_stale_gamma_edit() {
+fn scan_light_reinterprets_the_loaded_scan_without_recalibration() {
     tools::calibrated_harness(|mut h| {
         stage(&mut h, "Conversion");
         scroll_to_control(&mut h, Role::Button, "Scan light");
@@ -23,22 +23,12 @@ fn scan_light_reinterprets_the_loaded_scan_without_recalibration_or_a_stale_gamm
         );
         let (original, visit) =
             h.read(|e| (e.document.accepted().project.clone(), e.visit_lifetime()));
-        let gate = Gate::after_work();
-        h.update(|e| e.document.gamma_pivot.edit_gate = Some(gate.clone()));
-        enter_numeric(&mut h, "Gamma", "0.91");
-        let solve = gate.next(&mut h.application);
 
         click(&mut h, Role::Button, "Scan light");
         enter_numeric(&mut h, "Temperature", "4500");
         let mut white = original.clone();
         white.input.scan_mut().unwrap().illumination = Illumination::White { temperature: 4500 };
-        h.read(|e| {
-            assert_eq!(e.document.accepted().project, white);
-            assert!(e.document.gamma_pivot.requested_gamma().is_none());
-        });
-        let completed = solve.completed.clone();
-        solve.run();
-        completed.wait(&mut h.application);
+        h.read(|e| assert_eq!(e.document.accepted().project, white));
         if std::env::var_os("ANTITONE_UI_CAPTURE").is_some() {
             workflow::wait_settled(&mut h);
             scroll_to_control(&mut h, Role::RadioButton, "Colour");
@@ -163,7 +153,6 @@ fn film_material_is_one_undoable_change_and_only_colour_offers_colour_calibratio
         enter_numeric(&mut h, "Gamma", "0.93");
         h.read(|e| {
             assert_eq!(e.gamma(), 0.93);
-            assert!(!e.document.gamma_pivot.calculating());
         });
         click(&mut h, Role::Button, "Reset Calibration");
         h.read(|e| {

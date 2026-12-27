@@ -37,7 +37,6 @@ impl Reference {
         speed_exposure: 0.8,
     };
 
-    #[cfg(any(feature = "project", test))]
     pub fn curve(self) -> Curve {
         self.with_shape(self.shape)
     }

@@ -742,6 +742,99 @@ fn a_borrowed_source_can_deliver_a_whole_or_partial_region_without_processing() 
 }
 
 #[test]
+fn gamma_pivot_holds_metered_grey_while_lower_and_higher_densities_shift_oppositely() {
+    use crate::{
+        color::{Balance, ap1_to_cones, opponent_coordinates},
+        processing::{
+            Calibration, Illumination, NegativeInput, NegativeKind, corrected_densities,
+            gamma_pivot_wb,
+        },
+    };
+    use glam::DMat3;
+
+    let from = NegativeInput {
+        kind: NegativeKind::Colour {
+            illumination: Illumination::NarrowbandRgb {},
+            gamma_balance: Balance::default(),
+        },
+        ..NegativeInput::from(Calibration {
+            dmin: DVec3::splat(0.8),
+        })
+    };
+
+    // Narrowband correction is linear in density. Probe its basis to synthesize a neutral ramp.
+    let base = from.calibration.dmin;
+    let correct = |density: DVec3| {
+        corrected_densities(
+            base * density.map(|d| 10_f64.powf(-d)),
+            from.calibration,
+            Illumination::NarrowbandRgb {},
+            DMat3::IDENTITY,
+        )
+        .unwrap()
+    };
+    let scanner = DMat3::from_cols(correct(DVec3::X), correct(DVec3::Y), correct(DVec3::Z));
+    // Default colour speed point: 0.15 OD at √2/S, grey metered at π·12.5/(4S).
+    let metered = std::f64::consts::PI * 12.5 / (4. * std::f64::consts::SQRT_2);
+    let grey = 0.6 / 2.5 * (1. + (10_f64.powf(0.15 * 2.5 / 0.6) - 1.) * metered.powf(2.5)).log10();
+    let density = scanner.inverse() * DVec3::splat(grey);
+    let pixels = [0.5, 1., 1.5].map(|scale| {
+        let scan = base * density.map(|d| 10_f64.powf(-d * scale));
+        scan.as_vec3().extend(1.).to_array()
+    });
+
+    let (device, queue, renderer) = crate::photographic::test_support::render_context();
+    let region = CellRegion::new([0, 0], [3, 1]);
+    let camera = borrowed_input(Domain {
+        bounds: Some(region),
+        grid: Grid::axis_aligned([0.; 2], [1.; 2]),
+    });
+    let input = buffer(&device, &pixels);
+    let render = |negative, wb| {
+        let positive = crate::photographic::graph::camera_response::positive(
+            camera.clone(),
+            negative,
+            DMat3::IDENTITY,
+        )
+        .unwrap();
+        let image = Grading::baseline_image(positive, FilmBaseline { wb, exposure: 0. }).unwrap();
+        let (output, _) = record(&device, &queue, &renderer, image, region, &input);
+        output
+            .into_iter()
+            .map(|[r, g, b, _]| DVec3::new(r.into(), g.into(), b.into()))
+            .collect::<Vec<_>>()
+    };
+    let grey = render(from, Balance::default())[1];
+    // The fitted record-to-AP1 matrix has a relative white residual of about 1e-5.
+    assert!((grey - DVec3::splat(0.18)).abs().max_element() < 3e-6);
+    let wb = Balance {
+        warmth: 0.12,
+        tint: -0.08,
+    };
+    let before = render(from, wb);
+    let mut to = from;
+    to.set_gamma_balance(Balance {
+        warmth: 0.14,
+        tint: -0.04,
+    });
+    for gamma in [0.6, 0.85] {
+        to.characteristic.gamma = gamma;
+        let next = gamma_pivot_wb(
+            (from.characteristic, from.gamma_balance()),
+            (to.characteristic, to.gamma_balance()),
+            wb,
+        )
+        .unwrap();
+        let after = render(to, next);
+        let cones = ap1_to_cones();
+        let shift =
+            |i: usize| opponent_coordinates(((cones * after[i]) / (cones * before[i])).ln());
+        assert!(shift(1).length() < 5e-6, "{:?}", shift(1));
+        assert!(shift(0).x * shift(2).x < -0.001);
+    }
+}
+
+#[test]
 fn baseline_controls_render_at_endpoints_or_neutral() {
     use crate::{color::Balance, processing::BaselineTransform};
 

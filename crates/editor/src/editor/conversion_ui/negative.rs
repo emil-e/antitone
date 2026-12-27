@@ -13,7 +13,7 @@ use crate::{
 };
 
 pub(in crate::editor) mod calibration;
-pub(in crate::editor) mod gamma_pivot;
+mod gamma_pivot;
 
 impl Editor {
     pub(super) fn calibration_controls(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) {
@@ -31,11 +31,8 @@ impl Editor {
             return;
         };
         let default_gamma = material.default_characteristic().gamma;
-        let (mut gamma, mut balance) = self
-            .document
-            .gamma_pivot
-            .requested_gamma()
-            .unwrap_or((characteristic.gamma, input.gamma_balance()));
+        let mut gamma = characteristic.gamma;
+        let mut balance = input.gamma_balance();
         let editable = !self.interaction_blocked();
         let can_pick = self.photo_pick_available();
         let calibrated = dmin.is_some();
@@ -48,7 +45,7 @@ impl Editor {
             },
             ..ui::balance_pick_tool(can_pick && calibrated, calibration::GAMMA_PICK_LABEL)
         };
-        let pivot_tool = self.gamma_pivot_tool(input.interpretation());
+        let pivot_tool = self.gamma_pivot_tool();
         let base_summary = if calibrated {
             "Dmin set"
         } else {
@@ -86,10 +83,10 @@ impl Editor {
                         ui::BalanceControl::new("balance", ui::ColorControl::GammaBalance);
                     let (response, tools) =
                         control.leading_row(ui, [pivot_tool, pick_tool], gamma_row);
-                    self.gamma_control(response, cx, |value, _| *value = gamma);
+                    self.gamma_control(response, |value, _| *value = gamma);
                     ui.add_enabled_ui(editable, |ui| {
                         for response in control.show(ui, &mut balance) {
-                            self.gamma_control(response, cx, |_, value| *value = balance);
+                            self.gamma_control(response, |_, value| *value = balance);
                         }
                     });
                     tools

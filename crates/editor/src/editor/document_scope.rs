@@ -16,7 +16,7 @@ mod spatial_tests;
 pub(super) struct DocumentScope {
     pub thumbnails: super::Thumbnails,
     pub editing: Editing,
-    pub gamma_pivot: super::conversion_ui::negative::gamma_pivot::State,
+    pub hold_midtone_colour: bool,
 
     pub roll_selection: super::RollSelection,
     pub roll_order: super::roll_order::View,
@@ -301,7 +301,7 @@ impl DocumentScope {
             importing: None,
             input_change: None,
             auto_orient: None,
-            gamma_pivot: Default::default(),
+            hold_midtone_colour: true,
 
             spatial,
             sampling_inputs,

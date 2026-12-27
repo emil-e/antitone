@@ -105,6 +105,7 @@ impl Editor {
         )
     }
 
+    #[cfg(test)]
     pub(super) fn capture_source_context(
         &self,
     ) -> Result<impl Future<Output = Result<Context, String>> + use<>, String> {

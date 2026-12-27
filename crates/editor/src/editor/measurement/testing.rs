@@ -55,17 +55,13 @@ impl Completion {
 
 pub(in crate::editor) struct Call {
     pub cancelled: Cancellation,
-    release: mpsc::Sender<bool>,
+    release: mpsc::Sender<()>,
     pub completed: Completion,
 }
 
 impl Call {
     pub fn run(self) {
-        let _ = self.release.send(false);
-    }
-
-    pub fn panic(self) {
-        let _ = self.release.send(true);
+        let _ = self.release.send(());
     }
 }
 
@@ -116,13 +112,12 @@ impl Gate {
             completed,
         });
         self.0.entered.notify(usize::MAX);
-        let panic = resume
+        resume
             .recv_timeout(Duration::from_secs(10))
             .map_err(|_| "measurement test gate dropped or timed out".to_owned())?;
         if !self.is_after_work() && cancelled.is_cancelled() {
             return Err("Measurement cancelled".into());
         }
-        assert!(!panic, "injected measurement worker panic");
         Ok(())
     }
 }

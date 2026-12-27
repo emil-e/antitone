@@ -393,7 +393,6 @@ fn tab_and_enter_commit_document_fields_with_independent_undo_in_both_paint_orde
             h.try_run_realtime().unwrap();
             h.get_by_role_and_label(role, second).click();
             h.step();
-            wait_for(&mut h, |e| !e.document.gamma_pivot.calculating());
             let first_accepted = h.read(|editor| {
                 let project = &editor.document.accepted().project;
                 if first == "Gamma" {
@@ -415,7 +414,6 @@ fn tab_and_enter_commit_document_fields_with_independent_undo_in_both_paint_orde
             h.read(|editor| assert_eq!(editor.document.accepted().project, first_accepted));
             h.key_press(egui::Key::Enter);
             h.step();
-            wait_for(&mut h, |e| !e.document.gamma_pivot.calculating());
             h.read(|editor| {
                 let project = &editor.document.accepted().project;
                 assert_eq!(project.input.gamma(), 1.1, "{}", editor.status);

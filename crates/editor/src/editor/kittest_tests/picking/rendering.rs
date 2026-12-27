@@ -93,7 +93,7 @@ fn film_base_alone_paints_the_positive_and_enables_gamma_picker() {
 }
 
 #[test]
-fn calibration_reset_supersedes_pending_gamma_and_undo_restores_the_grade() {
+fn calibration_reset_preserves_wb_and_undo_restores_the_grade() {
     use crate::editor::history::Direction;
     use crate::processing::{Characteristic, DEFAULT_GAMMA, FilmInterpretation, Material};
     use egui::accesskit::Role;
@@ -131,10 +131,6 @@ fn calibration_reset_supersedes_pending_gamma_and_undo_restores_the_grade() {
         characteristic.gamma = DEFAULT_GAMMA;
         *gamma_balance = Default::default();
 
-        let gate = crate::editor::measurement::testing::Gate::after_work();
-        h.update(|editor| editor.document.gamma_pivot.edit_gate = Some(gate.clone()));
-        workflow::enter_numeric(&mut h, "Gamma", "1.1");
-        let solve = gate.next(&mut h.application);
         let reset = "Reset Calibration";
         scroll_to_control(&mut h, Role::Button, reset);
         h.get_by_role_and_label(Role::Button, reset).click();
@@ -142,13 +138,9 @@ fn calibration_reset_supersedes_pending_gamma_and_undo_restores_the_grade() {
         h.read(|editor| {
             assert_eq!(editor.document.accepted().project, expected);
             assert!(editor.document.view().showing_source());
-            assert!(editor.document.gamma_pivot.requested_gamma().is_none());
             assert_eq!(editor.history_label(Direction::Undo), Some(reset));
         });
         h.enter(|editor, cx| editor.restore_history(Direction::Undo, cx));
-        let completed = solve.completed.clone();
-        solve.run();
-        completed.wait(&mut h.application);
         h.read(|editor| assert_eq!(editor.document.accepted().project, before));
     });
 }
