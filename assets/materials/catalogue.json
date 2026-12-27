@@ -1,0 +1,50 @@
+{
+  "negative": [
+    "fujifilm_c200",
+    "fujifilm_pro_400h",
+    "fujifilm_xtra_400",
+    "kodak_ektar_100",
+    "kodak_exr_50d_5245",
+    "kodak_gold_200",
+    "kodak_portra_160",
+    "kodak_portra_400",
+    "kodak_portra_800",
+    "kodak_portra_800_push1",
+    "kodak_portra_800_push2",
+    "kodak_ultramax_400",
+    "kodak_verita_200d",
+    "kodak_vision3_200t",
+    "kodak_vision3_250d",
+    "kodak_vision3_500t",
+    "kodak_vision3_50d"
+  ],
+  "paper": [
+    "fujifilm_crystal_archive_typeii",
+    "fujifilm_fujiflex",
+    "kodak_2383",
+    "kodak_2393",
+    "kodak_ektacolor_edge",
+    "kodak_endura_premier",
+    "kodak_portra_endura",
+    "kodak_pro_image_ii",
+    "kodak_supra_endura",
+    "kodak_ultra_endura"
+  ],
+  "scanner_size": 65,
+  "sources": {
+    "spektrafilm": {
+      "credit": "Derived from spektrafilm, Copyright (c) 2026 Andrea Volpato. https://github.com/andreavolpato/spektrafilm. Modified by Antitone contributors. CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/. See assets/spektrafilm/LICENSE-data.txt and CHANGELOG.txt.",
+      "revision": "3bb2c2d2801ff68b92019cf1dbcbb133d60832bc",
+      "export_sha256": "74b3f88f788a41ae3ff88ccb788a11805bfc39dc1ad1e738e5a6aabbdf2972ee",
+      "producer_sha256": {
+        "import_materials.py": "98ecfaa87b13f94ce91c8cf820566bfa3359220e9e53fbd3a2f98a45c11199eb",
+        "spectra.py": "d0253509f14f23a1c44e1f0538f6fee02ffc0a1f4b7a86b7479af7fc52741d88",
+        "calibrate.py": "b3727ff92972875ae1ff869035f9c2b20b0163616708cefb62ba6d04582ce00d"
+      },
+      "copyright": "Copyright (c) 2026 Andrea Volpato. Licensed under CC BY-SA 4.0.",
+      "license": "spektrafilm profile by Andrea Volpato, licensed under CC BY-SA 4.0. Redistribution and derivatives must credit the author, link the project (https://github.com/andreavolpato/spektrafilm),preserve this license, and remain CC BY-SA 4.0.Modifications must be noted. Full text of the license and attribution requirements: https://github.com/andreavolpato/spektrafilm/blob/main/SPEKTRAFILM_LICENSE.txt.",
+      "citation": "If you use this profile in your work, please cite the spektrafilm project: https://github.com/andreavolpato/spektrafilm, see CITATION.cff for details.",
+      "datasource": "This profile was created by processing raw measurement data from data-sheets and/or scientific papers. Original data are property of the respective holders.\n    Film/photo-paper: Kodak and Fujifilm data-sheets, scientific publications, and technical material.\n    Reflectance: Otsu (https://github.com/enneract/otsu2018), Munsell (https://zenodo.org/records/3269912), human skin (https://www.nist.gov/programs-projects/reflectance-measurements-human-skin), forest colors (https://zenodo.org/records/3269920), Japan colors (https://zenodo.org/records/5217752).\n    All data publicly available."
+    }
+  }
+}

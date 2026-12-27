@@ -1,0 +1,2 @@
+-r ../frontier/requirements.txt
+colour-science==0.4.7

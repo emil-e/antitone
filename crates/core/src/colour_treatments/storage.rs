@@ -73,7 +73,7 @@ impl Provenance {
             )?;
             require(
                 revision.len() == 40 && revision.bytes().all(|b| b.is_ascii_hexdigit()),
-                "invalid spektrafilm revision",
+                "invalid photochemical revision",
             )?;
             require(
                 !generator.is_empty()

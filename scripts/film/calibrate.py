@@ -56,7 +56,7 @@ def candidates(args):
     if apd.shape != (186, 4) or sha256(apd.tobytes()).hexdigest() != APD_SHA256:
         raise ValueError("unexpected APD responsivities")
 
-    catalogue, films = catalogue_films(args.assets / "spektrafilm")
+    catalogue, films = catalogue_films(args.reference)
     files = {}
 
     def add(name, data):
@@ -116,6 +116,9 @@ def candidates(args):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--assets", type=Path, default=Path("assets"))
+    parser.add_argument(
+        "--reference", type=Path, required=True, help="nine-stock source calibration export"
+    )
     parser.add_argument(
         "--apd", type=Path, required=True, help="Academy wavelength,R,G,B table without header"
     )

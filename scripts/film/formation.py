@@ -1,153 +1,189 @@
-"""Bake named-negative layer exposures; see assets/spektrafilm/README.md."""
+"""Generate the native colour-film catalogue and sampled components from material data."""
 
 import argparse
 from hashlib import sha256
-import io
 import json
 from pathlib import Path
 import zlib
 
-import numpy as np
-
-from .calibrate import grey_exposure
-from .reconstruction import reconstruct
-from .spectra import load_catalogue, sample_table
-
-ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / "assets/spektrafilm"
-ATHANOR = "cad1014ffcd85a538ec6ccfe9fb51deca47a7cec4aa7f02340238c67018b7723"
-STANDARDS = "5c5a29b50669f4cdd4b6dee78aced028b4e5b59b301c4410833d3040fc83a7c2"
+from .materials import LIBRARY, ROOT, material_ids, unique_fields
+from .printing import Enlarger, grey_transmission
+from .projection import PRIOR, project
+from .readout import AuthoringReference, time_medium
 
 
-def material_sources(catalogue):
-    labels = json.loads((SOURCE / "selection.json").read_bytes())
-    profiles = catalogue["source_profile_sha256"]
-
-    def origin(entry):
-        filename = entry["id"] + ".json"
-        if "source" in entry:
-            if filename in profiles:
-                raise ValueError(f"ambiguous profile origin: {filename}")
-            return {"antitone_reconstruction": entry["source"]}
-        return {"spektrafilm_profile_sha256": profiles[filename]}
-
+def paper_record(key, medium, reference):
+    response = medium["response"]
+    curves = response["density_curves"]
+    scale = medium["calibration"]["dye_scale"]
+    grey = reference.grey_log_h(response)
+    timing = time_medium(response, grey, scale)
+    # Keep the readout grid independent of wedge corrections that fit inside it.
+    columns = list(zip(*curves, strict=True))
     return {
-        family: {entry["id"]: origin(entry) for entry in labels[family]}
-        for family in ("negative", "paper")
+        "id": key,
+        "name": medium["name"],
+        "log_exposure": response["log_exposure"],
+        "density_curves": curves,
+        "scanner_min": [min(c) for c in columns],
+        "scanner_max": [max(c) * max(1, gain) for c, gain in zip(columns, scale, strict=True)],
+        "scanner_file": f"{key}-scan.cct.z",
+        "positive_gray_logH": grey,
+        "calibration": {"dye_scale": scale, "log_h_offset": timing},
     }
 
 
-def sensitivities(stock, profiles, origin):
-    filename = stock["id"] + ".json"
-    if "antitone_reconstruction" in origin:
-        # EXR uses the independently reconstructed, already unwindowed response.
-        if stock["id"] != "kodak_exr_50d_5245":
-            raise ValueError(f"unknown local film: {filename}")
-        return np.asarray(stock["sensitivity"])
-    source = (profiles / filename).read_bytes()
-    if sha256(source).hexdigest() != origin["spektrafilm_profile_sha256"]:
-        raise ValueError(f"expected pinned upstream profile: {filename}")
-    log_s = np.asarray(json.loads(source)["data"]["log_sensitivity"], dtype=float)
-    return 10 ** np.where(np.isnan(log_s), -np.inf, log_s)
+def generate(output, directory=LIBRARY):
+    sources = {}
 
+    def load_bytes(relative):
+        data = (directory / relative).read_bytes()
+        sources["assets/materials/" + relative] = sha256(data).hexdigest()
+        return data
 
-def project(stock, light, response, grey):
-    table = light @ response
-    # Match the previous 18% exposure *after* chromaticity interpolation. This
-    # keeps print calibration and stock speeds independent of the new prior.
-    xyz = np.asarray(stock["matrix"]) @ np.full(3, 0.18)
-    reference = sample_table(xyz, table)
-    return table * (grey / reference)
+    def load(relative):
+        return json.loads(load_bytes(relative), object_pairs_hook=unique_fields)
 
+    catalogue = load("catalogue.json")
+    projection = load("illumination/provenance.json")
+    materials = {
+        family: {key: load(f"{family}/{key}.json") for key in material_ids(catalogue, family)}
+        for family in ("negative", "paper")
+    }
+    for entries in materials.values():
+        for key, entry in entries.items():
+            response = entry["response"]
+            axis = response["log_exposure"]
+            curves = response["density_curves"]
+            if (
+                len(axis) < 2
+                or len(axis) != len(curves)
+                or any(a >= b for a, b in zip(axis, axis[1:]))
+                or any(len(row) != 3 for row in curves)
+            ):
+                raise ValueError(f"{key}: expected one dye triplet per increasing exposure")
 
-def generate(profiles, material, standards, output):
-    data = material.read_bytes()
-    if sha256(data).hexdigest() != ATHANOR:
-        raise ValueError("expected the pinned Athanor 2027 reflectance table")
-    prior = np.load(io.BytesIO(data), allow_pickle=False).astype(float)
-    inputs = np.loadtxt(standards, delimiter=",", dtype="<f8")
-    if inputs.shape != (81, 10) or sha256(inputs.tobytes()).hexdigest() != STANDARDS:
-        raise ValueError("unexpected observer, illuminants or daylight basis")
-
-    catalogue, original, remaps = load_catalogue(SOURCE)
-    if prior.shape != (catalogue["spectra_size"],) * 2 + (catalogue["wavelengths"],):
-        raise ValueError("expected a common chromaticity grid and spectral shape")
-    output.mkdir(parents=True, exist_ok=False)
-    lights = {name: reconstruct(inputs, prior, name) for name in remaps}
-    materials = material_sources(catalogue)
+    source = load("enlarger.json")
+    enlarger = Enlarger(source)
+    transmissions = {}
+    negatives = []
     tables = {}
-    for stock in catalogue["negative"]:
-        name = stock["illuminant"]
-        grey = grey_exposure(stock, original, remaps[name])
-        response = sensitivities(stock, profiles, materials["negative"][stock["id"]])
-        table = project(stock, lights[name], response, grey)
-        encoded = table.astype("<f4")
-        if not (np.isfinite(encoded).all() and (encoded > 0).all()):
-            raise ValueError(f"invalid layer exposures: {stock['id']}")
-        # Pushed profiles can share a spectral response while retaining
-        # independent development curves and printing calibrations.
-        payload = encoded.tobytes()
-        key = sha256(payload).hexdigest()
-        if key not in tables:
-            tables[key] = stock["id"] + ".f32.z"
-            (output / tables[key]).write_bytes(zlib.compress(payload, 9))
-        stock["exposure_file"] = tables[key]
-        if stock.pop("gamma") != [1, 1, 1]:
-            raise ValueError("S4 expects log exposures in the catalogue curve coordinates")
-        for field in ("sensitivity", "illuminant", "DIR_matrix", "pre_DIR_curves"):
-            del stock[field]
+    files = {}
+    for key, matrix, table in project(materials["negative"], projection, load_bytes(PRIOR)):
+        samples = table.tobytes()
+        stock = materials["negative"][key]
+        # Variants may develop differently from exactly the same layer exposures.
+        if samples not in tables:
+            tables[samples] = f"{key}.f32.z"
+            files[tables[samples]] = zlib.compress(samples, 9)
+        film = {
+            "id": key,
+            "name": stock["name"],
+            "matrix": matrix,
+            **{
+                field: stock["response"][field]
+                for field in ("log_exposure", "density_curves", "dyes", "base", "support")
+            },
+            "exposure_file": tables[samples],
+        }
+        transmissions[key] = grey_transmission(film, table)
+        negatives.append(film)
 
-    # The upstream export remains the source for offline calibration; only
-    # package data consumed by the photographic baker.
-    del catalogue["remap"], catalogue["source_profile_sha256"]
-    catalogue["schema"] = 3
-    packed = json.dumps(catalogue, separators=(",", ":"), allow_nan=False).encode()
-    (output / "catalog.json.z").write_bytes(zlib.compress(packed, 9))
-    files = {path.name: path.name for path in output.glob("*.z")}
-    for medium in catalogue["paper"]:
-        name = medium["scanner_file"]
-        files[name] = "../spektrafilm/" + name
+    reference = AuthoringReference()
+    papers = []
+    pairs = []
+    filtration = {}
+    for key, medium in materials["paper"].items():
+        try:
+            paper = paper_record(key, medium, reference)
+        except ValueError as error:
+            raise ValueError(f"{key}: {error}") from error
+        filtration[key] = {}
+        for cc, pair in enlarger.calibrate(paper, medium["response"], transmissions):
+            filtration[key][pair["negative"]] = cc
+            pairs.append(pair)
+        files[paper["scanner_file"]] = reference.table(
+            medium["response"],
+            paper["scanner_min"],
+            paper["scanner_max"],
+            catalogue["scanner_size"],
+        )
+        papers.append(paper)
+
+    for name in (
+        "scripts/film/formation.py",
+        "scripts/film/materials.py",
+        "scripts/film/projection.py",
+        "scripts/film/printing.py",
+        "scripts/film/reconstruction.py",
+        "scripts/film/spectra.py",
+        "scripts/film/readout.py",
+        "scripts/film/requirements.txt",
+        "scripts/frontier/requirements.txt",
+        "assets/ocio/authoring-reference.json",
+    ):
+        sources[name] = sha256((ROOT / name).read_bytes()).hexdigest()
+
+    runtime = {
+        "schema": 6,
+        "spectra_size": projection["spectra_size"],
+        "wavelengths": projection["wavelengths"],
+        "scanner_size": catalogue["scanner_size"],
+        "negative": negatives,
+        "paper": papers,
+        "pairs": pairs,
+        "authoring_reference": reference.parameters,
+    }
+
+    # Numerical libraries can differ even with the same source. Identify the
+    # actual catalogue and tables, retaining the standalone 40-hex revision.
+    def packed():
+        return json.dumps(runtime, separators=(",", ":"), allow_nan=False).encode()
+
+    products = {name: sha256(data).hexdigest() for name, data in files.items()}
+    products["catalogue"] = sha256(packed()).hexdigest()
+    identity = json.dumps([sources, products], sort_keys=True).encode()
+    revision = sha256(identity).hexdigest()[:40]
+    runtime["revision"] = revision
+    files["catalog.json.z"] = zlib.compress(packed(), 9)
+
+    labels = {"revision": revision}
+    origins = {}
+    for family, entries in materials.items():
+        labels[family] = [
+            {"id": key, "name": entry["name"], "credit": entry["credit"]}
+            for key, entry in entries.items()
+        ]
+        origins[family] = {key: entry["origin"] for key, entry in entries.items()}
+
+    output.mkdir(parents=True, exist_ok=False)
+    for name, data in files.items():
+        (output / name).write_bytes(data)
+    (output / "selection.json").write_text(json.dumps(labels, indent=2) + "\n", newline="\n")
     index = [
         "// Generated by scripts/film/formation.py.",
         "pub(super) const FILES: &[(&str, &[u8])] = &[",
     ]
-    index.extend(f'    ("{name}", include_bytes!("{files[name]}")),' for name in sorted(files))
+    index.extend(f'    ("{name}", include_bytes!("{name}")),' for name in sorted(files))
     index.append("];")
-    (output / "index.rs").write_text("\n".join(index) + "\n")
+    (output / "index.rs").write_text("\n".join(index) + "\n", newline="\n")
     provenance = {
-        "source": "https://github.com/alchemy-color/athanor/tree/826272ba372b018f3051003bfff7f5e53a2feefe",
-        "credit": "Copyright © 2024–2026 Paulo Cunha Martins - Alchemy Color (Athanor 2027)",
-        "licence": "CC BY-SA 4.0 https://creativecommons.org/licenses/by-sa/4.0/",
-        "changes": "Adapted to stock white, broad-band gamut, constrained material and light mixture, projected through unwindowed stock sensitivities and grey anchored to the source catalogue.",
-        "reflectance_sha256": ATHANOR,
-        "standards_sha256": STANDARDS,
-        "standards": "CIE 1931 2° observer, D55/D65 and Incandescent (Colour 0.4.7), CIE daylight basis S0/S1/S2. 380–780 nm in 5 nm steps.",
-        "spektrafilm_revision": catalogue["revision"],
-        "profiles": "Antitone adapts profiles from Andrea Volpato's spektrafilm (https://github.com/andreavolpato/spektrafilm, CC BY-SA 4.0) and reconstructs additional materials from the cited publications. Profile hashes identify upstream inputs, not the resulting renderings.",
-        "materials": materials,
-        "source_sha256": {
-            str(p.relative_to(ROOT)): sha256(p.read_bytes()).hexdigest()
-            for p in [
-                SOURCE / "provenance.json",
-                SOURCE / "selection.json",
-                *[
-                    Path(__file__).with_name(k + ".py")
-                    for k in ("formation", "spectra", "calibrate", "reconstruction")
-                ],
-            ]
-        },
+        "projection": projection,
+        "enlarger": source["origin"],
+        "filtration_cc": filtration,
+        "revision": revision,
+        "sources": catalogue["sources"],
+        "materials": origins,
+        "source_sha256": sources,
         "files": {p.name: sha256(p.read_bytes()).hexdigest() for p in sorted(output.iterdir())},
     }
-    (output / "provenance.json").write_text(json.dumps(provenance, indent=2) + "\n")
+    (output / "provenance.json").write_text(json.dumps(provenance, indent=2) + "\n", newline="\n")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--profiles", type=Path, required=True)
-    parser.add_argument("--material", type=Path, required=True)
-    parser.add_argument("--standards", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
-    generate(**vars(parser.parse_args()))
+    generate(parser.parse_args().output)
 
 
 if __name__ == "__main__":

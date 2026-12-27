@@ -35,14 +35,11 @@ impl Cache {
     }
 
     fn key(selection: Selection, size: u32) -> Result<String, crate::Error> {
-        use super::SPEKTRAFILM_REVISION;
         use std::borrow::Cow;
 
         let (revision, generator) = match selection {
-            Selection::ColourPrint(v) => (SPEKTRAFILM_REVISION, Cow::Borrowed(v.fingerprint())),
-            Selection::BlackAndWhitePrint(v) => {
-                (SPEKTRAFILM_REVISION, Cow::Borrowed(v.fingerprint()))
-            }
+            Selection::ColourPrint(v) => (v.revision(), Cow::Borrowed(v.fingerprint())),
+            Selection::BlackAndWhitePrint(v) => (v.revision(), Cow::Borrowed(v.fingerprint())),
             Selection::Frontier(v) => (v.revision(), Cow::Owned(v.fingerprint())),
         };
         let bytes = serde_json::to_vec(&(

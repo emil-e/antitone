@@ -19,15 +19,12 @@ include!("../../../../../assets/formation/index.rs");
 pub(super) struct Entry {
     pub id: String,
     pub name: String,
-    source: Option<String>,
+    credit: String,
 }
 
 impl Entry {
     pub(super) fn credit(&self) -> String {
-        match &self.source {
-            Some(source) => format!("{}: Antitone reconstruction from {source}.", self.name),
-            None => format!("{}: profile adapted from spektrafilm.", self.name),
-        }
+        format!("{}: {}", self.name, self.credit)
     }
 }
 
@@ -43,7 +40,7 @@ pub(super) fn labels() -> &'static Labels {
     static LABELS: OnceLock<Labels> = OnceLock::new();
     LABELS.get_or_init(|| {
         serde_json::from_str(include_str!(
-            "../../../../../assets/spektrafilm/selection.json"
+            "../../../../../assets/formation/selection.json"
         ))
         .expect("embedded colour film labels")
     })
@@ -64,7 +61,15 @@ pub(super) struct Film {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(super) struct PrintCalibration {
+    pub dye_scale: DVec3,
+    pub log_h_offset: DVec3,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Paper {
+    pub calibration: PrintCalibration,
     pub id: String,
     pub name: String,
     pub log_exposure: Vec<f64>,
@@ -83,7 +88,6 @@ pub(super) struct Pair {
     pub negative: String,
     pub paper: String,
     pub weights: Vec<DVec3>,
-    pub preflash: DVec3,
     pub print_exposure: f64,
 }
 #[derive(Deserialize)]
@@ -98,8 +102,6 @@ pub(super) struct Catalog {
     pub paper: Vec<Paper>,
     pub pairs: Vec<Pair>,
     pub authoring_reference: [f64; 9],
-    #[serde(rename = "print_gray_Y")]
-    pub print_gray_y: f64,
 }
 
 pub(super) fn component(name: &str) -> Result<&'static [u8], Error> {
@@ -143,14 +145,13 @@ pub(super) fn catalog() -> &'static Catalog {
 fn load_catalog() -> Result<Catalog, Error> {
     let value: Catalog = serde_json::from_slice(&decompress("catalog.json.z")?).map_err(failure)?;
     require(
-        value.schema == 3
-            && value.revision == super::SPEKTRAFILM_REVISION
+        value.schema == 6
+            && value.revision.len() == 40
+            && value.revision.bytes().all(|b| b.is_ascii_hexdigit())
             && value.wavelengths == 81
             && (4..=513).contains(&value.spectra_size)
             && (4..=129).contains(&value.scanner_size)
-            && value.authoring_reference == crate::colour_treatments::authoring::REFERENCE
-            && value.print_gray_y.is_finite()
-            && value.print_gray_y > 0.,
+            && value.authoring_reference == crate::colour_treatments::authoring::REFERENCE,
         "unsupported colour film catalogue/reference",
     )?;
     let labels = labels();
@@ -185,7 +186,10 @@ fn load_catalog() -> Result<Catalog, Error> {
     for p in &value.paper {
         validate_curve(&p.log_exposure, &p.density_curves)?;
         require(
-            p.scanner_min.is_finite()
+            p.calibration.dye_scale.is_finite()
+                && p.calibration.dye_scale.min_element() > 0.
+                && p.calibration.log_h_offset.is_finite()
+                && p.scanner_min.is_finite()
                 && p.scanner_max.is_finite()
                 && (p.scanner_max - p.scanner_min).min_element() > 0.
                 && p.positive_gray_log_h.is_finite(),
@@ -195,8 +199,10 @@ fn load_catalog() -> Result<Catalog, Error> {
     for pair in &value.pairs {
         require(
             pair.weights.len() == w
-                && pair.weights.iter().all(|v| v.is_finite())
-                && pair.preflash.is_finite()
+                && pair
+                    .weights
+                    .iter()
+                    .all(|v| v.is_finite() && v.min_element() >= 0.)
                 && pair.print_exposure.is_finite()
                 && pair.print_exposure > 0.
                 && value.negative.iter().any(|f| f.id == pair.negative)
