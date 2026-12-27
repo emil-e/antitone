@@ -15,6 +15,10 @@
 
 # Component provenance hashes producer and payload bytes, including on Windows checkouts.
 /scripts/film/*.py text eol=lf
+/assets/materials/**/*.json text eol=lf
+/assets/materials/**/*.xz binary
+/scripts/film/requirements.txt text eol=lf
+/scripts/frontier/requirements.txt text eol=lf
 /assets/formation/*.z -text
 /assets/formation/*.json text eol=lf
 /assets/formation/index.rs text eol=lf

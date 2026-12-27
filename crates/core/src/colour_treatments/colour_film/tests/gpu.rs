@@ -4,7 +4,7 @@ mod direct;
 mod sampling;
 
 #[test]
-fn printing_matches_source_and_composed_stock_bakes_track_direct_evaluation() {
+fn print_readouts_match_source_and_composed_stock_bakes_track_direct_evaluation() {
     pollster::block_on(async {
         let instance = crate::gpu::instance();
         let adapter = instance.request_adapter(&Default::default()).await.unwrap();
@@ -17,6 +17,10 @@ fn printing_matches_source_and_composed_stock_bakes_track_direct_evaluation() {
                 .unwrap();
         let cancel = AtomicBool::new(false);
         let cases = fixtures().cases;
+        let chart_cases = cases
+            .iter()
+            .filter(|case| chart_stock(&case.negative))
+            .count();
         let mut scene = Vec::new();
         let mut expected = Vec::new();
         let mut baked_scene = Vec::new();
@@ -40,7 +44,7 @@ fn printing_matches_source_and_composed_stock_bakes_track_direct_evaluation() {
                     "kodak_2383" | "fujifilm_fujiflex" | "kodak_pro_image_ii"
                 ) | ("kodak_vision3_50d", "kodak_2383")
             );
-            let representative_negative = negative.id() == "kodak_portra_400"
+            let representative_negative = chart_stock(negative.id())
                 || (selection.paper == Paper::default() && negative.id() == "kodak_ektar_100")
                 || exr_comparison;
             let baked = if representative_negative {
@@ -59,11 +63,25 @@ fn printing_matches_source_and_composed_stock_bakes_track_direct_evaluation() {
             let Input::Negative(film) = &model.input else {
                 unreachable!()
             };
-            for ((input, target), dye) in input.into_iter().zip(targets).zip(case.film_density) {
-                // Spektrafilm's supplied dye coefficients isolate the printing,
-                // readout and inverse reference from Antitone's S4 formation.
-                let paper_h = film.printing.sample(dye);
-                let d = develop_print_morph(model.paper, paper_h);
+            let pair = data::catalog()
+                .pairs
+                .iter()
+                .find(|p| p.negative == case.negative && p.paper == case.paper)
+                .unwrap();
+            for (i, ((input, target), dye)) in input
+                .into_iter()
+                .zip(targets)
+                .zip(case.film_density)
+                .enumerate()
+            {
+                let projected = film.printing.sample(dye);
+                let direct = film_cmy_to_print_log_raw(film.formation.profile, pair, dye);
+                assert!(
+                    (projected - direct).abs().max_element() < 1e-5,
+                    "{}: sample {i}",
+                    selection.name()
+                );
+                let d = develop_print_morph(model.paper, case.paper_h[i]);
                 let rgb = model.scanner.sample(d).map(decode);
                 let context = format!("{}: {input:?}", selection.name());
                 contexts.push(context.clone());
@@ -111,8 +129,8 @@ fn printing_matches_source_and_composed_stock_bakes_track_direct_evaluation() {
         );
         assert_eq!(
             baked_count,
-            Paper::all().len() + 5,
-            "each medium plus the Ektar and four EXR comparison bakes"
+            chart_cases + 5,
+            "All chart projections plus the Ektar and four EXR comparison bakes"
         );
         let actual = reference
             .apply(&device, &queue, false, &baked_scene)

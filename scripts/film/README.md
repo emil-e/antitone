@@ -4,17 +4,17 @@ The [scanner characterization](../../assets/scan/README.md) estimates densities 
 
 ## Refit from supplied inputs
 
-Run from the checkout root with Python 3.12 and the [pinned numerical packages](../frontier/requirements.txt). The tools write candidates to fresh directories. The original measurements and training aggregates are external: they include observations derived from private scans and third-party data. Keep inputs outside version control. The [Academy notice](../../assets/spektrafilm/NOTICE-Academy-APD.txt) identifies the APD/ADX reference. Spektrafilm adaptations retain the [upstream terms](../../assets/spektrafilm/README.md).
+Run from the checkout root with Python 3.12 and the [pinned numerical packages](requirements.txt). The tools write candidates to fresh directories. The original measurements and training aggregates are external: they include observations derived from private scans and third-party data. Keep inputs outside version control. The [Academy notice](../../assets/spektrafilm/NOTICE-Academy-APD.txt) identifies the APD/ADX reference. Spektrafilm adaptations retain the [upstream terms](../../assets/spektrafilm/README.md).
 
 ```sh
 python -m scripts.film.basis --moments moments.npz --output .cache/basis
-python -m scripts.film.calibrate --apd apd.csv --bank bank.npz \
+python -m scripts.film.calibrate --reference assets/spektrafilm --apd apd.csv --bank bank.npz \
   --paper --correction ez171scnsc-nega.dat \
   --output .cache/calibration
 python -m unittest discover -s scripts/film -t scripts -p 'test_*.py'
 ```
 
-Supply `--apd` plus `--bank` alone for the scanner or `--apd` plus `--paper` alone for paper. The combined command also calibrates both [Frontier inputs](../../assets/frontier/README.md#shared-scanner) using the [identified correction file](../../assets/frontier/provenance.json). APD is headerless numeric CSV: wavelength from 360 to 730 nm every 2 nm, then the three Academy responsivities. Input digests use row-major little-endian float64 values, independent of container metadata.
+The scanner and receiver fits use the nine training stocks in the specified source export, independent of the selectable catalogue. Supply `--apd` plus `--bank` alone for the scanner or `--apd` plus `--paper` alone for paper. The combined command also calibrates both [Frontier inputs](../../assets/frontier/README.md#shared-scanner) using the [identified correction file](../../assets/frontier/provenance.json). APD is headerless numeric CSV: wavelength from 360 to 730 nm every 2 nm, then the three Academy responsivities. Input digests use row-major little-endian float64 values, independent of container metadata.
 
 Compare `film-basis.json` to `K_DENSITY` and `K_TO_AP1`. JSON uses rows; Rust constructs these matrices from **columns**. The build inverts the installed pair when preparing a treatment. The [paper](../../assets/looks/direct-paper.json) and Frontier receivers take balanced density offsets, so their calibration is independent of the pair. For the [packed scanner matrices](../../assets/scan/README.md#coefficient-layout) in `characterization.f64`, finite differences amplify rounding; check coefficient errors as well as file identity across environments.
 
@@ -61,24 +61,56 @@ Check the two derived files as a pair:
 - `frontier-density-rows.json` supplies `density_rows` in [positive.json](../../assets/frontier/positive.json), mapping balanced density offsets to the corrected scanner response.
 - [negative.json](../../assets/frontier/negative.json) stores the same bands and correction, with a scale derived from the positive gain and the nine stocks’ corrected neutral spans. Use catalogue dyes for these spans, not the empirical correction used to estimate the bands.
 
-## Bake named-negative exposures
+## Colour material library
 
-Use the numerical environment above, the [source export](../../assets/spektrafilm/README.md#regeneration) and the [pinned Athanor table](https://github.com/alchemy-color/athanor/blob/826272ba372b018f3051003bfff7f5e53a2feefe/tables/athanor2027_reflectance_xy_tc.npy). Supply the original profile directory and a headerless CSV at 380:5:780 nm. Its ten columns are wavelength, [CIE 1931 2° observer](https://files.cie.co.at/CIE_xyz_1931_2deg.csv) x̄/ȳ/z̄, D55, D65, Incandescent and CIE daylight basis S0/S1/S2. Take the last six columns from [Colour 0.4.7](https://github.com/colour-science/colour/tree/v0.4.7/colour/colorimetry/datasets) without normalizing or rounding: `DATA_ILLUMINANTS_CIE`, `DATA_LIGHT_SOURCES_NIST_TRADITIONAL` and `DATA_BASIS_FUNCTIONS_CIE_ILLUMINANT_D_SERIES`, respectively. Incandescent is the catalogue’s T, not illuminant A.
+The [catalogue](../../assets/materials/catalogue.json) lists stable project IDs in display order. Edit the corresponding [negative](../../assets/materials/negative/) or [print medium](../../assets/materials/paper/) directly. `credit` travels with standalone looks. `origin` records sources and modifications; the compiler copies it into [provenance](../../assets/formation/provenance.json) without interpreting it.
+
+- `response`: log₁₀ exposures and CMY dye amounts, not instrument readings. Both families store linear layer sensitivities, base and dye spectra at 380:5:780 nm. Set the viewing illuminant for each print medium.
+- `calibration`: the stock illuminant and layer exposures at 18% grey, or the medium’s dye gains. A [wedge fit](print_response.py) estimates gains from Status A readings.
+- [Enlarger](../../assets/materials/enlarger.json): the shared lamp spectrum and full-insertion CMY filter transmittances.
+
+[Generate](formation.py) runtime assets from the edited library using the numerical environment above:
 
 ```sh
-python -m scripts.film.formation --profiles .cache/spektrafilm/upstream/src/spektrafilm/data/profiles \
-  --material athanor2027_reflectance_xy_tc.npy --standards illumination.csv \
-  --output .cache/formation-candidate
+python -m scripts.film.formation --output .cache/formation-candidate
 ```
 
-[Generation](formation.py) verifies the table, numeric CSV and profiles by digest. Compare the candidate with [the installed files](../../assets/formation/provenance.json) before replacing them as a set. The catalogue shares identical exposure tables across pushed variants. Run the formation tests above, including the interpolation positivity check, and check both paper and Frontier controls after changes.
+[Projection](projection.py) adapts AP1 to each stock white and integrates the [shared reconstruction](../../assets/materials/illumination/provenance.json) against the sensitivity curves. The compiler stores identical exposure grids once. [Readout](readout.py) integrates light through the developed print, solves for neutral grey and samples a 65³ density grid. The [fixed authoring transform](../../assets/ocio/authoring-reference.json) sets the reference gamut and grey target. Timing offsets preserve that grey when dye gains change.
+
+[Print calibration](printing.py) develops an AP1 18% patch through the generated stock table and S4. For every medium, it filters the lamp through the negative to match the ratios of the three target layer exposures, then sets a common exposure time. The target precedes dye-gain timing: the print developer applies that correction once, for both named negatives and direct paper.
+
+The solver tries each pair of filters at 0–300 CC (100 CC gives one optical density in the blocked band). It chooses the solution with the least total filtration and records the CMY settings in provenance. The native weights combine the filtered lamp with each layer’s sensitivity. If generation reports an unreachable grey, check the spectral overlap and grey placements for the named pair. The compiler rejects the catalogue rather than substituting a default.
+
+Compare the candidate with [assets/formation](../../assets/formation/) and replace the directory as a unit. The 40-hex revision identifies the sources, computed catalogue and tables. Run the formation tests above, including interpolation positivity, and check paper and Frontier controls. Use `--exposures .cache/formation-candidate` in the benchmark below to evaluate the generated tables before installing them.
+
+### Author a negative from Status M readings
+
+Retain the publication, PDF digest, units and sampling with the [chart readings](../../assets/materials/measurements/). Record sensitivity every 5 nm (zero linear response outside the trace), minimum and midscale spectra at 400:5:700 nm and Status M densities every 0.01 log₁₀ lux-second. The printed reference exposure places 18% grey.
+
+[Choose the dye basis and registration separately](../../assets/spektrafilm/README.md#reading-the-manufacturer-charts). For a donor, fit three amounts to the net midscale spectrum, then scale all three dyes together at each wavelength to match it exactly. Express the mixture in units of net density at the selected red, green and blue wavelengths. These coordinates matter: S4 acts on individual records even when their sum for a neutral is unchanged.
+
+[Inversion](negative_response.py) solves for dye amounts through the base and Status M spectral products every 0.05 log exposure. Check the intervening readings after enforcing monotonicity. Outside the fit, amounts fall linearly to zero over 0.2 log exposure below the toe; above the last knot the slope decays exponentially with a 0.35 log exposure scale for two log units. These continuations are estimates.
+
+The [authoring tests](test_formation.py) demonstrate the dye and registration choices for [Gold](../../assets/materials/negative/kodak_gold_200.json) and [Portra](../../assets/materials/negative/kodak_portra_400.json).
+
+### Import candidates from Spektrafilm
+
+After verifying the [source export](../../assets/spektrafilm/README.md#regeneration), run:
+
+```sh
+python -m scripts.film.import_materials \
+  --profiles .cache/spektrafilm/upstream/src/spektrafilm/data/profiles \
+  --output .cache/import-candidate
+```
+
+[Import](import_materials.py) checks the source hashes and writes editable records, including Antitone’s three reconstructions in the export. Compare them with the library and take the properties you want. Replacing the whole directory would discard independent fits, edits and edition labels. Retain the [credits, data licence and modification history](../../assets/spektrafilm/README.md).
 
 ## Check reconstruction independently of development
 
 ```sh
-python -m scripts.film.exposure samples.csv /path/to/profiles/kodak_gold_200.json
+python -m scripts.film.exposure samples.csv kodak_gold_200
 ```
 
-Supply one or more negative profiles from the [pinned source](../../assets/spektrafilm/README.md#regeneration), with a common reference illuminant. The headerless CSV has one row per wavelength (380–780 nm, 5 nm): nm, CIE 1931 2° x̄, ȳ, z̄, reference illuminant power, then one reflectance column per sample. Use separate files for material families so numerous similar spectra cannot hide a regression elsewhere.
+Supply one or more negative IDs with a common reference illuminant. The headerless CSV has one row per wavelength (380–780 nm, 5 nm): nm, CIE 1931 2° x̄, ȳ, z̄, reference illuminant power, then one reflectance column per sample. Use separate files for material families so numerous similar spectra cannot hide a regression elsewhere.
 
-The [benchmark](exposure.py) integrates measured radiance directly against bare sensitivities. It also reduces that radiance to XYZ and compares the installed exposure tables (`formation`) with the Hanatos source model using windowed (`catalogue`) and bare sensitivities. It matches each layer at a perfect diffuser and reports RMS and 95th-percentile absolute log₁₀ exposure error. Dividing by log₁₀(2) gives stops. Use this comparison to isolate reconstruction. Check development separately with separation and mixed-exposure wedges, and evaluate scanner response on already-developed negatives. Fitting exposure or colour to the same patches being scored can conceal the error under study.
+The [benchmark](exposure.py) integrates measured radiance directly against bare sensitivities. It also reduces that radiance to XYZ and evaluates the installed exposure tables (`formation`). For stocks with matching source IDs, add `--catalogue assets/spektrafilm` to compare the Hanatos model using windowed (`catalogue`) and bare sensitivities. For Gold 200 and Portra 400 the direct reference and bare projection use the Kodak traces; the windowed comparison retains the source export’s sensitivity. The benchmark matches each layer at a perfect diffuser and reports RMS and 95th-percentile absolute log₁₀ exposure error. Dividing by log₁₀(2) gives stops. Use this comparison to isolate reconstruction. Check development separately with separation and mixed-exposure wedges, and evaluate scanner response on already-developed negatives. Fitting exposure or colour to the same patches being scored can conceal the error under study.

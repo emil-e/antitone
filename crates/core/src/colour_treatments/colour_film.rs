@@ -1,11 +1,11 @@
 //! Antitone colour-negative formation and colour printing. Frontier shares the negative model.
 //!
 //! Algorithm ports from spektrafilm by Andrea Volpato, GPLv3:
-//! https://github.com/andreavolpato/spektrafilm, pinned by `SPEKTRAFILM_REVISION`.
+//! https://github.com/andreavolpato/spektrafilm, see assets/formation/provenance.json.
 //! See assets/spektrafilm/LICENSE-code.txt. Evaluated profiles/tables are
 //! CC BY-SA 4.0; see LICENSE-data.txt and CHANGELOG.txt in that directory.
 //! Antitone supplies spectral exposure, S4 development and the direct-paper driver.
-use super::{LutAsset, SPEKTRAFILM_REVISION, failure, require, storage::Provenance};
+use super::{LutAsset, failure, require, storage::Provenance};
 use crate::Error;
 use glam::{DMat3, DVec3};
 use std::sync::{
@@ -20,7 +20,7 @@ use grid::CubicGrid;
 pub(super) use negative::{Formation, fingerprint as negative_fingerprint};
 
 pub(super) const ATTRIBUTION: &str = concat!(
-    "Antitone adapts algorithms and data from spektrafilm by Andrea Volpato, ",
+    "Antitone adapts algorithms and data from spektrafilm, Copyright (c) 2026 Andrea Volpato, ",
     "https://github.com/andreavolpato/spektrafilm. Profile/LUT derivatives: CC BY-SA 4.0, ",
     "https://creativecommons.org/licenses/by-sa/4.0/. ",
     "Antitone modifications include nonspatial factorization, neutral calibration and inverse authoring DRT."
@@ -88,6 +88,10 @@ impl Selection {
             |n| format!("{} · {}", n.name(), self.paper.name()),
         )
     }
+    pub(super) fn revision(self) -> &'static str {
+        &data::labels().revision
+    }
+
     pub(super) fn fingerprint(self) -> &'static str {
         fingerprint(self.negative.is_none())
     }
@@ -101,7 +105,7 @@ impl Selection {
         Provenance::Photochemical {
             negative: self.negative.map(|v| v.id().into()),
             paper: self.paper.id().into(),
-            revision: SPEKTRAFILM_REVISION.into(),
+            revision: self.revision().into(),
             generator: self.fingerprint().into(),
             attribution,
         }
@@ -237,8 +241,7 @@ fn film_cmy_to_print_log_raw(film: &data::Film, pair: &data::Pair, d: DVec3) -> 
     print_log_exposure(raw, pair)
 }
 
-fn print_log_exposure(mut raw: DVec3, pair: &data::Pair) -> DVec3 {
-    raw += pair.preflash;
+fn print_log_exposure(raw: DVec3, pair: &data::Pair) -> DVec3 {
     // Preserve upstream's two epsilon additions, including at the print-exposure boundary.
     ((raw.max(DVec3::ZERO) + DVec3::splat(EPSILON)) * pair.print_exposure + DVec3::splat(EPSILON))
         .map(f64::log10)
@@ -278,7 +281,9 @@ impl Model {
     }
     pub fn encoded(&self, rgb: DVec3) -> Result<DVec3, Error> {
         require(rgb.is_finite(), "nonfinite colour print input")?;
-        let density = develop_print_morph(self.paper, self.paper_exposure(rgb));
+        let calibration = &self.paper.calibration;
+        let h = self.paper_exposure(rgb) + calibration.log_h_offset;
+        let density = develop_print_morph(self.paper, h) * calibration.dye_scale;
         let value = self.scanner.sample(density);
         require(value.is_finite(), "nonfinite colour print output")?;
         Ok(value)

@@ -1,0 +1,23 @@
+{
+  "source": "https://github.com/alchemy-color/athanor/tree/826272ba372b018f3051003bfff7f5e53a2feefe",
+  "credit": "Copyright © 2024–2026 Paulo Cunha Martins - Alchemy Color (Athanor 2027)",
+  "licence": "CC BY-SA 4.0 https://creativecommons.org/licenses/by-sa/4.0/",
+  "changes": "Athanor 2027 reflectance table distributed unchanged in XZ compression. Antitone adapts it to stock white, maps the broad-band gamut, blends matched material and light spectra, projects onto unwindowed stock sensitivities and anchors grey to the chosen exposure. The resulting tables retain CC BY-SA 4.0.",
+  "reflectance_sha256": "cad1014ffcd85a538ec6ccfe9fb51deca47a7cec4aa7f02340238c67018b7723",
+  "standards_sha256": "5c5a29b50669f4cdd4b6dee78aced028b4e5b59b301c4410833d3040fc83a7c2",
+  "standards": "Colour 0.4.7: wavelength, CIE 1931 2° observer, CIE D55 and D65, Incandescent (Ohno & Davis, NIST CQS simulation 7.4), CIE daylight basis S0/S1/S2. Tabulated samples at 380–780 nm in 5 nm steps, row-major little-endian float64.",
+  "colour": {
+    "source": "https://github.com/colour-science/colour/tree/v0.4.7/colour/colorimetry/datasets",
+    "licence": "BSD-3-Clause",
+    "notice": [
+      "Copyright 2013 Colour Developers",
+      "Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:",
+      "1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.",
+      "2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.",
+      "3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.",
+      "THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS “AS IS” AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE"
+    ]
+  },
+  "spectra_size": 192,
+  "wavelengths": 81
+}

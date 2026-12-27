@@ -1,0 +1,142 @@
+{
+  "revision": "b77efe617c2ecb1863b2992cd2fa1713b8721434",
+  "negative": [
+    {
+      "id": "fujifilm_c200",
+      "name": "Fujifilm C200",
+      "credit": "profile adapted from spektrafilm."
+    },
+    {
+      "id": "fujifilm_pro_400h",
+      "name": "Fujifilm Pro 400H",
+      "credit": "profile adapted from spektrafilm."
+    },
+    {
+      "id": "fujifilm_xtra_400",
+      "name": "Fujifilm Superia X-TRA 400 (X01+)",
+      "credit": "profile adapted from spektrafilm."
+    },
+    {
+      "id": "kodak_ektar_100",
+      "name": "Kodak Ektar 100",
+      "credit": "profile adapted from spektrafilm."
+    },
+    {
+      "id": "kodak_exr_50d_5245",
+      "name": "Kodak EXR 50D 5245",
+      "credit": "Antitone reconstruction from EASTMAN H-1-5245t, May 2003 (ECN-2), https://125px.com/docs/motionpicture/kodak/5245.pdf."
+    },
+    {
+      "id": "kodak_gold_200",
+      "name": "Kodak Gold 200",
+      "credit": "Antitone reconstruction from Kodak E-7022, March 2022, p. 4, https://www.kodakprofessional.com/sites/default/files/wysiwyg/E7022-1.pdf. Effective dye spectra estimated using Kodak H-1-5203t, November 2011, p. 5, https://125px.com/docs/motionpicture/kodak/5203-Vision3-50D-TI5203.pdf."
+    },
+    {
+      "id": "kodak_portra_160",
+      "name": "Kodak Portra 160",
+      "credit": "profile adapted from spektrafilm."
+    },
+    {
+      "id": "kodak_portra_400",
+      "name": "Kodak Portra 400",
+      "credit": "Antitone reconstruction from Kodak E-4050, February 2016, p. 4, https://125px.com/docs/film/kodak/e4050_portra_400-2016.pdf. Effective dye spectra from the spektrafilm profile."
+    },
+    {
+      "id": "kodak_portra_800",
+      "name": "Kodak Portra 800",
+      "credit": "profile adapted from spektrafilm."
+    },
+    {
+      "id": "kodak_portra_800_push1",
+      "name": "Kodak Portra 800 (Push 1)",
+      "credit": "profile adapted from spektrafilm."
+    },
+    {
+      "id": "kodak_portra_800_push2",
+      "name": "Kodak Portra 800 (Push 2)",
+      "credit": "profile adapted from spektrafilm."
+    },
+    {
+      "id": "kodak_ultramax_400",
+      "name": "Kodak Ultramax 400",
+      "credit": "profile adapted from spektrafilm."
+    },
+    {
+      "id": "kodak_verita_200d",
+      "name": "Kodak Verita 200D",
+      "credit": "profile adapted from spektrafilm."
+    },
+    {
+      "id": "kodak_vision3_200t",
+      "name": "Kodak Vision3 200T",
+      "credit": "profile adapted from spektrafilm."
+    },
+    {
+      "id": "kodak_vision3_250d",
+      "name": "Kodak Vision3 250D",
+      "credit": "profile adapted from spektrafilm."
+    },
+    {
+      "id": "kodak_vision3_500t",
+      "name": "Kodak Vision3 500T",
+      "credit": "profile adapted from spektrafilm."
+    },
+    {
+      "id": "kodak_vision3_50d",
+      "name": "Kodak Vision3 50D",
+      "credit": "profile adapted from spektrafilm."
+    }
+  ],
+  "paper": [
+    {
+      "id": "fujifilm_crystal_archive_typeii",
+      "name": "Fujifilm Crystal Archive Type II",
+      "credit": "profile adapted from spektrafilm. The characteristic curves appear derived from Kodak Supra Endura; Fujifilm AF3-190U2 publishes only the spectral curves."
+    },
+    {
+      "id": "fujifilm_fujiflex",
+      "name": "Fujifilm Fujiflex Crystal Archive",
+      "credit": "Antitone reconstruction from Fujifilm AF3-0172U6, October 2019 (RA-4RT), https://asset.fujifilm.com/www/us/files/2020-02/bb9863e9f2584c3d59a8ab302e7e5d11/FUJIFLEX_AF3-0172U4.pdf."
+    },
+    {
+      "id": "kodak_2383",
+      "name": "Kodak Vision 2383",
+      "credit": "profile adapted from spektrafilm."
+    },
+    {
+      "id": "kodak_2393",
+      "name": "Kodak Vision Premier 2393",
+      "credit": "profile adapted from spektrafilm. Antitone fitted dye amounts to Kodak H-1-2393t, September 1998, p. 5."
+    },
+    {
+      "id": "kodak_ektacolor_edge",
+      "name": "Kodak Ektacolor Edge 7",
+      "credit": "profile adapted from spektrafilm."
+    },
+    {
+      "id": "kodak_endura_premier",
+      "name": "Kodak Professional Endura Premier",
+      "credit": "profile adapted from spektrafilm."
+    },
+    {
+      "id": "kodak_portra_endura",
+      "name": "Kodak Professional Portra Endura",
+      "credit": "profile adapted from spektrafilm."
+    },
+    {
+      "id": "kodak_pro_image_ii",
+      "name": "Kodak Professional Pro Image II",
+      "credit": "Antitone reconstruction from Kodak E-4002, June 2008 (RA-4), https://125px.com/docs/paper/kodak/e4002.pdf."
+    },
+    {
+      "id": "kodak_supra_endura",
+      "name": "Kodak Professional Supra Endura",
+      "credit": "profile adapted from spektrafilm."
+    },
+    {
+      "id": "kodak_ultra_endura",
+      "name": "Kodak Professional Ultra Endura HD",
+      "credit": "profile adapted from spektrafilm."
+    }
+  ]
+}

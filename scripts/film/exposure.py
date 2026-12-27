@@ -8,6 +8,7 @@ import zlib
 
 import numpy as np
 
+from .materials import LIBRARY, ROOT, material_ids, read, unique_fields
 from .spectra import load_catalogue, sample_table, sample_xyz
 
 
@@ -41,38 +42,59 @@ def reconstruct(xyz, irradiance, remap):
     return np.stack([sample_xyz(row, remap, lookup) for row in xyz])
 
 
-def evaluate(directory, samples, profiles, formation):
-    runtime = json.loads(zlib.decompress((formation / "catalog.json.z").read_bytes()))
-    tables = {p["id"]: p["exposure_file"] for p in runtime["negative"]}
-    catalogue, irradiance, remaps = load_catalogue(directory)
-    stocks = {p["id"]: p for p in catalogue["negative"]}
+def checked(path, digest):
+    data = path.read_bytes()
+    if sha256(data).hexdigest() != digest:
+        raise ValueError(f"{path} does not match the formation catalogue")
+    return data
+
+
+def evaluate(directory, samples, negatives, exposures):
+    available = material_ids(read(LIBRARY / "catalogue.json"), "negative")
+    manifest = read(exposures / "provenance.json")
+
+    def unpack(filename):
+        data = checked(exposures / filename, manifest["files"][filename])
+        return zlib.decompress(data)
+
+    formation = json.loads(unpack("catalog.json.z"))
+    profiles = {p["id"]: p for p in formation["negative"]}
+    if directory is not None:
+        catalogue, irradiance, remaps = load_catalogue(directory)
+        stocks = {p["id"]: p for p in catalogue["negative"]}
     measured, xyz = measurements(samples)
     # XYZ is already referred to the stock white. The AP1 conversion and its
     # inverse cancel. Reconstruct once, before projecting onto any stock.
     results = {}
-    for path in profiles:
-        stock = stocks[path.stem]
-        if path.stem in results:
-            raise ValueError(f"duplicate profile: {path.stem}")
-        source = path.read_bytes()
-        if sha256(source).hexdigest() != catalogue["source_profile_sha256"][path.name]:
-            raise ValueError(f"expected pinned upstream profile: {path.name}")
-        white = np.sum(stock["matrix"], axis=1)
+    for name in negatives:
+        if name in results:
+            raise ValueError(f"duplicate profile: {name}")
+        if name not in available or name not in profiles:
+            raise ValueError(f"unknown stock: {name}")
+        # Compare with the same bare sensitivity that produced the candidate.
+        path = LIBRARY / "negative" / (name + ".json")
+        digest = manifest["source_sha256"][path.relative_to(ROOT).as_posix()]
+        stock = json.loads(checked(path, digest), object_pairs_hook=unique_fields)
+        profile = profiles[name]
+        bare = np.asarray(stock["response"]["sensitivity"])
+        illuminant = stock["calibration"]["illuminant"]
+        white = np.sum(profile["matrix"], axis=1)
         if not np.allclose(xyz[0], white, rtol=0, atol=1e-5):
-            raise ValueError(f"{path.stem}: use the reference illuminant {stock['illuminant']}")
-        if not results:
-            recovered = reconstruct(xyz, irradiance, remaps[stock["illuminant"]])
-        log_sensitivity = json.loads(source)["data"]["log_sensitivity"]
-        bare = np.nan_to_num(10 ** np.asarray(log_sensitivity, dtype=float))
-        results[path.stem] = {
-            name: exposure_error(measured, recovered, bare, response)
-            for name, response in [("catalogue", stock["sensitivity"]), ("bare", bare)]
-        }
-        data = zlib.decompress((formation / tables[path.stem]).read_bytes())
-        size = runtime["spectra_size"]
+            raise ValueError(f"{name}: use the reference illuminant {illuminant}")
+        results[name] = {}
+        if directory is not None:
+            reference = stocks[name]
+            if reference["illuminant"] != illuminant:
+                raise ValueError(f"{name}: reference illuminants differ")
+            if len(results) == 1:
+                recovered = reconstruct(xyz, irradiance, remaps[reference["illuminant"]])
+            for model, response in [("catalogue", reference["sensitivity"]), ("bare", bare)]:
+                results[name][model] = exposure_error(measured, recovered, bare, response)
+        data = unpack(profile["exposure_file"])
+        size = formation["spectra_size"]
         table = np.frombuffer(data, "<f4").reshape(size, size, 3)
         projected = np.stack([sample_table(row, table) for row in xyz])
-        results[path.stem]["formation"] = exposure_error(measured, projected, bare, np.eye(3))
+        results[name]["formation"] = exposure_error(measured, projected, bare, np.eye(3))
     return results
 
 
@@ -81,20 +103,22 @@ def main():
     parser.add_argument(
         "samples", type=Path, help="CSV: nm, xbar, ybar, zbar, light, reflectances…"
     )
+    parser.add_argument("negatives", nargs="+", help="negative material IDs")
     parser.add_argument(
-        "profiles", type=Path, nargs="+", help="pinned upstream negative JSON files"
+        "--catalogue", type=Path, help="also compare matching Hanatos source profiles"
     )
-    parser.add_argument("--catalogue", type=Path, default=Path("assets/spektrafilm"))
-    parser.add_argument("--formation", type=Path, default=Path("assets/formation"))
+    parser.add_argument(
+        "--exposures", type=Path, default=ROOT / "assets/formation", help="formation directory"
+    )
     args = parser.parse_args()
     try:
         with np.errstate(divide="raise", invalid="raise", over="raise"):
-            results = evaluate(args.catalogue, args.samples, args.profiles, args.formation)
-    except (ValueError, KeyError, OSError, FloatingPointError) as error:
+            results = evaluate(args.catalogue, args.samples, args.negatives, args.exposures)
+    except (ValueError, KeyError, OSError, FloatingPointError, zlib.error) as error:
         parser.error(str(error))
 
     print("log10 exposure error: RMS / 95th absolute, pooled over samples and layers")
-    for name in ("catalogue", "bare", "formation"):
+    for name in next(iter(results.values())):
         by_stock = {stock: scores[name] for stock, scores in results.items()}
         by_stock["pooled"] = np.concatenate(list(by_stock.values()))
         for stock, errors in by_stock.items():

@@ -1,125 +1,1159 @@
 {
-  "source": "https://github.com/alchemy-color/athanor/tree/826272ba372b018f3051003bfff7f5e53a2feefe",
-  "credit": "Copyright \u00a9 2024\u20132026 Paulo Cunha Martins - Alchemy Color (Athanor 2027)",
-  "licence": "CC BY-SA 4.0 https://creativecommons.org/licenses/by-sa/4.0/",
-  "changes": "Adapted to stock white, broad-band gamut, constrained material and light mixture, projected through unwindowed stock sensitivities and grey anchored to the source catalogue.",
-  "reflectance_sha256": "cad1014ffcd85a538ec6ccfe9fb51deca47a7cec4aa7f02340238c67018b7723",
-  "standards_sha256": "5c5a29b50669f4cdd4b6dee78aced028b4e5b59b301c4410833d3040fc83a7c2",
-  "standards": "CIE 1931 2\u00b0 observer, D55/D65 and Incandescent (Colour 0.4.7), CIE daylight basis S0/S1/S2. 380\u2013780 nm in 5 nm steps.",
-  "spektrafilm_revision": "3bb2c2d2801ff68b92019cf1dbcbb133d60832bc",
-  "profiles": "Antitone adapts profiles from Andrea Volpato's spektrafilm (https://github.com/andreavolpato/spektrafilm, CC BY-SA 4.0) and reconstructs additional materials from the cited publications. Profile hashes identify upstream inputs, not the resulting renderings.",
+  "projection": {
+    "source": "https://github.com/alchemy-color/athanor/tree/826272ba372b018f3051003bfff7f5e53a2feefe",
+    "credit": "Copyright \u00a9 2024\u20132026 Paulo Cunha Martins - Alchemy Color (Athanor 2027)",
+    "licence": "CC BY-SA 4.0 https://creativecommons.org/licenses/by-sa/4.0/",
+    "changes": "Athanor 2027 reflectance table distributed unchanged in XZ compression. Antitone adapts it to stock white, maps the broad-band gamut, blends matched material and light spectra, projects onto unwindowed stock sensitivities and anchors grey to the chosen exposure. The resulting tables retain CC BY-SA 4.0.",
+    "reflectance_sha256": "cad1014ffcd85a538ec6ccfe9fb51deca47a7cec4aa7f02340238c67018b7723",
+    "standards_sha256": "5c5a29b50669f4cdd4b6dee78aced028b4e5b59b301c4410833d3040fc83a7c2",
+    "standards": "Colour 0.4.7: wavelength, CIE 1931 2\u00b0 observer, CIE D55 and D65, Incandescent (Ohno & Davis, NIST CQS simulation 7.4), CIE daylight basis S0/S1/S2. Tabulated samples at 380\u2013780 nm in 5 nm steps, row-major little-endian float64.",
+    "colour": {
+      "source": "https://github.com/colour-science/colour/tree/v0.4.7/colour/colorimetry/datasets",
+      "licence": "BSD-3-Clause",
+      "notice": [
+        "Copyright 2013 Colour Developers",
+        "Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:",
+        "1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.",
+        "2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.",
+        "3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.",
+        "THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \u201cAS IS\u201d AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE"
+      ]
+    },
+    "spectra_size": 192,
+    "wavelengths": 81
+  },
+  "enlarger": {
+    "credit": "Enlarger model adapted from spektrafilm by Andrea Volpato, GPLv3. See assets/spektrafilm/LICENSE-code.txt and CHANGELOG.txt.",
+    "lamp": "TH-KG3: 3400 K black body multiplied by Schott KG3 transmission (Akima), normalized to unit mean at 380:5:780 nm.",
+    "heat_filter": "https://github.com/andreavolpato/spektrafilm/blob/3bb2c2d2801ff68b92019cf1dbcbb133d60832bc/src/spektrafilm/data/filters/heat_absorbing/schott/KG3.csv",
+    "heat_filter_sha256": "7654aa57fa8e42ae280e8d679ae9ebf8cef48ed5cbe6c2ab43eba1c6608f3d1f",
+    "filters": "Sampled cyan, magenta and yellow transmission of the custom dichroics at full insertion.",
+    "model": "https://github.com/andreavolpato/spektrafilm/blob/3bb2c2d2801ff68b92019cf1dbcbb133d60832bc/src/spektrafilm/model/color_filters.py"
+  },
+  "filtration_cc": {
+    "fujifilm_crystal_archive_typeii": {
+      "fujifilm_c200": [
+        0.0,
+        85.28367092724625,
+        106.94161194101434
+      ],
+      "fujifilm_pro_400h": [
+        0.0,
+        47.518278142032294,
+        50.29444951206621
+      ],
+      "fujifilm_xtra_400": [
+        0.0,
+        85.20982939216331,
+        108.45906251942814
+      ],
+      "kodak_ektar_100": [
+        0.0,
+        87.39618616956267,
+        84.62679236993961
+      ],
+      "kodak_exr_50d_5245": [
+        0.0,
+        46.30311754446384,
+        44.476434000076914
+      ],
+      "kodak_gold_200": [
+        0.0,
+        72.40730153996024,
+        79.26807123452286
+      ],
+      "kodak_portra_160": [
+        0.0,
+        74.72780783287757,
+        76.89690706323262
+      ],
+      "kodak_portra_400": [
+        0.0,
+        66.28942374309183,
+        72.69037644398709
+      ],
+      "kodak_portra_800": [
+        0.0,
+        80.79858639913515,
+        90.20111488006249
+      ],
+      "kodak_portra_800_push1": [
+        0.0,
+        80.88906087054157,
+        91.22577518120585
+      ],
+      "kodak_portra_800_push2": [
+        0.0,
+        80.92923067341837,
+        91.56057070730415
+      ],
+      "kodak_ultramax_400": [
+        0.0,
+        74.12843932520803,
+        84.23524314745683
+      ],
+      "kodak_verita_200d": [
+        0.0,
+        79.15932686459679,
+        89.84296694243459
+      ],
+      "kodak_vision3_200t": [
+        0.0,
+        41.16853838296135,
+        52.798990041201435
+      ],
+      "kodak_vision3_250d": [
+        0.0,
+        46.70811922748522,
+        53.35030023319407
+      ],
+      "kodak_vision3_500t": [
+        0.0,
+        40.55091209461411,
+        54.62530932783721
+      ],
+      "kodak_vision3_50d": [
+        0.0,
+        46.87628859701336,
+        57.71579829231644
+      ]
+    },
+    "fujifilm_fujiflex": {
+      "fujifilm_c200": [
+        0.0,
+        79.78986656275976,
+        115.25578671826463
+      ],
+      "fujifilm_pro_400h": [
+        0.0,
+        42.94385266473466,
+        58.68051948858773
+      ],
+      "fujifilm_xtra_400": [
+        0.0,
+        80.784936487527,
+        117.72605691717823
+      ],
+      "kodak_ektar_100": [
+        0.0,
+        79.17561538999297,
+        89.11845071160367
+      ],
+      "kodak_exr_50d_5245": [
+        0.0,
+        47.370415369693426,
+        59.46953574710086
+      ],
+      "kodak_gold_200": [
+        0.0,
+        65.74171949337531,
+        85.34930915377889
+      ],
+      "kodak_portra_160": [
+        0.0,
+        67.79555606641692,
+        82.3619396113613
+      ],
+      "kodak_portra_400": [
+        0.0,
+        60.411972666275474,
+        79.05663081485766
+      ],
+      "kodak_portra_800": [
+        0.0,
+        74.1310025316342,
+        95.80177176803305
+      ],
+      "kodak_portra_800_push1": [
+        0.0,
+        74.23908102597133,
+        96.83758251279544
+      ],
+      "kodak_portra_800_push2": [
+        0.0,
+        74.28028700571609,
+        97.174842606127
+      ],
+      "kodak_ultramax_400": [
+        0.0,
+        68.04072340830334,
+        90.40264786826424
+      ],
+      "kodak_verita_200d": [
+        0.0,
+        72.9676540888038,
+        95.62358496857564
+      ],
+      "kodak_vision3_200t": [
+        0.0,
+        44.384826443731185,
+        68.47138382314465
+      ],
+      "kodak_vision3_250d": [
+        0.0,
+        49.65441484648485,
+        68.92227506916568
+      ],
+      "kodak_vision3_500t": [
+        0.0,
+        44.050348845487235,
+        70.61336278941663
+      ],
+      "kodak_vision3_50d": [
+        0.0,
+        49.282720423453526,
+        72.79887980247607
+      ]
+    },
+    "kodak_2383": {
+      "fujifilm_c200": [
+        0.0,
+        76.86417664062614,
+        96.77269914171728
+      ],
+      "fujifilm_pro_400h": [
+        0.0,
+        40.86117627869772,
+        37.67565307608718
+      ],
+      "fujifilm_xtra_400": [
+        0.0,
+        79.76765653245604,
+        100.20393363718168
+      ],
+      "kodak_ektar_100": [
+        0.0,
+        77.18729050979276,
+        66.71262947788726
+      ],
+      "kodak_exr_50d_5245": [
+        0.0,
+        45.16896917380038,
+        41.622941937022446
+      ],
+      "kodak_gold_200": [
+        0.0,
+        60.11491209863436,
+        58.236935293832
+      ],
+      "kodak_portra_160": [
+        0.0,
+        63.32916609269838,
+        61.41104186582561
+      ],
+      "kodak_portra_400": [
+        0.0,
+        54.34048775715001,
+        57.09622509816426
+      ],
+      "kodak_portra_800": [
+        0.0,
+        68.9056902612436,
+        71.59636087009581
+      ],
+      "kodak_portra_800_push1": [
+        0.0,
+        69.0007195643571,
+        72.84514956283782
+      ],
+      "kodak_portra_800_push2": [
+        0.0,
+        69.01628050531832,
+        73.24719827422975
+      ],
+      "kodak_ultramax_400": [
+        0.0,
+        63.13453778363653,
+        65.93267809912469
+      ],
+      "kodak_verita_200d": [
+        0.0,
+        65.27567661640589,
+        72.99631914992653
+      ],
+      "kodak_vision3_200t": [
+        0.0,
+        43.332793024299505,
+        52.345264400269954
+      ],
+      "kodak_vision3_250d": [
+        0.0,
+        48.88647037666635,
+        51.66764688292592
+      ],
+      "kodak_vision3_500t": [
+        0.0,
+        42.88923752893869,
+        54.1171611164782
+      ],
+      "kodak_vision3_50d": [
+        0.0,
+        48.75323768260239,
+        55.094415088949575
+      ]
+    },
+    "kodak_2393": {
+      "fujifilm_c200": [
+        0.0,
+        87.44673887993596,
+        110.56822666894418
+      ],
+      "fujifilm_pro_400h": [
+        0.0,
+        50.40459071881612,
+        51.06486136822139
+      ],
+      "fujifilm_xtra_400": [
+        0.0,
+        90.71865063209067,
+        114.18124081183812
+      ],
+      "kodak_ektar_100": [
+        0.0,
+        89.19438825788306,
+        82.094241606159
+      ],
+      "kodak_exr_50d_5245": [
+        0.0,
+        55.5061947120993,
+        53.74055727314221
+      ],
+      "kodak_gold_200": [
+        0.0,
+        68.49898658709961,
+        70.00640863122115
+      ],
+      "kodak_portra_160": [
+        0.0,
+        70.82496390597431,
+        73.68207828482126
+      ],
+      "kodak_portra_400": [
+        0.0,
+        62.04476390320796,
+        69.55648368849906
+      ],
+      "kodak_portra_800": [
+        0.0,
+        76.3293315006004,
+        82.80741288359897
+      ],
+      "kodak_portra_800_push1": [
+        0.0,
+        76.42018911554484,
+        84.08374669290615
+      ],
+      "kodak_portra_800_push2": [
+        0.0,
+        76.43178751738719,
+        84.49005536659551
+      ],
+      "kodak_ultramax_400": [
+        0.0,
+        71.39782313686148,
+        78.06902578761886
+      ],
+      "kodak_verita_200d": [
+        0.0,
+        71.57005789339728,
+        83.85701764061494
+      ],
+      "kodak_vision3_200t": [
+        0.0,
+        53.014889531260174,
+        66.40362964132576
+      ],
+      "kodak_vision3_250d": [
+        0.0,
+        58.80593560140726,
+        65.58747890986815
+      ],
+      "kodak_vision3_500t": [
+        0.0,
+        52.613278723572336,
+        68.05800232028439
+      ],
+      "kodak_vision3_50d": [
+        0.0,
+        58.71789155575979,
+        68.9544473986126
+      ]
+    },
+    "kodak_ektacolor_edge": {
+      "fujifilm_c200": [
+        0.0,
+        74.46454615573748,
+        87.9372378112111
+      ],
+      "fujifilm_pro_400h": [
+        0.0,
+        37.53697315684149,
+        29.502351534293883
+      ],
+      "fujifilm_xtra_400": [
+        0.0,
+        76.13683930068667,
+        90.59618970747775
+      ],
+      "kodak_ektar_100": [
+        0.0,
+        75.62433544342223,
+        61.60981902189473
+      ],
+      "kodak_exr_50d_5245": [
+        0.0,
+        40.85054251296815,
+        29.345445700652775
+      ],
+      "kodak_gold_200": [
+        0.0,
+        59.53317329278954,
+        55.00026086902206
+      ],
+      "kodak_portra_160": [
+        0.0,
+        61.520013072814535,
+        55.665256502700494
+      ],
+      "kodak_portra_400": [
+        0.0,
+        52.282917958518915,
+        51.94881924539451
+      ],
+      "kodak_portra_800": [
+        0.0,
+        67.38724764746932,
+        67.8585548679325
+      ],
+      "kodak_portra_800_push1": [
+        0.0,
+        67.42790370689401,
+        69.0343841107801
+      ],
+      "kodak_portra_800_push2": [
+        0.0,
+        67.44940695936842,
+        69.42231426962425
+      ],
+      "kodak_ultramax_400": [
+        0.0,
+        60.6969516194772,
+        61.500958333824194
+      ],
+      "kodak_verita_200d": [
+        0.0,
+        64.67750035877708,
+        69.44909436533938
+      ],
+      "kodak_vision3_200t": [
+        0.0,
+        34.93011341638054,
+        39.60586684184824
+      ],
+      "kodak_vision3_250d": [
+        0.0,
+        40.86057166054816,
+        39.26248330639716
+      ],
+      "kodak_vision3_500t": [
+        0.0,
+        34.365512944271416,
+        41.59102723725886
+      ],
+      "kodak_vision3_50d": [
+        0.0,
+        40.69146905829583,
+        43.0519058958606
+      ]
+    },
+    "kodak_endura_premier": {
+      "fujifilm_c200": [
+        0.0,
+        79.20861118931464,
+        91.90358006163936
+      ],
+      "fujifilm_pro_400h": [
+        0.0,
+        42.4932633542861,
+        33.84819397027199
+      ],
+      "fujifilm_xtra_400": [
+        0.0,
+        81.86315823130569,
+        95.60118380529822
+      ],
+      "kodak_ektar_100": [
+        0.0,
+        76.02138182514446,
+        61.26706906987093
+      ],
+      "kodak_exr_50d_5245": [
+        0.0,
+        48.157769538074604,
+        36.4305079271992
+      ],
+      "kodak_gold_200": [
+        0.0,
+        60.56597354731759,
+        55.38446909626926
+      ],
+      "kodak_portra_160": [
+        0.0,
+        62.348109143298544,
+        55.10976068837183
+      ],
+      "kodak_portra_400": [
+        0.0,
+        53.74143523723356,
+        52.02693133631943
+      ],
+      "kodak_portra_800": [
+        0.0,
+        68.00105964462433,
+        67.45475804534672
+      ],
+      "kodak_portra_800_push1": [
+        0.0,
+        68.06005399880085,
+        68.62638318975668
+      ],
+      "kodak_portra_800_push2": [
+        0.0,
+        68.08077555593292,
+        69.0061731240817
+      ],
+      "kodak_ultramax_400": [
+        0.0,
+        62.25970778713169,
+        62.09094381574898
+      ],
+      "kodak_verita_200d": [
+        0.0,
+        64.86212150839918,
+        68.11634505212179
+      ],
+      "kodak_vision3_200t": [
+        0.0,
+        43.374705795259274,
+        46.956510104390816
+      ],
+      "kodak_vision3_250d": [
+        0.0,
+        49.19354340377401,
+        46.69291034668436
+      ],
+      "kodak_vision3_500t": [
+        0.0,
+        42.94544315870669,
+        49.1043467261598
+      ],
+      "kodak_vision3_50d": [
+        0.0,
+        48.83523887248011,
+        50.372673922010584
+      ]
+    },
+    "kodak_portra_endura": {
+      "fujifilm_c200": [
+        0.0,
+        69.75876256855334,
+        82.94426607893331
+      ],
+      "fujifilm_pro_400h": [
+        0.0,
+        33.523113311185206,
+        24.75195562924194
+      ],
+      "fujifilm_xtra_400": [
+        0.0,
+        70.96877932905682,
+        85.32441931040631
+      ],
+      "kodak_ektar_100": [
+        0.0,
+        73.99303506088074,
+        59.976411923715624
+      ],
+      "kodak_exr_50d_5245": [
+        0.0,
+        35.71383017268772,
+        23.269774155078604
+      ],
+      "kodak_gold_200": [
+        0.0,
+        57.324700950907875,
+        52.52213720375329
+      ],
+      "kodak_portra_160": [
+        0.0,
+        59.88609211923866,
+        52.96895919379975
+      ],
+      "kodak_portra_400": [
+        0.0,
+        50.20686821310191,
+        48.712367972740815
+      ],
+      "kodak_portra_800": [
+        0.0,
+        65.7281604474849,
+        65.73325999155367
+      ],
+      "kodak_portra_800_push1": [
+        0.0,
+        65.7663099477804,
+        66.87648968657055
+      ],
+      "kodak_portra_800_push2": [
+        0.0,
+        65.78683287446428,
+        67.25423723045311
+      ],
+      "kodak_ultramax_400": [
+        0.0,
+        58.51189321178672,
+        58.8208314830721
+      ],
+      "kodak_verita_200d": [
+        0.0,
+        63.34632346172133,
+        67.01035327903729
+      ],
+      "kodak_vision3_200t": [
+        0.0,
+        29.997940762533588,
+        33.22114289605195
+      ],
+      "kodak_vision3_250d": [
+        0.0,
+        35.843493286599276,
+        33.03750292922024
+      ],
+      "kodak_vision3_500t": [
+        0.0,
+        29.364846949435883,
+        35.200239402980046
+      ],
+      "kodak_vision3_50d": [
+        0.0,
+        35.746844184146134,
+        37.07687003783099
+      ]
+    },
+    "kodak_pro_image_ii": {
+      "fujifilm_c200": [
+        0.0,
+        59.22657098094162,
+        106.05630002268828
+      ],
+      "fujifilm_pro_400h": [
+        0.0,
+        21.122116880637734,
+        47.50444230311556
+      ],
+      "fujifilm_xtra_400": [
+        0.0,
+        61.06694390264249,
+        108.90963877376932
+      ],
+      "kodak_ektar_100": [
+        0.0,
+        57.86769651605907,
+        78.33175461124588
+      ],
+      "kodak_exr_50d_5245": [
+        0.0,
+        25.4826810611642,
+        48.09821209143468
+      ],
+      "kodak_gold_200": [
+        0.0,
+        42.36712260238653,
+        71.99286192148195
+      ],
+      "kodak_portra_160": [
+        0.0,
+        44.172487734362505,
+        72.45783833154833
+      ],
+      "kodak_portra_400": [
+        0.0,
+        35.10666423718724,
+        68.78468581701074
+      ],
+      "kodak_portra_800": [
+        0.0,
+        50.08914767747464,
+        84.40981182511516
+      ],
+      "kodak_portra_800_push1": [
+        0.0,
+        50.16041105561494,
+        85.57798451963504
+      ],
+      "kodak_portra_800_push2": [
+        0.0,
+        50.19112477941103,
+        85.96156184887728
+      ],
+      "kodak_ultramax_400": [
+        0.0,
+        43.64664298134609,
+        78.38155162939285
+      ],
+      "kodak_verita_200d": [
+        0.0,
+        47.258345214394254,
+        85.80435549344207
+      ],
+      "kodak_vision3_200t": [
+        0.0,
+        20.03680992718298,
+        58.62258998479618
+      ],
+      "kodak_vision3_250d": [
+        0.0,
+        25.94439873969612,
+        58.32053298416101
+      ],
+      "kodak_vision3_500t": [
+        0.0,
+        19.6616833833293,
+        60.640952533265285
+      ],
+      "kodak_vision3_50d": [
+        0.0,
+        25.686135046396455,
+        62.00528957580372
+      ]
+    },
+    "kodak_supra_endura": {
+      "fujifilm_c200": [
+        0.0,
+        68.42584333941858,
+        85.54789081106249
+      ],
+      "fujifilm_pro_400h": [
+        0.0,
+        31.98633612053195,
+        27.323799615336355
+      ],
+      "fujifilm_xtra_400": [
+        0.0,
+        69.63503992048828,
+        87.92952343533933
+      ],
+      "kodak_ektar_100": [
+        0.0,
+        72.554929689192,
+        62.55867367821006
+      ],
+      "kodak_exr_50d_5245": [
+        0.0,
+        34.22892673396561,
+        25.86778244213877
+      ],
+      "kodak_gold_200": [
+        0.0,
+        55.848953952901105,
+        55.0975211991928
+      ],
+      "kodak_portra_160": [
+        0.0,
+        58.46004983934731,
+        55.5323976492561
+      ],
+      "kodak_portra_400": [
+        0.0,
+        48.83633619127763,
+        51.280764020782364
+      ],
+      "kodak_portra_800": [
+        0.0,
+        64.35212071498523,
+        68.30860570154239
+      ],
+      "kodak_portra_800_push1": [
+        0.0,
+        64.39669045244194,
+        69.45196608389017
+      ],
+      "kodak_portra_800_push2": [
+        0.0,
+        64.41963818148652,
+        69.82990796058336
+      ],
+      "kodak_ultramax_400": [
+        0.0,
+        57.10821058027841,
+        61.39093691500103
+      ],
+      "kodak_verita_200d": [
+        0.0,
+        62.041259632563296,
+        69.59341000998411
+      ],
+      "kodak_vision3_200t": [
+        0.0,
+        28.590808855977198,
+        35.80329834929434
+      ],
+      "kodak_vision3_250d": [
+        0.0,
+        34.40527638761885,
+        35.622243204646985
+      ],
+      "kodak_vision3_500t": [
+        0.0,
+        27.975027408946545,
+        37.785790128241274
+      ],
+      "kodak_vision3_50d": [
+        0.0,
+        34.311815416174106,
+        39.65889625913248
+      ]
+    },
+    "kodak_ultra_endura": {
+      "fujifilm_c200": [
+        0.0,
+        74.46265898239078,
+        86.17012717424038
+      ],
+      "fujifilm_pro_400h": [
+        0.0,
+        38.00290837014065,
+        28.06436204160112
+      ],
+      "fujifilm_xtra_400": [
+        0.0,
+        77.12167678701299,
+        89.88228811781053
+      ],
+      "kodak_ektar_100": [
+        0.0,
+        71.29654632752546,
+        55.46247228847051
+      ],
+      "kodak_exr_50d_5245": [
+        0.0,
+        43.56044547345791,
+        30.627767429536075
+      ],
+      "kodak_gold_200": [
+        0.0,
+        55.96386079283014,
+        49.616319796738374
+      ],
+      "kodak_portra_160": [
+        0.0,
+        57.61096511626841,
+        49.28080964912669
+      ],
+      "kodak_portra_400": [
+        0.0,
+        49.011055557485705,
+        46.25560834871483
+      ],
+      "kodak_portra_800": [
+        0.0,
+        63.206772471254915,
+        61.645282076889416
+      ],
+      "kodak_portra_800_push1": [
+        0.0,
+        63.258616599204224,
+        62.81772543690126
+      ],
+      "kodak_portra_800_push2": [
+        0.0,
+        63.27723044367689,
+        63.19811386166649
+      ],
+      "kodak_ultramax_400": [
+        0.0,
+        57.54387765308929,
+        56.31689605231414
+      ],
+      "kodak_verita_200d": [
+        0.0,
+        60.014333541937866,
+        62.324260282385566
+      ],
+      "kodak_vision3_200t": [
+        0.0,
+        38.63892596186886,
+        41.12493872094924
+      ],
+      "kodak_vision3_250d": [
+        0.0,
+        44.48783056467445,
+        40.86439609708046
+      ],
+      "kodak_vision3_500t": [
+        0.0,
+        38.20318311493527,
+        43.27634464158299
+      ],
+      "kodak_vision3_50d": [
+        0.0,
+        44.14063846572517,
+        44.557909782108965
+      ]
+    }
+  },
+  "revision": "b77efe617c2ecb1863b2992cd2fa1713b8721434",
+  "sources": {
+    "spektrafilm": {
+      "credit": "Derived from spektrafilm, Copyright (c) 2026 Andrea Volpato. https://github.com/andreavolpato/spektrafilm. Modified by Antitone contributors. CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/. See assets/spektrafilm/LICENSE-data.txt and CHANGELOG.txt.",
+      "revision": "3bb2c2d2801ff68b92019cf1dbcbb133d60832bc",
+      "export_sha256": "74b3f88f788a41ae3ff88ccb788a11805bfc39dc1ad1e738e5a6aabbdf2972ee",
+      "producer_sha256": {
+        "import_materials.py": "98ecfaa87b13f94ce91c8cf820566bfa3359220e9e53fbd3a2f98a45c11199eb",
+        "spectra.py": "d0253509f14f23a1c44e1f0538f6fee02ffc0a1f4b7a86b7479af7fc52741d88",
+        "calibrate.py": "b3727ff92972875ae1ff869035f9c2b20b0163616708cefb62ba6d04582ce00d"
+      },
+      "copyright": "Copyright (c) 2026 Andrea Volpato. Licensed under CC BY-SA 4.0.",
+      "license": "spektrafilm profile by Andrea Volpato, licensed under CC BY-SA 4.0. Redistribution and derivatives must credit the author, link the project (https://github.com/andreavolpato/spektrafilm),preserve this license, and remain CC BY-SA 4.0.Modifications must be noted. Full text of the license and attribution requirements: https://github.com/andreavolpato/spektrafilm/blob/main/SPEKTRAFILM_LICENSE.txt.",
+      "citation": "If you use this profile in your work, please cite the spektrafilm project: https://github.com/andreavolpato/spektrafilm, see CITATION.cff for details.",
+      "datasource": "This profile was created by processing raw measurement data from data-sheets and/or scientific papers. Original data are property of the respective holders.\n    Film/photo-paper: Kodak and Fujifilm data-sheets, scientific publications, and technical material.\n    Reflectance: Otsu (https://github.com/enneract/otsu2018), Munsell (https://zenodo.org/records/3269912), human skin (https://www.nist.gov/programs-projects/reflectance-measurements-human-skin), forest colors (https://zenodo.org/records/3269920), Japan colors (https://zenodo.org/records/5217752).\n    All data publicly available."
+    }
+  },
   "materials": {
     "negative": {
       "fujifilm_c200": {
+        "notice": "Derived from spektrafilm, Copyright (c) 2026 Andrea Volpato. https://github.com/andreavolpato/spektrafilm. Modified by Antitone contributors. CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/. See assets/spektrafilm/LICENSE-data.txt and CHANGELOG.txt.",
+        "profile": "spektrafilm:fujifilm_c200",
         "spektrafilm_profile_sha256": "30db07d88090aadc62e03d18c2c51f67a20a1673390c69f99933b7ed5406d2c8"
       },
       "fujifilm_pro_400h": {
+        "notice": "Derived from spektrafilm, Copyright (c) 2026 Andrea Volpato. https://github.com/andreavolpato/spektrafilm. Modified by Antitone contributors. CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/. See assets/spektrafilm/LICENSE-data.txt and CHANGELOG.txt.",
+        "profile": "spektrafilm:fujifilm_pro_400h",
         "spektrafilm_profile_sha256": "da1be731ab79fb5535c43042494fa7298c942179abb68270b928aa012c629b31"
       },
       "fujifilm_xtra_400": {
-        "spektrafilm_profile_sha256": "5f2a3642c7c8db5e750d7366c34b47d24b89ad78d2abe41da4b5282fd4286e58"
+        "notice": "Derived from spektrafilm, Copyright (c) 2026 Andrea Volpato. https://github.com/andreavolpato/spektrafilm. Modified by Antitone contributors. CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/. See assets/spektrafilm/LICENSE-data.txt and CHANGELOG.txt.",
+        "profile": "spektrafilm:fujifilm_xtra_400",
+        "spektrafilm_profile_sha256": "5f2a3642c7c8db5e750d7366c34b47d24b89ad78d2abe41da4b5282fd4286e58",
+        "variant": "Fujifilm Superia X-TRA 400 (X01+), Fujifilm AF3-151E"
       },
       "kodak_ektar_100": {
+        "notice": "Derived from spektrafilm, Copyright (c) 2026 Andrea Volpato. https://github.com/andreavolpato/spektrafilm. Modified by Antitone contributors. CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/. See assets/spektrafilm/LICENSE-data.txt and CHANGELOG.txt.",
+        "profile": "spektrafilm:kodak_ektar_100",
         "spektrafilm_profile_sha256": "60acbd46c75005771569eafb97f534a4495e9d4e1e9c1e419b90cea2676ec7cf"
       },
       "kodak_exr_50d_5245": {
+        "notice": "Derived from spektrafilm, Copyright (c) 2026 Andrea Volpato. https://github.com/andreavolpato/spektrafilm. Modified by Antitone contributors. CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/. See assets/spektrafilm/LICENSE-data.txt and CHANGELOG.txt.",
+        "profile": "spektrafilm:kodak_exr_50d_5245",
         "antitone_reconstruction": "EASTMAN H-1-5245t, May 2003 (ECN-2), https://125px.com/docs/motionpicture/kodak/5245.pdf"
       },
       "kodak_gold_200": {
-        "spektrafilm_profile_sha256": "aa8a0c1c7851fface3752f968cdf6c6d74a26fc9756a4460d3155d2382506b7c"
+        "notice": "Derived from spektrafilm, Copyright (c) 2026 Andrea Volpato. https://github.com/andreavolpato/spektrafilm. Modified by Antitone contributors. CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/. See assets/spektrafilm/LICENSE-data.txt and CHANGELOG.txt.",
+        "sensitivity": "Kodak E-7022, March 2022, p. 4, https://www.kodakprofessional.com/sites/default/files/wysiwyg/E7022-1.pdf",
+        "base": "Kodak E-7022, March 2022, p. 4, https://www.kodakprofessional.com/sites/default/files/wysiwyg/E7022-1.pdf",
+        "characteristic": "Kodak E-7022, March 2022, p. 4, https://www.kodakprofessional.com/sites/default/files/wysiwyg/E7022-1.pdf",
+        "registration": "printed",
+        "grey_log_h": -1.14,
+        "dyes": {
+          "source": "Kodak H-1-5203t, November 2011, p. 5, https://125px.com/docs/motionpicture/kodak/5203-Vision3-50D-TI5203.pdf",
+          "anchors_nm": [
+            680,
+            540,
+            450
+          ]
+        }
       },
       "kodak_portra_160": {
+        "notice": "Derived from spektrafilm, Copyright (c) 2026 Andrea Volpato. https://github.com/andreavolpato/spektrafilm. Modified by Antitone contributors. CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/. See assets/spektrafilm/LICENSE-data.txt and CHANGELOG.txt.",
+        "profile": "spektrafilm:kodak_portra_160",
         "spektrafilm_profile_sha256": "1bc9b65a6940f3a4381e8d14d0ac43594aff9495051992ce4d7408e761549992"
       },
       "kodak_portra_400": {
-        "spektrafilm_profile_sha256": "b5cdc73dbec8f462f488bca70bedf23fd13ce79969c0457e8ac2a2565d92bf5d"
+        "notice": "Derived from spektrafilm, Copyright (c) 2026 Andrea Volpato. https://github.com/andreavolpato/spektrafilm. Modified by Antitone contributors. CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/. See assets/spektrafilm/LICENSE-data.txt and CHANGELOG.txt.",
+        "sensitivity": "Kodak E-4050, February 2016, p. 4, https://125px.com/docs/film/kodak/e4050_portra_400-2016.pdf",
+        "base": "Kodak E-4050, February 2016, p. 4, https://125px.com/docs/film/kodak/e4050_portra_400-2016.pdf",
+        "characteristic": "Kodak E-4050, February 2016, p. 4, https://125px.com/docs/film/kodak/e4050_portra_400-2016.pdf",
+        "registration": "midscale",
+        "grey_log_h": -1.44,
+        "dyes": {
+          "profile": "spektrafilm:kodak_portra_400",
+          "spektrafilm_profile_sha256": "b5cdc73dbec8f462f488bca70bedf23fd13ce79969c0457e8ac2a2565d92bf5d"
+        }
       },
       "kodak_portra_800": {
+        "notice": "Derived from spektrafilm, Copyright (c) 2026 Andrea Volpato. https://github.com/andreavolpato/spektrafilm. Modified by Antitone contributors. CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/. See assets/spektrafilm/LICENSE-data.txt and CHANGELOG.txt.",
+        "profile": "spektrafilm:kodak_portra_800",
         "spektrafilm_profile_sha256": "5b0c6e861c6273a2ecdf552525e80738037918e650a0dc206e095acfd02f8b43"
       },
       "kodak_portra_800_push1": {
+        "notice": "Derived from spektrafilm, Copyright (c) 2026 Andrea Volpato. https://github.com/andreavolpato/spektrafilm. Modified by Antitone contributors. CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/. See assets/spektrafilm/LICENSE-data.txt and CHANGELOG.txt.",
+        "profile": "spektrafilm:kodak_portra_800_push1",
         "spektrafilm_profile_sha256": "dac9cbcd2442442d9dee90bd2d6a28dcc4b996635dcac0b44ac8ecd32c4b3a4f"
       },
       "kodak_portra_800_push2": {
+        "notice": "Derived from spektrafilm, Copyright (c) 2026 Andrea Volpato. https://github.com/andreavolpato/spektrafilm. Modified by Antitone contributors. CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/. See assets/spektrafilm/LICENSE-data.txt and CHANGELOG.txt.",
+        "profile": "spektrafilm:kodak_portra_800_push2",
         "spektrafilm_profile_sha256": "5ee01e4a00c157721738314313a43b46fcd5dae62ed3a7e4730f9054b66f6282"
       },
       "kodak_ultramax_400": {
+        "notice": "Derived from spektrafilm, Copyright (c) 2026 Andrea Volpato. https://github.com/andreavolpato/spektrafilm. Modified by Antitone contributors. CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/. See assets/spektrafilm/LICENSE-data.txt and CHANGELOG.txt.",
+        "profile": "spektrafilm:kodak_ultramax_400",
         "spektrafilm_profile_sha256": "248b78bdcc4fdbe864e30f193f900059ecd98cbdb276c88ad8f6f5b520137901"
       },
       "kodak_verita_200d": {
+        "notice": "Derived from spektrafilm, Copyright (c) 2026 Andrea Volpato. https://github.com/andreavolpato/spektrafilm. Modified by Antitone contributors. CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/. See assets/spektrafilm/LICENSE-data.txt and CHANGELOG.txt.",
+        "profile": "spektrafilm:kodak_verita_200d",
         "spektrafilm_profile_sha256": "5d71a3f544721a71cfa0b0671ce1b5eda6dc1e6a09273810793d4bc821b272fc"
       },
       "kodak_vision3_200t": {
+        "notice": "Derived from spektrafilm, Copyright (c) 2026 Andrea Volpato. https://github.com/andreavolpato/spektrafilm. Modified by Antitone contributors. CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/. See assets/spektrafilm/LICENSE-data.txt and CHANGELOG.txt.",
+        "profile": "spektrafilm:kodak_vision3_200t",
         "spektrafilm_profile_sha256": "4a28f049fd6bad67be98efdb058b413c6b3c022e2932b357b346d902c4c393c8"
       },
       "kodak_vision3_250d": {
+        "notice": "Derived from spektrafilm, Copyright (c) 2026 Andrea Volpato. https://github.com/andreavolpato/spektrafilm. Modified by Antitone contributors. CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/. See assets/spektrafilm/LICENSE-data.txt and CHANGELOG.txt.",
+        "profile": "spektrafilm:kodak_vision3_250d",
         "spektrafilm_profile_sha256": "9ab85c8627c0533beb925b747e441e93beabe9e98c2429695b0a53866b56fcc7"
       },
       "kodak_vision3_500t": {
+        "notice": "Derived from spektrafilm, Copyright (c) 2026 Andrea Volpato. https://github.com/andreavolpato/spektrafilm. Modified by Antitone contributors. CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/. See assets/spektrafilm/LICENSE-data.txt and CHANGELOG.txt.",
+        "profile": "spektrafilm:kodak_vision3_500t",
         "spektrafilm_profile_sha256": "d7beca68bf16db88dbb7373fd13a6a1150a57a911a54bb0309a760a6f9883329"
       },
       "kodak_vision3_50d": {
+        "notice": "Derived from spektrafilm, Copyright (c) 2026 Andrea Volpato. https://github.com/andreavolpato/spektrafilm. Modified by Antitone contributors. CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/. See assets/spektrafilm/LICENSE-data.txt and CHANGELOG.txt.",
+        "profile": "spektrafilm:kodak_vision3_50d",
         "spektrafilm_profile_sha256": "fd426abc9de911682080db222020978dee4e8df7ca939bfcd5c9d0f6df249fa1"
       }
     },
     "paper": {
       "fujifilm_crystal_archive_typeii": {
-        "spektrafilm_profile_sha256": "0db98e5b8e2ed5248696e62bc39b7f21459a8812d64049b1275d7be995af873b"
+        "notice": "Derived from spektrafilm, Copyright (c) 2026 Andrea Volpato. https://github.com/andreavolpato/spektrafilm. Modified by Antitone contributors. CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/. See assets/spektrafilm/LICENSE-data.txt and CHANGELOG.txt.",
+        "profile": "spektrafilm:fujifilm_crystal_archive_typeii",
+        "spektrafilm_profile_sha256": "0db98e5b8e2ed5248696e62bc39b7f21459a8812d64049b1275d7be995af873b",
+        "characteristic": "The characteristic curves appear derived from Kodak Supra Endura; Fujifilm AF3-190U2 publishes only the spectral curves."
       },
       "fujifilm_fujiflex": {
+        "notice": "Derived from spektrafilm, Copyright (c) 2026 Andrea Volpato. https://github.com/andreavolpato/spektrafilm. Modified by Antitone contributors. CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/. See assets/spektrafilm/LICENSE-data.txt and CHANGELOG.txt.",
+        "profile": "spektrafilm:fujifilm_fujiflex",
         "antitone_reconstruction": "Fujifilm AF3-0172U6, October 2019 (RA-4RT), https://asset.fujifilm.com/www/us/files/2020-02/bb9863e9f2584c3d59a8ab302e7e5d11/FUJIFLEX_AF3-0172U4.pdf"
       },
       "kodak_2383": {
+        "notice": "Derived from spektrafilm, Copyright (c) 2026 Andrea Volpato. https://github.com/andreavolpato/spektrafilm. Modified by Antitone contributors. CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/. See assets/spektrafilm/LICENSE-data.txt and CHANGELOG.txt.",
+        "profile": "spektrafilm:kodak_2383",
         "spektrafilm_profile_sha256": "eb7fdfa3b75a909bf5c400802f7401160c8017ed1ac3e8e0d1c8448d56fbe184"
       },
       "kodak_2393": {
-        "spektrafilm_profile_sha256": "b564aece5e9fe43a5c7878d661a8c260c9f73a647a55899596c78487c79678dc"
+        "notice": "Derived from spektrafilm, Copyright (c) 2026 Andrea Volpato. https://github.com/andreavolpato/spektrafilm. Modified by Antitone contributors. CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/. See assets/spektrafilm/LICENSE-data.txt and CHANGELOG.txt.",
+        "profile": "spektrafilm:kodak_2393",
+        "spektrafilm_profile_sha256": "b564aece5e9fe43a5c7878d661a8c260c9f73a647a55899596c78487c79678dc",
+        "characteristic": "Kodak H-1-2393t, September 1998, p. 5, https://125px.com/docs/motionpicture/kodak/lab/lab_h12393t.pdf"
       },
       "kodak_ektacolor_edge": {
-        "spektrafilm_profile_sha256": "5db23694d478c35cc0f96d42f94da79e552b2f8eb0853767449a24ac0f0f890e"
+        "notice": "Derived from spektrafilm, Copyright (c) 2026 Andrea Volpato. https://github.com/andreavolpato/spektrafilm. Modified by Antitone contributors. CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/. See assets/spektrafilm/LICENSE-data.txt and CHANGELOG.txt.",
+        "profile": "spektrafilm:kodak_ektacolor_edge",
+        "spektrafilm_profile_sha256": "5db23694d478c35cc0f96d42f94da79e552b2f8eb0853767449a24ac0f0f890e",
+        "variant": "Kodak Ektacolor Edge 7, Kodak E-19, July 2003"
       },
       "kodak_endura_premier": {
+        "notice": "Derived from spektrafilm, Copyright (c) 2026 Andrea Volpato. https://github.com/andreavolpato/spektrafilm. Modified by Antitone contributors. CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/. See assets/spektrafilm/LICENSE-data.txt and CHANGELOG.txt.",
+        "profile": "spektrafilm:kodak_endura_premier",
         "spektrafilm_profile_sha256": "fd37807d61eb730cda54e85d36640e35a0f8da58666bfc6aa83db888b2e364c2"
       },
       "kodak_portra_endura": {
+        "notice": "Derived from spektrafilm, Copyright (c) 2026 Andrea Volpato. https://github.com/andreavolpato/spektrafilm. Modified by Antitone contributors. CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/. See assets/spektrafilm/LICENSE-data.txt and CHANGELOG.txt.",
+        "profile": "spektrafilm:kodak_portra_endura",
         "spektrafilm_profile_sha256": "e3bb6069e02d088d8080d38ce28035816038f62786e2aff9176bf4aeeb4820a0"
       },
       "kodak_pro_image_ii": {
+        "notice": "Derived from spektrafilm, Copyright (c) 2026 Andrea Volpato. https://github.com/andreavolpato/spektrafilm. Modified by Antitone contributors. CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/. See assets/spektrafilm/LICENSE-data.txt and CHANGELOG.txt.",
+        "profile": "spektrafilm:kodak_pro_image_ii",
         "antitone_reconstruction": "Kodak E-4002, June 2008 (RA-4), https://125px.com/docs/paper/kodak/e4002.pdf"
       },
       "kodak_supra_endura": {
+        "notice": "Derived from spektrafilm, Copyright (c) 2026 Andrea Volpato. https://github.com/andreavolpato/spektrafilm. Modified by Antitone contributors. CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/. See assets/spektrafilm/LICENSE-data.txt and CHANGELOG.txt.",
+        "profile": "spektrafilm:kodak_supra_endura",
         "spektrafilm_profile_sha256": "3a0928013effbb33e81acd01db426937faa3a12021a267c54b4d96e916286bd6"
       },
       "kodak_ultra_endura": {
-        "spektrafilm_profile_sha256": "319fa2514e9a6809fd09ce587c4f714effc035e7f9ebaeb3b55d9bc1b52c2a72"
+        "notice": "Derived from spektrafilm, Copyright (c) 2026 Andrea Volpato. https://github.com/andreavolpato/spektrafilm. Modified by Antitone contributors. CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/. See assets/spektrafilm/LICENSE-data.txt and CHANGELOG.txt.",
+        "profile": "spektrafilm:kodak_ultra_endura",
+        "spektrafilm_profile_sha256": "319fa2514e9a6809fd09ce587c4f714effc035e7f9ebaeb3b55d9bc1b52c2a72",
+        "variant": "Kodak Professional Ultra Endura HD, Kodak E-4044, January 2010"
       }
     }
   },
   "source_sha256": {
-    "assets/spektrafilm/provenance.json": "74b3f88f788a41ae3ff88ccb788a11805bfc39dc1ad1e738e5a6aabbdf2972ee",
-    "assets/spektrafilm/selection.json": "41df290dc8d68387c3a09da9adf52efb78756861519d5ddf8d2bb778b70eb3a0",
-    "scripts/film/formation.py": "5444c820ff38c9d92865cad4064b7a6f2a57c6c4891ddd1a9aa839cd61487dbd",
+    "assets/materials/catalogue.json": "661452fef98378f82716ac96445a6645ad9754e0dc1a18db521e05103e2eceae",
+    "assets/materials/illumination/provenance.json": "ed83727f864cd92a3aedac9bcbfa1483eee4362b2827c931f688acb53ec2e93d",
+    "assets/materials/negative/fujifilm_c200.json": "f9be3593de4a45160437c571acbad6428a47180f06b5aeb73946c7adfd977fa3",
+    "assets/materials/negative/fujifilm_pro_400h.json": "992945b7b92d81f7a85cc16547c5b92519a01f2987d2aca14ff0d131b8ea9680",
+    "assets/materials/negative/fujifilm_xtra_400.json": "2dc34ac971c6bf237fc1a5f67b3a3c9a949d2a364bce2f0bf4f02e230ac8e9ee",
+    "assets/materials/negative/kodak_ektar_100.json": "3be609516eefb32b1f83335fa4c49206abd71070d8fd6ff099dd275d4e01d772",
+    "assets/materials/negative/kodak_exr_50d_5245.json": "70239a4589a8733d67d97223a58a12b44b0d6226e597a421c30edb7d5ae927a7",
+    "assets/materials/negative/kodak_gold_200.json": "fef92ab968f9f4c41c287f2f5a7bb495cf38387fe0dff438a5e3ec9aeebe3a24",
+    "assets/materials/negative/kodak_portra_160.json": "69900ac80bd6862c671393fc4feb4a34300b4f662d9d9d238089f9f57e073c56",
+    "assets/materials/negative/kodak_portra_400.json": "11fe66c58bd4d073201f374cb2716abe4304cf631bab54c684b65e35bfe7d296",
+    "assets/materials/negative/kodak_portra_800.json": "b0a5b4e663d6bb35489e8b47c22bb3df88bc33a5c23a437a9cd067d5d88095e0",
+    "assets/materials/negative/kodak_portra_800_push1.json": "1c389f0648ee520f547276cd9e37a5b33d307724a28d9c1d76d1c036a1db5d91",
+    "assets/materials/negative/kodak_portra_800_push2.json": "997c4e492e1932223b3740ab7835e4f9f2459cfce6eb6263c7e22f91d3f38ca1",
+    "assets/materials/negative/kodak_ultramax_400.json": "bd495ea89eb0be697a01e0d07d0f929b934be7c7d52a482af83d08980421666d",
+    "assets/materials/negative/kodak_verita_200d.json": "016dec7bc9416da1eff4a431495ec2824775ee210e3b6712f42b57081022e3e5",
+    "assets/materials/negative/kodak_vision3_200t.json": "c0bc8115d18205a839abdb689165089532d600f5af6b10c20c144a0b7b6d070b",
+    "assets/materials/negative/kodak_vision3_250d.json": "47f8e9055010a768b126c73edb4fbe816c4d096dd2455fd756dac7e50147092d",
+    "assets/materials/negative/kodak_vision3_500t.json": "2cae40fabd7517f19ee22b4895225eca544587a19b3074938a119afa741925b5",
+    "assets/materials/negative/kodak_vision3_50d.json": "4009a8b12151a39ef579d1bf629c228b22921f9ea44d57d8d693f87393533024",
+    "assets/materials/paper/fujifilm_crystal_archive_typeii.json": "13f8ce4cf1e33a1d99144ca6b7607fac3fad30d5c77e2d636a404babfeb71510",
+    "assets/materials/paper/fujifilm_fujiflex.json": "b2f6ee8f20bef15d6c1960f9894e17e36afe3c55533c36f36f36ed9f6f401dcb",
+    "assets/materials/paper/kodak_2383.json": "0f4b4b986088d442e0178c5f2e44715e6f2004e98c97210e8ae32613e652848a",
+    "assets/materials/paper/kodak_2393.json": "e7d8252376c701c9b66fb94cb3e8ff38a81d5e2b185130c1afb69e14f759b511",
+    "assets/materials/paper/kodak_ektacolor_edge.json": "1cbbae097b332c4125d084ddae712836fb438a5a46d221119c1a86f6927d788b",
+    "assets/materials/paper/kodak_endura_premier.json": "ac2d4745860764dce075a8d9f4eb4b0168611e4a281d059027f4c955bb277550",
+    "assets/materials/paper/kodak_portra_endura.json": "72481d649728a54efb5485eee623830ca89393b5543bb505863d665f7077d537",
+    "assets/materials/paper/kodak_pro_image_ii.json": "4cde5501c6bc73648ea7e3066f624fe9f07c39dcee2146b006767e937990a775",
+    "assets/materials/paper/kodak_supra_endura.json": "30c897ab1c52d48a169df71b311a1c19fea68c7842baf7197c568c110229bbaa",
+    "assets/materials/paper/kodak_ultra_endura.json": "b8c588bd4c83c7c7c47ff4f99393978a9722f0aed0db4b8eb1fe8896324a75a3",
+    "assets/materials/enlarger.json": "c5b4710ac024c204c80d4b2dc52d5dc1b2133607045140192b2dcf749467c34f",
+    "assets/materials/illumination/athanor2027_reflectance_xy_tc.npy.xz": "77329d45f30f41520d0f7f450d507131f307065165094a269626daf8944bf8ce",
+    "scripts/film/formation.py": "d6320ad762d546fb238aed9875afa9c56faf31de6b41c301e91866e183818b9a",
+    "scripts/film/materials.py": "580b03c318b3b63f0f6efcdd287da69ce92c917c1bfe5be8b59db0ee2e2f620b",
+    "scripts/film/projection.py": "9b18c474b2791c5cde75d874e1789597518d3d503ff0b5cb6fbbfd1a67db7033",
+    "scripts/film/printing.py": "98a4afb75ab1fd98068259719a74f0835e19c1a31ab3aef32db6ef30cdbe2fd4",
+    "scripts/film/reconstruction.py": "8a6636195a15114207c4ba0ebff69b96869eb37a9b8a4d7f591482ea54cfac99",
     "scripts/film/spectra.py": "d0253509f14f23a1c44e1f0538f6fee02ffc0a1f4b7a86b7479af7fc52741d88",
-    "scripts/film/calibrate.py": "ac40cbf8a4cf1e6789e9de24db1215a34790b1785f8304d53bd3307428eedd75",
-    "scripts/film/reconstruction.py": "8a6636195a15114207c4ba0ebff69b96869eb37a9b8a4d7f591482ea54cfac99"
+    "scripts/film/readout.py": "efa9947f94840071775afb1409f49c75fac3280107ffd42d9a5d452261b358e5",
+    "scripts/film/requirements.txt": "bcc8a55d23c3481e9b7691c7263244ff00d26f467c5703872ed1dc20aba5de67",
+    "scripts/frontier/requirements.txt": "03df70447c414eaff0a372d648ae800a1264384e6a98445cccc2f658369dddf7",
+    "assets/ocio/authoring-reference.json": "a299444e75f6a85c3e1482f3d45665e939a0a3e486f4d3c11573e158f61f8d40"
   },
   "files": {
-    "catalog.json.z": "e2c0f8f57783f2cabf488f66e03b737973898331444bf7e92d70b6bd03b9af46",
+    "catalog.json.z": "9e11ec529cff5db486bc1665e944573085c9395eeee8670e6004a577339894eb",
     "fujifilm_c200.f32.z": "73f6024189b7c4c7c23e9166bbb72f735b0f85b97545cb71e3eec879ddc0ab64",
+    "fujifilm_crystal_archive_typeii-scan.cct.z": "017aaaf84128a497d188f7bea49ddc56c45adc538fa53b930dbbd915679d09a3",
+    "fujifilm_fujiflex-scan.cct.z": "b5b663053d5dcd0fac19844aa6477f8d5463616a2df61e1dea41788581de2465",
     "fujifilm_pro_400h.f32.z": "4ca408bf61e14df177f43aa0301db2ebb76f94388fb8772fe3386db37862b360",
     "fujifilm_xtra_400.f32.z": "9ddf69f2971a8e1336fba9e7fe427b364728491f2f8220bbd27b0f39b405f212",
-    "index.rs": "847fdb9accfdce097a5d8bbecd2a7888b6f38925de2e5a319cbe80e64305338f",
+    "index.rs": "0321283e6e3eff83c226a6be1fedc368595c4c080670fed770c1969811fe4532",
+    "kodak_2383-scan.cct.z": "c1fe473c49997419fcc92fe7091663674c96a0d5ad24295552ced37822473b7a",
+    "kodak_2393-scan.cct.z": "c6100c0b1efef1a8e5a0e54b0e8700bf9875f78bafb0e98a19b19d0bd861a4b6",
+    "kodak_ektacolor_edge-scan.cct.z": "3b44143dd21eee5d8d07c713fe3797a11d492d8519321d2d214f51fd36fd7f13",
     "kodak_ektar_100.f32.z": "6b774bf6873523dcf34649a0ba0124f6c436fd0243e10928f3876f9d27ab1d32",
+    "kodak_endura_premier-scan.cct.z": "55e107112619506ecb5014ab8bbd00557601b37cc92cb809178e4cea46f2be72",
     "kodak_exr_50d_5245.f32.z": "487669f2833233077e25095fab6a933a7ab35a73cc5f69120bbe9ca3df174106",
-    "kodak_gold_200.f32.z": "1c14b86eed9b8ef08997f6f18376a3f06c380feae7416e9c28cb47553731379a",
+    "kodak_gold_200.f32.z": "9ef591eab7331428db625a092ae39428bf5dfa5c1cd76a66358b780183ee68fb",
     "kodak_portra_160.f32.z": "f6f7541d9e9992f257682c36beab9fcae2d1c31898bfc045799c6d9ca9ac03ba",
-    "kodak_portra_400.f32.z": "c10b95d81883b3996c9b2b3b6837597978034cb4b5e6e15b1f03e00c5a20773e",
+    "kodak_portra_400.f32.z": "84c8f779425419a1bca0fb82db8aa70f89426a43b26175671a1082537f2113b5",
     "kodak_portra_800.f32.z": "d36dae86001125ae86c65ad82ed24b9088d8e37527e85896500f4214cd70388d",
+    "kodak_portra_endura-scan.cct.z": "e9f1ef6b38fa7ee3dde8404b2f3af0b67b0965e1454c2bdd35cb3bc6ed770386",
+    "kodak_pro_image_ii-scan.cct.z": "fd5bca81e7f3215f1348472d10413246a6899a3a1cda3d9337611c29addc7dfb",
+    "kodak_supra_endura-scan.cct.z": "6cd77280c62678027a3248406a60bc36c42025b2c47da54085f18d2970e58aca",
+    "kodak_ultra_endura-scan.cct.z": "36238db4e2f4bb7c2fa97ef2e1901da4a754aec2a529bcb3dd6ac355f962bbaf",
     "kodak_ultramax_400.f32.z": "2e6837ca47f88c788ac914b2f97c2740a471377db01c1086204536f87ec894ee",
     "kodak_verita_200d.f32.z": "8300643c4affdc59cb35b8d05b1c59e02955f881fae6605e56d17a6e43fe516a",
     "kodak_vision3_200t.f32.z": "66fe3ae4e6370fcd304e374c1b2b49c1500af6f8180aacefda6f74a8e7b43c14",
     "kodak_vision3_250d.f32.z": "4803c35b20a0793bc739929f85f1f443097fc71752ddabefcab930a44706a4a3",
     "kodak_vision3_500t.f32.z": "79e5a7da9127cef7a54256e394f11fe266cbd44c85e0363b4fe5bff226e939ec",
-    "kodak_vision3_50d.f32.z": "bd68a34fc0ca3e3d5dd147515f538b3992fc29b4f273d08ca2fd662b3f91b8c3"
+    "kodak_vision3_50d.f32.z": "bd68a34fc0ca3e3d5dd147515f538b3992fc29b4f273d08ca2fd662b3f91b8c3",
+    "selection.json": "b510f8f5cf51490031de5d770b83941ae6831bba023127dc4cc79c382a0fe6ed"
   }
 }

@@ -1,0 +1,18 @@
+{
+  "publication": "ANSI/ISO 5-3:1995 / ANSI/NAPM IT2.18-1996, tables 3 and 4",
+  "url": "https://law.resource.org/pub/us/cfr/ibr/001/aimm.it2.18.1996.pdf",
+  "pdf_sha256": "6357992b5a498402a23e9ca60c65e02deb58848fb7bb84f24e5f5011972d2b39",
+  "convention": "Log10 spectral products at 10 nm increments with specified slopes outside the tabulation. Decimal comma transcribed as point.",
+  "statuses": {
+    "A": {
+      "red": {"start_nm":600,"slopes":[0.270,-0.040],"samples":[2.568,4.638,5,4.871,4.604,4.286,3.900,3.551,3.165,2.776,2.383,1.970,1.551,1.141,0.741,0.341]},
+      "green": {"start_nm":500,"slopes":[0.220,-0.170],"samples":[1.650,3.822,4.782,5,4.906,4.644,4.221,3.609,2.766,1.579]},
+      "blue": {"start_nm":420,"slopes":[0.380,-0.140],"samples":[3.602,4.819,5,4.912,4.620,4.040,2.989,1.566,0.165]}
+    },
+    "M": {
+      "red": {"start_nm":620,"slopes":[0.260,-0.040],"samples":[2.109,4.479,5,4.899,4.578,4.252,3.875,3.491,3.099,2.687,2.269,1.859,1.449,1.054,0.654,0.254]},
+      "green": {"start_nm":470,"slopes":[0.106,-0.120],"samples":[1.152,2.207,3.156,3.804,4.272,4.626,4.872,5,4.995,4.818,4.458,3.915,3.172,2.239,1.070]},
+      "blue": {"start_nm":410,"slopes":[0.250,-0.220],"samples":[2.103,4.111,4.632,4.871,5,4.955,4.743,4.343,3.743,2.990,1.852]}
+    }
+  }
+}

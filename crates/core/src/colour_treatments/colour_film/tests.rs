@@ -93,10 +93,19 @@ fn fixtures() -> Fixtures {
     .unwrap()
 }
 
+fn chart_stock(id: &str) -> bool {
+    matches!(id, "kodak_gold_200" | "kodak_portra_400")
+}
+
 #[test]
-fn source_evaluated_catalogue_has_every_selectable_pair_and_preserves_identity() {
+fn print_controls_cover_every_selectable_pair_and_preserve_identity() {
     let f = fixtures();
-    assert_eq!(f.revision, SPEKTRAFILM_REVISION);
+    let manifest: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../assets/formation/provenance.json"
+    ))
+    .unwrap();
+    assert_eq!(manifest["sources"]["spektrafilm"]["revision"], f.revision);
+    assert_eq!(manifest["revision"], data::catalog().revision);
     let expected: std::collections::BTreeSet<_> = Negative::all()
         .flat_map(|n| Paper::all().map(move |p| (n.id().to_owned(), p.id().to_owned())))
         .collect();
@@ -130,18 +139,44 @@ fn credits_distinguish_adapted_profiles_from_independent_reconstructions() {
     let Provenance::Photochemical {
         attribution,
         generator,
+        revision,
         ..
     } = selection.provenance()
     else {
         panic!("expected a colour print");
     };
+    assert_eq!(revision, data::catalog().revision);
     assert!(generator.starts_with("antitone-colour-print-s4-v1:"));
     assert!(attribution.contains("H-1-5245t"));
     assert!(attribution.contains(&format!(
         "{}: profile adapted from spektrafilm",
         selection.paper.name()
     )));
-    assert!(attribution.contains("Andrea Volpato") && attribution.contains("Paulo Cunha Martins"));
+    assert!(attribution.contains("Copyright (c) 2026 Andrea Volpato"));
+    assert!(attribution.contains("Paulo Cunha Martins"));
+
+    let mixed = Selection {
+        negative: Negative::from_id("kodak_portra_400"),
+        paper: Paper::from_id("fujifilm_crystal_archive_typeii").unwrap(),
+    };
+    let Provenance::Photochemical { attribution, .. } = mixed.provenance() else {
+        panic!("expected a colour print");
+    };
+    assert!(attribution.contains("E-4050"));
+    assert!(attribution.contains("Effective dye spectra from the spektrafilm profile"));
+    let gold = Negative::from_id("kodak_gold_200").unwrap().attribution();
+    assert!(gold.contains("E-7022") && gold.contains("H-1-5203t"));
+    assert!(attribution.contains("Supra Endura"));
+    assert!(attribution.contains("profile adapted from spektrafilm"));
+
+    let timed = Selection {
+        paper: Paper::from_id("kodak_2393").unwrap(),
+        ..mixed
+    };
+    let Provenance::Photochemical { attribution, .. } = timed.provenance() else {
+        panic!("expected a colour print");
+    };
+    assert!(attribution.contains("H-1-2393t"));
 
     let direct = Selection {
         negative: None,
@@ -155,42 +190,62 @@ fn credits_distinguish_adapted_profiles_from_independent_reconstructions() {
 }
 
 #[test]
-fn spectral_printing_from_supplied_dye_amounts_matches_executed_upstream() {
+fn calibrated_prints_reach_grey_and_follow_relative_transmission() {
     let cases = fixtures().cases;
     let cancel = AtomicBool::new(false);
     let catalog = data::catalog();
-    let mut max_projection: f64 = 0.;
-    let mut max_approximation: f64 = 0.;
     for n in Negative::all() {
-        let native = Filming::new(n, Paper::default(), &cancel).unwrap();
-        for case in cases.iter().filter(|case| case.negative == n.id()) {
+        let formation = Formation::new(n, &cancel).unwrap();
+        let grey = formation.density(DVec3::splat(0.18));
+        for paper in &catalog.paper {
             let pair = catalog
                 .pairs
                 .iter()
-                .find(|p| p.negative == case.negative && p.paper == case.paper)
+                .find(|p| p.negative == n.id() && p.paper == paper.id)
                 .unwrap();
+            let pivot = film_cmy_to_print_log_raw(formation.profile, pair, grey);
+            assert!(
+                (pivot - paper.positive_gray_log_h).abs().max_element() < 1e-8,
+                "{} / {}: {pivot:?}",
+                n.id(),
+                paper.id
+            );
+
+            // Predict the exposure from the change in transmission, not the fitted time.
+            let case = cases
+                .iter()
+                .find(|case| case.negative == n.id() && case.paper == paper.id)
+                .unwrap();
+            let bands: Vec<_> = formation
+                .spectrum()
+                .map(|(i, dyes, base)| {
+                    let light = pair.weights[i] * 10_f64.powf(-base - dyes.dot(grey));
+                    (dyes, light)
+                })
+                .collect();
+            let white: DVec3 = bands.iter().map(|(_, light)| *light).sum();
+            let target = paper.positive_gray_log_h.map(|v| 10_f64.powf(v));
+            let floors = DVec3::splat(EPSILON * (1. + pair.print_exposure));
+            assert_eq!(case.film_density.len(), case.input.len());
             for (i, &d) in case.film_density.iter().enumerate() {
-                let ph = film_cmy_to_print_log_raw(native.formation.profile, pair, d);
-                max_projection = max_projection.max((ph - case.paper_h[i]).abs().max_element());
-                let paper = &catalog.paper[Paper::from_id(&case.paper).unwrap().0];
+                let ratio: DVec3 = bands
+                    .iter()
+                    .map(|(dyes, light)| *light / white * 10_f64.powf(dyes.dot(grey - d)))
+                    .sum();
+                let expected = ((target - floors) * ratio + floors).map(f64::log10);
+                let actual = film_cmy_to_print_log_raw(formation.profile, pair, d);
                 assert!(
-                    (develop_print_morph(paper, ph) - case.paper_density[i])
-                        .abs()
-                        .max_element()
-                        < 1e-10
+                    (actual - expected).abs().max_element() < 1e-10,
+                    "{} / {}: sample {i}, {actual:?} vs {expected:?}",
+                    n.id(),
+                    paper.id
                 );
-                if case.paper == Paper::default().id() {
-                    max_approximation =
-                        max_approximation.max((native.printing.sample(d) - ph).abs().max_element());
-                }
+                // The independent source wedge has its own printer balance.
+                let density = develop_print_morph(paper, case.paper_h[i]);
+                assert!((density - case.paper_density[i]).abs().max_element() < 1e-10);
             }
         }
     }
-    println!(
-        "spectral projection {max_projection}; generated33 printing logH error {max_approximation}"
-    );
-    assert!(max_projection < 1e-10);
-    assert!(max_approximation < 1e-5);
 }
 
 #[test]
@@ -208,6 +263,11 @@ fn equal_record_exposures_follow_every_neutral_knot_without_added_inhibition() {
             .unwrap();
         for (&input, &expected) in case.input.iter().zip(&case.film_h) {
             if input.min_element() == input.max_element() {
+                let expected = if chart_stock(negative.id()) {
+                    DVec3::splat((input.x / 0.18 + EPSILON).log10())
+                } else {
+                    expected
+                };
                 let actual = film.expose(input);
                 assert!(
                     (actual - expected).abs().max_element() < 1e-7,

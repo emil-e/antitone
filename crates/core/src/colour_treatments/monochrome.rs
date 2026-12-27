@@ -103,6 +103,19 @@ impl Selection {
             |negative| format!("{} · {}", negative.name(), self.paper.name()),
         )
     }
+    pub(super) fn revision(self) -> &'static str {
+        #[derive(serde::Deserialize)]
+        struct Source {
+            upstream_revision: String,
+        }
+        static SOURCE: OnceLock<Source> = OnceLock::new();
+        &SOURCE
+            .get_or_init(|| {
+                serde_json::from_slice(data::PROVENANCE).expect("embedded B&W provenance")
+            })
+            .upstream_revision
+    }
+
     pub(super) fn fingerprint(self) -> &'static str {
         fingerprint()
     }
@@ -117,7 +130,7 @@ impl Selection {
         Provenance::Photochemical {
             negative: self.negative.map(|v| v.id().into()),
             paper: self.paper.id().into(),
-            revision: super::SPEKTRAFILM_REVISION.into(),
+            revision: self.revision().into(),
             generator: self.fingerprint().into(),
             attribution: format!(
                 "Antitone reconstruction from {citation}. Neutral-silver model, not manufacturer-authored profiles. Nonspatial algorithms use spektrafilm by Andrea Volpato, https://github.com/andreavolpato/spektrafilm (GPLv3; assets/spektrafilm/LICENSE-code.txt). Own characteristic/sensitivity data; no colour-stock profile."
