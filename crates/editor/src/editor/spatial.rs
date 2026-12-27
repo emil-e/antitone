@@ -33,6 +33,7 @@ pub(super) struct Service(Rc<State>);
 struct State {
     reader: Reader,
     sampler: Sampler,
+    sources: RefCell<Option<Arc<dyn SourceProvider>>>,
     store: RefCell<Store>,
     pending: RefCell<Option<Pending>>,
     #[cfg(test)]
@@ -54,11 +55,16 @@ impl Drop for Pending {
 }
 
 impl Service {
-    pub(super) fn new(editing: &Editing, sampler: Sampler) -> Self {
+    pub(super) fn new(
+        editing: &Editing,
+        sampler: Sampler,
+        sources: Option<Arc<dyn SourceProvider>>,
+    ) -> Self {
         let metadata = (*editing.accepted().spatial_metadata).clone();
         Self(Rc::new(State {
             reader: editing.reader(),
             sampler,
+            sources: RefCell::new(sources),
             store: RefCell::new(Store::restored(metadata)),
             pending: RefCell::default(),
             #[cfg(test)]
@@ -76,10 +82,13 @@ impl Service {
 
     /// Use the same provider as the viewer. Acquisition already wraps it in
     /// the document cache; wrapping again could join our own in-flight load.
-    pub(super) fn handle(&self, sources: Option<Arc<dyn SourceProvider>>) -> Regions {
+    pub(super) fn set_sources(&self, sources: Option<Arc<dyn SourceProvider>>) {
+        self.0.sources.replace(sources);
+    }
+
+    pub(super) fn handle(&self) -> Regions {
         Regions {
             state: Rc::downgrade(&self.0),
-            sources,
         }
     }
 }
@@ -88,7 +97,6 @@ impl Service {
 #[derive(Clone)]
 pub(super) struct Regions {
     state: Weak<State>,
-    sources: Option<Arc<dyn SourceProvider>>,
 }
 
 /// A review only needs to observe the current evidence, not request more work.
@@ -176,7 +184,7 @@ impl Regions {
         cx.status("Preparing film and picture regions…");
 
         let owner = self.state.clone();
-        let sources = self.sources.clone();
+        let sources = state.sources.borrow().clone();
         let sampler = state.sampler.clone();
         let detection = cancelled.clone();
         let retire = cancelled.cancel_on_drop();

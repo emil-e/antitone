@@ -12,7 +12,12 @@ pub(in crate::editor) mod calibration;
 mod gamma_pivot;
 
 impl Negative {
-    pub(super) fn calibration_controls(&mut self, ui: &mut egui::Ui, pass: &ui::Pass<'_>) {
+    pub(super) fn calibration_controls(
+        &mut self,
+        ui: &mut egui::Ui,
+        pass: &ui::Pass<'_>,
+        picks: &mut super::picks::Picks,
+    ) {
         let Some(input) = self.input() else {
             return;
         };
@@ -62,7 +67,7 @@ impl Negative {
             },
             ui::SectionLead::Following,
             |body| {
-                self.film_base_controls(body, pass, dmin, can_pick);
+                self.film_base_controls(body, pass, dmin, can_pick, picks);
                 body.parameters(|ui| {
                     let mut gamma_row = |ui: &mut egui::Ui| {
                         ui.add_enabled_ui(editable, |ui| {
@@ -98,7 +103,7 @@ impl Negative {
             return;
         }
         let [pivot, pick] = tools.unwrap_or_default();
-        if pick && let Some(picks) = self.picks() {
+        if pick {
             picks.start_gamma(&pass.cx);
         }
         if pivot {

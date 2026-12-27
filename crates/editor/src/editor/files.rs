@@ -215,7 +215,7 @@ impl Editor {
                 editor.document.retain_source_evidence();
                 editor.document.roll_selection.reconcile(
                     &editor.document.accepted().project,
-                    editor.document.selected_id(),
+                    editor.document.view().id(),
                 );
                 editor.welcome = false;
                 editor.status.set("Photos added");
@@ -234,7 +234,7 @@ impl Editor {
     pub(super) fn new_project(&mut self) {
         self.install_project(Document::default());
         self.document
-            .photos
+            .presentation
             .inspector_tab
             .set(crate::editor::ui::InspectorTab::Conversion);
         self.preferences

@@ -2,9 +2,8 @@ use super::{margin::expected_crop, *};
 
 pub(super) fn wait_context(h: &mut Harness<'_, Editor>) {
     wait_for(h, |e| {
-        let photo_view = e.document.view();
-        let working = &photo_view.preview().working;
-        if e.document.photos.spatial.preparing() || !e.document.auto_crop.reviewing() {
+        let working = &e.document.view().preview().working;
+        if e.document.spatial.preparing() || !e.document.auto_crop.reviewing() {
             return false;
         }
         assert!(e.auto_crop_context());

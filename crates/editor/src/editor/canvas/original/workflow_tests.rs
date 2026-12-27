@@ -306,8 +306,7 @@ fn working_view_and_flat_reconstruction_complete_and_request_repaint_without_pai
     app.read(|e| {
         let flat = e.document.flat_edit().unwrap();
         let flat = flat.borrow();
-        let photo_view = e.document.view();
-        let photo = &photo_view.preview().working;
+        let photo = &e.document.view().preview().working;
         assert!(photo.completed_capture().unwrap() == &inspection(0.));
         assert_eq!(photo.current_frame().unwrap().output, [16, 12]);
         assert!(!photo.preparing());

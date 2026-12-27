@@ -216,7 +216,7 @@ fn cancellation_before_the_picker_resumes_does_not_acquire_measurement_inputs() 
             assert!(!editor.picking());
         });
         app.update(|editor| {
-            editor.document.visit().conversion.dmin.take();
+            editor.document.visit.conversion.dmin.take();
             editor.document.view().set_loaded(None);
         });
         app.pump();
@@ -374,7 +374,7 @@ fn cancelling_a_running_measurement_retains_its_source_until_physical_cleanup() 
         });
         let call = gate.next(app);
         app.update(|editor| {
-            editor.document.visit().conversion.dmin.take();
+            editor.document.visit.conversion.dmin.take();
             editor.document.view().set_loaded(None);
         });
         app.pump();
@@ -457,7 +457,7 @@ fn measurement_can_succeed_or_cancel_without_any_picker_or_tool() {
                     let (ui, gate) = cx.read(|editor| {
                         (
                             editor.context(&cx),
-                            editor.document.visit().measurement_gate.borrow().clone(),
+                            editor.document.visit.measurement_gate.borrow().clone(),
                         )
                     });
                     let work = query(gate, |_| Ok(42_u32));

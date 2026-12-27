@@ -33,7 +33,7 @@ fn fixture(index: usize) -> Editor {
     editor
         .document
         .roll_selection
-        .only(editor.document.selected_id().unwrap());
+        .only(editor.document.view().id().unwrap());
     editor
 }
 
@@ -52,7 +52,6 @@ fn removing_a_photo_releases_its_sampling_inputs_and_undo_does_not_restore_worki
     let weak = std::sync::Arc::downgrade(&input);
     editor
         .document
-        .photos
         .sampling_inputs
         .insert(id, document.source_key(id).unwrap(), input);
     editor.document.roll_selection.only(id);
@@ -60,7 +59,7 @@ fn removing_a_photo_releases_its_sampling_inputs_and_undo_does_not_restore_worki
         app.enter(|e, cx| {
             e.remove_selected_photos(vec![id], cx);
             assert!(e.document.accepted().project.source(id).is_err());
-            assert_eq!(e.document.photos.sampling_inputs.retained_bytes(), 0);
+            assert_eq!(e.document.sampling_inputs.retained_bytes(), 0);
         });
         assert!(
             weak.upgrade().is_none(),
@@ -78,7 +77,6 @@ fn removing_a_photo_releases_its_sampling_inputs_and_undo_does_not_restore_worki
             assert!(document.project.source(id).is_ok());
             assert!(
                 e.document
-                    .photos
                     .sampling_inputs
                     .get(id, &document.source_key(id).unwrap())
                     .is_none()
@@ -172,7 +170,7 @@ fn pending_photo_navigation_and_removal_use_metadata_without_waiting_for_pixels(
             let obsolete = crate::editor::source::testing::pending(editor, cx);
             assert!(editor.document.view().loading());
             assert!(
-                !editor.interaction_blocked() && editor.document.visit().selection_timing.is_some()
+                !editor.interaction_blocked() && editor.document.visit.selection_timing.is_some()
             );
             editor.select_roll_photo(4, egui::Modifiers::COMMAND, cx);
             assert_eq!(editor.document.roll_selection.ids, vec![ids[0], ids[4]]);
@@ -457,7 +455,7 @@ fn picker_departure_uses_normal_selection_and_source_acquisition() {
                 assert!(!editor.picking());
                 assert_eq!(editor.document.view().id(), Some(ids[4]));
                 assert!(editor.document.roll_selection.contains(ids[4]));
-                assert!(editor.document.visit().selection_timing.is_some());
+                assert!(editor.document.visit.selection_timing.is_some());
                 assert!(editor.document.view().loading());
                 assert_eq!(editor.document.accepted().project, before);
             });

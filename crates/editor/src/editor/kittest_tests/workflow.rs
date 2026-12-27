@@ -122,8 +122,7 @@ pub(super) fn wait_settled(harness: &mut Harness<'_, Editor>) {
                 }
                 PhotographRequest::Recipe(Arc::new(recipe))
             };
-        let photo_view = e.document.view();
-        let working = &photo_view.preview().working;
+        let working = &e.document.view().preview().working;
         !working.updating
             && working.displayed.as_ref().is_some_and(|view| {
                 view.matches_photograph(&expected) && view.target() == e.document.target()
@@ -563,8 +562,7 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
 
 fn warm_regraded_view(harness: &mut Harness<'_, Editor>) {
     let resident = |editor: &Editor| {
-        let photo_view = editor.document.view();
-        let view = &photo_view.preview().working;
+        let view = &editor.document.view().preview().working;
         view.support_ready() && view.idle() && !view.preparing()
     };
     wait_for(harness, resident);
@@ -652,8 +650,7 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
             harness.step();
             harness.render().unwrap();
             harness.read(|editor| {
-                let photo_view = editor.document.view();
-                let working = &photo_view.preview().working;
+                let working = &editor.document.view().preview().working;
                 assert!(working.error().is_none(), "{:?}", working.error());
                 let displayed = working.displayed.as_ref().unwrap();
                 assert!(same_detail(editor, displayed, &initial));
@@ -697,8 +694,7 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
         harness.render().unwrap();
         harness.read(|editor| assert!(editor.document.view().preview().working.error().is_none()));
         harness.read(|editor| {
-            let photo_view = editor.document.view();
-            let working = &photo_view.preview().working;
+            let working = &editor.document.view().preview().working;
             let shown = working.displayed.as_ref().unwrap();
             assert!(same_detail(editor, shown, &initial));
             let expected = editor.document.view().photograph().unwrap();
@@ -740,8 +736,7 @@ fn physical_view_global_widgets_keep_detail_through_edits_idle_and_target_switch
             enter_numeric(&mut harness, label, value);
             harness.render().unwrap();
             harness.read(|editor| {
-                let photo_view = editor.document.view();
-                let preview = photo_view.preview();
+                let preview = editor.document.view().preview();
                 let current = preview.working.displayed.as_ref().unwrap();
                 assert!(
                     same_detail(editor, current, &first),
@@ -775,8 +770,7 @@ fn physical_view_global_widgets_keep_detail_through_edits_idle_and_target_switch
             harness.step();
             harness.render().unwrap();
             harness.read(|editor| {
-                let photo_view = editor.document.view();
-                let preview = photo_view.preview();
+                let preview = editor.document.view().preview();
                 let view = preview.working.displayed.as_ref().unwrap();
                 assert!(
                     same_detail(editor, view, &first),
@@ -833,8 +827,7 @@ fn physical_view_global_widgets_keep_detail_through_edits_idle_and_target_switch
         stage(&mut harness, "Rendering");
         select_target(&mut harness, OutputTarget::Srgb);
         wait_for(&mut harness, |editor| {
-            let photo_view = editor.document.view();
-            let working = &photo_view.preview().working;
+            let working = &editor.document.view().preview().working;
             working
                 .displayed
                 .as_ref()
@@ -901,8 +894,7 @@ fn physical_view_global_widgets_keep_detail_through_edits_idle_and_target_switch
             "100% must acquire a new sampling frame"
         );
         harness.read(|editor| {
-            let photo_view = editor.document.view();
-            let working = &photo_view.preview().working;
+            let working = &editor.document.view().preview().working;
             assert_eq!(Some(navigated.frame()), working.current_frame());
             assert!(Arc::ptr_eq(&navigated, working.regional().unwrap()));
         });

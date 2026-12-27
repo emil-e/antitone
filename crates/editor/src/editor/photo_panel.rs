@@ -92,7 +92,7 @@ mod tests {
         let mut scope = DocumentScope::from(document);
         scope.reset_view(Some(photo));
         let before = scope.accepted();
-        let selected = scope.visit().panel.layers.selected().unwrap();
+        let selected = scope.visit.panel.layers.selected().unwrap();
 
         let loader = SourceLoader::new();
         let (device, queue) = fixture_gpu();
@@ -114,10 +114,10 @@ mod tests {
         let status = Status::default();
         with_application((), |app| {
             let cx = Context::new(app.access().executor(), &activities, &dialogs, &status);
-            scope.visit_mut().panel.pick_white_balance(&cx);
-            assert!(scope.photos.tools.occupied());
+            scope.visit.panel.pick_white_balance(&cx);
+            assert!(scope.tools.occupied());
             scope
-                .visit()
+                .visit
                 .picker
                 .set_region(Some(Coverage::rectangle(crate::raw::Rect {
                     x: 16,
@@ -125,11 +125,11 @@ mod tests {
                     width: 32,
                     height: 32,
                 })));
-            scope.photos.tools.handle().action(Action::Primary, &cx);
-            assert!(!scope.photos.tools.occupied());
+            scope.tools.handle().action(Action::Primary, &cx);
+            assert!(!scope.tools.occupied());
             app.run_until(std::time::Duration::from_secs(10), |_| {
                 scope
-                    .visit()
+                    .visit
                     .panel
                     .white_balance_task()
                     .unwrap()
@@ -137,7 +137,7 @@ mod tests {
             });
         });
         assert!(scope.view().loaded().is_none());
-        let result = scope.visit().panel.layers.selected().unwrap();
+        let result = scope.visit.panel.layers.selected().unwrap();
         assert_eq!(result.id, selected.id);
         assert_ne!(
             result.adjustment.grade.wb,

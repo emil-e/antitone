@@ -54,7 +54,7 @@ pub(super) fn declared(editor: &Editor) -> Metadata {
 fn publish(editor: &mut Editor, metadata: &Metadata) {
     let current = editor.document.accepted();
     let inputs = current.spatial_inputs();
-    let mut store = editor.document.photos.spatial.store();
+    let mut store = editor.document.spatial.store();
     let request = store.begin().unwrap();
     assert!(
         store
@@ -111,7 +111,7 @@ fn prepared_regions_apply_atomically_and_undo_redo_only_the_accepted_crops() {
                 editor.history_label(history::Direction::Undo),
                 Some("Auto-crop")
             );
-            assert_eq!(*editor.document.photos.spatial.ready(), regions);
+            assert_eq!(*editor.document.spatial.ready(), regions);
         });
         app.enter(|editor, cx| editor.restore_history(history::Direction::Undo, cx));
         app.run_until(LIMIT, |editor| !editor.document.write.pending());
@@ -127,7 +127,7 @@ fn prepared_regions_apply_atomically_and_undo_redo_only_the_accepted_crops() {
                 "{}",
                 editor.status
             );
-            assert_eq!(*editor.document.photos.spatial.ready(), regions);
+            assert_eq!(*editor.document.spatial.ready(), regions);
         });
         app.enter(|editor, cx| editor.restore_history(history::Direction::Redo, cx));
         app.run_until(LIMIT, |editor| !editor.document.write.pending());
@@ -143,7 +143,7 @@ fn prepared_regions_apply_atomically_and_undo_redo_only_the_accepted_crops() {
                 "{}",
                 editor.status
             );
-            assert_eq!(*editor.document.photos.spatial.ready(), regions);
+            assert_eq!(*editor.document.spatial.ready(), regions);
         });
     });
     scheduler.close();
@@ -177,7 +177,7 @@ fn changed_supporting_geometry_prevents_any_selected_crop_from_being_applied() {
     editor.document.roll_selection = Default::default();
     editor.document.roll_selection.reconcile(
         &editor.document.accepted().project,
-        editor.document.selected_id(),
+        editor.document.view().id(),
     );
     let undo = editor.history_label(history::Direction::Undo);
     with_application(editor, |app| {
@@ -256,7 +256,7 @@ fn selected_targets_are_captured_at_request_time_and_cancel_does_not_accept_marg
             assert!(editor.auto_crop_preview(first).is_some());
             assert!(editor.auto_crop_preview(second).is_none());
             editor.adjust_auto_crop_margin(1.);
-            assert_eq!(*editor.document.photos.spatial.ready(), regions);
+            assert_eq!(*editor.document.spatial.ready(), regions);
             editor.finish_auto_crop(false);
             assert!(
                 editor
@@ -304,7 +304,7 @@ fn camera_limited_picture_metadata_is_a_usable_visible_crop_without_four_measure
                 crop.region(active.into()).unwrap(),
                 [96, active[1], 320, 416 - active[1]].into()
             );
-            assert_eq!(*editor.document.photos.spatial.ready(), metadata);
+            assert_eq!(*editor.document.spatial.ready(), metadata);
             editor.finish_auto_crop(false);
             assert!(
                 editor
@@ -338,7 +338,7 @@ fn an_internal_captured_write_preserves_the_independent_region_producer_while_ui
             )
         });
         let held = control.wait_in(app, LIMIT);
-        let request = app.read(|editor| editor.document.photos.spatial.activity().unwrap());
+        let request = app.read(|editor| editor.document.spatial.activity().unwrap());
         app.read(|editor| {
             use crate::platform::menu::Action;
             let state = editor.application_menu_state();
@@ -362,7 +362,7 @@ fn an_internal_captured_write_preserves_the_independent_region_producer_while_ui
             let regions = editor.regions().prepare(&editor.context(cx)).unwrap();
             editor.end_tool();
             assert!(
-                editor.document.photos.spatial.preparing(),
+                editor.document.spatial.preparing(),
                 "retiring the tool leaves the independent producer alive"
             );
             assert!(
@@ -386,7 +386,6 @@ fn an_internal_captured_write_preserves_the_independent_region_producer_while_ui
         assert!(app.read(|editor| {
             editor
                 .document
-                .photos
                 .spatial
                 .activity()
                 .is_some_and(|p| p == request)
@@ -394,7 +393,7 @@ fn an_internal_captured_write_preserves_the_independent_region_producer_while_ui
         assert!(held.resume());
         app.run_until(LIMIT, |editor| {
             !editor.document.write.pending()
-                && !editor.document.photos.spatial.preparing()
+                && !editor.document.spatial.preparing()
                 && received.get()
         });
         app.read(|editor| {
@@ -404,7 +403,7 @@ fn an_internal_captured_write_preserves_the_independent_region_producer_while_ui
                 editor.status
             );
             assert!(!editor.document.auto_crop.active());
-            assert_eq!(editor.document.photos.spatial.ready().sources().len(), 2);
+            assert_eq!(editor.document.spatial.ready().sources().len(), 2);
             assert!(
                 !editor.document.dirty(),
                 "automatic later results do not alter the written accepted baseline"
@@ -428,7 +427,7 @@ fn save_command_respects_shared_preparation_input_without_retiring_consumers_or_
         let (scheduler, _) = observed();
         let mut editor = fixture(scheduler.clone());
         let metadata = supplied(&mut editor);
-        *editor.document.photos.spatial.store() = crate::spatial_metadata::Store::default();
+        *editor.document.spatial.store() = crate::spatial_metadata::Store::default();
         let reply = programmed(&mut editor);
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("not-queued.antitone");
@@ -452,14 +451,14 @@ fn save_command_respects_shared_preparation_input_without_retiring_consumers_or_
                 );
                 editor.file_action(crate::editor::files::FileAction::Save, cx);
                 assert!(!editor.document.write.pending() && !editor.document.files.pending());
-                assert!(editor.document.photos.spatial.preparing());
+                assert!(editor.document.spatial.preparing());
                 accepted
             });
             app.pump();
             assert!(!path.exists());
             reply.send(Ok(Some(metadata.clone()))).unwrap();
             app.run_until(LIMIT, |editor| {
-                !editor.document.photos.spatial.preparing()
+                !editor.document.spatial.preparing()
                     && if analyze {
                         editor.document.analysis_review().is_some()
                     } else {
@@ -468,7 +467,7 @@ fn save_command_respects_shared_preparation_input_without_retiring_consumers_or_
             });
             app.read(|editor| {
                 assert_eq!(editor.document.accepted().project, accepted);
-                assert_eq!(*editor.document.photos.spatial.ready(), metadata);
+                assert_eq!(*editor.document.spatial.ready(), metadata);
                 assert!(!editor.document.write.pending() && !editor.dialogs.is_open());
             });
             assert!(
@@ -485,7 +484,7 @@ fn save_after_finishing_the_consumer_reports_real_file_failure_without_losing_ac
     let (scheduler, _) = observed();
     let mut editor = fixture(scheduler.clone());
     let metadata = supplied(&mut editor);
-    *editor.document.photos.spatial.store() = crate::spatial_metadata::Store::default();
+    *editor.document.spatial.store() = crate::spatial_metadata::Store::default();
     let reply = programmed(&mut editor);
     let accepted = editor.document.accepted().project.clone();
     let directory = tempfile::tempdir().unwrap();
@@ -520,7 +519,7 @@ fn save_after_finishing_the_consumer_reports_real_file_failure_without_losing_ac
             );
             assert!(!editor.document.auto_crop.active());
             assert_eq!(editor.document.accepted().project, accepted);
-            assert_eq!(*editor.document.photos.spatial.ready(), metadata);
+            assert_eq!(*editor.document.spatial.ready(), metadata);
         });
         assert_eq!(std::fs::read(&path).unwrap(), b"existing destination");
     });

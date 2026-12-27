@@ -123,51 +123,72 @@ impl FlatField {
             cx.status(error.to_string());
         }
     }
+}
 
-    pub(super) fn controls(
-        self: &Rc<Self>,
-        ui: &mut egui::Ui,
-        photos: &Rc<super::photo_scope::Photos>,
-        picker: &mut FilePicker,
-        cx: &Context<'_>,
-    ) {
-        let Ok(project) = self.changes.writer.reader().effective() else {
+/// The section can start a reference tool without owning its lifetime.
+#[derive(Clone)]
+pub(super) struct Controls {
+    flat: Weak<FlatField>,
+    viewer: viewer::Handle,
+    measurements: super::measurement::Services,
+    presentation: Weak<super::workspace::Presentation>,
+}
+
+impl Controls {
+    pub(super) fn new(
+        flat: &Rc<FlatField>,
+        viewer: viewer::Handle,
+        measurements: super::measurement::Services,
+        presentation: &Rc<super::workspace::Presentation>,
+    ) -> Self {
+        Self {
+            flat: Rc::downgrade(flat),
+            viewer,
+            measurements,
+            presentation: Rc::downgrade(presentation),
+        }
+    }
+
+    pub(super) fn show(&self, ui: &mut egui::Ui, picker: &mut FilePicker, cx: &Context<'_>) {
+        let Some(flat) = self.flat.upgrade() else {
             return;
         };
-        let correction = photos
+        let Some(project) = flat.project() else {
+            return;
+        };
+        let correction = self
             .measurements
             .current()
             .correction
             .display(project.input.flat_field(), &cx.executor());
-        if let Some(choice) = self.show(ui, &correction, picker, cx) {
-            let flat = Rc::downgrade(self);
-            let photos = Rc::downgrade(photos);
-            self.reference_picker.replace(cx.spawn(async move |cx| {
-                if let Some(path) = choice.await
-                    && let (Some(flat), Some(photos)) = (flat.upgrade(), photos.upgrade())
-                {
-                    flat.begin(&photos, path, None, &cx);
+        if let Some(choice) = flat.show(ui, &correction, picker, cx) {
+            let controls = self.clone();
+            flat.reference_picker.replace(cx.spawn(async move |cx| {
+                if let Some(path) = choice.await {
+                    controls.begin(path, None, &cx);
                     cx.request_repaint();
                 }
             }));
         }
     }
 
-    fn begin(
-        &self,
-        photos: &super::photo_scope::Photos,
-        path: std::path::PathBuf,
-        region: Option<crate::raw::Rect>,
-        cx: &Context<'_>,
-    ) {
-        let sources = photos.viewer.borrow().acquisition();
-        let view = canvas::SourceView::from_preview(&photos.visit.borrow().view.fresh_preview());
-        if self.open(path, region, sources, view, cx).is_some() {
-            photos.enter_tool_view();
+    fn begin(&self, path: std::path::PathBuf, region: Option<crate::raw::Rect>, cx: &Context<'_>) {
+        let Some(flat) = self.flat.upgrade() else {
+            return;
+        };
+        let Some((sources, view)) = self.viewer.reference_view() else {
+            return;
+        };
+        if flat.open(path, region, sources, view, cx).is_some()
+            && let Some(presentation) = self.presentation.upgrade()
+        {
+            presentation.enter_tool_view();
         }
     }
+}
 
-    pub(super) fn show<'s>(
+impl FlatField {
+    fn show<'s>(
         &self,
         ui: &mut egui::Ui,
         correction: &correction::Resources,

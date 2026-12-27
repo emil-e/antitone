@@ -356,7 +356,7 @@ fn gradients_remain_editable_across_tabs_and_views() {
                 accepted_mask(editor)
             });
 
-            if !h.read(|editor| editor.document.visit().panel.layers.show_coverage()) {
+            if !h.read(|editor| editor.document.visit.panel.layers.show_coverage()) {
                 click(&mut h, "Mask overlay");
             }
             stage(&mut h, "Rendering");

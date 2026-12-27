@@ -8,7 +8,7 @@ fn authored_editor() -> Editor {
     editor.document.view().set_source(false);
     editor
         .document
-        .photos
+        .presentation
         .inspector_tab
         .set(crate::editor::ui::InspectorTab::Photo);
     let source = editor.document.view().id().unwrap();

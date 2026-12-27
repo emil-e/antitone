@@ -10,26 +10,26 @@ use crate::{
     processing::{FilmInterpretation, Material},
 };
 use glam::{DMat3, DVec3};
-use std::{cell::RefCell, rc::Rc};
+use std::rc::Rc;
 
 pub(in crate::editor) struct Picks {
     visit: Rc<Visit>,
-    pub(in crate::editor) dmin: RefCell<Option<Task<()>>>,
-    pub(in crate::editor) gamma: RefCell<Option<Task<()>>>,
-    pub(in crate::editor) white_balance: RefCell<Option<Task<()>>>,
+    pub(in crate::editor) dmin: Option<Task<()>>,
+    pub(in crate::editor) gamma: Option<Task<()>>,
+    pub(in crate::editor) white_balance: Option<Task<()>>,
 }
 
 impl Picks {
-    pub(in crate::editor) fn new(visit: Rc<Visit>) -> Rc<Self> {
-        Rc::new(Self {
+    pub(in crate::editor) fn new(visit: Rc<Visit>) -> Self {
+        Self {
             visit,
             dmin: Default::default(),
             gamma: Default::default(),
             white_balance: Default::default(),
-        })
+        }
     }
 
-    pub(super) fn start_dmin(&self, cx: &Context<'_>) {
+    pub(super) fn start_dmin(&mut self, cx: &Context<'_>) {
         let visit = self.visit.clone();
         let pick = visit.pick(cx, DMIN, "Calibration pick", None);
         let task = cx.spawn(async move |cx| {
@@ -44,10 +44,10 @@ impl Picks {
                 Err(error) => cx.status(error.to_string()),
             }
         });
-        replace(&self.dmin, task, cx);
+        replace(&mut self.dmin, task, cx);
     }
 
-    pub(super) fn start_gamma(&self, cx: &Context<'_>) {
+    pub(super) fn start_gamma(&mut self, cx: &Context<'_>) {
         let visit = self.visit.clone();
         let pick = visit.pick(cx, GAMMA, "Set gamma balance from patch", None);
         let task = cx.spawn(async move |cx| {
@@ -74,11 +74,15 @@ impl Picks {
                 Err(error) => cx.status(format!("Pick rejected: {error}")),
             }
         });
-        replace(&self.gamma, task, cx);
+        replace(&mut self.gamma, task, cx);
     }
 
-    pub(super) fn start_film(&self, cx: &Context<'_>) {
-        replace(&self.white_balance, self.visit.clone().start_film(cx), cx);
+    pub(super) fn start_film(&mut self, cx: &Context<'_>) {
+        replace(
+            &mut self.white_balance,
+            self.visit.clone().start_film(cx),
+            cx,
+        );
     }
 
     #[cfg(test)]
@@ -88,11 +92,11 @@ impl Picks {
     }
 }
 
-fn replace(slot: &RefCell<Option<Task<()>>>, task: Option<Task<()>>, cx: &Context<'_>) {
+fn replace(slot: &mut Option<Task<()>>, task: Option<Task<()>>, cx: &Context<'_>) {
     if task.is_none() {
         cx.status_handle().set("Application stopped");
     }
-    slot.replace(task);
+    *slot = task;
 }
 
 fn reference(

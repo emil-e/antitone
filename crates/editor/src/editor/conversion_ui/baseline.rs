@@ -6,7 +6,12 @@ use crate::{
 };
 
 impl Negative {
-    pub(super) fn film_white_balance_controls(&self, ui: &mut egui::Ui, pass: &ui::Pass<'_>) {
+    pub(super) fn film_white_balance_controls(
+        &self,
+        ui: &mut egui::Ui,
+        pass: &ui::Pass<'_>,
+        picks: &mut super::picks::Picks,
+    ) {
         let Some(input) = self.input() else {
             return;
         };
@@ -22,7 +27,7 @@ impl Negative {
         for response in responses {
             self.film_baseline_control(pass, response, |baseline| baseline.wb = wb);
         }
-        if pick && let Some(picks) = self.picks() {
+        if pick {
             picks.start_film(&pass.cx);
         }
     }

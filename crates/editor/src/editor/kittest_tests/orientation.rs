@@ -56,8 +56,7 @@ fn pending_preview_pixels_follow_turn_and_flip_buttons_before_source_completion(
             assert!(editor.document.view().loaded().is_none());
             let paint = editor.displayed_frame().unwrap();
             let displayed = paint.view();
-            let photo_view = editor.document.view();
-            let photo_preview = photo_view.preview();
+            let photo_preview = editor.document.view().preview();
             let preview = photo_preview.fallback.rendered().unwrap();
             assert!(Arc::ptr_eq(displayed, preview));
             let image = &preview.texture();

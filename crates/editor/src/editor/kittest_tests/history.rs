@@ -35,8 +35,7 @@ fn history_preserves_the_current_viewer_button_choice_at_both_layouts() {
                     );
                 });
                 wait_for(&mut h, |editor| {
-                    let photo_view = editor.document.view();
-                    let working = &photo_view.preview().working;
+                    let working = &editor.document.view().preview().working;
                     working.support_ready()
                         && working
                             .displayed
@@ -66,8 +65,7 @@ fn undo_waits_for_the_next_paint_instead_of_preparing_the_obsolete_grade() {
         let original = h.read(|editor| editor.document.view().photograph().unwrap());
         enter_numeric(&mut h, "Exposure", "1.25");
         h.update(|editor| {
-            let photo_view = editor.document.view();
-            let mut preview = photo_view.preview_mut();
+            let mut preview = editor.document.view().preview_mut();
             preview.clear();
             preview.working.proxy_only = true;
         });
@@ -76,8 +74,7 @@ fn undo_waits_for_the_next_paint_instead_of_preparing_the_obsolete_grade() {
             let edited = editor.document.view().photograph().unwrap();
             assert_ne!(edited, original);
             {
-                let photo_view = editor.document.view();
-                let working = &mut photo_view.preview_mut().working;
+                let working = &mut editor.document.view().preview_mut().working;
                 assert_eq!(
                     working.capture().unwrap().recipe().unwrap().as_ref(),
                     &edited

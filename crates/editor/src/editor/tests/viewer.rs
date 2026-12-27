@@ -217,7 +217,12 @@ fn picker_uses_current_composition_and_navigation_without_a_private_view() {
         viewport.zoom_at(fit, 2., 2., canvas.center());
         let previous = viewport.layout_composition(canvas, normal, 2.);
         editor.document.view().set_viewport(viewport);
-        editor.document.photos.canvas_frame.borrow_mut().layout = Some((previous, 2.));
+        editor
+            .document
+            .presentation
+            .canvas_frame
+            .borrow_mut()
+            .layout = Some((previous, 2.));
         let anchor = previous.source_point(canvas.center());
         crate::application::test_support::with_application(editor, |app| {
             app.enter(|editor, cx| {
@@ -258,7 +263,7 @@ fn picker_identity_and_actions_fit_the_drawer_outside_the_owning_tab() {
     let context = egui::Context::default();
     editor
         .document
-        .photos
+        .presentation
         .inspector_tab
         .set(crate::editor::ui::InspectorTab::Rendering);
     editor.preview_picker(PickerCase::FilmWb);
@@ -397,7 +402,7 @@ fn bar_inspector_and_help_own_pointer_drag_wheel_and_escape_before_the_canvas() 
         if cropping {
             editor
                 .document
-                .photos
+                .presentation
                 .inspector_tab
                 .set(crate::editor::ui::InspectorTab::Photo);
             editor.scopes.visible = false;
@@ -594,7 +599,7 @@ fn numeric_enter_and_escape_are_handled_before_picker_or_crop_shortcuts() {
         if cropping {
             editor
                 .document
-                .photos
+                .presentation
                 .inspector_tab
                 .set(crate::editor::ui::InspectorTab::Photo);
             editor.scopes.visible = false;
@@ -717,7 +722,7 @@ fn crop_numeric_cancellation_survives_hiding_and_reopening_composition() {
     add_ready_fixture(&mut editor);
     editor
         .document
-        .photos
+        .presentation
         .inspector_tab
         .set(crate::editor::ui::InspectorTab::Photo);
     editor.scopes.visible = false;
@@ -763,7 +768,7 @@ fn crop_numeric_cancellation_survives_hiding_and_reopening_composition() {
     frame(&mut editor, &context, size, key(egui::Key::Escape));
     editor
         .document
-        .photos
+        .presentation
         .inspector_tab
         .set(crate::editor::ui::InspectorTab::Conversion);
     warm(&mut editor, &context, size);
@@ -776,7 +781,7 @@ fn crop_numeric_cancellation_survives_hiding_and_reopening_composition() {
     );
     warm(&mut editor, &context, size);
     assert_eq!(
-        editor.document.photos.inspector_tab.get(),
+        editor.document.presentation.inspector_tab.get(),
         crate::editor::ui::InspectorTab::Photo
     );
     assert_eq!(editor.document.crop_edit().unwrap().draft, draft);
@@ -885,7 +890,7 @@ fn geometry_tool_actions_stay_reachable_across_tabs_without_losing_the_draft() {
             crate::editor::ui::InspectorTab::Photo,
             crate::editor::ui::InspectorTab::Rendering,
         ] {
-            editor.document.photos.inspector_tab.set(tab);
+            editor.document.presentation.inspector_tab.set(tab);
             warm(&mut editor, &context, size);
             let output = frame(&mut editor, &context, size, vec![]);
             assert_tool_actions_fit(&output, &context, identity);
@@ -1295,7 +1300,7 @@ fn photo_toolbar_keeps_replacement_tools_available_during_a_crop() {
     add_ready_fixture(&mut editor);
     editor
         .document
-        .photos
+        .presentation
         .inspector_tab
         .set(crate::editor::ui::InspectorTab::Photo);
     editor.begin_crop();

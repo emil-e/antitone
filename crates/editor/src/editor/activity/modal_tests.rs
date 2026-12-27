@@ -105,7 +105,7 @@ fn regions_preparation_owns_modal_feedback_even_after_its_requesting_tool_retire
     let mut editor = with_document_services(fixture());
     add_ready_fixture(&mut editor);
     let (reply, receive) = futures_channel::oneshot::channel();
-    editor.document.photos.spatial.set_reply(receive);
+    editor.document.spatial.set_reply(receive);
     let metadata = editor.document.capture().ready_spatial_metadata();
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.request_analysis(cx));
@@ -113,7 +113,7 @@ fn regions_preparation_owns_modal_feedback_even_after_its_requesting_tool_retire
         app.update(Editor::end_tool);
         app.pump();
         app.update(|editor| {
-            assert!(editor.document.photos.spatial.preparing());
+            assert!(editor.document.spatial.preparing());
             assert!(editor.workspace_input.is_blocked());
             assert!(editor.interaction_blocked());
             editor.begin_crop();
@@ -124,7 +124,7 @@ fn regions_preparation_owns_modal_feedback_even_after_its_requesting_tool_retire
         });
         reply.send(Ok(Some(metadata))).unwrap();
         app.run_until(Duration::from_secs(10), |editor| {
-            !editor.document.photos.spatial.preparing()
+            !editor.document.spatial.preparing()
         });
         app.update(|editor| {
             assert!(!editor.interaction_blocked());
@@ -146,7 +146,7 @@ fn regions_sampling_and_fitting_block_unrelated_controls_but_expose_cancellation
         let before = editor.document.accepted().project.clone();
         let (_reply, receive) = futures_channel::oneshot::channel();
         match phase {
-            0 => editor.document.photos.spatial.set_reply(receive),
+            0 => editor.document.spatial.set_reply(receive),
             1 => {
                 *editor.document._analysis.workers.preparation.borrow_mut() =
                     Some(Box::new(|_, cancelled| {
@@ -198,7 +198,7 @@ fn regions_sampling_and_fitting_block_unrelated_controls_but_expose_cancellation
             }
             app.read(|editor| {
                 assert_eq!(
-                    editor.document.photos.inspector_tab.get(),
+                    editor.document.presentation.inspector_tab.get(),
                     crate::editor::ui::InspectorTab::Conversion
                 );
                 assert!(editor.interaction_blocked());
@@ -236,7 +236,7 @@ fn regions_sampling_and_fitting_block_unrelated_controls_but_expose_cancellation
             }
             app.read(|editor| {
                 assert_eq!(
-                    editor.document.photos.inspector_tab.get(),
+                    editor.document.presentation.inspector_tab.get(),
                     crate::editor::ui::InspectorTab::Photo,
                     "ordinary tab dispatch must resume after cancellation"
                 )

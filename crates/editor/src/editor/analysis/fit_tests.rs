@@ -59,7 +59,7 @@ fn reviewed_fit_with_browsing(hold_source: bool) {
     );
     editor
         .document
-        .photos
+        .presentation
         .inspector_tab
         .set(crate::editor::ui::InspectorTab::Rendering);
     editor.scopes.visible = true;
@@ -115,7 +115,7 @@ fn reviewed_fit_with_browsing(hold_source: bool) {
             assert!(view.is_live());
             assert!(e.document.analysis_review().is_none());
             assert_eq!(
-                e.document.photos.inspector_tab.get(),
+                e.document.presentation.inspector_tab.get(),
                 crate::editor::ui::InspectorTab::Conversion
             );
             assert!(e.scopes.visible);
@@ -171,7 +171,7 @@ fn cancelling_review_keeps_the_browsed_photo_and_its_layer_selection() {
         app.enter(|editor, cx| {
             editor
                 .document
-                .photos
+                .presentation
                 .inspector_tab
                 .set(crate::editor::ui::InspectorTab::Photo);
             editor.document.view().viewport_mut().zoom = Some(0.75);
@@ -184,7 +184,7 @@ fn cancelling_review_keeps_the_browsed_photo_and_its_layer_selection() {
             assert_ne!(selected, Target::Layer(old_layer));
             assert_eq!(editor.document.view().viewport().zoom, Some(0.75));
             assert_eq!(
-                editor.document.photos.inspector_tab.get(),
+                editor.document.presentation.inspector_tab.get(),
                 crate::editor::ui::InspectorTab::Photo
             );
             assert!(editor.document.analysis_review().is_none() && editor.test_pick().is_none());
@@ -310,7 +310,7 @@ fn fit_source_cancellation_preserves_accepted_data_without_blocking_unrelated_cp
     with_application(editor, |app| {
         review(app);
         // Exercise the native-acquisition fallback explicitly; normal confirmation uses retained grids.
-        app.update(|e| e.document.photos.sampling_inputs.evict_all());
+        app.update(|e| e.document.sampling_inputs.evict_all());
         enabled.store(true, Ordering::Relaxed);
         confirm(app);
         let held = control.wait_in(app, LIMIT);
@@ -346,7 +346,7 @@ fn fallback_acquisition_document_and_application_retirement_reject_late_delivery
         let editor = fixture_with_provider(provider);
         with_application(editor, |app| {
             review(app);
-            app.update(|e| e.document.photos.sampling_inputs.evict_all());
+            app.update(|e| e.document.sampling_inputs.evict_all());
             enabled.store(true, Ordering::Relaxed);
             confirm(app);
             let held = control.wait_in(app, LIMIT);
@@ -386,7 +386,7 @@ fn cancelling_before_a_cached_fit_is_delivered_keeps_feedback_and_preserves_acce
                 correction: e.correction(),
                 hold_correction: None,
                 sources: e.source_provider().unwrap(),
-                sampling_inputs: e.document.photos.sampling_inputs.access(),
+                sampling_inputs: e.document.sampling_inputs.access(),
             };
             *e.document._analysis.workers.fit.borrow_mut() =
                 Some(Box::new(move |request, cancelled| {
@@ -450,7 +450,7 @@ fn cancelling_before_a_cached_fit_is_delivered_keeps_feedback_and_preserves_acce
         app.read(|e| {
             assert_eq!(e.document.accepted().project, before);
             assert!(e.history_label(Direction::Undo).is_none());
-            assert!(e.document.photos.sampling_inputs.retained_bytes() > 0);
+            assert!(e.document.sampling_inputs.retained_bytes() > 0);
             assert!(e.status.get().contains("cancelled"));
         });
         drop(probe);

@@ -51,7 +51,7 @@ impl Editor {
     }
 
     fn preserve_fullscreen_anchor(&mut self) {
-        let mut frame = self.document.photos.canvas_frame.borrow_mut();
+        let mut frame = self.document.presentation.canvas_frame.borrow_mut();
         frame.preserve_anchor = frame.layout.is_some();
     }
 

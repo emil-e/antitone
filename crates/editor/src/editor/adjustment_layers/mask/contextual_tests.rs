@@ -29,7 +29,7 @@ fn start(editor: &mut Editor) -> AdjustmentLayerId {
 fn rejected_mask_activation_and_late_cancellation_preserve_the_current_tool() {
     pollster::block_on(async {
         let (editor, _, _) = processing::tests::fixture().await;
-        let stack = &editor.document.visit().panel.layers.stack;
+        let stack = &editor.document.visit.panel.layers.stack;
         let host = tool::ToolHost::default();
         let tools = host.handle();
         let status = editor.status.handle();
@@ -120,7 +120,7 @@ fn visit_retirement_and_layer_selection_discard_only_the_unfinished_refinement()
             let history = editor.history_label(history::Direction::Undo);
             start(&mut editor);
             if depart {
-                editor.replace_photo_scope(editor.document.selected_id());
+                editor.replace_photo_scope(editor.document.view().id());
             } else {
                 editor.select_adjustment_layer(adjustment_layers::Target::None);
             }

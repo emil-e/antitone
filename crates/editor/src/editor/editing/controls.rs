@@ -160,7 +160,6 @@ mod tests {
         let pass = editor.test_pass();
         editor
             .document
-            .interpretation
             .negative
             .film_baseline_control(&pass, response, |roll| roll.exposure = 1.25);
         drop(pass);
@@ -170,31 +169,25 @@ mod tests {
         let original = editor.document.accepted();
         for active in [true, false] {
             let pass = editor.test_pass();
-            editor
-                .document
-                .interpretation
-                .negative
-                .film_baseline_control(&pass, ui::ControlResponse { active, ..response }, |_| {
-                    panic!("motion or release from the previous document")
-                });
+            editor.document.negative.film_baseline_control(
+                &pass,
+                ui::ControlResponse { active, ..response },
+                |_| panic!("motion or release from the previous document"),
+            );
         }
         assert!(!editor.editing());
         assert_eq!(editor.document.accepted().project, original.project);
         assert_eq!(editor.history_label(Direction::Undo), None);
 
         let pass = editor.test_pass();
-        editor
-            .document
-            .interpretation
-            .negative
-            .film_baseline_control(
-                &pass,
-                ui::ControlResponse {
-                    active: false,
-                    ..response
-                },
-                |roll| roll.exposure = 0.75,
-            );
+        editor.document.negative.film_baseline_control(
+            &pass,
+            ui::ControlResponse {
+                active: false,
+                ..response
+            },
+            |roll| roll.exposure = 0.75,
+        );
         assert_eq!(editor.input().film_baseline().exposure, 0.75);
     }
 
@@ -209,24 +202,19 @@ mod tests {
         let pass = editor.test_pass();
         editor
             .document
-            .interpretation
             .negative
             .film_baseline_control(&pass, response, |roll| roll.exposure = 1.25);
         drop(pass);
 
         let pass = editor.test_pass();
-        editor
-            .document
-            .interpretation
-            .negative
-            .film_baseline_control(
-                &pass,
-                ui::ControlResponse {
-                    changed: false,
-                    ..response
-                },
-                |_| panic!("a pause should not rewrite a gesture"),
-            );
+        editor.document.negative.film_baseline_control(
+            &pass,
+            ui::ControlResponse {
+                changed: false,
+                ..response
+            },
+            |_| panic!("a pause should not rewrite a gesture"),
+        );
         drop(pass);
         let preview = editor.document.project_snapshot();
         assert_ne!(preview, original.project);

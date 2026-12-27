@@ -239,8 +239,7 @@ fn picker_preserves_display_and_manual_source_navigation() {
                     h.step();
                     h.update(|editor| {
                         let (layout, density) = editor.canvas_layout().unwrap();
-                        let photo_view = editor.document.view();
-                        let mut viewport = photo_view.viewport_mut();
+                        let mut viewport = editor.document.view().viewport_mut();
                         viewport.zoom_at(
                             layout,
                             density,

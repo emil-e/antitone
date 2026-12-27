@@ -1,10 +1,7 @@
-//! The input choice and its persistent Negative controls belong to the document.
-//! Only the selected visit owns work that measures a particular photograph.
-use super::{
-    analysis, auto_crop, auto_orient, editing::session::Writer, flat, photo_scope::Photos, tool,
-    ui, viewer,
-};
-use crate::{application::Task, processing::InputSettings};
+//! Document-owned Negative controls. The workspace chooses when to show them
+//! and lends the current visit's pickers for the duration of the pass.
+use super::{analysis, auto_crop, auto_orient, editing::session::Writer, flat, tool, ui, viewer};
+use crate::processing::InputSettings;
 use std::rc::{Rc, Weak};
 
 mod baseline;
@@ -17,80 +14,41 @@ mod standalone;
 
 const CONTROL_LABEL: &str = "Conversion settings";
 
-pub(super) struct InterpretationPanel {
-    pub(super) photos: Weak<Photos>,
-    pub(super) negative: Negative,
-    pub(super) confirmation: Option<Task<()>>,
-}
-
 pub(super) struct Negative {
     writer: Writer,
-    photos: Weak<Photos>,
     tools: tool::Tools,
     viewer: viewer::Handle,
     analysis: Weak<analysis::Analyze>,
     auto_crop: Weak<auto_crop::AutoCrop>,
     auto_orient: Weak<auto_orient::AutoOrient>,
-    flat: Weak<flat::FlatField>,
+    pub(super) flat: flat::Controls,
     pub(super) hold_midtone_colour: bool,
 }
 
-impl InterpretationPanel {
+impl Negative {
     pub(super) fn new(
-        photos: &Rc<Photos>,
+        writer: Writer,
+        viewer: viewer::Handle,
+        tools: tool::Tools,
         analysis: &Rc<analysis::Analyze>,
         crop: &Rc<auto_crop::AutoCrop>,
         orient: &Rc<auto_orient::AutoOrient>,
-        flat: &Rc<flat::FlatField>,
+        flat: flat::Controls,
     ) -> Self {
         Self {
-            photos: Rc::downgrade(photos),
-            negative: Negative {
-                writer: photos.writer.clone(),
-                photos: Rc::downgrade(photos),
-                tools: photos.tools.handle(),
-                viewer: photos.viewer.borrow().handle(),
-                analysis: Rc::downgrade(analysis),
-                auto_crop: Rc::downgrade(crop),
-                auto_orient: Rc::downgrade(orient),
-                flat: Rc::downgrade(flat),
-                hold_midtone_colour: true,
-            },
-            confirmation: None,
+            writer,
+            tools,
+            viewer,
+            analysis: Rc::downgrade(analysis),
+            auto_crop: Rc::downgrade(crop),
+            auto_orient: Rc::downgrade(orient),
+            flat,
+            hold_midtone_colour: true,
         }
     }
 
-    pub(super) fn show(
-        &mut self,
-        ui: &mut egui::Ui,
-        pass: &ui::Pass<'_>,
-        picker: &mut super::file_picker::FilePicker,
-    ) {
-        let Some(photos) = self.photos.upgrade() else {
-            return;
-        };
-        ui.push_id("conversion", |ui| {
-            self.input_mode_control(ui, pass, &photos);
-            // The input selector can reserve the workspace during this pass.
-            if pass.input.is_blocked() {
-                ui.disable();
-            }
-            if let Ok(project) = photos.writer.reader().effective()
-                && project.input.is_negative()
-            {
-                self.negative.show(ui, pass, &project.input, picker);
-            }
-        });
-    }
-}
-
-impl Negative {
     fn input(&self) -> Option<InputSettings> {
         Some(self.writer.reader().effective().ok()?.input.clone())
-    }
-
-    fn picks(&self) -> Option<Rc<picks::Picks>> {
-        Some(self.photos.upgrade()?.visit.borrow().conversion.clone())
     }
 
     fn photo_pick_available(&self, pass: &ui::Pass<'_>) -> bool {
@@ -103,38 +61,39 @@ impl Negative {
             })
     }
 
-    fn show(
+    pub(super) fn show(
         &mut self,
         ui: &mut egui::Ui,
         pass: &ui::Pass<'_>,
-        input: &InputSettings,
+        picks: &mut picks::Picks,
         picker: &mut super::file_picker::FilePicker,
     ) {
+        let Some(input) = self.input() else { return };
         let Some(scan) = input.scan() else { return };
+        if pass.input.is_blocked() {
+            ui.disable();
+        }
         self.material_control(ui, pass, input.is_colour_negative());
         let colour = self.input().is_some_and(|input| input.is_colour_negative());
         if colour {
             self.scan_light_controls(ui, pass, scan.illumination);
         }
         let capabilities = input.capabilities();
-        if capabilities.flat_field
-            && let (Some(flat), Some(photos)) = (self.flat.upgrade(), self.photos.upgrade())
-        {
-            flat.controls(ui, &photos, picker, &pass.cx);
+        if capabilities.flat_field {
+            self.flat.show(ui, picker, &pass.cx);
         }
-        self.calibration_controls(ui, pass);
+        self.calibration_controls(ui, pass, picks);
         self.scan_geometry_controls(ui, pass, scan.orientation, capabilities.auto_crop);
         self.negative_response_controls(ui, pass);
         self.noise_reduction_controls(ui, pass, colour);
         if colour {
-            self.film_white_balance_controls(ui, pass);
+            self.film_white_balance_controls(ui, pass, picks);
         }
         self.film_exposure_controls(ui, pass);
     }
 
     fn analyze_roll_control(&self, ui: &mut egui::Ui, pass: &ui::Pass<'_>, uncalibrated: bool) {
-        let (Some(analysis), Some(photos)) = (self.analysis.upgrade(), self.photos.upgrade())
-        else {
+        let Some(analysis) = self.analysis.upgrade() else {
             return;
         };
         let active = analysis.is_active();
@@ -167,12 +126,12 @@ impl Negative {
             .show_split(ui, enabled && uncalibrated && self.tools.vacant(), manual);
         if launch.clicked() {
             if active {
-                photos.end_tool();
+                analysis.dismiss();
             } else {
-                analysis.request(analysis::Mode::Automatic, &photos, &pass.cx);
+                analysis.request(analysis::Mode::Automatic, &pass.cx);
             }
         } else if edit.is_some_and(|button| button.clicked()) {
-            analysis.request(analysis::Mode::Manual, &photos, &pass.cx);
+            analysis.request(analysis::Mode::Manual, &pass.cx);
         }
     }
 }

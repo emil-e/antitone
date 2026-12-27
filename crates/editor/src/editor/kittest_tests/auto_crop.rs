@@ -65,10 +65,9 @@ fn publish_regions(editor: &mut Editor, metadata: crate::spatial_metadata::Metad
     let document = editor.document.accepted();
     let inputs = document.spatial_inputs();
     let scope = &mut editor.document;
-    let request = scope.photos.spatial.store().begin().unwrap();
+    let request = scope.spatial.store().begin().unwrap();
     assert!(
         scope
-            .photos
             .spatial
             .store()
             .publish(request, metadata, &document.project, &inputs)
@@ -77,7 +76,7 @@ fn publish_regions(editor: &mut Editor, metadata: crate::spatial_metadata::Metad
 }
 
 fn unavailable_regions(editor: &mut Editor, ids: &[SourceId]) {
-    let mut metadata = (*editor.document.photos.spatial.ready()).clone();
+    let mut metadata = (*editor.document.spatial.ready()).clone();
     for row in &mut metadata.roll.as_mut().unwrap().sources {
         if ids.contains(&row.input.source) {
             row.picture = None;
@@ -94,7 +93,7 @@ fn click_action(h: &mut Harness<'_, Editor>, label: &str) {
         .click();
     h.step();
     h.step();
-    wait_for(h, |editor| !editor.document.photos.spatial.preparing());
+    wait_for(h, |editor| !editor.document.spatial.preparing());
 }
 
 fn prior_crop(h: &mut Harness<'_, Editor>) -> Crop {
@@ -117,8 +116,7 @@ fn prior_crop(h: &mut Harness<'_, Editor>) -> Crop {
 fn wait_crop(h: &mut Harness<'_, Editor>, crop: Crop) {
     h.read(|editor| assert!(!editor.document.auto_crop.reviewing()));
     wait_for(h, |e| {
-        let photo_view = e.document.view();
-        let working = &photo_view.preview().working;
+        let working = &e.document.view().preview().working;
         assert!(working.error().is_none(), "{:?}", working.error());
         !working.updating
             && working
@@ -199,7 +197,7 @@ fn unavailable_outlines_have_compact_tool_and_thumbnail_cues_at_both_layouts() {
                     .collect::<Vec<_>>()
             });
             h.update(|e| {
-                let mut metadata = (*e.document.photos.spatial.ready()).clone();
+                let mut metadata = (*e.document.spatial.ready()).clone();
                 let rows = &mut metadata.roll.as_mut().unwrap().sources;
                 rows[0].picture = None;
                 rows[1].picture.as_mut().unwrap().boundaries[0] =
@@ -791,7 +789,7 @@ fn missing_film_does_not_remove_roll_proposals_or_trim_their_applied_nominal_fra
             h.set_size(size);
             h.step();
             let expected = h.update(|editor| {
-                let mut metadata = (*editor.document.photos.spatial.ready()).clone();
+                let mut metadata = (*editor.document.spatial.ready()).clone();
                 let roll = metadata.roll.as_mut().unwrap();
                 let expected: Vec<_> = roll
                     .sources

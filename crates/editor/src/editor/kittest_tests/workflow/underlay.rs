@@ -8,8 +8,7 @@ fn successive_pans_keep_the_canvas_covered_while_a_prior_composite_is_held() {
         harness.update(|editor| editor.document.view().viewport_mut().zoom = Some(4.));
         harness.step();
         wait_for(&mut harness, |editor| {
-            let photo_view = editor.document.view();
-            let working = &photo_view.preview().working;
+            let working = &editor.document.view().preview().working;
             working.support_ready() && working.idle()
         });
         let detail = harness.read(|editor| {
@@ -40,8 +39,7 @@ fn successive_pans_keep_the_canvas_covered_while_a_prior_composite_is_held() {
         harness.read(|editor| {
             assert_full_scope(editor, &first);
             let view = first.view();
-            let photo_view = editor.document.view();
-            let working = &photo_view.preview().working;
+            let working = &editor.document.view().preview().working;
             assert_eq!(Some(view.frame()), working.current_frame());
             assert!(view.is_composite());
             assert!(!Arc::ptr_eq(view, &detail));
@@ -77,8 +75,7 @@ fn successive_pans_keep_the_canvas_covered_while_a_prior_composite_is_held() {
         pan(&mut harness, -240.);
         let second = painted_scope(&mut harness);
         let second_frame = harness.read(|editor| {
-            let photo_view = editor.document.view();
-            let working = &photo_view.preview().working;
+            let working = &editor.document.view().preview().working;
             let current = working.current_frame().unwrap();
             assert!(current.max.0[0] > first.view().frame().max.0[0]);
             assert!(!working.support_ready());
@@ -113,8 +110,7 @@ fn successive_pans_keep_the_canvas_covered_while_a_prior_composite_is_held() {
             editor.document.view().preview().working.idle()
         });
         harness.read(|editor| {
-            let photo_view = editor.document.view();
-            let working = &photo_view.preview().working;
+            let working = &editor.document.view().preview().working;
             let paint = editor.displayed_frame().unwrap();
             let painted = paint.view();
             assert_eq!(Some(painted.frame()), working.current_frame());
@@ -200,8 +196,7 @@ fn warm_physical_view_underlay_keeps_navigation_covered_during_blocked_acquisiti
             });
             harness.step();
             wait_for(&mut harness, |e| {
-                let photo_view = e.document.view();
-                let working = &photo_view.preview().working;
+                let working = &e.document.view().preview().working;
                 working.displayed.as_ref().is_some_and(|r| {
                     r.matches_photograph(working.capture().unwrap())
                         && r.target() == e.document.target()
@@ -211,22 +206,19 @@ fn warm_physical_view_underlay_keeps_navigation_covered_during_blocked_acquisiti
             harness
                 .read(|editor| assert!(!editor.document.view().preview().working.support_ready()));
             harness.read(|editor| {
-                let photo_view = editor.document.view();
-                let working = &photo_view.preview().working;
+                let working = &editor.document.view().preview().working;
                 let shown = working.regional().unwrap();
                 assert!(same_detail(editor, shown, &retained));
             });
             harness.read(|editor| {
-                let photo_view = editor.document.view();
-                let working = &photo_view.preview().working;
+                let working = &editor.document.view().preview().working;
                 assert_eq!(
                     working.displayed.as_ref().unwrap().frame(),
                     working.current_frame().unwrap()
                 )
             });
             harness.read(|editor| {
-                let photo_view = editor.document.view();
-                let working = &photo_view.preview().working;
+                let working = &editor.document.view().preview().working;
                 assert!(!Arc::ptr_eq(
                     working.displayed.as_ref().unwrap(),
                     working.regional().unwrap()
@@ -234,8 +226,7 @@ fn warm_physical_view_underlay_keeps_navigation_covered_during_blocked_acquisiti
             });
             let input = painted_scope(&mut harness);
             harness.read(|editor| {
-                let photo_view = editor.document.view();
-                let working = &photo_view.preview().working;
+                let working = &editor.document.view().preview().working;
                 assert!(Arc::ptr_eq(
                     input.view(),
                     working.displayed.as_ref().unwrap()
@@ -252,8 +243,7 @@ fn warm_physical_view_underlay_keeps_navigation_covered_during_blocked_acquisiti
         });
         harness.render().unwrap();
         harness.read(|editor| {
-            let photo_view = editor.document.view();
-            let working = &photo_view.preview().working;
+            let working = &editor.document.view().preview().working;
             let acquired = working.displayed.as_ref().unwrap();
             assert_ne!(acquired.frame(), retained.frame());
             assert!(acquired.matches_camera(&editor.document.view().loaded().unwrap().developed));
@@ -300,8 +290,7 @@ fn zero_retention_keeps_a_coherent_view_during_acquisition_and_publishes_the_lat
         enter_numeric(&mut harness, "Exposure", "1.25");
         harness.render().unwrap();
         harness.read(|editor| {
-            let photo_view = editor.document.view();
-            let working = &photo_view.preview().working;
+            let working = &editor.document.view().preview().working;
             assert!(!working.support_ready());
             assert!(working.preparing());
             assert!(working.error().is_none());
@@ -317,8 +306,7 @@ fn zero_retention_keeps_a_coherent_view_during_acquisition_and_publishes_the_lat
         });
         harness.render().unwrap();
         harness.read(|editor| {
-            let photo_view = editor.document.view();
-            let working = &photo_view.preview().working;
+            let working = &editor.document.view().preview().working;
             let paint = editor.displayed_frame().unwrap();
             let displayed = paint.view();
             assert!(displayed.matches_photograph(working.capture().unwrap()));

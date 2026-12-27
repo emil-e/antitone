@@ -75,8 +75,7 @@ fn selected_reproduction(
 }
 
 fn applied_reproduction(editor: &Editor) -> crate::colour_treatments::LutId {
-    let photo_view = editor.document.view();
-    let working = &photo_view.preview().working;
+    let working = &editor.document.view().preview().working;
     let view = working.displayed.as_ref().unwrap();
     let treatments = &view.capture().recipe().unwrap().treatments;
     assert!(treatments.reproduction.is_some());
@@ -576,8 +575,7 @@ fn rendering_widgets_share_reproduction_with_views_scopes_and_other_photos() {
                 )
             });
             harness.read(|editor| {
-                let photo_view = editor.document.view();
-                let working = &photo_view.preview().working;
+                let working = &editor.document.view().preview().working;
                 let view = working.displayed.as_ref().unwrap();
                 assert!(
                     same_detail(editor, view, &original),
@@ -769,8 +767,7 @@ fn constant_scene_lut_changes_view_thumbnails_and_scope_contents_and_none_restor
         paint_until(&mut harness, ready);
         harness.read(|editor| assert!(evaluated.same_definition(&editor.repair_images()[0])));
         harness.read(|editor| {
-            let photo_view = editor.document.view();
-            let working = &photo_view.preview().working;
+            let working = &editor.document.view().preview().working;
             let view = working.displayed.as_ref().unwrap();
             assert!(same_detail(editor, view, &graded));
             assert!(graded.look_resources().is_empty());
@@ -1299,8 +1296,7 @@ fn measurement_pickers_keep_the_selected_look_without_reframing_the_photo() {
                     },
                 );
                 paint_until(&mut h, |editor| {
-                    let photo_view = editor.document.view();
-                    let working = &photo_view.preview().working;
+                    let working = &editor.document.view().preview().working;
                     working.idle()
                         && positive_ready(editor)
                         && editor.displayed_frame().is_some_and(|painted| {

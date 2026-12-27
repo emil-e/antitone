@@ -163,7 +163,7 @@ impl Editor {
         let stage_changed = before.input.is_negative() != project.input.is_negative();
         self.reconcile_source_visit(selected, cx);
         if stage_changed {
-            self.document.photos.retire_input_mode(&self.context(cx));
+            self.retire_input_mode();
         }
         self.document.roll_selection.reconcile(project, selected);
         self.status.set(format!("{} {label}", direction.verb()));

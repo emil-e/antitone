@@ -80,7 +80,7 @@ fn source_and_visit_replacement_retire_old_publication_without_pinning_the_sourc
             check_wake(app, || {
                 app.enter(|editor, cx| {
                     if replace_visit {
-                        editor.replace_photo_scope(editor.document.selected_id());
+                        editor.replace_photo_scope(editor.document.view().id());
                     }
                     editor.request_working(next.clone(), cx);
                 })
@@ -109,8 +109,7 @@ fn eviction_retires_optional_ownership_without_withdrawing_pending_publication()
         await_production(app, entered);
         preview.evaluation().set_retention_limit(0);
         app.read(|editor| {
-            let photo_view = editor.document.view();
-            let working = &photo_view.preview().working;
+            let working = &editor.document.view().preview().working;
             assert!(!working.support_ready() && working.preparing());
         });
         release.send(()).unwrap();
@@ -140,8 +139,7 @@ fn preparation_survives_view_change(retire_view: bool) {
                 app.update(|e| e.document.view().preview_mut().working.clear())
             });
             app.read(|editor| {
-                let photo_view = editor.document.view();
-                let working = &photo_view.preview().working;
+                let working = &editor.document.view().preview().working;
                 assert!(!working.preparing() && !working.needs_preparation());
             });
         }

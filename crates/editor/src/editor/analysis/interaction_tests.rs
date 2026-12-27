@@ -432,19 +432,12 @@ fn explicit_dismissal_cancels_the_region_preparation_analyze_started() {
     let editor = fixture(sources.clone());
     let before = editor.document.accepted().project.clone();
     let (_reply, receive) = futures_channel::oneshot::channel();
-    editor.document.photos.spatial.set_reply(receive);
+    editor.document.spatial.set_reply(receive);
     with_application(editor, |app| {
         app.enter(|editor, cx| {
             editor.request_analysis(cx);
             assert!(
-                editor
-                    .document
-                    .photos
-                    .spatial
-                    .activity()
-                    .unwrap()
-                    .view()
-                    .is_some()
+                editor.document.spatial.activity().unwrap().view().is_some()
                     && editor.interaction_blocked()
             );
         });
@@ -452,7 +445,7 @@ fn explicit_dismissal_cancels_the_region_preparation_analyze_started() {
         app.update(|editor| editor.hosted_action(tool::Action::Dismiss));
         app.pump();
         app.read(|editor| {
-            assert!(!editor.has_hosted_tool() && !editor.document.photos.spatial.preparing());
+            assert!(!editor.has_hosted_tool() && !editor.document.spatial.preparing());
             assert!(!editor.interaction_blocked() && editor.activities.view().is_none());
             assert!(
                 editor.status.get().contains("cancelled"),

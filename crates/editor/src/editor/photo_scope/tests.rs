@@ -29,7 +29,7 @@ fn retiring_a_visit_discards_its_manual_crop_without_accepting_or_recording_it()
         .borrow_mut()
         .draft
         .size = [256, 256];
-    editor.replace_photo_scope(editor.document.selected_id());
+    editor.replace_photo_scope(editor.document.view().id());
     assert!(editor.document.crop_edit().is_none());
     editor.hosted_action(tool::Action::Primary);
     assert_eq!(editor.document.accepted().project, accepted);
@@ -46,7 +46,7 @@ fn retiring_a_visit_discards_local_tool_state_without_changing_accepted_adjustme
             let (mut editor, _, _) = crate::editor::processing::tests::fixture().await;
             editor
                 .document
-                .photos
+                .presentation
                 .inspector_tab
                 .set(crate::editor::ui::InspectorTab::Photo);
             let source = editor.document.view().id().unwrap();
@@ -62,7 +62,7 @@ fn retiring_a_visit_discards_local_tool_state_without_changing_accepted_adjustme
                 .records()[0]
                 .id;
             editor.select_adjustment_layer(crate::editor::adjustment_layers::Target::Layer(id));
-            editor.document.visit().panel.layers.set_show_coverage(true);
+            editor.document.visit.panel.layers.set_show_coverage(true);
             if radial {
                 editor.begin_radial_mask(None);
             } else {
@@ -73,9 +73,9 @@ fn retiring_a_visit_discards_local_tool_state_without_changing_accepted_adjustme
             let before = editor
                 .history_label(crate::editor::history::Direction::Undo)
                 .map(str::to_owned);
-            editor.replace_photo_scope(editor.document.selected_id());
+            editor.replace_photo_scope(editor.document.view().id());
             assert!(!editor.masking());
-            assert!(!editor.document.visit().panel.layers.show_coverage());
+            assert!(!editor.document.visit.panel.layers.show_coverage());
             assert_eq!(
                 editor.adjustment_layer_target(),
                 crate::editor::adjustment_layers::Target::Layer(id)

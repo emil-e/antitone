@@ -24,7 +24,7 @@ impl Editor {
         &mut self,
         body: impl FnOnce(&mut Self) -> R,
     ) -> Option<R> {
-        self.document.photos.tools.handle().dispatch(|_| body(self))
+        self.document.tools.handle().dispatch(|_| body(self))
     }
 
     fn activate_tool(&mut self, placement: Placement, tool: impl Tool) -> Option<Installation> {
@@ -32,8 +32,8 @@ impl Editor {
             return None;
         }
         let owner = match placement {
-            Placement::Document => self.document.photos.tools.handle(),
-            Placement::Photo => self.document.visit().tools.handle(),
+            Placement::Document => self.document.tools.handle(),
+            Placement::Photo => self.document.visit.tools.handle(),
         };
         owner.install(tool)
     }
@@ -442,7 +442,7 @@ fn document_and_photo_installations_follow_their_scopes_without_synthetic_action
             .activate_tool(Placement::Document, Probe::new(&dropped, &actions))
             .is_some()
     );
-    editor.replace_photo_scope(editor.document.selected_id());
+    editor.replace_photo_scope(editor.document.view().id());
     assert!(editor.has_hosted_tool());
     assert_eq!(dropped.get(), 0);
 
@@ -453,7 +453,7 @@ fn document_and_photo_installations_follow_their_scopes_without_synthetic_action
     assert_eq!(dropped.get(), 1);
     assert_eq!(editor.tool_presentation().unwrap().identity.title, "Probe");
     assert_eq!(configured.get(), Some(1));
-    editor.replace_photo_scope(editor.document.selected_id());
+    editor.replace_photo_scope(editor.document.view().id());
     assert_eq!(dropped.get(), 2);
     assert!(
         !editor.has_hosted_tool(),
@@ -528,11 +528,11 @@ fn photo_departure_retires_only_its_owned_activity_while_document_work_survives(
                 if executing {
                     editor
                         .during_tool_dispatch(|editor| {
-                            editor.replace_photo_scope(editor.document.selected_id())
+                            editor.replace_photo_scope(editor.document.view().id())
                         })
                         .unwrap();
                 } else {
-                    editor.replace_photo_scope(editor.document.selected_id());
+                    editor.replace_photo_scope(editor.document.view().id());
                 }
                 assert_eq!(observer.view().is_some(), document_owned);
                 assert_eq!(editor.interaction_blocked(), overlapping);
@@ -676,34 +676,48 @@ fn finishing_an_action_cannot_dismiss_its_replacement_or_clear_the_new_canvas() 
     let mut editor = Editor::state();
     let first = editor
         .document
-        .visit()
+        .visit
         .tools
         .handle()
         .install(FinishingTool {
-            successor: Some(editor.document.photos.tools.handle()),
+            successor: Some(editor.document.tools.handle()),
         })
         .unwrap();
     let receipt = first.clone();
 
     editor.hosted_action(Action::Primary);
     assert!(first.is_active());
-    assert!(editor.document.visit().tools.owns_current());
+    assert!(editor.document.visit.tools.owns_current());
 
     editor
         .document
-        .photos
+        .presentation
         .canvas_frame
         .borrow_mut()
         .preserve_anchor = true;
     editor.hosted_action(Action::Dismiss);
     assert!(!first.is_active());
     assert!(!receipt.dismiss());
-    assert!(editor.document.photos.tools.owns_current());
-    assert!(editor.document.photos.canvas_frame.borrow().preserve_anchor);
+    assert!(editor.document.tools.owns_current());
+    assert!(
+        editor
+            .document
+            .presentation
+            .canvas_frame
+            .borrow()
+            .preserve_anchor
+    );
 
     editor.hosted_action(Action::Dismiss);
     assert!(!editor.has_hosted_tool());
-    assert!(!editor.document.photos.canvas_frame.borrow().preserve_anchor);
+    assert!(
+        !editor
+            .document
+            .presentation
+            .canvas_frame
+            .borrow()
+            .preserve_anchor
+    );
 }
 
 #[test]
@@ -720,7 +734,7 @@ fn scope_replacement_during_callback_cannot_restore_into_the_new_owner() {
         editor
             .during_tool_dispatch(|editor| {
                 if matches!(placement, Placement::Photo) {
-                    editor.replace_photo_scope(editor.document.selected_id());
+                    editor.replace_photo_scope(editor.document.view().id());
                 } else {
                     editor.document = DocumentScope::from(document::Document::default());
                 }

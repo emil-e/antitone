@@ -69,7 +69,7 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
     editor.document.view().set_source(false);
     editor
         .document
-        .photos
+        .presentation
         .inspector_tab
         .set(crate::editor::ui::InspectorTab::Photo);
     let mut layers = AdjustmentLayers::default();
@@ -115,7 +115,12 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
         area,
         1.,
     );
-    editor.document.photos.canvas_frame.borrow_mut().layout = Some((layout, 1.));
+    editor
+        .document
+        .presentation
+        .canvas_frame
+        .borrow_mut()
+        .layout = Some((layout, 1.));
     let selected = editor
         .selected_adjustment_layer_settings()
         .unwrap_or_default();
@@ -455,7 +460,7 @@ fn original_requests_and_scopes_capture_the_same_immutable_stack() {
     editor.document.view().set_source(false);
     editor
         .document
-        .photos
+        .presentation
         .inspector_tab
         .set(crate::editor::ui::InspectorTab::Photo);
     let id = editor.document.view().id().unwrap();

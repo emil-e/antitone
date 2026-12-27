@@ -23,7 +23,7 @@ fn held_preparation(photos: usize, load_limit: usize) -> (Editor, HeldSources, t
         editor.status
     );
     editor.document.cache.set_budget(0);
-    editor.replace_photo_scope(editor.document.selected_id());
+    editor.replace_photo_scope(editor.document.view().id());
     let requests = AtomicUsize::new(0);
     let backend = ProviderFixture::observing(
         source_loading::SourceLoader::new().provider(None),
@@ -90,7 +90,7 @@ fn cancelling_two_acquired_sources_withholds_regions_and_camera_evidence() {
         // Request the real document producer without requiring a selected-source lease.
         let waiter = app.enter(|e, cx| e.regions().prepare(&e.context(cx)).unwrap());
         let [first, sibling] = await_two_sources(app, &holds);
-        app.update(|editor| assert!(editor.document.photos.spatial.cancel()));
+        app.update(|editor| assert!(editor.document.spatial.cancel()));
         assert_no_regions(app, waiter);
         let (entered, done) = mpsc::channel();
         let unrelated = app
@@ -108,9 +108,9 @@ fn cancelling_two_acquired_sources_withholds_regions_and_camera_evidence() {
         app.pump();
         app.read(|e| {
             assert_eq!(e.document.accepted().project, accepted);
-            assert!(e.document.photos.spatial.ready().roll.is_none());
-            assert_eq!(e.document.photos.sampling_inputs.retained_bytes(), 0);
-            assert!(!e.document.photos.spatial.preparing());
+            assert!(e.document.spatial.ready().roll.is_none());
+            assert_eq!(e.document.sampling_inputs.retained_bytes(), 0);
+            assert!(!e.document.spatial.preparing());
         });
         drop(unrelated);
     });
@@ -126,26 +126,16 @@ fn failed_region_preparation_keeps_a_grid_already_captured_by_the_document() {
         let key = first.key.clone();
         assert!(first.resume());
         app.run_until(LIMIT, |e| {
-            e.document
-                .photos
-                .sampling_inputs
-                .get(first_id, &key)
-                .is_some()
+            e.document.sampling_inputs.get(first_id, &key).is_some()
         });
-        let pixels = app.read(|e| {
-            e.document
-                .photos
-                .sampling_inputs
-                .get(first_id, &key)
-                .unwrap()
-        });
+        let pixels = app.read(|e| e.document.sampling_inputs.get(first_id, &key).unwrap());
         assert!(sibling.complete(Err(crate::source::Error::Acquisition(
             "authored sibling failure".into(),
         ))));
-        app.run_until(LIMIT, |e| !e.document.photos.spatial.preparing());
+        app.run_until(LIMIT, |e| !e.document.spatial.preparing());
         assert_no_regions(app, waiter);
         app.read(|e| {
-            assert!(e.document.photos.spatial.ready().roll.is_none());
+            assert!(e.document.spatial.ready().roll.is_none());
             assert!(
                 e.status.get().contains("authored sibling failure"),
                 "{}",
@@ -153,11 +143,7 @@ fn failed_region_preparation_keeps_a_grid_already_captured_by_the_document() {
             );
             assert!(Arc::ptr_eq(
                 &pixels,
-                &e.document
-                    .photos
-                    .sampling_inputs
-                    .get(first_id, &key)
-                    .unwrap()
+                &e.document.sampling_inputs.get(first_id, &key).unwrap()
             ));
         });
 
@@ -168,14 +154,8 @@ fn failed_region_preparation_keeps_a_grid_already_captured_by_the_document() {
             "retry must reuse the valid grid"
         );
         assert!(pending.resume());
-        app.run_until(LIMIT, |e| !e.document.photos.spatial.preparing());
-        app.read(|e| {
-            assert!(
-                e.document.photos.spatial.ready().roll.is_some(),
-                "{}",
-                e.status
-            )
-        });
+        app.run_until(LIMIT, |e| !e.document.spatial.preparing());
+        app.read(|e| assert!(e.document.spatial.ready().roll.is_some(), "{}", e.status));
     });
 }
 
@@ -189,7 +169,7 @@ fn acquisition_failure_retires_the_sibling_without_delivering_its_lease_or_publi
         assert!(first.complete(Err(crate::source::Error::Acquisition(
             "authored acquisition failure".into()
         ))));
-        app.run_until(LIMIT, |e| !e.document.photos.spatial.preparing());
+        app.run_until(LIMIT, |e| !e.document.spatial.preparing());
         assert_no_regions(app, waiter);
         app.read(|e| {
             assert!(
@@ -198,8 +178,8 @@ fn acquisition_failure_retires_the_sibling_without_delivering_its_lease_or_publi
                 e.status
             );
             assert_eq!(e.document.accepted().project, accepted);
-            assert!(e.document.photos.spatial.ready().roll.is_none());
-            assert_eq!(e.document.photos.sampling_inputs.retained_bytes(), 0);
+            assert!(e.document.spatial.ready().roll.is_none());
+            assert_eq!(e.document.sampling_inputs.retained_bytes(), 0);
         });
         assert!(sibling.is_retired());
         assert!(!sibling.resume());

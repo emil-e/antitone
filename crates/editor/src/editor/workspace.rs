@@ -6,6 +6,26 @@ use std::time::Duration;
 
 mod tools;
 
+/// A document tool can bring its canvas or inspector into view without
+/// gaining access to selection, acquisition or the current visit.
+#[derive(Default)]
+pub(super) struct Presentation {
+    pub viewer_mode: std::cell::Cell<viewer_ui::Mode>,
+    pub inspector_tab: std::cell::Cell<ui::InspectorTab>,
+    pub canvas_frame: std::cell::RefCell<super::canvas::Frame>,
+}
+
+impl Presentation {
+    pub(super) fn enter_tool_view(&self) {
+        self.viewer_mode.set(viewer_ui::Mode::Photo);
+        self.clear_canvas();
+    }
+
+    pub(super) fn clear_canvas(&self) {
+        self.canvas_frame.take();
+    }
+}
+
 impl Editor {
     pub(super) fn draw_ui(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) {
         let context = ui.ctx().clone();
@@ -151,7 +171,7 @@ impl Editor {
             return;
         }
 
-        let canvas_input = self.document.photos.canvas_frame.borrow().input_id;
+        let canvas_input = self.document.presentation.canvas_frame.borrow().input_id;
         if ui.memory(|memory| memory.focused().is_none_or(|id| Some(id) == canvas_input)) {
             self.select_active_shortcut(ui.ctx());
             self.tool_shortcuts(ui, cx);
@@ -275,8 +295,7 @@ impl Editor {
             scroll = scroll.vertical_scroll_offset(0.);
         }
         scroll.show(ui, |ui| {
-            let drawer_enabled =
-                self.document.photos.tools.owns_current() || !self.interaction_blocked();
+            let drawer_enabled = self.document.tools.owns_current() || !self.interaction_blocked();
             self.hosted_drawer(ui, cx, drawer_enabled, &drawer_painter);
 
             if let Some(action) = drawer_action {
@@ -284,11 +303,11 @@ impl Editor {
                 ui.ctx().request_repaint();
             }
 
-            let previous_tab = self.document.photos.inspector_tab.get();
+            let previous_tab = self.document.presentation.inspector_tab.get();
             let mut tab = previous_tab;
             ui::inspector_tabs(ui, &mut tab);
             if tab != previous_tab {
-                self.document.photos.inspector_tab.set(tab);
+                self.document.presentation.inspector_tab.set(tab);
                 ui.ctx().request_repaint();
             }
 
@@ -296,11 +315,19 @@ impl Editor {
                 use ui::InspectorTab::{Conversion, Photo, Project, Rendering};
                 match tab {
                     Conversion => {
-                        self.document
-                            .interpretation
-                            .show(ui, pass, &mut self.file_picker)
+                        ui.push_id("conversion", |ui| {
+                            self.input_mode_control(ui, cx);
+                            if self.input().is_negative() {
+                                self.document.negative.show(
+                                    ui,
+                                    pass,
+                                    &mut self.document.visit.conversion,
+                                    &mut self.file_picker,
+                                );
+                            }
+                        });
                     }
-                    Photo => self.document.visit_mut().panel.show(ui, pass),
+                    Photo => self.document.visit.panel.show(ui, pass),
                     Project => {
                         self.disable_blocked_workspace(ui);
                         project_grade::show(ui, pass, &self.document.editing.writer());

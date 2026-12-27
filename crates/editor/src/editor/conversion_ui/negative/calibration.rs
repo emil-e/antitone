@@ -26,10 +26,11 @@ impl super::Negative {
         pass: &ui::Pass<'_>,
         dmin: Option<DVec3>,
         can_pick: bool,
+        picks: &mut crate::editor::conversion_ui::picks::Picks,
     ) {
         body.lead_action(|ui| self.analyze_roll_control(ui, pass, dmin.is_none()));
         let pick = body.controls(|ui| dmin_control(ui, dmin, can_pick));
-        if pick && let Some(picks) = self.picks() {
+        if pick {
             picks.start_dmin(&pass.cx);
         }
     }

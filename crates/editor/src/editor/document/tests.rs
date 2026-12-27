@@ -413,7 +413,7 @@ fn input_switch_clears_correction_without_removing_independent_photos() {
                 }
             });
             app.run_until(std::time::Duration::from_secs(5), |editor| {
-                !editor.document.interpretation.confirming()
+                editor.document.input_change.is_none()
             });
             app.read(|editor| {
                 assert_eq!(editor.document.accepted().project.input, target);

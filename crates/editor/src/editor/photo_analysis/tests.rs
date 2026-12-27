@@ -36,9 +36,9 @@ fn estimate_result(
         correction: editor.correction(),
         hold_correction: None,
         sources: editor.source_provider().unwrap(),
-        sampling_inputs: editor.document.photos.sampling_inputs.access(),
+        sampling_inputs: editor.document.sampling_inputs.access(),
     };
-    let analysis = editor.document.photos.photo_analysis.access();
+    let analysis = editor.document.photo_analysis.access();
     async move {
         let fit = analysis
             .estimate(
@@ -78,7 +78,6 @@ fn prepare_turns(editor: &Editor) -> impl Future<Output = Result<Turns, String>>
 fn forwards(editor: &Editor) -> usize {
     editor
         .document
-        .photos
         .photo_analysis
         .state
         .borrow()
@@ -283,14 +282,14 @@ fn black_and_white_analyze_skips_inference_but_auto_orient_can_read_the_fitted_p
 #[test]
 fn an_installed_inversion_can_orient_a_roll_without_clear_rebate() {
     let (editor, loader, loads, _directory) = cacheless_editor();
-    let mut metadata = (*editor.document.photos.spatial.ready()).clone();
+    let mut metadata = (*editor.document.spatial.ready()).clone();
     for row in &mut metadata.roll.as_mut().unwrap().sources {
         let mut sampling = serde_json::to_value(&row.sampling).unwrap();
         let cells = sampling["film_support"]["cells"].as_str().unwrap();
         sampling["film_support"]["cells"] = serde_json::Value::String(cells.replace('C', "A"));
         row.sampling = serde_json::from_value(sampling).unwrap();
     }
-    *editor.document.photos.spatial.store() = crate::spatial_metadata::Store::restored(metadata);
+    *editor.document.spatial.store() = crate::spatial_metadata::Store::restored(metadata);
     let before = editor.document.accepted().project.clone();
     assert!(editor.document._auto_orient.available(&editor.test_pass()));
     let turns = pollster::block_on(prepare_turns(&editor)).unwrap();
@@ -330,12 +329,7 @@ fn undoing_an_import_releases_its_camera_grids_and_the_old_roll_estimate() {
     let released_fit = Arc::downgrade(&fit);
     drop(fit);
     let key = editor.document.accepted().source_key(removed).unwrap();
-    let raster = editor
-        .document
-        .photos
-        .sampling_inputs
-        .get(removed, &key)
-        .unwrap();
+    let raster = editor.document.sampling_inputs.get(removed, &key).unwrap();
     let released_raster = Arc::downgrade(&raster);
     drop(raster);
     assert!(released_fit.upgrade().is_some() && released_raster.upgrade().is_some());

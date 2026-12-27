@@ -206,8 +206,7 @@ fn pickers_paint_the_normal_source_and_positive_in_straightened_frames() {
             h.step();
             h.render().unwrap();
             let (layout, target, matrix, pipeline) = h.read(|e| {
-                let photo_view = e.document.view();
-                let preview = photo_view.preview();
+                let preview = e.document.view().preview();
                 let proxy = preview.developed_proxy().unwrap();
                 assert!(proxy.size().into_iter().all(|edge| edge <= 2));
                 assert!(Arc::ptr_eq(

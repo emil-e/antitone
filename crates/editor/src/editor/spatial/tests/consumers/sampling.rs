@@ -30,7 +30,7 @@ fn film_edge_exclusion_survives_authored_review_and_failure_preserves_the_accept
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.request_manual_analysis(cx));
         app.run_until(LIMIT, |editor| {
-            !editor.document.photos.spatial.preparing() && !editor.analysis_preparing()
+            !editor.document.spatial.preparing() && !editor.analysis_preparing()
         });
         app.enter(|editor, cx| {
             editor.document.edit_analysis_review(|review| {
@@ -56,7 +56,7 @@ fn film_edge_exclusion_survives_authored_review_and_failure_preserves_the_accept
             );
             assert_eq!(editor.document.dirty(), dirty);
             assert_eq!(editor.history_label(history::Direction::Undo), undo);
-            assert_eq!(*editor.document.photos.spatial.ready(), metadata);
+            assert_eq!(*editor.document.spatial.ready(), metadata);
         });
     });
     scheduler.close();
@@ -121,12 +121,12 @@ fn nominal_crop_applies_across_missing_film_and_analyze_keeps_that_framing() {
                 analysis::rect([96, 96, 320, 320])
             );
             assert_eq!(document.project.dmin(), before.dmin());
-            assert_eq!(*editor.document.photos.spatial.ready(), metadata);
+            assert_eq!(*editor.document.spatial.ready(), metadata);
             document.project.clone()
         });
         app.enter(|editor, cx| editor.request_manual_analysis(cx));
         app.run_until(LIMIT, |editor| {
-            !editor.document.photos.spatial.preparing() && !editor.analysis_preparing()
+            !editor.document.spatial.preparing() && !editor.analysis_preparing()
         });
         app.enter(|editor, cx| {
             editor.document.edit_analysis_review(|review| {
@@ -152,7 +152,7 @@ fn nominal_crop_applies_across_missing_film_and_analyze_keeps_that_framing() {
                 accepted.source(target).unwrap().crop,
                 "analysis material support cannot trim the photographic crop"
             );
-            assert_eq!(*editor.document.photos.spatial.ready(), metadata);
+            assert_eq!(*editor.document.spatial.ready(), metadata);
         });
     });
     scheduler.close();
@@ -196,7 +196,7 @@ fn analyze_uses_an_independent_shared_picture_inset() {
                 assert_eq!(entry.areas.picture, Some(expected));
                 assert!(!entry.areas.picture_edited);
             }
-            assert_eq!(*editor.document.photos.spatial.ready(), metadata);
+            assert_eq!(*editor.document.spatial.ready(), metadata);
             assert_eq!(editor.document.accepted().project, accepted);
         });
     });

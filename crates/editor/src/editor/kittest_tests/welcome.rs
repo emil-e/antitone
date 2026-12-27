@@ -419,7 +419,7 @@ fn new_project_button_and_shortcut_leave_welcome_for_an_empty_workspace() {
             harness.update(|editor| {
                 editor
                     .document
-                    .photos
+                    .presentation
                     .inspector_tab
                     .set(ui::InspectorTab::Photo);
                 editor.show_startup_welcome();
@@ -438,7 +438,7 @@ fn new_project_button_and_shortcut_leave_welcome_for_an_empty_workspace() {
                 assert!(!editor.welcome);
                 assert!(editor.document.accepted().project.sources.is_empty());
                 assert_eq!(
-                    editor.document.photos.inspector_tab.get(),
+                    editor.document.presentation.inspector_tab.get(),
                     ui::InspectorTab::Conversion
                 );
             });

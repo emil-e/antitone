@@ -60,7 +60,7 @@ fn fullscreen_hides_workspace_and_keeps_view_edits_after_window_return() {
         editor.document.view().showing_source(),
         editor.document.view().viewing().exposure,
         editor.document.view().viewing().white_balance,
-        editor.document.photos.inspector_tab.get(),
+        editor.document.presentation.inspector_tab.get(),
     );
     let output = frame(&mut editor, &context, Some(false), key(egui::Key::F));
     assert!(editor.fullscreen_requested());
@@ -115,7 +115,7 @@ fn fullscreen_hides_workspace_and_keeps_view_edits_after_window_return() {
             editor.document.view().showing_source(),
             editor.document.view().viewing().exposure,
             editor.document.view().viewing().white_balance,
-            editor.document.photos.inspector_tab.get()
+            editor.document.presentation.inspector_tab.get()
         ),
         (
             !before.0,
@@ -206,7 +206,7 @@ fn fullscreen_preserves_normal_navigation_anchor_with_or_without_a_hosted_intera
         let mut editor = ready();
         editor
             .document
-            .photos
+            .presentation
             .inspector_tab
             .set(crate::editor::ui::InspectorTab::Photo);
         let context = egui::Context::default();
@@ -282,7 +282,12 @@ fn fullscreen_navigation_uses_the_same_crop_view_without_touching_normal_navigat
             width: 400,
             height: 300,
         }));
-    editor.document.photos.canvas_frame.borrow_mut().layout = None;
+    editor
+        .document
+        .presentation
+        .canvas_frame
+        .borrow_mut()
+        .layout = None;
     frame(&mut editor, &context, Some(false), vec![]);
     let draft = editor.document.crop_edit().unwrap().draft;
     let crop_view = editor.document.crop_viewport();

@@ -2,8 +2,7 @@ use super::*;
 use crate::editor::canvas::tests::{pending_correction, set_fixture_correction};
 
 fn show(editor: &mut Editor, wanted: &Demand) -> Arc<DisplayFrame> {
-    let photo_view = editor.document.view();
-    let working = &mut photo_view.preview_mut().working;
+    let working = &mut editor.document.view().preview_mut().working;
     assert!(working.prepared().unwrap().satisfies(wanted));
     working.render(&egui::Context::default()).unwrap();
     let view = working.regional().unwrap();
@@ -76,8 +75,7 @@ fn working_request_awaits_its_captured_correction_without_an_inspector_observer(
             .expect("working request drives its own correction");
         let corrected = app.update(|editor| {
             {
-                let photo_view = editor.document.view();
-                let working = &photo_view.preview().working;
+                let working = &editor.document.view().preview().working;
                 let bound = working
                     .prepared()
                     .unwrap()
@@ -121,8 +119,7 @@ fn replacing_a_working_request_does_not_dispatch_its_unpolled_correction() {
             e.document.view().preview().working.support_ready()
         });
         let completed = app.read(|editor| {
-            let photo_view = editor.document.view();
-            let working = &photo_view.preview().working;
+            let working = &editor.document.view().preview().working;
             assert!(working.error().is_none());
             let frame = working.prepared().unwrap();
             assert!(frame.satisfies(&clean));
@@ -140,8 +137,7 @@ fn replacing_a_working_request_does_not_dispatch_its_unpolled_correction() {
         app.run_until(Duration::from_secs(15), |_| retired.is_finished());
         app.pump();
         app.read(|editor| {
-            let photo_view = editor.document.view();
-            let working = &photo_view.preview().working;
+            let working = &editor.document.view().preview().working;
             assert!(working.error().is_none());
             assert!(Arc::ptr_eq(working.prepared().unwrap(), &completed));
         });
@@ -262,7 +258,7 @@ fn retained_calculations_outlive_the_visit_but_not_the_cache_budget() {
         let view = app.update(|editor| show(editor, &wanted));
         let expected = pixels(&preview, &view);
         assert!(preview.evaluation().retained_bytes() > 0);
-        app.update(|editor| editor.replace_photo_scope(editor.document.selected_id()));
+        app.update(|editor| editor.replace_photo_scope(editor.document.view().id()));
         app.read(|editor| assert!(editor.document.view().preview().working.source().is_none()));
         assert!(
             preview.evaluation().retained_bytes() > 0,

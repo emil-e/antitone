@@ -5,7 +5,7 @@ pub(super) fn expected_crop(h: &Harness<'_, Editor>, source: SourceId, percent: 
         let active = e.document.accepted().fixture_area(source).into();
         // This is the UI/adaptor consistency oracle, not independent border truth. Pure
         // geometry tests separately check source conversion, containment and rounding.
-        let metadata = e.document.photos.spatial.ready();
+        let metadata = e.document.spatial.ready();
         let regions = metadata.source(source).unwrap();
         crate::auto_crop::inward_margin(
             crate::auto_crop::propose_spatial(regions).unwrap(),

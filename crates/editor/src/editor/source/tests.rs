@@ -78,7 +78,7 @@ fn source_scope_cancellation_retires_the_continuation_before_publication() {
                     app.update(|editor| match retirement {
                         0 => {}
                         1 => {
-                            editor.replace_photo_scope(editor.document.selected_id());
+                            editor.replace_photo_scope(editor.document.view().id());
                         }
                         2 => {
                             editor.reinterpret_photo();

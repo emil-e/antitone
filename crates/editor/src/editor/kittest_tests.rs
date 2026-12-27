@@ -258,8 +258,7 @@ fn app_harness<'scope>(
 
 fn prepare_positive(editor: &Editor) -> Result<(), Error> {
     let recipe = editor.document.view().photograph()?;
-    let photo_view = editor.document.view();
-    let preview = photo_view.preview();
+    let preview = editor.document.view().preview();
     let device = preview.working.device().unwrap();
     super::processing::recipe_stages(&recipe, &device.limits()).map(|_| ())
 }
@@ -768,8 +767,7 @@ fn wait_for_with_timeout(
         // A user response can be ready before its continuation has admitted the next operation.
         harness.application.pump();
         harness.read(|editor| {
-            let photo_view = editor.document.view();
-            let preview = photo_view.preview();
+            let preview = editor.document.view().preview();
             assert!(
                 Instant::now() < deadline,
                 "Editor wait timed out at {caller}: {}; working updating={} error={:?}, evaluations={:?}, working pending={:?}, active photo={:?}, crop layout={}, compositor={}, preview={}, source view={}",

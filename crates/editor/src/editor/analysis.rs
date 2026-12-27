@@ -2,8 +2,8 @@
 use super::*;
 use super::{
     Activity, ActivityOptions, Document, GpuHandles, activity, canvas, context::Context,
-    correction, editing::session::Writer, photo_analysis, source_sampling::Sampler, spatial,
-    status, tool, ui, viewer, viewer_ui,
+    correction, editing::session::Writer, measurement, photo_analysis, source_sampling::Sampler,
+    spatial, status, tool, ui, viewer, viewer_ui, workspace::Presentation,
 };
 use crate::{
     Error,
@@ -20,7 +20,11 @@ use canvas::area::{AreaChange, AreaDrag, AreaView, Selection};
 use futures_channel::oneshot;
 #[cfg(test)]
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::{cell::RefCell, rc::Rc, sync::Arc};
+use std::{
+    cell::RefCell,
+    rc::{Rc, Weak},
+    sync::Arc,
+};
 
 use crate::roll_analysis::{
     self,
@@ -272,6 +276,28 @@ impl Outcome {
     }
 }
 
+#[derive(Clone)]
+pub(super) struct Services {
+    pub measurements: measurement::Services,
+    pub regions: spatial::Regions,
+    pub photo_analysis: photo_analysis::Access,
+    pub sampling_inputs: Sampler,
+}
+
+impl Services {
+    pub(super) fn capture(&self) -> Inputs {
+        let resources = self.measurements.current();
+        Inputs {
+            regions: self.regions.clone(),
+            photo_analysis: self.photo_analysis.clone(),
+            correction: resources.correction,
+            sources: resources.sources,
+            sampling_inputs: self.sampling_inputs.clone(),
+            gpu: resources.gpu,
+        }
+    }
+}
+
 /// Document services captured for one invocation. The settings and sampling
 /// areas themselves are captured when fitting is confirmed.
 pub(super) struct Inputs {
@@ -287,32 +313,36 @@ pub(super) struct Analyze {
     viewer: viewer::Handle,
     writer: Writer,
     tools: tool::Tools,
+    services: Services,
+    presentation: Weak<Presentation>,
     installation: RefCell<tool::Installation>,
     decision: RefCell<Option<Task<()>>>,
     #[cfg(test)]
-    fixture: RefCell<std::rc::Weak<RefCell<AnalyzeTool>>>,
+    fixture: RefCell<Weak<RefCell<AnalyzeTool>>>,
     #[cfg(test)]
     pub workers: Rc<testing::Workers>,
 }
 
 impl Drop for Analyze {
     fn drop(&mut self) {
-        self.installation.get_mut().dismiss();
+        self.dismiss();
     }
 }
 
-pub(super) enum Event {
-    Started,
-    Reviewing,
-    Finished { accepted: bool },
-}
-
 impl Analyze {
-    pub(super) fn new(viewer: viewer::Handle, writer: Writer, tools: tool::Tools) -> Rc<Self> {
+    pub(super) fn new(
+        viewer: viewer::Handle,
+        writer: Writer,
+        tools: tool::Tools,
+        services: Services,
+        presentation: Weak<Presentation>,
+    ) -> Rc<Self> {
         Rc::new(Self {
             viewer,
             writer,
             tools,
+            services,
+            presentation,
             installation: Default::default(),
             decision: Default::default(),
             #[cfg(test)]
@@ -335,60 +365,18 @@ impl Analyze {
         .then_some(document)
     }
 
-    /// Return an immediate transition to the caller. Later transitions, including
-    /// installation after a confirmation dialog, arrive through `notify`.
-    pub(super) fn start<'s>(
-        self: &Rc<Self>,
-        mode: Mode,
-        inputs: Inputs,
-        cx: &Context<'s>,
-        notify: impl Fn(Event) + Clone + 's,
-    ) -> Option<Event> {
-        let document = self.available()?;
-        if !cx.input_available() {
-            return None;
-        }
-        if mode == Mode::Automatic && replaces_photos(&document) {
-            let response = cx.dialog(|context, id, escape| {
-                ui::DecisionDialog::new(
-                    "Replace Photo edits?",
-                    "Analyzing the roll replaces Photo adjustments on every photo, including local layers and masks. You can undo the result.",
-                    "Analyze roll",
-                ).destructive().show(context, id, escape)
-            });
-            let owner = Rc::downgrade(self);
-            let task = cx.spawn(async move |cx| {
-                if response.await == Ok(ui::DialogChoice::Confirm)
-                    && cx.wait_for_dialogs().await.is_some()
-                    && let Some(owner) = owner.upgrade()
-                    && owner.available().is_some()
-                    && cx.input_available()
-                    && let Some(event) = owner.launch(Some(document), inputs, &cx, notify.clone())
-                {
-                    notify(event);
-                    cx.request_repaint();
-                }
-            });
-            self.decision.replace(task);
-            return None;
-        }
-        let automatic = (mode == Mode::Automatic).then_some(document);
-        self.launch(automatic, inputs, cx, notify)
-    }
-
-    fn launch<'s>(
+    fn launch(
         &self,
         automatic: Option<Arc<Document>>,
         inputs: Inputs,
-        cx: &Context<'s>,
-        notify: impl Fn(Event) + Clone + 's,
-    ) -> Option<Event> {
+        cx: &Context<'_>,
+    ) -> Option<()> {
         let stop = Cancellation::default();
         let regions = inputs.regions.prepare_with_cancel(cx, stop.clone())?;
         let operation = self.operation(inputs, cx, Phase::Regions(stop));
         let workflow = operation.clone();
         let context = cx.clone();
-        let review = notify.clone();
+
         let confirmation = async move |receipt: &tool::Installation| {
             regions.await?;
             // A cache hit does not reserve input between installation and this poll.
@@ -398,17 +386,21 @@ impl Analyze {
             let document = workflow.capture()?;
             let activity = workflow.begin_preparation(&context)?;
             workflow
-                .sampling_review(document, activity, automatic, &context, receipt, review)
+                .sampling_review(document, activity, automatic, &context, receipt)
                 .await
         };
-        self.install(operation, cx, confirmation, notify)?;
-        Some(Event::Started)
+        self.install(operation, cx, confirmation)?;
+        if let Some(presentation) = self.presentation.upgrade() {
+            presentation.enter_tool_view();
+        }
+        Some(())
     }
 
     fn operation(&self, inputs: Inputs, cx: &Context<'_>, phase: Phase) -> Rc<Operation> {
         Rc::new(Operation {
             viewer: self.viewer.clone(),
             writer: self.writer.clone(),
+            presentation: self.presentation.clone(),
             inputs,
             activities: cx.activities(),
             phase: RefCell::new(phase),
@@ -425,7 +417,6 @@ impl Analyze {
         operation: Rc<Operation>,
         cx: &Context<'s>,
         confirmation: impl AsyncFnOnce(&tool::Installation) -> Option<Confirmation> + 's,
-        notify: impl Fn(Event) + 's,
     ) -> Option<()> {
         let (send, receive) = oneshot::channel::<tool::Installation>();
         let workflow = operation.clone();
@@ -455,7 +446,7 @@ impl Analyze {
                 );
             }
             if receipt.dismiss() {
-                notify(Event::Finished { accepted });
+                workspace::finish(&workflow.presentation, &workflow.viewer, accepted);
                 cx.request_repaint();
             }
         })?;
@@ -775,6 +766,7 @@ struct Operation {
     cancelled: Cancellation,
     viewer: viewer::Handle,
     writer: Writer,
+    presentation: Weak<Presentation>,
     activities: activity::Handle,
     inputs: Inputs,
     #[cfg(test)]
@@ -840,6 +832,9 @@ impl Operation {
         };
         #[cfg(test)]
         self.activity.take();
+        if let Some(presentation) = self.presentation.upgrade() {
+            presentation.inspector_tab.set(ui::InspectorTab::Conversion);
+        }
         cx.status("Set picture area for roll");
         result
     }
@@ -924,7 +919,6 @@ impl Operation {
         automatic: Option<Arc<Document>>,
         cx: &Context<'_>,
         receipt: &tool::Installation,
-        notify: impl Fn(Event),
     ) -> Option<Confirmation> {
         let cancelled = &self.cancelled;
         let produced = activity.reporter();
@@ -967,7 +961,6 @@ impl Operation {
                 row.areas.picture = None;
             }
             let decision = self.open_review(approved, cx);
-            notify(Event::Reviewing);
             cx.request_repaint();
             return decision.await.ok();
         };

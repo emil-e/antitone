@@ -9,32 +9,26 @@ use crate::{
 use std::time::Duration;
 
 impl Editor {
-    pub(in crate::editor) fn start_dmin_pick(&self, cx: &UiContext<'_, Self>) {
-        self.document
-            .visit()
-            .conversion
-            .start_dmin(&self.context(cx));
+    pub(in crate::editor) fn start_dmin_pick(&mut self, cx: &UiContext<'_, Self>) {
+        let cx = self.context(cx);
+        self.document.visit.conversion.start_dmin(&cx);
     }
 
-    pub(in crate::editor) fn start_gamma_pick(&self, cx: &UiContext<'_, Self>) {
-        self.document
-            .visit()
-            .conversion
-            .start_gamma(&self.context(cx));
+    pub(in crate::editor) fn start_gamma_pick(&mut self, cx: &UiContext<'_, Self>) {
+        let cx = self.context(cx);
+        self.document.visit.conversion.start_gamma(&cx);
     }
 
-    pub(in crate::editor) fn start_film_balance(&self, cx: &UiContext<'_, Self>) {
-        self.document
-            .visit()
-            .conversion
-            .start_film(&self.context(cx));
+    pub(in crate::editor) fn start_film_balance(&mut self, cx: &UiContext<'_, Self>) {
+        let cx = self.context(cx);
+        self.document.visit.conversion.start_film(&cx);
     }
 }
 
 pub(in crate::editor) fn set_dmin(editor: &mut Editor, value: DVec3) -> Result<(), String> {
     editor
         .document
-        .visit()
+        .visit
         .conversion
         .set_dmin(value)
         .map_err(|error| error.to_string())?;
@@ -310,7 +304,7 @@ fn another_edit_supersedes_submitted_calibration_before_resume_or_after_measurem
             let gate = measurement::testing::Gate::after_work();
             editor
                 .document
-                .visit()
+                .visit
                 .measurement_gate
                 .replace(Some(gate.clone()));
             with_application(editor, |app| {

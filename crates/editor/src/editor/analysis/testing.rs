@@ -140,8 +140,7 @@ impl AuthoredRebate {
 
     pub(in crate::editor) fn install(self, editor: &mut Editor) {
         let metadata = self.metadata(&editor.document.capture());
-        *editor.document.photos.spatial.store() =
-            crate::spatial_metadata::Store::restored(metadata);
+        *editor.document.spatial.store() = crate::spatial_metadata::Store::restored(metadata);
     }
 }
 
@@ -304,20 +303,16 @@ impl Editor {
     ) {
         let context = self.context(cx);
         let analyze = &self.document._analysis;
-        let operation = analyze.operation(self.analysis_inputs(), &context, Phase::Preparing);
+        let operation = analyze.operation(analyze.services.capture(), &context, Phase::Preparing);
         let activity = operation.begin_preparation(&context).unwrap();
         let workflow = operation.clone();
         let access = context.clone();
-        let notify = self.document.photos.analysis_presentation();
-        let review = notify.clone();
         let prepare = async move |receipt: &tool::Installation| {
             workflow
-                .sampling_review(document, activity, None, &access, receipt, review)
+                .sampling_review(document, activity, None, &access, receipt)
                 .await
         };
-        analyze
-            .install(operation, &context, prepare, notify)
-            .unwrap();
+        analyze.install(operation, &context, prepare).unwrap();
     }
 
     pub(in crate::editor) fn prepared_analysis_review(
@@ -327,17 +322,11 @@ impl Editor {
     ) {
         let context = self.context(cx);
         let analyze = &self.document._analysis;
-        let operation = analyze.operation(self.analysis_inputs(), &context, Phase::Preparing);
+        let operation = analyze.operation(analyze.services.capture(), &context, Phase::Preparing);
         let decision = operation.open_review(approved, &context);
         analyze
-            .install(
-                operation,
-                &context,
-                async move |_| decision.await.ok(),
-                self.document.photos.analysis_presentation(),
-            )
+            .install(operation, &context, async move |_| decision.await.ok())
             .unwrap();
-        self.document.photos.analysis_event(Event::Reviewing);
     }
 
     pub(in crate::editor) fn start_reviewed_fit(
@@ -347,15 +336,11 @@ impl Editor {
     ) {
         let context = self.context(cx);
         let analyze = &self.document._analysis;
-        let operation = analyze.operation(self.analysis_inputs(), &context, Phase::AutomaticFit);
+        let operation =
+            analyze.operation(analyze.services.capture(), &context, Phase::AutomaticFit);
         let confirmed = operation.begin_fit(request, &context).unwrap();
         analyze
-            .install(
-                operation,
-                &context,
-                async move |_| Some(confirmed),
-                self.document.photos.analysis_presentation(),
-            )
+            .install(operation, &context, async move |_| Some(confirmed))
             .unwrap();
     }
 
@@ -376,8 +361,7 @@ impl Editor {
             result,
             cancelled,
         );
-        self.document
-            .photos
-            .analysis_event(Event::Finished { accepted });
+        let analyze = &self.document._analysis;
+        workspace::finish(&analyze.presentation, &analyze.viewer, accepted);
     }
 }

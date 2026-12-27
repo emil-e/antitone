@@ -1,24 +1,12 @@
-use super::{
-    InputSettings, context::Context, conversion_ui::InterpretationPanel, editing::ProjectEdit,
-    photo_scope::Photos, ui,
-};
-use std::rc::Rc;
+use super::{Editor, InputSettings, UiContext, editing::ProjectEdit, ui};
 
-impl InterpretationPanel {
-    pub(super) fn input_mode_control(
-        &mut self,
-        ui: &mut egui::Ui,
-        pass: &ui::Pass<'_>,
-        photos: &Rc<Photos>,
-    ) {
-        let Ok(project) = photos.writer.reader().effective() else {
-            return;
-        };
-        let negative = project.input.is_negative();
+impl Editor {
+    pub(super) fn input_mode_control(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) {
+        let negative = self.input().is_negative();
         let next = ui::input_selector(
             ui,
             negative,
-            !pass.input.is_blocked() && !photos.tools.occupied(),
+            !self.workspace_input.is_blocked() && !self.has_hosted_tool(),
         );
         if next != negative {
             let target = if next {
@@ -26,101 +14,86 @@ impl InterpretationPanel {
             } else {
                 InputSettings::Digital {}
             };
-            self.request_input(photos, target, &pass.cx);
+            self.request_input(target, cx);
         }
     }
 
-    fn request_input(&mut self, photos: &Rc<Photos>, target: InputSettings, cx: &Context<'_>) {
-        let writer = &photos.writer;
-        let Ok(document) = writer.reader().accepted() else {
-            return;
-        };
-        let input = &document.project.input;
-        if !cx.input_available() || target.is_negative() == input.is_negative() {
+    pub(super) fn request_input(&mut self, target: InputSettings, cx: &UiContext<'_, Self>) {
+        if self.workspace_input.is_blocked()
+            || target.is_negative() == self.document.accepted().project.input.is_negative()
+        {
             return;
         }
-        let edit = match writer.edit("Input stage") {
+        let edit = match self.edit_project("Input stage") {
             Ok(edit) => edit,
             Err(error) => {
-                cx.status(error.to_string());
+                self.status.set(error.to_string());
                 return;
             }
         };
-        if !target.is_negative() && input.has_stage_settings() {
-            let photos = Rc::downgrade(photos);
-            let response = cx.dialog(move |context, id, escape| {
+        let discards_settings =
+            !target.is_negative() && self.document.accepted().project.input.has_stage_settings();
+        if discards_settings {
+            let response = self.dialogs.show(move |context, id, escape| {
                 ui::DecisionDialog::new(
                     "Switch input stage?",
                     "Switching to Digital discards the Film setup, including scan orientation, calibration, white balance, and exposure. Your source files and individual photo edits are not changed.",
                     "Switch stage",
                 ).destructive().show(context, id, escape)
             });
-            self.confirmation = cx.spawn(async move |cx| {
-                if response.await == Ok(ui::DialogChoice::Confirm)
-                    && let Some(photos) = photos.upgrade()
-                {
-                    photos.publish_input(edit, target, &cx);
-                }
-                cx.request_repaint();
+            self.document.input_change = cx.spawn(move |cx| async move {
+                let confirmed = response.await == Ok(ui::DialogChoice::Confirm);
+                cx.update(|editor| {
+                    editor.document.input_change = None;
+                    if confirmed {
+                        editor.publish_input(edit, target, &cx);
+                    }
+                });
             });
         } else {
-            photos.publish_input(edit, target, cx);
+            self.publish_input(edit, target, cx);
         }
     }
 
     #[cfg(test)]
-    pub(super) fn confirming(&self) -> bool {
-        self.confirmation
-            .as_ref()
-            .is_some_and(|task| !task.is_finished())
-    }
-}
-
-impl Photos {
-    fn publish_input(
-        self: &Rc<Self>,
-        mut edit: ProjectEdit,
-        target: InputSettings,
-        cx: &Context<'_>,
-    ) {
-        let Ok(document) = self.writer.reader().accepted() else {
-            return;
-        };
-        let stage_changed = document.project.input.is_negative() != target.is_negative();
-        let ready = target.ready();
-        if let Err(error) = edit
-            .update(|project| project.input = target)
-            .and_then(|()| self.writer.commit(edit))
-        {
-            cx.status(error.to_string());
-            return;
-        }
-        self.visit.borrow().view.set_source(!ready);
-        if stage_changed {
-            self.retire_input_mode(cx);
-            self.retain_source_evidence();
-            self.reload(cx);
-        }
-    }
-}
-
-#[cfg(test)]
-impl super::Editor {
-    pub(super) fn request_input(&mut self, target: InputSettings, cx: &super::UiContext<'_, Self>) {
-        self.document.interpretation.request_input(
-            &self.document.photos,
-            target,
-            &self.context(cx),
-        );
-    }
-
-    pub(super) fn apply_input(&mut self, target: InputSettings, cx: &super::UiContext<'_, Self>) {
+    pub(super) fn apply_input(&mut self, target: InputSettings, cx: &UiContext<'_, Self>) {
         match self.edit_project("Input stage") {
-            Ok(edit) => self
-                .document
-                .photos
-                .publish_input(edit, target, &self.context(cx)),
+            Ok(edit) => self.publish_input(edit, target, cx),
             Err(error) => self.status.set(error.to_string()),
         }
+    }
+
+    fn publish_input(
+        &mut self,
+        mut edit: ProjectEdit,
+        target: InputSettings,
+        cx: &UiContext<'_, Self>,
+    ) {
+        let stage_changed =
+            self.document.accepted().project.input.is_negative() != target.is_negative();
+        let ready = target.ready();
+
+        if let Err(error) = edit
+            .update(|project| project.input = target)
+            .and_then(|()| self.commit_project(edit))
+        {
+            self.status.set(error.to_string());
+            return;
+        }
+        self.document.view().set_source(!ready);
+        if stage_changed {
+            self.reinterpret_input(cx);
+        }
+    }
+
+    pub(super) fn retire_input_mode(&mut self) {
+        self.cancel_spatial();
+        self.document.tools.end();
+    }
+
+    fn reinterpret_input(&mut self, cx: &UiContext<'_, Self>) {
+        self.retire_input_mode();
+        self.document.retain_source_evidence();
+        self.reload_photo(cx);
     }
 }

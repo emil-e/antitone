@@ -271,7 +271,7 @@ fn numeric_save(route: SaveInput) {
     let id = editor.document.view().id().unwrap();
     editor
         .document
-        .photos
+        .presentation
         .inspector_tab
         .set(crate::editor::ui::InspectorTab::Photo);
     for section in ["photo-white-balance", "photo-contrast", "photo-saturation"] {

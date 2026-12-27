@@ -91,11 +91,9 @@ impl Negative {
         pass: &ui::Pass<'_>,
         can_auto_crop: bool,
     ) {
-        let (Some(orienter), Some(cropper), Some(photos)) = (
-            self.auto_orient.upgrade(),
-            self.auto_crop.upgrade(),
-            self.photos.upgrade(),
-        ) else {
+        let (Some(orienter), Some(cropper)) =
+            (self.auto_orient.upgrade(), self.auto_crop.upgrade())
+        else {
             return;
         };
         let orient = ToolButton::command(
@@ -122,13 +120,12 @@ impl Negative {
             (orient.show(ui).clicked(), false)
         };
         if orient {
-            orienter.start(photos.analysis_inputs(), &pass.cx);
+            orienter.start(&pass.cx);
         } else if crop {
             if active {
-                photos.end_tool();
-            } else if let Ok(document) = self.writer.reader().accepted() {
-                let ids = document.project.source_ids().collect();
-                photos.start_auto_crop(&cropper, ids, &pass.cx);
+                cropper.dismiss();
+            } else {
+                cropper.start_roll(&pass.cx);
             }
         }
     }

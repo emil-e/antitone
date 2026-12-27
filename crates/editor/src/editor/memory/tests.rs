@@ -81,7 +81,12 @@ fn pressure_delivery_survives_fullscreen_document_replacement_without_a_paint() 
                 composition,
                 1.,
             );
-            editor.document.photos.canvas_frame.borrow_mut().layout = Some((layout, 1.));
+            editor
+                .document
+                .presentation
+                .canvas_frame
+                .borrow_mut()
+                .layout = Some((layout, 1.));
             editor.toggle_fullscreen(&context);
             assert!(editor.fullscreen_requested());
             let previous_cache = editor.document.cache.clone();

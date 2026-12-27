@@ -481,14 +481,14 @@ fn roll_review_controls_restore_scope_visibility_and_context() {
                 app.enter(|editor, cx| {
                     editor
                         .document
-                        .photos
+                        .presentation
                         .inspector_tab
                         .set(crate::editor::ui::InspectorTab::Photo);
                     editor.scopes.visible = scopes_visible;
                     editor.preferences.scopes_visible = scopes_visible;
                     prepared(editor, cx);
                     assert_eq!(
-                        editor.document.photos.inspector_tab.get(),
+                        editor.document.presentation.inspector_tab.get(),
                         crate::editor::ui::InspectorTab::Conversion
                     );
                     assert_eq!(editor.scopes.visible, scopes_visible);
@@ -533,7 +533,7 @@ fn roll_review_controls_restore_scope_visibility_and_context() {
                 app.read(|editor| {
                     assert!(editor.document.analysis_review().is_none());
                     assert_eq!(
-                        editor.document.photos.inspector_tab.get(),
+                        editor.document.presentation.inspector_tab.get(),
                         crate::editor::ui::InspectorTab::Conversion
                     );
                     assert_eq!(editor.scopes.visible, scopes_visible);

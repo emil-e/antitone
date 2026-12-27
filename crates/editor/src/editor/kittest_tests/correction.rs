@@ -83,7 +83,7 @@ fn reopened_correction_resource_failure_shows_its_error_and_a_source_fallback() 
             editor.scopes.visible = false;
             editor
                 .document
-                .photos
+                .presentation
                 .inspector_tab
                 .set(crate::editor::ui::InspectorTab::Conversion);
         });
@@ -182,8 +182,7 @@ fn reopened_correction_resource_failure_shows_its_error_and_a_source_fallback() 
         wait_settled(&mut harness);
         harness.read(|editor| {
             assert!(editor.document.flat.preview_bypassed());
-            let photo_view = editor.document.view();
-            let working = &photo_view.preview().working;
+            let working = &editor.document.view().preview().working;
             assert!(
                 working.error().is_none(),
                 "bypassed correction: {:?}",
@@ -271,8 +270,7 @@ fn reopened_photographic_overflow_allows_an_uncorrected_preview_without_changing
         harness.get_by_label(BYPASS_PREVIEW).click();
         harness.step();
         wait_for(&mut harness, |editor| {
-            let photo_view = editor.document.view();
-            let working = &photo_view.preview().working;
+            let working = &editor.document.view().preview().working;
             !editor.editing()
                 && !editor.interaction_blocked()
                 && editor.document.flat.preview_bypassed()
@@ -1249,8 +1247,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
         }
         wait_settled(&mut harness);
         harness.read(|editor| {
-            let photo_view = editor.document.view();
-            let working = &photo_view.preview().working;
+            let working = &editor.document.view().preview().working;
             let rendered = working.displayed.as_ref().unwrap();
             let frame = rendered.frame();
             assert!(

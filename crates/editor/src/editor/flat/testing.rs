@@ -18,8 +18,9 @@ impl Editor {
         cx: &UiContext<'_, Self>,
     ) {
         self.document
+            .negative
             .flat
-            .begin(&self.document.photos, path, region, &self.context(cx));
+            .begin(path, region, &self.context(cx));
     }
 
     pub(in crate::editor) fn finish_flat_edit(&mut self) {

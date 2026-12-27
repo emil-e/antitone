@@ -50,6 +50,16 @@ pub(super) struct Viewer {
 pub(super) struct Handle(Weak<RefCell<PhotoHandle>>);
 
 impl Handle {
+    /// A reference tool starts with an empty surface on the viewer's display.
+    pub(super) fn reference_view(
+        &self,
+    ) -> Option<(Option<Acquisition>, super::canvas::SourceView)> {
+        let state = self.current().0.upgrade()?;
+        let sources = state.shared.acquisition.borrow().clone();
+        let view = super::canvas::SourceView::from_preview(&state.visit.borrow().preview);
+        Some((sources, view))
+    }
+
     pub(super) fn current(&self) -> PhotoHandle {
         self.0
             .upgrade()
@@ -184,10 +194,6 @@ impl Viewer {
         let mut view = self.visit(Some(id), preview);
         let result = view.start(id, executor, arrived);
         (view, result)
-    }
-
-    pub(super) fn acquisition(&self) -> Option<Acquisition> {
-        self.shared.acquisition.borrow().clone()
     }
 
     pub(super) fn set_acquisition(&self, acquisition: Option<Acquisition>) {

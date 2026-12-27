@@ -49,12 +49,11 @@ fn metadata(document: &Document, inset: f64) -> Metadata {
 }
 
 fn publish(scope: &mut DocumentScope, metadata: Metadata) {
-    let request = scope.photos.spatial.store().begin().unwrap();
+    let request = scope.spatial.store().begin().unwrap();
     let document = scope.accepted();
     let inputs = document.spatial_inputs();
     assert!(
         scope
-            .photos
             .spatial
             .store()
             .publish(request, metadata, &document.project, &inputs)
@@ -95,10 +94,10 @@ fn automatic_regions_stay_in_memory_and_reopen_without_evidence_or_precision_fie
     assert!(payload.get("spatial_metadata").is_none());
     assert!(payload["sources"][0].get("precision_floor").is_none());
     assert!(reopened.spatial_metadata.roll.is_none());
-    assert_eq!(*scope.photos.spatial.ready(), regions);
+    assert_eq!(*scope.spatial.ready(), regions);
     assert!(!reopened.dirty());
     let restored: DocumentScope = reopened.into();
-    assert!(restored.photos.spatial.ready().roll.is_none());
+    assert!(restored.spatial.ready().roll.is_none());
 }
 
 #[test]
@@ -176,7 +175,7 @@ fn save_as_rebases_paths_without_rebinding_region_identity_or_replacing_publicat
     let regions = metadata(&scope.capture(), 8.);
     publish(&mut scope, regions.clone());
     let path = new.join("save-as.antitone");
-    let pending = scope.photos.spatial.store().begin().unwrap();
+    let pending = scope.spatial.store().begin().unwrap();
     scope.accept_save(scope.capture().save(&path, Save::New).unwrap());
     let document = scope.accepted();
     assert!(document.project.sources[0].path.is_relative());
@@ -193,7 +192,6 @@ fn save_as_rebases_paths_without_rebinding_region_identity_or_replacing_publicat
     let inputs = document.spatial_inputs();
     assert!(
         scope
-            .photos
             .spatial
             .store()
             .publish(pending, regions.clone(), &document.project, &inputs)

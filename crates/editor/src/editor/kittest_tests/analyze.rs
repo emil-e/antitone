@@ -97,8 +97,7 @@ fn wait_for_recovery(harness: &mut Harness<'_, Editor>) {
         assert!(!editor.analysis_fitting());
     });
     wait_for(harness, |editor| {
-        let photo_view = editor.document.view();
-        let working = &photo_view.preview().working;
+        let working = &editor.document.view().preview().working;
         editor.document.view().loaded().is_some()
             && !working.updating
             && working.displayed.as_ref().is_some_and(|view| {
@@ -112,8 +111,7 @@ fn wait_for_recovery(harness: &mut Harness<'_, Editor>) {
         let source = editor
             .source_parameters(editor.document.view().viewing().exposure)
             .unwrap();
-        let photo_view = editor.document.view();
-        let working = &photo_view.preview().working;
+        let working = &editor.document.view().preview().working;
         let shown = working.displayed.as_ref().unwrap();
         let correction = editor.correction();
         let expected = crate::rendering::preview::PhotographRequest::inspection(source)
@@ -194,8 +192,7 @@ fn settled_targets(harness: &mut Harness<'_, Editor>, case: &str) {
         project.rendering.display_target = target;
         super::workflow::wait_settled(harness);
         harness.read(|editor| {
-            let photo_view = editor.document.view();
-            let working = &photo_view.preview().working;
+            let working = &editor.document.view().preview().working;
             let view = working.displayed.as_ref().unwrap();
             assert_eq!(
                 [
@@ -510,7 +507,7 @@ fn install_roll_support(editor: &mut Editor, picture: Option<SourceId>) {
             assert!(row.sampling_areas().picture.is_none());
         }
     }
-    *editor.document.photos.spatial.store() = crate::spatial_metadata::Store::restored(metadata);
+    *editor.document.spatial.store() = crate::spatial_metadata::Store::restored(metadata);
 }
 
 #[test]
@@ -950,8 +947,7 @@ fn recovery_shares_one_editable_outline_across_layouts_and_photo_visits() {
         harness.read(|editor| assert_ne!(editor.document.view().id(), first));
         assert!(!visit.is_live());
         wait_for(&mut harness, |editor| {
-            let photo_view = editor.document.view();
-            let working = &photo_view.preview().working;
+            let working = &editor.document.view().preview().working;
             working.displayed.as_ref().is_some_and(|view| {
                 view.is_inspection()
                     && view.matches_camera(&editor.document.view().loaded().unwrap().developed)

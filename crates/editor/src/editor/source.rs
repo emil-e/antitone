@@ -329,7 +329,11 @@ impl Editor {
     }
 
     pub(super) fn reload_photo(&mut self, cx: &UiContext<'_, Self>) {
-        self.document.photos.reload(&self.context(cx));
+        if let Some(id) = self.document.view().id() {
+            self.start_source_acquisition(id, cx);
+        } else {
+            self.clear_photo();
+        }
     }
 
     fn clear_photo(&mut self) {
@@ -341,52 +345,29 @@ impl Editor {
         source: crate::project::SourceId,
         cx: &UiContext<'_, Self>,
     ) {
-        self.document.photos.load(source, &self.context(cx));
+        let activity = self
+            .activities
+            .start(ActivityOptions::new("Loading photo…"));
+        let arrival = cx.clone();
+        self.document.presentation.clear_canvas();
+        let result = self.document.select(source, &cx.executor(), move |result| {
+            drop(activity);
+            arrival.update(|editor| editor.source_arrived(result));
+        });
+        if result.is_err() {
+            self.status.set("Application stopped");
+        }
     }
 
     #[cfg(test)]
     fn source_result(&mut self, result: Result<NativePhoto, String>) {
-        self.document
-            .photos
-            .source_arrived(result.as_ref().map_err(Clone::clone), &self.status.handle());
+        self.source_arrived(result.as_ref().map_err(Clone::clone));
         self.document.view().set_loaded(result.ok());
     }
-}
 
-impl super::photo_scope::Photos {
-    pub(super) fn reload(self: &std::rc::Rc<Self>, cx: &super::context::Context<'_>) {
-        let id = self.visit.borrow().view.id();
-        match id {
-            Some(id) => self.load(id, cx),
-            None => self.reset(None),
-        }
-    }
-
-    fn load(self: &std::rc::Rc<Self>, source: super::SourceId, cx: &super::context::Context<'_>) {
-        let activity = cx.activity(ActivityOptions::new("Loading photo…"));
-        let arrival = cx.clone();
-        let owner = std::rc::Rc::downgrade(self);
-        let preview = self.visit.borrow().view.fresh_preview();
-        let (view, result) =
-            self.viewer
-                .borrow_mut()
-                .select(source, preview, &cx.executor(), move |result| {
-                    drop(activity);
-                    if let Some(photos) = owner.upgrade() {
-                        photos.source_arrived(result, &arrival.status_handle());
-                        arrival.request_repaint();
-                    }
-                });
-        self.replace(view);
-        if result.is_err() {
-            cx.status("Application stopped");
-        }
-    }
-
-    fn source_arrived(&self, result: Completion<'_>, status: &super::status::Handle) {
-        let mut visit = self.visit.borrow_mut();
-        let source = visit.view.id().map(|source| source.0);
-        if let Some(timing) = &visit.selection_timing {
+    fn source_arrived(&mut self, result: Completion<'_>) {
+        let source = self.document.view().id().map(|source| source.0);
+        if let Some(timing) = &self.document.visit.selection_timing {
             log::debug!(
                 source_id = source,
                 success = result.is_ok(),
@@ -405,7 +386,7 @@ impl super::photo_scope::Photos {
                     "source_ready"
                 );
 
-                status.set(format!(
+                self.status.set(format!(
                     "{} • {} × {}",
                     ready
                         .key
@@ -416,8 +397,8 @@ impl super::photo_scope::Photos {
                     ready.area().width,
                     ready.area().height
                 ));
-                if let Some(notice) = visit.return_notice.take() {
-                    status.set(notice);
+                if let Some(notice) = self.document.visit.return_notice.take() {
+                    self.status.set(notice);
                 }
             }
             Err(error) => {
@@ -427,11 +408,8 @@ impl super::photo_scope::Photos {
                     "source_load_failed"
                 );
 
-                visit
-                    .view
-                    .observe_paint(None::<fn(super::canvas::preview::PaintStage)>);
-                visit.selection_timing = None;
-                status.set(error);
+                self.set_selection_timing(None);
+                self.status.set(error);
             }
         }
     }

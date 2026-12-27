@@ -174,7 +174,6 @@ mod tests {
                 assert!(editor.picking());
                 editor
                     .document
-                    .interpretation
                     .negative
                     .switch_material(Material::BlackAndWhite {})
                     .unwrap();
@@ -200,7 +199,6 @@ mod tests {
                     editor.begin_test_picker(case, cx);
                     editor
                         .document
-                        .interpretation
                         .negative
                         .switch_material(Material::BlackAndWhite {})
                         .unwrap();

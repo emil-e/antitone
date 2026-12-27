@@ -92,14 +92,6 @@ impl PickerCase {
     }
 }
 
-pub(super) struct PickerTask(bool);
-
-impl PickerTask {
-    pub(super) fn is_finished(&self) -> bool {
-        self.0
-    }
-}
-
 impl Editor {
     pub(super) fn test_pass(&self) -> ui::Pass<'static> {
         self.widgets.pass(
@@ -118,24 +110,18 @@ impl Editor {
             PickerCase::FilmWb => self.start_film_balance(cx),
             PickerCase::Wb => {
                 let context = self.context(cx);
-                self.document.visit_mut().panel.start_test_pick(&context);
+                self.document.visit.panel.start_test_pick(&context);
             }
         }
     }
 
-    pub(super) fn picker_task(&self, case: PickerCase) -> Option<PickerTask> {
-        let visit = self.document.visit();
-        let observe = |task: &crate::application::Task<()>| PickerTask(task.is_finished());
+    pub(super) fn picker_task(&self, case: PickerCase) -> Option<&crate::application::Task<()>> {
+        let visit = &self.document.visit;
         match case {
-            PickerCase::Dmin => visit.conversion.dmin.borrow().as_ref().map(observe),
-            PickerCase::Gamma => visit.conversion.gamma.borrow().as_ref().map(observe),
-            PickerCase::FilmWb => visit
-                .conversion
-                .white_balance
-                .borrow()
-                .as_ref()
-                .map(observe),
-            PickerCase::Wb => visit.panel.white_balance_task().map(observe),
+            PickerCase::Dmin => visit.conversion.dmin.as_ref(),
+            PickerCase::Gamma => visit.conversion.gamma.as_ref(),
+            PickerCase::FilmWb => visit.conversion.white_balance.as_ref(),
+            PickerCase::Wb => visit.panel.white_balance_task(),
         }
     }
 }
@@ -273,7 +259,7 @@ pub(super) fn accepted_input(editor: Editor, input: InputSettings) -> Editor {
     let selected = editor.document.view().id();
     let editor = complete_document_operation(editor, Duration::from_secs(30), |editor, cx| {
         editor.request_input(input.clone(), cx);
-        if editor.document.interpretation.confirming() {
+        if editor.document.input_change.is_some() {
             editor.dialogs.answer_for_test("Switch stage");
         }
     });
@@ -384,7 +370,7 @@ pub(super) fn complete_analysis_preparation(
 ) -> Editor {
     complete_analysis_operation(editor, timeout, |e, cx| {
         start(e, cx);
-        assert!(e.document.photos.spatial.preparing() || e.analysis_preparing());
+        assert!(e.document.spatial.preparing() || e.analysis_preparing());
     })
 }
 
@@ -400,7 +386,7 @@ pub(super) fn complete_analysis_operation(
             start(editor, cx);
         });
         app.run_until(timeout, |editor| {
-            !editor.document.photos.spatial.preparing()
+            !editor.document.spatial.preparing()
                 && !editor.analysis_preparing()
                 && !editor.analysis_fitting()
                 && !editor.document.view().loading()
@@ -602,7 +588,7 @@ fn closed_application_does_not_leave_a_pick_busy() {
 impl Editor {
     pub(super) fn preview_picker(&mut self, kind: PickerCase) {
         if self.prepare_tool() {
-            self.document.visit().picker.preview(kind.display());
+            self.document.visit.picker.preview(kind.display());
         }
     }
 
@@ -611,7 +597,7 @@ impl Editor {
             self.status
                 .set("Analysis review cancelled; grade unchanged");
             self.end_analysis_review(cx);
-        } else if self.document.visit().picker.display().is_some() {
+        } else if self.document.visit.picker.display().is_some() {
             self.end_tool();
         }
     }
@@ -623,11 +609,11 @@ impl Editor {
     }
 
     pub(super) fn test_pick(&self) -> Option<picking::Display> {
-        self.document.visit().picker.display()
+        self.document.visit.picker.display()
     }
 
     pub(super) fn picking(&self) -> bool {
-        self.document.visit().picker.display().is_some()
+        self.document.visit.picker.display().is_some()
     }
 
     pub(super) fn test_pick_region(&self) -> Option<Coverage> {
@@ -635,7 +621,7 @@ impl Editor {
             return state.borrow().region;
         }
         if self.picking() {
-            self.document.visit().picker.region()
+            self.document.visit.picker.region()
         } else {
             self.document.analysis_region()
         }
@@ -647,7 +633,7 @@ impl Editor {
             return;
         }
         if self.picking() {
-            self.document.visit().picker.set_region(region);
+            self.document.visit.picker.set_region(region);
         } else if let Some(region) = region {
             self.document.set_analysis_region(region);
         }
@@ -918,7 +904,7 @@ fn crop_drawer_and_photo_toolbar_are_independent_of_inspector_tab() {
             ui::InspectorTab::Photo,
             ui::InspectorTab::Rendering,
         ] {
-            editor.document.photos.inspector_tab.set(tab);
+            editor.document.presentation.inspector_tab.set(tab);
             for _ in 0..3 {
                 controls_frame_sized(&mut editor, &context, width, 600., vec![]);
             }
@@ -973,7 +959,7 @@ fn tab_clicks_show_only_the_selected_scope_without_changing_view_or_crop_draft()
     editor.scopes.visible = false;
     editor
         .document
-        .photos
+        .presentation
         .inspector_tab
         .set(crate::editor::ui::InspectorTab::Photo);
     *editor.photo_crop_mut() = Some(Crop::from_region(Rect {
@@ -1057,7 +1043,7 @@ fn tab_clicks_show_only_the_selected_scope_without_changing_view_or_crop_draft()
                 );
             }
             let labels = app_frame(&mut editor, &context, vec![]);
-            assert_eq!(editor.document.photos.inspector_tab.get(), tab);
+            assert_eq!(editor.document.presentation.inspector_tab.get(), tab);
             assert!(
                 labels.iter().any(|(s, _)| s == heading),
                 "{tab:?}: {heading} missing from {labels:?}"
@@ -1185,7 +1171,7 @@ fn crop_button_and_enter_escape_keys_apply_or_restore_the_starting_view() {
     editor.started = true;
     editor
         .document
-        .photos
+        .presentation
         .inspector_tab
         .set(crate::editor::ui::InspectorTab::Photo);
     editor.document.view().viewport_mut().zoom = Some(2.);
@@ -1451,7 +1437,6 @@ pub(super) fn paint_picker(
         );
         painted = editor
             .document
-            .photos
             .tools
             .handle()
             .canvas(&mut canvas, &editor.context(cx));
@@ -1529,7 +1514,12 @@ fn straightened_drafts_and_picks_are_transactional_and_measure_canvas_coverage()
         .view()
         .viewport_mut()
         .layout_composition(canvas, composition, 2.);
-    editor.document.photos.canvas_frame.borrow_mut().layout = Some((layout, 2.));
+    editor
+        .document
+        .presentation
+        .canvas_frame
+        .borrow_mut()
+        .layout = Some((layout, 2.));
     let viewport = editor.document.view().viewport();
     let anchor = layout.source_point(canvas.center());
     editor.preview_picker(PickerCase::Dmin);
@@ -1539,7 +1529,12 @@ fn straightened_drafts_and_picks_are_transactional_and_measure_canvas_coverage()
     assert!((selected.source_point(canvas.center()) - anchor).length() < 0.002);
     editor.finish_pick(&crate::application::UiContext::render_only());
     assert_eq!(editor.document.view().viewport(), viewport);
-    editor.document.photos.canvas_frame.borrow_mut().layout = Some((layout, 2.));
+    editor
+        .document
+        .presentation
+        .canvas_frame
+        .borrow_mut()
+        .layout = Some((layout, 2.));
     editor.preview_picker(PickerCase::Wb);
     let coverage = layout.pick_patch(canvas.center(), 32);
     let screen = layout.screen_coverage(coverage);
@@ -1598,7 +1593,12 @@ fn cropped_pickers_preserve_the_current_image_and_source_anchor() {
             .view()
             .viewport_mut()
             .layout_composition(canvas, composition, 2.);
-    editor.document.photos.canvas_frame.borrow_mut().layout = Some((original, 2.));
+    editor
+        .document
+        .presentation
+        .canvas_frame
+        .borrow_mut()
+        .layout = Some((original, 2.));
     let viewport = editor.document.view().viewport();
     let source_anchor = original.source_point(canvas.center());
     let state = (
@@ -1610,7 +1610,12 @@ fn cropped_pickers_preserve_the_current_image_and_source_anchor() {
     crate::application::test_support::with_application(editor, |app| {
         for kind in [PickerCase::Dmin, PickerCase::Gamma, PickerCase::Wb] {
             app.enter(|editor, cx| {
-                editor.document.photos.canvas_frame.borrow_mut().layout = Some((original, 2.));
+                editor
+                    .document
+                    .presentation
+                    .canvas_frame
+                    .borrow_mut()
+                    .layout = Some((original, 2.));
                 editor.preview_picker(kind);
                 let layout = paint_picker(editor, canvas, cx);
                 assert_eq!(layout.composition, composition);
@@ -1883,7 +1888,7 @@ fn orientation_buttons_transform_displayed_photo_and_preserve_crop_and_other_sco
         .turn_counterclockwise();
     editor
         .document
-        .photos
+        .presentation
         .inspector_tab
         .set(crate::editor::ui::InspectorTab::Photo);
     let unchanged = (
@@ -1968,7 +1973,7 @@ fn flip_buttons_are_repeatable_scoped_actions_and_disabled_when_busy_or_picking(
         add_ready_fixture(&mut editor);
         editor
             .document
-            .photos
+            .presentation
             .inspector_tab
             .set(if section == "Composition" {
                 crate::editor::ui::InspectorTab::Photo
@@ -2055,7 +2060,7 @@ fn flip_buttons_are_repeatable_scoped_actions_and_disabled_when_busy_or_picking(
         );
         editor
             .document
-            .photos
+            .presentation
             .inspector_tab
             .set(crate::editor::ui::InspectorTab::Conversion);
         click_section_button(
@@ -2254,7 +2259,7 @@ fn contextual_crop_reset_preserves_orientation_grade_and_accepted_state_until_ap
 
     editor
         .document
-        .photos
+        .presentation
         .inspector_tab
         .set(crate::editor::ui::InspectorTab::Photo);
     let grade = (
@@ -2591,7 +2596,7 @@ fn section_expansion_is_scope_specific_and_does_not_change_project_state() {
     assert!(roll.iter().any(|(label, _)| label.trim() == "EV"));
     editor
         .document
-        .photos
+        .presentation
         .inspector_tab
         .set(crate::editor::ui::InspectorTab::Photo);
     click_section_header(&mut editor, &context, "Exposure");
@@ -2603,7 +2608,7 @@ fn section_expansion_is_scope_specific_and_does_not_change_project_state() {
     );
     editor
         .document
-        .photos
+        .presentation
         .inspector_tab
         .set(crate::editor::ui::InspectorTab::Conversion);
     assert!(
@@ -2662,7 +2667,7 @@ fn crop_draft_controls_are_present_only_while_crop_is_active() {
     add_ready_fixture(&mut editor);
     editor
         .document
-        .photos
+        .presentation
         .inspector_tab
         .set(crate::editor::ui::InspectorTab::Photo);
     assert!(
@@ -2797,7 +2802,7 @@ fn section_and_color_resets_preserve_other_edit_scopes() {
     let roll = editor.document.accepted().project.input.film_baseline();
     editor
         .document
-        .photos
+        .presentation
         .inspector_tab
         .set(crate::editor::ui::InspectorTab::Photo);
     click_section_reset(&mut editor, &context, "White balance");
@@ -2824,7 +2829,7 @@ fn photographic_section_resets_are_scoped_and_disabled_while_busy() {
         .set_id(editor.document.accepted().project.source_ids().next());
     editor
         .document
-        .photos
+        .presentation
         .inspector_tab
         .set(crate::editor::ui::InspectorTab::Photo);
     for section in ["photo-composition", "photo-white-balance", "photo-exposure"] {

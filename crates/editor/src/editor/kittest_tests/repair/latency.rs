@@ -6,8 +6,7 @@ fn done(editor: &Editor, count: usize) -> bool {
     let Some(source) = editor.document.view().id() else {
         return false;
     };
-    let photo_view = editor.document.view();
-    let working = &photo_view.preview().working;
+    let working = &editor.document.view().preview().working;
     !editor.donor_search_pending()
         && editor
             .document
@@ -117,7 +116,7 @@ fn profile_repair_pointer_to_gpu_display() {
     h.render().unwrap();
     eprintln!(
         "APP brush={}",
-        h.read(|e| e.document.visit().repair.brush_size().get())
+        h.read(|e| e.document.visit.repair.brush_size().get())
     );
     let area = h.read(|e| e.document.view().area().unwrap());
     for i in 0..12 {
@@ -151,7 +150,7 @@ fn profile_repair_pointer_to_gpu_display() {
         if large {
             h.update(|e| {
                 e.document
-                    .visit()
+                    .visit
                     .repair
                     .brush_size()
                     .set([90, 116, 58][i % 3])

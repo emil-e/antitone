@@ -29,7 +29,7 @@ fn header_label(harness: &Harness<'_, Editor>) -> String {
 pub(super) fn show_layers(harness: &mut Harness<'_, Editor>) {
     harness.try_run_realtime().unwrap();
     if harness.read(|editor| {
-        editor.document.photos.inspector_tab.get() != crate::editor::ui::InspectorTab::Photo
+        editor.document.presentation.inspector_tab.get() != crate::editor::ui::InspectorTab::Photo
     }) {
         stage(harness, "Photo");
     }
@@ -799,7 +799,7 @@ fn an_inactive_layer_list_cannot_reorder_or_change_the_stack() {
         harness.update(|editor| {
             editor
                 .document
-                .photos
+                .presentation
                 .inspector_tab
                 .set(crate::editor::ui::InspectorTab::Conversion)
         });
@@ -811,7 +811,7 @@ fn an_inactive_layer_list_cannot_reorder_or_change_the_stack() {
         harness.read(|editor| {
             assert!(!editor.dialogs.is_open());
             assert_eq!(
-                editor.document.photos.inspector_tab.get(),
+                editor.document.presentation.inspector_tab.get(),
                 crate::editor::ui::InspectorTab::Conversion
             );
             assert_eq!(editor.adjustment_layer_target(), selected);
@@ -839,7 +839,7 @@ fn held_layer_drag_survives_a_hidden_list_but_not_a_photo_change() {
         harness.update(|editor| {
             editor
                 .document
-                .photos
+                .presentation
                 .inspector_tab
                 .set(crate::editor::ui::InspectorTab::Conversion)
         });
@@ -848,7 +848,7 @@ fn held_layer_drag_survives_a_hidden_list_but_not_a_photo_change() {
         harness.update(|editor| {
             editor
                 .document
-                .photos
+                .presentation
                 .inspector_tab
                 .set(crate::editor::ui::InspectorTab::Photo)
         });
@@ -1173,7 +1173,7 @@ fn collapsed_layers_keep_the_edited_mask_visible_through_grading_and_refinement(
         show_layers(&mut harness);
         for (index, name) in ["Sky", "Foreground"].into_iter().enumerate() {
             click(&mut harness, &format!("Edit {name}"));
-            if !harness.read(|editor| editor.document.visit().panel.layers.show_coverage()) {
+            if !harness.read(|editor| editor.document.visit.panel.layers.show_coverage()) {
                 click(&mut harness, "Mask overlay");
             }
             click(&mut harness, "Layers");
@@ -1220,7 +1220,7 @@ fn collapsed_layers_keep_the_edited_mask_visible_through_grading_and_refinement(
             });
             click(&mut harness, "Layers");
             assert!(canvas_handles(&harness) > 0);
-            harness.read(|editor| assert!(editor.document.visit().panel.layers.show_coverage()));
+            harness.read(|editor| assert!(editor.document.visit.panel.layers.show_coverage()));
         }
     });
 }

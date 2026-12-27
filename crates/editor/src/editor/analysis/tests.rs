@@ -887,7 +887,7 @@ fn real_ambiguous_first_frame_uses_roll_opening_instead_of_holder() {
             correction: editor.correction(),
             hold_correction: None,
             sources: editor.source_provider().unwrap(),
-            sampling_inputs: editor.document.photos.sampling_inputs.access(),
+            sampling_inputs: editor.document.sampling_inputs.access(),
         };
         let gpu = editor.gpu.as_ref().unwrap();
         let captured = fit::Fit::acquire(
@@ -960,7 +960,7 @@ pub(super) fn click_analyze(
         let ctx = egui::Context::default();
         app.enter(|e, cx| e.request_manual_analysis(cx));
         app.run_until(Duration::from_secs(60), |e| {
-            !e.document.photos.spatial.preparing() && !e.analysis_preparing()
+            !e.document.spatial.preparing() && !e.analysis_preparing()
         });
         app.update(|e| {
             assert!(e.document.analysis_review().is_some(), "{}", e.status);
@@ -984,13 +984,13 @@ fn analysis_area_preparation_captures_accepted_photo_exposure() {
     let mut editor = super::super::tests::with_document_services(ready_state());
     editor.scopes.visible = false;
     let (reply, receive) = futures_channel::oneshot::channel();
-    editor.document.photos.spatial.set_reply(receive);
+    editor.document.spatial.set_reply(receive);
     let mut numerical = analysis::testing::preparation(&mut editor);
     let metadata = analysis::testing::AuthoredRebate::Roll.metadata(&editor.document.capture());
     let hold = crate::background::testing::pause();
     editor
         .document
-        .photos
+        .presentation
         .inspector_tab
         .set(crate::editor::ui::InspectorTab::Photo);
     for section in ["photo-white-balance", "photo-contrast", "photo-saturation"] {
@@ -1055,11 +1055,9 @@ fn analysis_area_preparation_captures_accepted_photo_exposure() {
         );
         click_label(app, &ctx, "Conversion");
         click_label(app, &ctx, "Analyze roll…");
-        app.read(|e| assert!(e.dialogs.is_open() && !e.document.photos.spatial.preparing()));
+        app.read(|e| assert!(e.dialogs.is_open() && !e.document.spatial.preparing()));
         click_label(app, &ctx, "Analyze roll");
-        app.run_until(Duration::from_secs(10), |e| {
-            e.document.photos.spatial.preparing()
-        });
+        app.run_until(Duration::from_secs(10), |e| e.document.spatial.preparing());
         reply.send(Ok(Some(metadata))).unwrap();
         let snapshot = analysis::testing::request(app, &mut numerical);
         app.read(|e| {
@@ -1095,7 +1093,7 @@ fn escape_cancels_preparation_without_changing_grade_or_entering_review() {
     editor.document.view().set_source(false);
     editor.activities.freeze_time();
     let (reply, receive) = futures_channel::oneshot::channel();
-    editor.document.photos.spatial.set_reply(receive);
+    editor.document.spatial.set_reply(receive);
 
     crate::application::test_support::with_application(editor, |app| {
         use super::super::{tests::app_frame, ui::test_support::key};
@@ -1105,11 +1103,9 @@ fn escape_cancels_preparation_without_changing_grade_or_entering_review() {
         app_frame(app, &ctx, vec![]);
         app.enter(|editor, cx| editor.request_analysis(cx));
         click_label(app, &ctx, "Analyze roll");
-        app.run_until(Duration::from_secs(10), |e| {
-            e.document.photos.spatial.preparing()
-        });
+        app.run_until(Duration::from_secs(10), |e| e.document.spatial.preparing());
         let before = app.read(|editor| {
-            assert!(editor.document.photos.spatial.preparing());
+            assert!(editor.document.spatial.preparing());
             editor.document.accepted().project.clone()
         });
         let labels = app_frame(app, &ctx, key(egui::Key::Escape));
@@ -1122,8 +1118,7 @@ fn escape_cancels_preparation_without_changing_grade_or_entering_review() {
         // A worker response ready at the next poll must not outrun cancellation.
         reply.send(Err("Late region result".into())).unwrap();
         app.run_until(Duration::from_secs(5), |editor| {
-            !editor.document.photos.spatial.preparing()
-                && editor.document.analysis_operation().is_none()
+            !editor.document.spatial.preparing() && editor.document.analysis_operation().is_none()
         });
         app.read(|editor| {
             assert_eq!(

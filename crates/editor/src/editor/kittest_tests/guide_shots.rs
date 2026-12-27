@@ -55,7 +55,7 @@ fn documented_states_render() {
             show_scan_geometry(&mut harness);
             click(&mut harness, "Auto-crop roll");
             wait_for_with_timeout(&mut harness, WAIT, |e| {
-                e.document.auto_crop.reviewing() && !e.document.photos.spatial.preparing()
+                e.document.auto_crop.reviewing() && !e.document.spatial.preparing()
             });
             click(&mut harness, "Apply");
             wait_for(&mut harness, |e| !e.document.auto_crop.reviewing());
@@ -258,8 +258,7 @@ fn analyze(harness: &mut Harness<'_, Editor>, authored_fixture: bool) {
 
 fn settle_inspection(harness: &mut Harness<'_, Editor>) {
     wait_for_with_timeout(harness, WAIT, |editor| {
-        let photo_view = editor.document.view();
-        let working = &photo_view.preview().working;
+        let working = &editor.document.view().preview().working;
         !working.updating
             && working.displayed.as_ref().is_some_and(|image| {
                 editor.displayed_frame().is_some_and(|painted| {
@@ -380,8 +379,7 @@ fn frames(harness: &mut Harness<'_, Editor>) {
 /// earlier records the provisional preview instead of the graded view.
 fn settle_view(harness: &mut Harness<'_, Editor>) {
     wait_for_with_timeout(harness, Duration::from_secs(600), |e| {
-        let photo_view = e.document.view();
-        let working = &photo_view.preview().working;
+        let working = &e.document.view().preview().working;
         assert!(working.error().is_none(), "{:?}", working.error());
         if working.revision().is_none() {
             return false;

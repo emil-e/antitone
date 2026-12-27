@@ -94,8 +94,7 @@ fn rapid_process_and_parameter_edits_are_individually_undoable_before_preview() 
         drop(hold);
         paint_until(&mut h, positive_ready);
         h.read(|editor| {
-            let photo_view = editor.document.view();
-            let working = &photo_view.preview().working;
+            let working = &editor.document.view().preview().working;
             let frame = working.displayed.as_ref().unwrap();
             assert!(frame.look_resources().is_empty());
         });
@@ -177,8 +176,7 @@ fn unavailable_medium_keeps_the_stock_when_switching_process_or_replacing_the_me
                     .expect("displayed fallback must be explained");
                 assert_eq!(status.level, ui::StatusLevel::Warning);
                 assert!(error.to_string().contains("catalogue"));
-                let photo_view = e.document.view();
-                let working = &photo_view.preview().working;
+                let working = &e.document.view().preview().working;
                 let view = working.displayed.as_ref().unwrap();
                 assert!(view.look_resources().is_empty());
             });

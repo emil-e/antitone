@@ -353,12 +353,7 @@ impl Editor {
         &mut self,
     ) -> futures_channel::oneshot::Sender<Result<Turns, String>> {
         let (send, receive) = futures_channel::oneshot::channel();
-        self.document
-            .photos
-            .photo_analysis
-            .state
-            .borrow_mut()
-            .programmed = Some(receive);
+        self.document.photo_analysis.state.borrow_mut().programmed = Some(receive);
         send
     }
 }

@@ -36,7 +36,7 @@ fn editor() -> Editor {
     editor.document.view().set_source(false);
     editor
         .document
-        .photos
+        .presentation
         .inspector_tab
         .set(crate::editor::ui::InspectorTab::Photo);
     let source = editor.document.view().id().unwrap();
@@ -169,7 +169,7 @@ fn held_repair_stroke_keeps_painting_past_512_source_pixels_until_primary_releas
             let source = e.document.view().id().unwrap();
             e.reset_repairs(source);
             e.begin_repair();
-            e.document.visit().repair.brush_size().set(8);
+            e.document.visit.repair.brush_size().set(8);
             e.preferences.scopes_visible = false;
             let ctx = egui::Context::default();
             for _ in 0..3 {
@@ -254,7 +254,7 @@ fn over_budget_held_strokes_are_visible_and_discarded_without_partial_new_or_exi
                     e.reset_repairs(source);
                 }
                 e.begin_repair();
-                e.document.visit().repair.brush_size().set(64);
+                e.document.visit.repair.brush_size().set(64);
                 e.preferences.scopes_visible = false;
                 let before = e
                     .document
@@ -741,7 +741,7 @@ fn input_keeps_repair_instructions_and_new_retires_them() {
                     }
                 });
                 app.run_until(std::time::Duration::from_secs(5), |e| {
-                    !e.document.interpretation.confirming()
+                    e.document.input_change.is_none()
                 });
                 app.read(|e| {
                     assert_eq!(

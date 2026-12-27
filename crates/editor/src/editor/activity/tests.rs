@@ -120,7 +120,7 @@ fn analysis_cancellation_is_reachable_from_every_stage_and_stays_pending_until_a
                     .as_ref()
                     .unwrap()
                     .clone();
-                editor.document.photos.inspector_tab.set(tab);
+                editor.document.presentation.inspector_tab.set(tab);
                 let context = egui::Context::default();
                 app_frame(editor, &context, vec![]);
                 let labels = app_frame(editor, &context, vec![]);
@@ -196,7 +196,7 @@ fn retired_analysis_progress_and_cancel_actions_cannot_touch_the_new_task() {
         app.pump();
         let (_regions, receive) = futures_channel::oneshot::channel();
         app.enter(|editor, cx| {
-            editor.document.photos.spatial.set_reply(receive);
+            editor.document.spatial.set_reply(receive);
             auto_crop::start_review(
                 editor,
                 editor
@@ -212,16 +212,7 @@ fn retired_analysis_progress_and_cancel_actions_cannot_touch_the_new_task() {
             let before = editor.activities.view().unwrap().measured;
             action.request_cancel();
             progress.progress(1, 2);
-            assert!(
-                editor
-                    .document
-                    .photos
-                    .spatial
-                    .activity()
-                    .unwrap()
-                    .view()
-                    .is_some()
-            );
+            assert!(editor.document.spatial.activity().unwrap().view().is_some());
             assert_eq!(editor.activities.view().unwrap().measured, before);
             assert!(editor.interaction_blocked() && editor.document.auto_crop.active());
         });

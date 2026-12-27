@@ -92,13 +92,13 @@ fn untitled_close_waits_for_the_save_panel_and_cancel_preserves_the_document() {
             app.read(|editor| {
                 assert!(editor.file_picker.save.is_none());
                 assert!(editor.document.files.closing() && editor.workspace_input.is_blocked());
-                assert!(!editor.allow_close && !editor.document.write.pending());
+                assert!(!editor.document.files.allow_close() && !editor.document.write.pending());
             });
             let saving = destination.is_some();
             send.send(destination).unwrap();
             app.run_until(LIMIT, |editor| !editor.document.files.pending());
             app.read(|editor| {
-                assert_eq!(editor.allow_close, saving);
+                assert_eq!(editor.document.files.allow_close(), saving);
                 assert_eq!(editor.document.dirty(), !saving);
                 assert!(!editor.workspace_input.is_blocked());
                 assert_eq!(editor.document.accepted().project, accepted);

@@ -68,12 +68,8 @@ fn preview_follows_the_drag_and_atomic_crop_acceptance_preserves_the_single_expo
         let [peer, target] = [0, 1].map(|i| initial.project.sources[i].id);
         browse(app, target);
         app.enter(|album, cx| {
-            crop.start_review(
-                vec![peer, target],
-                album.regions.clone(),
-                &album.context(cx),
-            )
-            .unwrap()
+            crop.start_review(vec![peer, target], &album.context(cx))
+                .unwrap()
         });
         app.run_until(Duration::from_secs(30), |_| crop.reviewing());
         let draft = crop.snapshot().unwrap();

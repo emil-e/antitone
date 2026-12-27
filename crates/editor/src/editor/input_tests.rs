@@ -52,23 +52,28 @@ fn missing_photos_do_not_gate_input_intent_save_or_undo_without_services_or_gpu(
     editor.document = document.into();
     editor.document.view().set_id(Some(selected));
     editor.document.view().viewport_mut().zoom = Some(2.25);
+    editor.document.negative.hold_midtone_colour = false;
+    let previous = editor.visit_lifetime();
     assert!(editor.source_backend.is_none());
     assert!(editor.document.view().preview().working.device().is_none());
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.request_input(InputSettings::Digital {}, cx));
         app.update(|editor| {
             assert_eq!(editor.document.accepted().project, before);
+            assert!(previous.is_live());
             assert!(editor.dialogs.is_open());
             editor.dialogs.answer_for_test("Switch stage");
         });
         app.run_until(Duration::from_secs(5), |editor| {
-            !editor.document.interpretation.confirming()
+            editor.document.input_change.is_none()
         });
         app.read(|editor| {
             assert_eq!(
                 editor.document.accepted().project.input,
                 InputSettings::Digital {}
             );
+            assert!(!previous.is_live());
+            assert!(!editor.document.negative.hold_midtone_colour);
             assert_eq!(editor.document.accepted().project.sources, before.sources);
             assert!(
                 editor
@@ -126,6 +131,7 @@ fn missing_photos_do_not_gate_input_intent_save_or_undo_without_services_or_gpu(
         });
         app.read(|editor| {
             assert_eq!(editor.document.accepted().project, before);
+            assert!(!editor.document.negative.hold_midtone_colour);
             assert_eq!(editor.document.view().id(), Some(selected));
             assert!(editor.document.view().viewport().zoom.is_none());
             assert!(!editor.document.dirty());
@@ -205,7 +211,7 @@ fn map_only_switch_owns_one_edit_across_confirmation_and_cancel_is_lossless() {
             editor.dialogs.answer_for_test("Cancel");
         });
         app.run_until(Duration::from_secs(5), |editor| {
-            !editor.document.interpretation.confirming()
+            editor.document.input_change.is_none()
         });
         app.read(|editor| {
             assert_eq!(editor.document.accepted().project, before);
@@ -215,7 +221,7 @@ fn map_only_switch_owns_one_edit_across_confirmation_and_cancel_is_lossless() {
         app.enter(|editor, cx| editor.request_input(InputSettings::Digital {}, cx));
         app.update(|editor| editor.dialogs.answer_for_test("Switch stage"));
         app.run_until(Duration::from_secs(5), |editor| {
-            !editor.document.interpretation.confirming()
+            editor.document.input_change.is_none()
         });
         app.read(|editor| {
             assert_eq!(

@@ -71,7 +71,7 @@ impl Editor {
     }
 
     pub(in crate::editor) fn showing_lightbox(&self) -> bool {
-        self.document.photos.viewer_mode.get() == Mode::Lightbox
+        self.document.presentation.viewer_mode.get() == Mode::Lightbox
     }
 
     pub(in crate::editor) fn view_mode_available(&self) -> bool {
@@ -81,11 +81,11 @@ impl Editor {
     }
 
     pub(in crate::editor) fn set_view_mode(&mut self, mode: Mode) {
-        if self.document.photos.viewer_mode.get() == mode {
+        if self.document.presentation.viewer_mode.get() == mode {
             return;
         }
-        self.document.photos.viewer_mode.set(mode);
-        self.document.photos.canvas_frame.take();
+        self.document.presentation.viewer_mode.set(mode);
+        self.document.presentation.clear_canvas();
         if mode == Mode::Lightbox {
             self.document.lightbox.enter();
             self.document.view().clear();
@@ -167,7 +167,7 @@ impl Editor {
                 if show_mode_switch {
                     self.view_mode_switch(ui);
                 }
-                match self.document.photos.viewer_mode.get() {
+                match self.document.presentation.viewer_mode.get() {
                     Mode::Lightbox => (self.lightbox_bar(ui, fullscreen), PhotoBar::default()),
                     Mode::Photo => self.photo_bar(ui, fullscreen, hosted.as_ref(), &cx.executor()),
                 }
@@ -192,7 +192,7 @@ impl Editor {
     fn view_mode_switch(&mut self, ui: &mut egui::Ui) {
         use ui::icons::Icon;
 
-        let mut mode = self.document.photos.viewer_mode.get();
+        let mut mode = self.document.presentation.viewer_mode.get();
         ui.add_enabled_ui(self.view_mode_available(), |ui| {
             ui::Segments {
                 choices: &[
@@ -223,7 +223,7 @@ impl Editor {
         let mut cancel = false;
         let mut apply = false;
         let (layout, displayed) = {
-            let frame = self.document.photos.canvas_frame.borrow();
+            let frame = self.document.presentation.canvas_frame.borrow();
             (frame.layout, frame.displayed.is_some())
         };
         let navigating = layout.is_some() && !self.interaction_blocked();

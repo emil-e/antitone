@@ -39,7 +39,7 @@ fn invoke(
         let reply = editor.program_photo_turns();
         let orient = &editor.document._auto_orient;
         assert!(orient.available(&editor.test_pass()));
-        orient.start(editor.analysis_inputs(), &editor.context(cx));
+        orient.start(&editor.context(cx));
         assert!(orient.running());
         assert!(!orient.available(&editor.test_pass()));
         reply

@@ -144,8 +144,7 @@ fn crop_owned_view_retires_without_accepting_drafts_or_overwriting_normal_naviga
             });
             h.update(|editor| {
                 let (layout, density) = editor.canvas_layout().unwrap();
-                let photo_view = editor.document.view();
-                let mut viewport = photo_view.viewport_mut();
+                let mut viewport = editor.document.view().viewport_mut();
                 viewport.zoom_at(
                     layout,
                     density,
@@ -469,8 +468,7 @@ fn crop_preview_keeps_original_coordinate_repairs_through_rotation_and_resize() 
             )
         });
         let diagnostic = h.read(|e| {
-            let photo_view = e.document.view();
-            let working = &photo_view.preview().working;
+            let working = &e.document.view().preview().working;
             format!(
                 "crop={} idle={} updating={} evaluations={:?} displayed_repairs={:?} painted_repairs={:?} painted_frame={:?} status={}",
                 e.document.crop_edit().is_some(),

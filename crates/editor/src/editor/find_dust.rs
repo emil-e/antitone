@@ -23,7 +23,7 @@ use std::{cell::RefCell, rc::Rc, sync::Arc};
 
 impl Editor {
     pub(super) fn finding_dust(&self) -> bool {
-        self.document.visit().find_dust.is_active()
+        self.document.visit.find_dust.is_active()
     }
 
     pub(super) fn find_dust_supported(&self) -> bool {
@@ -51,16 +51,15 @@ impl Editor {
         if !self.can_start_find_dust() {
             return;
         }
-        let review = Review::open(
-            &self.document.view(),
+        match Review::open(
+            self.document.view(),
             self.document.editing.writer(),
             self.dust_services(),
-            &self.document.visit().tools.handle(),
+            &self.document.visit.tools.handle(),
             &self.context(cx),
-        );
-        match review {
+        ) {
             Ok(review) => {
-                self.document.visit_mut().find_dust = review.borrow().installation.clone();
+                self.document.visit.find_dust = review.borrow().installation.clone();
                 self.enter_tool_view();
             }
             Err(error) => self.status.set(error),

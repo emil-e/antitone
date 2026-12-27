@@ -372,7 +372,7 @@ mod tests {
         let (mut editor, _directory) = super::super::tests::fixture();
         let document = &mut editor.document;
         let ids: Vec<_> = document.accepted().project.source_ids().collect();
-        let first = Inputs::new(document.accepted(), document.photos.spatial.ready(), None);
+        let first = Inputs::new(document.accepted(), document.spatial.ready(), None);
         let draft = Draft::capture(&first, ids.clone(), 0.);
         assert!(draft.preview_valid(&first));
         assert!(
@@ -383,7 +383,7 @@ mod tests {
         for &id in &ids {
             let visit = Inputs::new(
                 document.accepted(),
-                document.photos.spatial.ready(),
+                document.spatial.ready(),
                 Some(SelectedPhoto {
                     id,
                     orientation: Default::default(),
@@ -399,7 +399,7 @@ mod tests {
         }
 
         document.fixture().project.source_mut(ids[1]).unwrap().path = "replaced.ARW".into();
-        let changed = Inputs::new(document.accepted(), document.photos.spatial.ready(), None);
+        let changed = Inputs::new(document.accepted(), document.spatial.ready(), None);
         assert!(!draft.preview_valid(&changed));
         assert!(changed.spatial_current.get().is_some());
         assert!(draft.candidate(&changed).is_err());
@@ -412,14 +412,14 @@ mod tests {
         let mut order = document.accepted().project.source_ids().collect::<Vec<_>>();
         let (target, peer) = (order[0], order[1]);
         let draft = Draft::capture(
-            &Inputs::new(document.accepted(), document.photos.spatial.ready(), None),
+            &Inputs::new(document.accepted(), document.spatial.ready(), None),
             vec![target],
             framing::DEFAULT_MARGIN_PERCENT,
         );
 
         order.swap(0, 1);
         document.fixture().project.reorder_photos(&order).unwrap();
-        let inputs = Inputs::new(document.accepted(), document.photos.spatial.ready(), None);
+        let inputs = Inputs::new(document.accepted(), document.spatial.ready(), None);
         let candidate = draft.candidate(&inputs).unwrap();
         assert!(candidate.source_ids().eq(order));
         assert!(candidate.source(target).unwrap().crop.is_some());
@@ -437,7 +437,7 @@ mod tests {
         };
         let inputs = Inputs::new(
             document.accepted(),
-            document.photos.spatial.ready(),
+            document.spatial.ready(),
             Some(selected),
         );
         assert!(
@@ -459,7 +459,7 @@ mod tests {
         };
         let inputs = Inputs::new(
             document.accepted(),
-            document.photos.spatial.ready(),
+            document.spatial.ready(),
             Some(selected),
         );
         assert!(
@@ -473,7 +473,7 @@ mod tests {
             .project
             .remove_from_filmstrip(peer)
             .unwrap();
-        let inputs = Inputs::new(document.accepted(), document.photos.spatial.ready(), None);
+        let inputs = Inputs::new(document.accepted(), document.spatial.ready(), None);
         assert!(
             draft.candidate(&inputs).is_err(),
             "even an untargeted photo is part of captured roll membership"

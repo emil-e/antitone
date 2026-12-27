@@ -19,6 +19,7 @@ pub(super) struct AutoOrient {
     viewer: viewer::Handle,
     tools: tool::Tools,
     departure: files::Departure,
+    services: analysis::Services,
     task: RefCell<Option<Task<()>>>,
 }
 
@@ -28,12 +29,14 @@ impl AutoOrient {
         viewer: viewer::Handle,
         tools: tool::Tools,
         leaving: files::Departure,
+        services: analysis::Services,
     ) -> Rc<Self> {
         Rc::new(Self {
             writer,
             viewer,
             tools,
             departure: leaving,
+            services,
             task: RefCell::default(),
         })
     }
@@ -65,7 +68,7 @@ impl AutoOrient {
             .filter(|negative| negative.validate().is_ok())
     }
 
-    pub(super) fn start(self: &Rc<Self>, inputs: analysis::Inputs, cx: &Context<'_>) {
+    pub(super) fn start(self: &Rc<Self>, cx: &Context<'_>) {
         if !cx.input_available() {
             return;
         }
@@ -81,6 +84,7 @@ impl AutoOrient {
                 return;
             }
         };
+        let inputs = self.services.capture();
         let Some(regions) = inputs.regions.prepare(cx) else {
             return;
         };

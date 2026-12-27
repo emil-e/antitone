@@ -1,5 +1,5 @@
 //! Manual roll analysis with the region and fitting services outside the UI.
-use super::{Analyze, Inputs, Mode};
+use super::{Analyze, Mode, Services};
 use crate::{
     application::test_support::{TestApplication, with_application},
     canvas::Canvas,
@@ -12,7 +12,7 @@ use crate::{
         editing::session::Editing,
         history::Direction::{Redo, Undo},
         kittest_tests::offscreen_renderer,
-        photo_analysis,
+        measurement, photo_analysis,
         source_sampling::SamplingInputs,
         spatial,
         status::Status,
@@ -70,7 +70,8 @@ fn one_manual_picture_area_survives_browsing_and_fits_the_roll_in_one_edit() {
     let backend = loader.provider(None);
     let cache = Arc::new(PixelCache::new(0));
     let previews = crate::acquisition::Acquisition::new(backend, cache, None);
-    let spatial = spatial::Service::new(&editing, samples.access());
+    let sources = Some(previews.photos.sources.clone());
+    let spatial = spatial::Service::new(&editing, samples.access(), None);
     let photo_analysis = photo_analysis::Analysis::default();
     let correction = correction::State::default();
     let (device, queue) = fixture_gpu();
@@ -80,17 +81,14 @@ fn one_manual_picture_area_survives_browsing_and_fits_the_roll_in_one_edit() {
         queue.clone(),
         Arc::new(Looks::new(device)),
     );
-    let inputs = Inputs {
-        regions: spatial.handle(Some(previews.photos.sources.clone())),
+    let measurements = measurement::Services::new(correction.handle(None), None, None);
+    let services = Services {
+        regions: spatial.handle(),
         photo_analysis: photo_analysis.access(),
-        correction: correction.handle(Some(renderer.corrections().clone())),
-        sources: Some(previews.photos.sources.clone()),
         sampling_inputs: samples.access(),
-        gpu: Some(GpuHandles {
-            evaluation,
-            queue: queue.clone(),
-        }),
+        measurements: measurements.clone(),
     };
+    let corrections = correction.handle(Some(renderer.corrections().clone()));
     let display = Display::new(renderer);
     let mut viewer = Browser::new(editing.reader(), display.photo_preview(), Some(previews));
     let host = ToolHost::default();
@@ -104,11 +102,26 @@ fn one_manual_picture_area_survives_browsing_and_fits_the_roll_in_one_edit() {
         let cx = Context::new(app.access().executor(), &activities, &dialogs, &status);
         browse(app, &mut viewer, first);
         let browsing = viewer.following();
-        let analyze = Analyze::new(browsing.clone(), editing.writer(), host.handle());
-        assert!(matches!(
-            analyze.start(Mode::Manual, inputs, &cx, |_| {}),
-            Some(super::Event::Started)
-        ));
+        let analyze = Analyze::new(
+            browsing.clone(),
+            editing.writer(),
+            host.handle(),
+            services,
+            Default::default(),
+        );
+        // The operation uses the resources installed at invocation, not construction or Apply.
+        spatial.set_sources(sources.clone());
+        measurements.install(
+            corrections,
+            sources,
+            Some(GpuHandles {
+                evaluation,
+                queue: queue.clone(),
+            }),
+        );
+        analyze.request(Mode::Manual, &cx);
+        assert!(analyze.is_active());
+        measurements.install(correction.handle(None), None, None);
         app.run_until(WAIT, |_| {
             !analyze.is_active() || tools.presentation().unwrap().guidance.is_some()
         });
@@ -193,6 +206,7 @@ fn one_manual_picture_area_survives_browsing_and_fits_the_roll_in_one_edit() {
         let actions = tools.presentation().unwrap().actions;
         assert!(actions.primary().unwrap().enabled);
         assert_eq!(editing.accepted().project, before.project);
+        assert!(browsing.current().showing_source());
         tools.action(Action::Primary, &cx);
         assert!(input.is_blocked());
         assert_eq!(editing.accepted().project, before.project);
@@ -202,6 +216,7 @@ fn one_manual_picture_area_survives_browsing_and_fits_the_roll_in_one_edit() {
         assert_eq!(viewer.id(), Some(second));
         let accepted = editing.accepted();
         assert!(accepted.project.input.ready(), "{}", status.get());
+        assert!(!browsing.current().showing_source());
         assert_ne!(
             accepted.project.input.film_baseline(),
             before.project.input.film_baseline()

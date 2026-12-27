@@ -68,8 +68,7 @@ fn superseded_layouts_cannot_publish_in_cold_or_warm_visits() {
                 release.send(()).unwrap();
             }
             app.run_until(Duration::from_secs(15), |editor| {
-                let photo_view = editor.document.view();
-                let working = &photo_view.preview().working;
+                let working = &editor.document.view().preview().working;
                 if !warm {
                     assert!(
                         working

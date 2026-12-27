@@ -56,16 +56,14 @@ fn metadata_replay(completed: bool) {
             workflow::wait_settled(&mut h);
         }
         let (revision, image) = h.read(|editor| {
-            let photo_view = editor.document.view();
-            let working = &photo_view.preview().working;
+            let working = &editor.document.view().preview().working;
             (working.revision(), working.displayed.clone())
         });
         for (direction, expected) in [(Direction::Undo, &before), (Direction::Redo, &after)] {
             h.enter(|editor, cx| editor.restore_history(direction, cx));
             h.step();
             h.read(|editor| {
-                let photo_view = editor.document.view();
-                let working = &photo_view.preview().working;
+                let working = &editor.document.view().preview().working;
                 assert_eq!(&editor.document.accepted().project, expected);
                 assert_eq!(working.revision(), revision);
                 if completed {
@@ -202,8 +200,7 @@ fn changed_inputs(edit: impl FnOnce(&mut Editor)) {
         workflow::wait_settled(&mut h);
         h.render().unwrap();
         h.read(|editor| {
-            let photo_view = editor.document.view();
-            let working = &photo_view.preview().working;
+            let working = &editor.document.view().preview().working;
             let paint = editor.displayed_frame().unwrap();
             let displayed = paint.view();
             assert!(!Arc::ptr_eq(displayed, &image));

@@ -216,15 +216,22 @@ impl Editor {
         )
     }
 
+    #[cfg(test)]
     fn regions(&self) -> spatial::Regions {
-        self.document.photos.spatial.handle(self.source_provider())
+        self.document.spatial.handle()
     }
 
     #[cfg(test)]
     fn start_auto_crop(&mut self, photos: Vec<SourceId>, cx: &UiContext<'_, Self>) {
         self.document
-            .photos
-            .start_auto_crop(&self.document.auto_crop, photos, &self.context(cx));
+            .auto_crop
+            .start_review(photos, &self.context(cx));
+    }
+
+    fn cancel_spatial(&mut self) {
+        if self.document.spatial.cancel() {
+            self.status.set(spatial::CANCELLED);
+        }
     }
 
     fn interaction_blocked(&self) -> bool {

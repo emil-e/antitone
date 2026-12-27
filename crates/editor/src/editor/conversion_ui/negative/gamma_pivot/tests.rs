@@ -5,7 +5,7 @@ use crate::{
 };
 
 fn gamma(editor: &Editor, value: f64, active: bool) {
-    editor.document.interpretation.negative.gamma_control(
+    editor.document.negative.gamma_control(
         &editor.test_pass(),
         ui::ControlResponse {
             active,
@@ -16,7 +16,7 @@ fn gamma(editor: &Editor, value: f64, active: bool) {
 }
 
 fn release(editor: &Editor) {
-    editor.document.interpretation.negative.gamma_control(
+    editor.document.negative.gamma_control(
         &editor.test_pass(),
         ui::ControlResponse::action(egui::Id::new("gamma"), false),
         |_, _| unreachable!(),

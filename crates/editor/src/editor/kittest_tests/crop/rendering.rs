@@ -22,8 +22,7 @@ fn crop_accepts_a_handle_drag_while_the_first_image_is_pending() {
         });
         let acquisition = crate::background::testing::pause();
         let proxy = h.update(|editor| {
-            let photo_view = editor.document.view();
-            let mut preview = photo_view.preview_mut();
+            let mut preview = editor.document.view().preview_mut();
             preview.clear();
             preview.fallback.hold_next_delivery()
         });
@@ -98,8 +97,7 @@ fn opening_crop_from_zoomed_detail_does_not_stretch_cropped_coverage_over_the_ma
             }
             let input = painted_scope(&mut h);
             h.read(|editor| {
-                let photo_view = editor.document.view();
-                let preview = photo_view.preview();
+                let preview = editor.document.view().preview();
                 assert!(editor.cropping());
                 assert!(!preview.working.support_ready());
                 assert_eq!(input.view().frame().composition, cropped.uncropped());
@@ -196,8 +194,7 @@ fn proxy_then_rendering(repaired: bool) {
         });
         wait_for(&mut h, |editor| editor.displayed_frame().is_some());
         h.read(|editor| {
-            let photo_view = editor.document.view();
-            let preview = photo_view.preview();
+            let preview = editor.document.view().preview();
             assert!(
                 preview.fallback.rendered().is_some(),
                 "use the available camera proxy even with repairs"
@@ -220,8 +217,7 @@ fn proxy_then_rendering(repaired: bool) {
         );
         drop(acquisition);
         wait_for(&mut h, |editor| {
-            let photo_view = editor.document.view();
-            let preview = photo_view.preview();
+            let preview = editor.document.view().preview();
             preview.working.idle()
                 && preview.fallback.demand().is_none()
                 && editor.displayed_frame().is_some_and(|painted| {

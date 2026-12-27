@@ -61,7 +61,7 @@ pub(super) fn fixture_with_provider(provider: Arc<dyn SourceProvider>) -> Editor
 }
 
 pub(super) fn preparing(editor: &Editor) -> bool {
-    editor.document.photos.spatial.preparing() || editor.analysis_preparing()
+    editor.document.spatial.preparing() || editor.analysis_preparing()
 }
 
 pub(super) fn start(app: &TestApplication<'_, Editor>) {
@@ -112,7 +112,7 @@ fn cached_regions_do_not_let_analysis_run_under_a_later_input_reservation() {
     let scheduler = source_loading::SourceLoader::new();
     with_application(fixture(scheduler.clone()), |app| {
         let warm = app.enter(|e, cx| e.regions().prepare(&e.context(cx)).unwrap());
-        app.run_until(LIMIT, |e| !e.document.photos.spatial.preparing());
+        app.run_until(LIMIT, |e| !e.document.spatial.preparing());
         assert!(
             futures_util::FutureExt::now_or_never(warm)
                 .unwrap()

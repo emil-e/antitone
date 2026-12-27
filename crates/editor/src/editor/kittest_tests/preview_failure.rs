@@ -83,8 +83,7 @@ fn deferred_proxy_delivery_publishes_without_paint_and_draws_before_the_working_
         });
 
         let held = h.enter(|e, cx| {
-            let photo_view = e.document.view();
-            let mut preview = photo_view.preview_mut();
+            let mut preview = e.document.view().preview_mut();
             let working = &mut preview.working;
             working.clear();
             // Hold the preferred view without pausing the shared GPU workers.
@@ -96,8 +95,7 @@ fn deferred_proxy_delivery_publishes_without_paint_and_draws_before_the_working_
 
         h.step();
         h.read(|e| {
-            let photo_view = e.document.view();
-            let preview = photo_view.preview();
+            let preview = e.document.view().preview();
             let fallback = &preview.fallback;
             assert!(
                 fallback.pending(),
@@ -131,8 +129,7 @@ fn deferred_proxy_delivery_publishes_without_paint_and_draws_before_the_working_
         assert!(spinner.rect().is_positive() && spinner.rect().left() >= help.right());
         assert!(spinner.accesskit_node().numeric_value().is_none());
         h.read(|e| {
-            let photo_view = e.document.view();
-            let preview = photo_view.preview();
+            let preview = e.document.view().preview();
             let proxy = preview.fallback.rendered().unwrap();
             assert!(Arc::ptr_eq(proxy, e.displayed_frame().unwrap().view()));
             assert!(preview.working.displayed.is_none());
@@ -141,8 +138,7 @@ fn deferred_proxy_delivery_publishes_without_paint_and_draws_before_the_working_
 
         h.update(|e| e.document.view().preview_mut().working.task = None);
         wait_for(&mut h, |e| {
-            let photo_view = e.document.view();
-            let working = &photo_view.preview().working;
+            let working = &e.document.view().preview().working;
             !working.updating
                 && e.displayed_frame().is_some_and(|painted| {
                     working
@@ -152,8 +148,7 @@ fn deferred_proxy_delivery_publishes_without_paint_and_draws_before_the_working_
                 })
         });
         h.read(|e| {
-            let photo_view = e.document.view();
-            let preview = photo_view.preview();
+            let preview = e.document.view().preview();
             assert!(preview.fallback.demand().is_none());
             assert!(preview.working.error().is_none());
         });
@@ -229,8 +224,7 @@ fn exercise(mut h: Harness<'_, Editor>, size: egui::Vec2, name: &str) {
     h.step();
     stage(&mut h, "Photo");
     wait_for(&mut h, |e| {
-        let photo_view = e.document.view();
-        let working = &photo_view.preview().working;
+        let working = &e.document.view().preview().working;
         working.support_ready() && working.displayed.is_some()
     });
     h.render().unwrap();
@@ -252,8 +246,7 @@ fn exercise(mut h: Harness<'_, Editor>, size: egui::Vec2, name: &str) {
     });
     h.run_steps(3);
     let accepted = h.read(|e| {
-        let photo_view = e.document.view();
-        let working = &photo_view.preview().working;
+        let working = &e.document.view().preview().working;
         assert!(matches!(working.error(), Some(Error::GpuOutOfMemory(_))));
         assert!(working.displayed.as_ref().unwrap().capture() == previous.capture());
         e.document.project_snapshot()
@@ -281,8 +274,7 @@ fn exercise(mut h: Harness<'_, Editor>, size: egui::Vec2, name: &str) {
 
     edit_exposure(&mut h, "0.75");
     wait_for(&mut h, |e| {
-        let photo_view = e.document.view();
-        let working = &photo_view.preview().working;
+        let working = &e.document.view().preview().working;
         working.support_ready() && working.error().is_none() && !working.updating
     });
     h.render().unwrap();
@@ -305,8 +297,7 @@ fn exercise(mut h: Harness<'_, Editor>, size: egui::Vec2, name: &str) {
 
     // Failure without usable pixels also stays passive; an ordinary edit starts new work.
     h.update(|e| {
-        let photo_view = e.document.view();
-        let mut preview = photo_view.preview_mut();
+        let mut preview = e.document.view().preview_mut();
         preview.clear();
         preview.working.fail_next = Some(Error::GpuOutOfMemory(
             "Injected first-preview allocation failure".into(),
@@ -317,8 +308,7 @@ fn exercise(mut h: Harness<'_, Editor>, size: egui::Vec2, name: &str) {
     snapshot(&mut h, &format!("preview-status-unavailable-{name}"));
     edit_exposure(&mut h, "0.875");
     wait_for(&mut h, |e| {
-        let photo_view = e.document.view();
-        let working = &photo_view.preview().working;
+        let working = &e.document.view().preview().working;
         working.support_ready() && working.error().is_none() && !working.updating
     });
     h.render().unwrap();
@@ -343,8 +333,7 @@ fn exercise(mut h: Harness<'_, Editor>, size: egui::Vec2, name: &str) {
     h.event(egui::Event::Zoom(1.25));
     h.step();
     wait_for(&mut h, |e| {
-        let photo_view = e.document.view();
-        let working = &photo_view.preview().working;
+        let working = &e.document.view().preview().working;
         working.support_ready() && working.error().is_none() && !working.updating
     });
     h.render().unwrap();
@@ -450,8 +439,7 @@ fn preview_failure_screenshots() {
         h.enter(|e, cx| e.add_raws(vec![path], cx));
         wait_opened_photo(&mut h);
         wait_for(&mut h, |e| {
-            let photo_view = e.document.view();
-            let working = &photo_view.preview().working;
+            let working = &e.document.view().preview().working;
             working.support_ready() && working.displayed.is_some()
         });
         h.render().unwrap();
@@ -472,8 +460,7 @@ fn preview_failure_screenshots() {
             snapshot(&mut h, &format!("preview-status-{name}"));
         }
         h.update(|e| {
-            let photo_view = e.document.view();
-            let mut preview = photo_view.preview_mut();
+            let mut preview = e.document.view().preview_mut();
             preview.clear();
             preview.working.fail_next = Some(Error::GpuOutOfMemory(
                 "Injected first-preview allocation failure".into(),

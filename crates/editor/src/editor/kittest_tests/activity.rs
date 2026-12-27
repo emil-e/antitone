@@ -154,7 +154,7 @@ fn region_preparation_blocks_stage_navigation_until_cancelled() {
         let held = harness.update(|editor| {
             // Keep the open photo drawable, but give subsequent acquisitions
             // a cold cache so preparation must reach the held provider.
-            editor.document.photos.sampling_inputs.evict_all();
+            editor.document.sampling_inputs.evict_all();
             let (provider, held) =
                 crate::editor::source::provider_fixture::ProviderFixture::holding(
                     editor.source_backend.clone().unwrap(),
@@ -177,16 +177,16 @@ fn region_preparation_blocks_stage_navigation_until_cancelled() {
         let loading = harness
             .get_by_role_and_label(egui::accesskit::Role::ProgressIndicator, "Loading photos…");
         assert_eq!(loading.accesskit_node().value().as_deref(), Some("0 of 1"));
-        let tab = harness.read(|editor| editor.document.photos.inspector_tab.get());
+        let tab = harness.read(|editor| editor.document.presentation.inspector_tab.get());
         let photo = harness.get_by_role_and_label(egui::accesskit::Role::Tab, "Photo");
         assert!(photo.accesskit_node().is_disabled());
         photo.click();
         harness.step();
-        harness.read(|editor| assert_eq!(editor.document.photos.inspector_tab.get(), tab));
+        harness.read(|editor| assert_eq!(editor.document.presentation.inspector_tab.get(), tab));
         harness.get_by_label("Cancel region preparation").click();
         harness.step();
         wait_for(&mut harness, |editor| {
-            !editor.document.photos.spatial.preparing() && !editor.interaction_blocked()
+            !editor.document.spatial.preparing() && !editor.interaction_blocked()
         });
         assert!(load.is_retired());
         harness.read(|editor| assert_eq!(editor.document.accepted().project, before));

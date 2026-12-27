@@ -357,7 +357,7 @@ fn retiring_source_ownership_does_not_clear_an_unrelated_document_activity() {
                 .activities
                 .start(crate::editor::ActivityOptions::new("Document work").modal());
             let activity = editor.activities.view().unwrap().title;
-            editor.replace_photo_scope(editor.document.selected_id());
+            editor.replace_photo_scope(editor.document.view().id());
             assert!(editor.interaction_blocked());
             assert!(!editor.document.write.pending());
             assert_eq!(editor.activities.view().unwrap().title, activity);
@@ -496,7 +496,7 @@ fn retiring_a_visit_before_first_poll_never_admits_source_acquisition() {
         start(app);
         app.update(|editor| {
             assert!(editor.document.view().loading());
-            editor.replace_photo_scope(editor.document.selected_id());
+            editor.replace_photo_scope(editor.document.view().id());
         });
         app.pump();
         assert!(control.take().is_none());
@@ -587,7 +587,7 @@ fn input_switch_retires_old_source_presentations_in_both_completion_orders() {
                 }
             });
             app.run_until(Duration::from_secs(5), |editor| {
-                !editor.document.interpretation.confirming()
+                editor.document.input_change.is_none()
             });
             // Hold replacement completion so only the departed operation can affect publication.
             let _current_reply = app.enter(|editor, cx| super::testing::pending(editor, cx));

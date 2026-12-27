@@ -16,29 +16,30 @@ impl Editor {
             return false;
         }
         self.enter_tool_view();
-        self.document.photos.tools.end();
+        self.document.tools.end();
         true
     }
 
     pub(in crate::editor) fn enter_tool_view(&mut self) {
-        self.document.photos.enter_tool_view();
+        self.document.presentation.enter_tool_view();
     }
 
     pub(in crate::editor) fn tool_presentation(&self) -> Option<Presentation> {
-        self.document.photos.tools.handle().presentation()
+        self.document.tools.handle().presentation()
     }
 
     pub(in crate::editor) fn roll_preview(&self) -> RollPreview {
-        self.document.photos.tools.handle().roll_preview()
+        self.document.tools.handle().roll_preview()
     }
 
     pub(in crate::editor) fn has_hosted_tool(&self) -> bool {
-        self.document.photos.tools.occupied()
+        self.document.tools.occupied()
     }
 
     pub(in crate::editor) fn end_tool(&mut self) {
         if self.has_hosted_tool() {
-            self.document.photos.end_tool();
+            self.document.tools.end();
+            self.document.presentation.clear_canvas();
         }
     }
 
@@ -47,7 +48,7 @@ impl Editor {
         ui: &mut egui::Ui,
         cx: &UiContext<'_, Self>,
     ) {
-        self.document.photos.tools.handle().shortcuts(ui);
+        self.document.tools.handle().shortcuts(ui);
         let Some(tool) = self.tool_presentation() else {
             return;
         };
@@ -71,12 +72,11 @@ impl Editor {
     pub(in crate::editor) fn dispatch_tool(&mut self, action: Action, cx: &UiContext<'_, Self>) {
         if self
             .document
-            .photos
             .tools
             .handle()
             .action(action, &self.context(cx))
         {
-            self.document.photos.canvas_frame.take();
+            self.document.presentation.clear_canvas();
         }
     }
 
@@ -86,7 +86,7 @@ impl Editor {
     }
 
     pub(in crate::editor) fn take_drawer_reveal(&mut self) -> bool {
-        self.document.photos.tools.take_reveal()
+        self.document.tools.take_reveal()
     }
 
     pub(in crate::editor) fn hosted_drawer_header(&self, ui: &mut egui::Ui) -> Option<Action> {
@@ -124,7 +124,6 @@ impl Editor {
                         body.guidance(step);
                     }
                     self.document
-                        .photos
                         .tools
                         .handle()
                         .drawer(&mut body, &self.context(cx));
