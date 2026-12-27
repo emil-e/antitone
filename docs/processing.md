@@ -43,13 +43,17 @@ Header and opcode inspection establish geometry and colour basis without decodin
 
 ### Early highlight handling
 
-Both developers apply shared CPU camera-RGB Blend after LibRaw development or SDK demosaic, before geometric lens correction. SDK LinearRaw bypasses Blend: the RGB samples do not locate original photosite clipping. Capture balance estimates colour independently of requested output WB and input mode. Missing capture balance, pre-balanced LibRaw clipping, or unsupported numerical headroom retain baseline development.
+LibRaw and SDK Bayer share a [CPU highlight repair](../native/raw-development/highlights.h) on developed camera RGB before geometric lens correction. Pre-balanced LibRaw and SDK LinearRaw bypass it because their samples can obscure original clipping. Both developers skip repair without usable capture balance or sufficient numerical headroom.
 
-An original developed sample reaching the highlight white reference admits the frame. The [LibRaw bridge](../crates/raw/native/raw_bridge.cpp) translates usable `linear_max` values into developed codes and otherwise uses nominal development white. These values can come from the file or from LibRaw's estimate. The reference controls Blend, not decoder exposure scaling, and need not equal sensor saturation. The SDK uses its normalized white.
+The [LibRaw bridge](../crates/raw/native/raw_bridge.cpp) translates each usable `linear_max` (recorded or estimated) into developed codes. Otherwise it tests at 99.9% of nominal channel white to catch cameras that clip slightly short. This tolerance leaves development gains unchanged. SDK Bayer tests at normalized white (1), so a gain map that lowers clipped samples below 1 can hide clipping.
 
-In capture-balanced units, Blend compares chroma with a common-white-limited signal, mixes channels through quadratic shoulders, then progressively desaturates high lightness. A hue-direction bound keeps the result inside nonnegative camera light for negative inversion. This trades brightness and colour for smoother highlights; it neither preserves the original RGB sum nor reconstructs missing detail. Below common balanced white the operation is identity, but genuine brighter colour can change even far from the samples that admit the frame.
+For each channel, `f` is the fraction of samples reaching its threshold in the original 3×3 neighbourhood. Without a hit the channel stays unchanged. Otherwise its repair weight ramps from zero to one over the last `6% × f` below threshold.
 
-Blend can lift weaker channels above normalized sensor white. Before SDK warps, a temporary power-of-two scale protects that headroom and is restored at final output, raising the warps' effective clipping ceiling. Completed source pixels supply measurements, proxies and rendering alike.
+In capture balance, independent of requested WB, each channel’s weight controls its lift towards the **opposed estimate**: average the cube roots of the other two channel means in that neighbourhood, then cube the result.
+
+The channel with the highest capture-balanced white anchors the **neutral estimate**. The other two channels rise towards the anchor’s centre value in proportion to the smaller of their weights. Each channel takes the larger lift. This suppresses casts but can brighten and desaturate genuine colour.
+
+A temporary power-of-two scale protects above-white values through SDK warps. Final output restores the scale before measurements, proxies and rendering.
 
 ### Embedded Sony lens correction
 

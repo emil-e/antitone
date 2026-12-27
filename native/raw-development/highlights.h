@@ -5,113 +5,113 @@
 
 namespace antitone {
 
-// Camera-light Blend, with an independent capture balance rather than output WB.
-// All working quantities use the lowest capture-balanced channel white as one.
-class HighlightBlend {
-    std::array<float, 3> trigger{}, to_working{}, from_working{}, shoulder{};
-    float ceiling = 0;
-    bool available = false;
-
-    static float chroma_energy(const std::array<float, 3> &value) {
-        const float rg = value[0] - value[1];
-        const float gb = value[1] - value[2];
-        const float br = value[2] - value[0];
-        return rg * rg + gb * gb + br * br;
-    }
-
+// Read only from the original demosaiced raster. A repaired neighbour is neither
+// a measurement of scene colour nor evidence of additional clipping.
+class HighlightRepair {
 public:
-    HighlightBlend(const std::array<float, 3> &white, const std::array<float, 3> &balanced_white,
-                   bool integer_codes = false) {
-        for (unsigned c = 0; c < 3; ++c)
-            if (!std::isfinite(white[c]) || white[c] <= 0 || !std::isfinite(balanced_white[c]) ||
-                balanced_white[c] <= 0)
+    using RGB = std::array<float, 3>;
+
+    // Capture whites determine headroom and neutral ordering independently
+    // of any rounding in the developed clipping thresholds.
+    HighlightRepair(int width, int height, RGB threshold, RGB to_capture, RGB white)
+        : width(width), height(height), threshold(threshold), to_capture(to_capture) {
+        for (int c = 0; c < 3; ++c) {
+            if (!(threshold[c] > 0 && std::isfinite(threshold[c]) && to_capture[c] > 0 &&
+                  std::isfinite(to_capture[c]) && white[c] > 0 && std::isfinite(white[c])))
                 return;
-        const float minimum = std::min({balanced_white[0], balanced_white[1], balanced_white[2]});
-        const float maximum = std::max({balanced_white[0], balanced_white[1], balanced_white[2]});
-        if (maximum / minimum > 256.f)
-            return;
-        std::array<float, 3> channel_white;
-        for (unsigned c = 0; c < 3; ++c) {
-            channel_white[c] = balanced_white[c] / minimum;
-            trigger[c] = integer_codes ? std::floor(white[c]) : white[c];
-            to_working[c] = channel_white[c] / white[c];
-            from_working[c] = white[c] / channel_white[c];
-            if (trigger[c] <= 0 || !std::isfinite(to_working[c]) || !std::isfinite(from_working[c]))
-                return;
+            if (white[c] > white[anchor])
+                anchor = c;
         }
-        ceiling = channel_white[0] / 3.f + channel_white[1] / 3.f + channel_white[2] / 3.f;
-        for (unsigned c = 0; c < 3; ++c)
-            shoulder[c] = std::min(channel_white[c], ceiling);
-        available = true;
+        // Skip extreme capture ratios rather than extrapolating unsupported headroom.
+        available = white[anchor] / std::min({white[0], white[1], white[2]}) <= 256.f;
     }
 
     bool supported() const {
         return available;
     }
 
-    bool clipped(const std::array<float, 3> &pixel) const {
-        return available &&
-               (pixel[0] >= trigger[0] || pixel[1] >= trigger[1] || pixel[2] >= trigger[2]);
+    // Avoid allocating a replacement raster when clipping requires no lift.
+    template <typename Read> bool changes_row(int y, const Read &read) const {
+        for (int x = 0; x < width; ++x) {
+            auto pixel = read(x, y);
+            // Keep the cheap rejection in this loop. Calling apply here can
+            // turn it into an out-of-line call for every pixel on both passes.
+            if (near_white(pixel) && repair_neighbourhood(x, y, pixel, read))
+                return true;
+        }
+        return false;
     }
 
-    // The developer establishes an exact original-frame clipping anchor first.
-    bool apply(std::array<float, 3> &pixel) const {
-        if (!available)
-            return false;
-        std::array<float, 3> light, clipped_light;
-        for (unsigned c = 0; c < 3; ++c) {
-            light[c] = pixel[c] * to_working[c];
-            if (!std::isfinite(light[c]) || light[c] < 0)
-                return false;
-            clipped_light[c] = std::min(light[c], 1.f);
-        }
-        // Below common white, both the chroma comparison and shoulders are identity.
-        if (std::max({light[0], light[1], light[2]}) <= 1.f)
-            return false;
-        const float energy = chroma_energy(light);
-        if (!std::isfinite(energy))
-            return false;
-        const float mean = light[0] / 3.f + light[1] / 3.f + light[2] / 3.f;
-        if (energy == 0 && mean <= ceiling)
-            return false;
-        const float retained = energy > 0 ? std::sqrt(chroma_energy(clipped_light) / energy) : 0.f;
-        std::array<float, 3> mixed;
-        float capped_intensity = 0;
-        float mixed_intensity = 0;
-        for (unsigned c = 0; c < 3; ++c) {
-            const float amount = std::clamp((light[c] - 0.5f) / (shoulder[c] - 0.5f), 0.f, 1.f);
-            const float reduced = mean + retained * (light[c] - mean);
-            mixed[c] = std::min(ceiling, light[c] + amount * amount * (reduced - light[c]));
-            capped_intensity += std::min(light[c], shoulder[c]);
-            mixed_intensity += mixed[c];
-        }
-        const float mixed_mean = mixed_intensity / 3.f;
-        const float fade =
-            ceiling > 1.f ? std::clamp(2.f * (ceiling - mixed_mean) / (ceiling - 1.f), 0.f, 1.f)
-                          : 1.f;
-        float saturation = mixed_intensity > 0 ? fade * capped_intensity / mixed_intensity : 0.f;
-        // Preserve hue while keeping source light in [0, ceiling]. Downstream colour
-        // matrices may be signed; negative-film inversion's camera light is not.
-        for (float channel : mixed) {
-            const float deviation = channel - mixed_mean;
-            if (deviation < 0)
-                saturation = std::min(saturation, mixed_mean / -deviation);
-            else if (deviation > 0)
-                saturation = std::min(saturation, (ceiling - mixed_mean) / deviation);
-        }
-        auto output = pixel;
-        for (unsigned c = 0; c < 3; ++c) {
-            const float result =
-                std::clamp(mixed_mean + saturation * (mixed[c] - mixed_mean), 0.f, ceiling);
-            output[c] = std::max(0.f, pixel[c] + (result - light[c]) * from_working[c]);
-            if (!std::isfinite(output[c]))
-                return false;
-        }
-        if (output == pixel)
-            return false;
-        pixel = output;
-        return true;
+    template <typename Read> bool apply(int x, int y, RGB &pixel, const Read &read) const {
+        return near_white(pixel) && repair_neighbourhood(x, y, pixel, read);
     }
+
+private:
+    static constexpr float transition = 0.06f;
+
+    bool near_white(const RGB &pixel) const {
+        return pixel[0] >= (1 - transition) * threshold[0] ||
+               pixel[1] >= (1 - transition) * threshold[1] ||
+               pixel[2] >= (1 - transition) * threshold[2];
+    }
+
+    template <typename Read>
+    bool repair_neighbourhood(int x, int y, RGB &pixel, const Read &read) const {
+        RGB sum{};
+        int hits[3]{};
+        int count = 0;
+        for (int row = std::max(y - 1, 0); row <= std::min(y + 1, height - 1); ++row) {
+            for (int col = std::max(x - 1, 0); col <= std::min(x + 1, width - 1); ++col) {
+                const auto sample = read(col, row);
+                for (int c = 0; c < 3; ++c) {
+                    sum[c] += sample[c];
+                    hits[c] += sample[c] >= threshold[c];
+                }
+                ++count;
+            }
+        }
+        if (!hits[0] && !hits[1] && !hits[2])
+            return false;
+
+        // A sparse clipping boundary warrants a narrower transition than a plateau.
+        RGB weight{}, mean{}, root{};
+        for (int c = 0; c < 3; ++c) {
+            if (hits[c]) {
+                const float band = transition * hits[c] / count;
+                weight[c] = std::clamp(1.f + (pixel[c] / threshold[c] - 1.f) / band, 0.f, 1.f);
+            }
+            mean[c] = sum[c] * to_capture[c] / count;
+            root[c] = std::cbrt(mean[c]);
+        }
+
+        // In neutral light the channel with the highest balanced white clips last.
+        // Use it as a floor for the other two only to the extent that both are lost.
+        const float neutral = pixel[anchor] * to_capture[anchor];
+        const float joint = std::min(weight[(anchor + 1) % 3], weight[(anchor + 2) % 3]);
+        bool changed = false;
+        for (int c = 0; c < 3; ++c) {
+            if (!weight[c])
+                continue;
+            const int a = (c + 1) % 3;
+            const int b = (c + 2) % 3;
+            const float opposed = (root[a] + root[b]) * 0.5f;
+            // Keep a constant plateau exact despite the cube-root round trip.
+            const float estimate = mean[a] == mean[b] ? mean[a] : opposed * opposed * opposed;
+            const float target = estimate / to_capture[c];
+            const float lift = weight[c] * (target - pixel[c]);
+            const float neutral_lift =
+                c == anchor ? 0.f : joint * (neutral / to_capture[c] - pixel[c]);
+            const float repaired = pixel[c] + std::max({0.f, lift, neutral_lift});
+            changed |= repaired > pixel[c];
+            pixel[c] = repaired;
+        }
+        return changed;
+    }
+
+    int width, height;
+    RGB threshold, to_capture;
+    int anchor = 0;
+    bool available = false;
 };
 
 } // namespace antitone

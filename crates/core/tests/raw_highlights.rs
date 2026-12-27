@@ -13,7 +13,11 @@ fn libraw_clipped_colour_keeps_floating_headroom_and_repeats_in_both_output_bala
     // Diagnostic uncorrected opening selects LibRaw even in SDK-enabled builds.
     let mut raw = RawFile::open_uncorrected(file.path()).unwrap();
     assert_eq!(raw.metadata().as_shot_wb(), [2., 1., 2., 1.]);
-    let expected_mean = (2. * 58982. / 65535. + 1. + 2.) / 3.;
+    // Red and blue have equal capture gains, but only blue and green clip.
+    // The stronger blue cannot be lowered to red; green takes the opposed
+    // estimate from the surviving red and the recorded blue.
+    let red = 2. * 58982. / 65535.;
+    let green = ((f64::cbrt(red) + 2_f64.cbrt()) / 2.).powi(3);
     let mut previous = None;
     for wb in [[2., 1., 2., 1.], [1.; 4], [2., 1., 2., 1.]] {
         let developed = raw.develop_fixture(wb).unwrap();
@@ -23,14 +27,9 @@ fn libraw_clipped_colour_keeps_floating_headroom_and_repeats_in_both_output_bala
             developed.is_continuous(),
             "changed pixels must not be rounded/clipped back to RGB16"
         );
-        let expected = DVec3::new(
-            expected_mean * wb[0] / 2.,
-            expected_mean * wb[1],
-            expected_mean * wb[2] / 2.,
-        );
-        // At this measured-red site, scaled DHT green is 32766 versus white
-        // 32767.5. Blend's green shoulder amplifies that error; the SDK float
-        // fixture independently tests the exact neutral without integer scaling.
+        let expected = DVec3::new(red * wb[0] / 2., green * wb[1], wb[2]);
+        // LibRaw truncates WB-scaled codes before DHT. Allow a few code
+        // values of interpolation and scaling error in the uniform patch.
         let error = (value * scale - expected).abs();
         assert!(
             error.x < 4. / 65535. && error.y < 8. / 65535. && error.z < 4. / 65535.,
@@ -55,7 +54,7 @@ fn libraw_clipped_colour_keeps_floating_headroom_and_repeats_in_both_output_bala
 }
 
 #[test]
-fn metadata_white_admits_blend_below_nominal_without_rescaling_the_source() {
+fn metadata_white_admits_repair_below_nominal_without_rescaling_the_source() {
     // Code 54,000 exceeds black + 0.75 * (white - black), but not nominal white.
     let file = fixture::bayer_dng_with_linearity_limit(
         |x, y| {
@@ -79,7 +78,7 @@ fn metadata_white_admits_blend_below_nominal_without_rescaling_the_source() {
         let lamp = image.pixel(12, 12).unwrap() / gain * DVec3::new(2., 1., 2.);
         assert!(
             lamp.min_element() > 0.9,
-            "Blend must lift the weak channel: {lamp:?}"
+            "reconstruction must lift the weak channel: {lamp:?}"
         );
         assert!(lamp.max_element() - lamp.min_element() < 0.002, "{lamp:?}");
     }
@@ -88,17 +87,61 @@ fn metadata_white_admits_blend_below_nominal_without_rescaling_the_source() {
 #[test]
 fn metadata_white_comparison_uses_black_subtracted_codes() {
     for black in [&[4096][..], &[4096; 4][..]] {
-        for (signal, should_blend) in [(50000, false), (50500, true)] {
+        for (signal, should_repair) in [(50000, false), (50500, true)] {
             let file = fixture::bayer_dng_with_linearity_limit(|_, _| [signal; 3], black);
             let mut raw = RawFile::open_uncorrected(file.path()).unwrap();
             assert_eq!(raw.metadata().linear_max[..3], [50175; 3]);
             let image = raw.develop_fixture([2., 1., 2., 1.]).unwrap();
             assert_eq!(
                 image.is_continuous(),
-                should_blend,
+                should_repair,
                 "RAW code {signal}, black {black:?}"
             );
         }
+    }
+}
+
+#[test]
+fn nominal_white_margin_only_applies_without_a_linearity_limit() {
+    // A small shortfall from nominal can still be camera saturation. When
+    // metadata gives a limit, even half that shortfall must stay unadmitted.
+    let nominal = fixture::bayer_dng_with_as_shot([65505; 3], [2, 1, 2]);
+    let limited = fixture::bayer_dng_with_linearity_limit(|_, _| [50160; 3], &[4096]);
+    for (file, limit, repair) in [(nominal, 0, true), (limited, 50175, false)] {
+        let mut raw = RawFile::open_uncorrected(file.path()).unwrap();
+        assert_eq!(raw.metadata().linear_max[..3], [limit; 3]);
+        let image = raw.develop_fixture([1.; 4]).unwrap();
+        assert_eq!(image.is_continuous(), repair);
+        if repair {
+            assert!(image.pixel(32, 32).unwrap().y > 1.99);
+        }
+    }
+}
+
+#[test]
+fn tied_capture_whites_keep_the_same_anchor_with_asymmetric_output_gains() {
+    // All channels exceed the declared linearity limit. Red and blue have
+    // equal capture whites, so red anchors even when its output codes round down.
+    let file = fixture::bayer_dng_with_linearity_limit(|_, _| [60000, 60000, 51000], &[4096]);
+    let mut raw = RawFile::open_uncorrected(file.path()).unwrap();
+    let expected = 2. * (60000. - 4096.) / (65535. - 4096.);
+    for blue in [1., 3.] {
+        let image = raw.develop_fixture([1., 1., blue, 1.]).unwrap();
+        let green = image.pixel(32, 32).unwrap().y * blue;
+        assert!((green - expected).abs() < 0.0002, "{green} vs {expected}");
+    }
+}
+
+#[test]
+fn rejected_capture_balance_is_not_replaced_by_output_gains() {
+    // LibRaw rejects this extreme ratio and clears the red gain.
+    let file = fixture::bayer_dng_with_as_shot([65535; 3], [256, 1, 2]);
+    let mut raw = RawFile::open_uncorrected(file.path()).unwrap();
+    assert_eq!(raw.metadata().as_shot_wb()[0], 0.);
+    for wb in [[1.; 4], [2., 1., 2., 1.]] {
+        let image = raw.develop_fixture(wb).unwrap();
+        assert!(!image.is_continuous());
+        assert_eq!(image.pixel_codes(32, 32).unwrap()[0], 65535);
     }
 }
 
@@ -159,7 +202,7 @@ fn distant_clipping_does_not_change_colour_below_the_common_balanced_white() {
 }
 
 #[test]
-fn unchanged_green_clipping_admits_blend_for_distant_unclipped_colour() {
+fn isolated_green_clipping_neither_allocates_floats_nor_changes_distant_bright_red() {
     // Only green reaches sensor white, where both other channels remain below
     // common balanced white. Farther away only red exceeds balanced white.
     let file = fixture::bayer_dng_with_as_shot_samples([2, 1, 2], |x, _| {
@@ -169,13 +212,13 @@ fn unchanged_green_clipping_admits_blend_for_distant_unclipped_colour() {
     });
     let mut raw = RawFile::open_uncorrected(file.path()).unwrap();
     let image = raw.develop_fixture([1.; 4]).unwrap();
-    assert!(image.is_continuous());
-    assert_eq!(image.pixel(6, 32).unwrap().y, 1.);
-    assert!(image.pixel(52, 32).unwrap().x < 54000. / 65535.);
+    assert!(!image.is_continuous());
+    assert_eq!(image.pixel_codes(6, 32).unwrap()[1], 65535);
+    assert_eq!(image.pixel_codes(52, 32).unwrap()[0], 55000);
 }
 
 #[test]
-fn blend_reaches_dht_clipping_deficits_in_both_wb_bases() {
+fn local_repair_reaches_dht_clipping_deficits_in_both_wb_bases() {
     let file = fixture::bayer_dng_with_as_shot_samples([2, 1, 2], |x, y| {
         [if x == 32 && y == 32 { 56600 } else { 60000 }, 65535, 60000]
     });
@@ -187,7 +230,7 @@ fn blend_reaches_dht_clipping_deficits_in_both_wb_bases() {
         assert!(image.is_continuous());
         assert!(
             sensor.y > 1.1,
-            "Blend must actually reach the DHT hole: {sensor:?}"
+            "local repair must reach the DHT hole: {sensor:?}"
         );
     }
 }

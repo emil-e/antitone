@@ -5,35 +5,26 @@
 #include "dng_opcode_list.h"
 #include "dng_opcodes.h"
 #include "raw-development/highlights.h"
-#include <cstdint>
-#include <vector>
+#include <atomic>
 
 namespace antitone_dng {
 
-// The default SDK image lends writable storage. Jobs own disjoint row ranges;
-// every worker joins before the stage continues or the image can be destroyed.
-template <typename Function>
-void highlight_rows(dng_host &host, dng_image &image, Execution &execution, Function process) {
+template <typename Process>
+void highlight_rows(dng_host &host, Execution &execution, int height, Process process) {
     execution.run(execution.threads(), [&](uint32 worker) {
-        const auto bounds = image.Bounds();
-        const int32 top = bounds.t + int32(uint64(bounds.H()) * worker / execution.threads());
-        const int32 bottom =
-            bounds.t + int32(uint64(bounds.H()) * (worker + 1) / execution.threads());
-        for (int32 y = top; y < bottom; y += 64) {
-            host.SniffForAbort();
-            dng_dirty_tile_buffer tile(image,
-                                       dng_rect(y, bounds.l, std::min(y + 64, bottom), bounds.r));
-            for (int32 row = tile.fArea.t; row < tile.fArea.b; ++row)
-                for (int32 x = bounds.l; x < bounds.r; ++x)
-                    process(tile, row, x, worker);
+        const int top = int(uint64(height) * worker / execution.threads());
+        const int bottom = int(uint64(height) * (worker + 1) / execution.threads());
+        for (int y = top; y < bottom; ++y) {
+            if ((y - top) % 64 == 0)
+                host.SniffForAbort();
+            process(y);
         }
     });
 }
 
 // Returns the temporary scale to undo during final WB/output. This protects our
-// reconstructed overrange through SDK warps; it intentionally raises their effective
-// positive ceiling in source units, without changing the SDK's opcode implementation.
-inline double repair_highlights(dng_host &host, dng_image &image, Execution &execution,
+// reconstructed overrange through SDK warps without changing the opcodes.
+inline double repair_highlights(dng_host &host, AutoPtr<dng_image> &image, Execution &execution,
                                 const double *as_shot, const double *output_wb,
                                 dng_opcode_list &later, double maximum_output) {
     // A requested output balance is not independent evidence of the source colour.
@@ -49,47 +40,48 @@ inline double repair_highlights(dng_host &host, dng_image &image, Execution &exe
     for (unsigned c = 0; c < 3; ++c)
         if (output_wb[c] * maximum_balance / as_shot[c] * optical_bound > maximum_output)
             return 1.;
-    const std::array<float, 3> gains = {float(as_shot[0]), float(as_shot[1]), float(as_shot[2])};
-    const antitone::HighlightBlend repair({1.f, 1.f, 1.f}, gains);
+
+    using RGB = antitone::HighlightRepair::RGB;
+    const RGB gains = {float(as_shot[0]), float(as_shot[1]), float(as_shot[2])};
+    const auto bounds = image->Bounds();
+    const antitone::HighlightRepair repair(bounds.W(), bounds.H(), {1.f, 1.f, 1.f}, gains, gains);
     if (!repair.supported())
         return 1.;
-    std::vector<uint8_t> clipped(execution.threads());
-    highlight_rows(host, image, execution,
-                   [&](dng_pixel_buffer &tile, int32 y, int32 x, uint32 worker) {
-                       std::array<float, 3> pixel;
-                       for (unsigned c = 0; c < 3; ++c)
-                           pixel[c] = *tile.ConstPixel_real32(y, x, c);
-                       clipped[worker] |= repair.clipped(pixel);
-                   });
-    if (std::none_of(clipped.begin(), clipped.end(), [](uint8_t value) { return value != 0; }))
-        return 1.;
 
-    std::vector<uint64_t> changed(execution.threads());
-    highlight_rows(host, image, execution,
-                   [&](dng_pixel_buffer &tile, int32 y, int32 x, uint32 worker) {
-                       std::array<float, 3> pixel;
-                       for (unsigned c = 0; c < 3; ++c)
-                           pixel[c] = *tile.ConstPixel_real32(y, x, c);
-                       if (!repair.apply(pixel))
-                           return;
-                       ++changed[worker];
-                       for (unsigned c = 0; c < 3; ++c)
-                           *tile.DirtyPixel_real32(y, x, c) = pixel[c];
-                   });
-    if (std::all_of(changed.begin(), changed.end(), [](uint64_t n) { return n == 0; }))
-        return 1.;
-    if (!warps)
-        return 1.;
-    const float maximum = std::max({gains[0], gains[1], gains[2]});
     const float minimum = std::min({gains[0], gains[1], gains[2]});
-    // Cubic absolute-weight norm <=1.890625. Power-of-two scaling itself is exact
-    // for ordinary float values; lower clipping and interpolation rounding remain.
+    // Cubic absolute-weight norm <=1.890625. Use an exact power of two.
     const float scale =
-        std::exp2(-std::ceil(std::log2(maximum / minimum) + float(warps) * std::log2(1.890625f)));
-    highlight_rows(host, image, execution, [&](dng_pixel_buffer &tile, int32 y, int32 x, uint32) {
-        for (unsigned c = 0; c < 3; ++c)
-            *tile.DirtyPixel_real32(y, x, c) *= scale;
-    });
+        warps ? std::exp2(-std::ceil(std::log2(maximum_balance / minimum * optical_bound))) : 1.f;
+
+    AutoPtr<dng_image> output;
+    {
+        // The SDK's simple image lends a view, not a copy. Keep it immutable
+        // across worker boundaries until the entire replacement is complete.
+        dng_const_tile_buffer input(*image.Get(), bounds);
+        const auto read = [&](int x, int y) -> RGB {
+            return {*input.ConstPixel_real32(y, x, 0), *input.ConstPixel_real32(y, x, 1),
+                    *input.ConstPixel_real32(y, x, 2)};
+        };
+        std::atomic<bool> changed{false};
+        highlight_rows(host, execution, bounds.H(), [&](int y) {
+            if (!changed.load(std::memory_order_relaxed) && repair.changes_row(y, read))
+                changed.store(true, std::memory_order_relaxed);
+        });
+        if (!changed)
+            return 1.;
+
+        output.Reset(host.Make_dng_image(bounds, 3, ttFloat));
+        dng_dirty_tile_buffer tile(*output.Get(), bounds);
+        highlight_rows(host, execution, bounds.H(), [&](int y) {
+            for (int x = 0; x < bounds.r; ++x) {
+                auto pixel = read(x, y);
+                repair.apply(x, y, pixel, read);
+                for (int c = 0; c < 3; ++c)
+                    *tile.DirtyPixel_real32(y, x, c) = pixel[c] * scale;
+            }
+        });
+    }
+    image.Reset(output.Release());
     return scale;
 }
 

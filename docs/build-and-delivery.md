@@ -6,7 +6,7 @@ The [build and run](build-and-run.md) guide owns prerequisites and commands. Loc
 
 Cargo builds Rust and selects native dependencies. The [`antitone-raw` package](../crates/raw/Cargo.toml) builds the LibRaw bridge and consumes the [`antitone-dng-sdk` package](../crates/dng-sdk/Cargo.toml), which builds its own bridge and invokes CMake/Ninja for the vendored Adobe SDK. The [editor package](../crates/editor/Cargo.toml) enables both acquisition backends and owns the executable's OpenMP runtime lookup and Windows icon. The numerical core builds without native libraries or the desktop stack.
 
-Crate-specific bridges, resources and build inputs live with their crates. The root `native/` holds shared build support, OpenMP pins, the bridge logger and the [highlight blend](../native/raw-development/highlights.h) used by both RAW backends.
+Crate-specific bridges, resources and build inputs live with their crates. The root `native/` holds shared build support, OpenMP pins, the bridge logger and the [highlight repair](../native/raw-development/highlights.h) used by both RAW backends.
 
 LibRaw/RawSpeed/pugixml/OpenMP and the [OCIO reference](../crates/ocio-reference/Cargo.toml) use the maintained native setup scripts. Only tests and [authoring/diagnostic tools](../scripts/ocio-tools/Cargo.toml) link OCIO. RawSpeed and its embedded camera database have no runtime resource lookup; Cargo compiles the small C++20 unpack adapter against the installed headers. Their archives are pinned and SHA-256 checked before extraction/building. The SDK is already source in the checkout, with provenance and per-file checksums; its native library is assembled from source libraries rather than an Adobe validator executable's object cache.
 

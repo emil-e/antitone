@@ -16,8 +16,8 @@ fn repaired_source_supplies_measurements_proxies_and_scene_linear_export() {
     fixture.lists[2].push(Opcode::warp(&[[0.98, 0.015, 0., 0., 0., 0.]], [0.5, 0.5]));
     let file = fixture.write();
     let scan = DevelopedSource::open(file.path(), None).unwrap();
-    let mean = (2. * 3686. / 4096. + 1. + 1.5) / 3.;
-    let expected = DVec3::splat(mean);
+    // Green and blue clip; red still measures the neutral highlight.
+    let expected = DVec3::splat(2. * 3686. / 4096.);
     let measured =
         antitone::sampling::camera::reference(&scan, None, Rect::from([12, 12, 3, 3])).unwrap();
     assert!((measured - expected).abs().max_element() < 2e-6);

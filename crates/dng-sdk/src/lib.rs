@@ -13,7 +13,7 @@ mod identify;
 pub use identify::declares_dng;
 
 /// SDK build and stage/WB/precision interpretation, not a source-file revision.
-pub const INTERPRETATION: &str = "adobe-dng-1.7.1.2768-float-bilinear-blend-highlights-v4";
+pub const INTERPRETATION: &str = "adobe-dng-1.7.1.2768-float-bilinear-opposed-neutral-v5";
 
 #[derive(Clone, Default)]
 pub struct Cancellation(Arc<AtomicBool>);
