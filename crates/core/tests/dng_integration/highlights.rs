@@ -46,10 +46,9 @@ fn assert_same_worker_result(serial: &SdkSource, parallel: &SdkSource) {
 
 #[test]
 fn clipped_camera_colour_is_repaired_before_warp_without_losing_headroom_in_either_wb_basis() {
-    // Encoded signal (.89990234375,1,1) with WB (2,1,1.5).
-    // All channel shoulders fully select the neutral candidate, whose balanced
-    // mean is 1.433268229... below the 1.5 ceiling, rather than SDK-clipped green=1.
-    let neutral = (2. * 3686. / 4096. + 1. + 1.5) / 3.;
+    // Only red survives. With capture gains (2,1,1.5) its measured value
+    // anchors both clipped channels, independent of the requested output WB.
+    let neutral = 2. * 3686. / 4096.;
     for warp in [false, true] {
         for wb in [[2., 1., 1.5], [1.; 3]] {
             let source = develop([3686, 4096, 4096], warp, wb);
@@ -68,6 +67,33 @@ fn clipped_camera_colour_is_repaired_before_warp_without_losing_headroom_in_eith
                 source.camera_rgb()[0][1] > 1.,
                 "reconstructed overrange cannot be clipped by the warp or final output"
             );
+        }
+    }
+}
+
+#[test]
+fn blue_anchors_neutral_light_when_red_and_green_clip_first() {
+    // At 2x neutral exposure blue is still measured. When blue also clips,
+    // the neutral convention keeps its 2.5x balanced level without extrapolating.
+    for blue in [3277, 4096] {
+        let file = Fixture {
+            neutral: [(2, 3), (1, 1), (2, 5)],
+            signal: [4096, 4096, blue],
+            ..Default::default()
+        }
+        .write();
+        let source = SdkSource::develop(
+            file.path(),
+            Options {
+                max_pixels: 4096,
+                white_balance: None,
+            },
+            &Cancellation::default(),
+        )
+        .unwrap();
+        let expected = 2.5 * f32::from(blue) / 4096.;
+        for pixel in source.camera_rgb() {
+            assert!(pixel.iter().all(|v| (v - expected).abs() < 2e-6));
         }
     }
 }
@@ -94,7 +120,51 @@ fn unclipped_nearwhite_colour_keeps_its_sensor_values_and_output_balance() {
 }
 
 #[test]
-fn depressed_clipped_codes_lose_the_cast_while_below_common_white_colour_is_unchanged() {
+fn single_clipped_channel_uses_local_density_without_touching_surviving_colour() {
+    // One green photosite at white, with a uniform near-white green background.
+    // The active origin is (6,4); bilinear interpolation cannot create another hit.
+    let fixture = Fixture {
+        signal: [3072, 4080, 3840],
+        neutral: [(1, 2), (1, 1), (2, 3)],
+        marker: Some((32, 31, 4160)),
+        ..Default::default()
+    };
+    let file = fixture.write();
+    let red = 3072. / 4096. * 2.;
+    let blue = 3840. / 4096. * 1.5;
+    let opposed = ((f64::cbrt(red) + f64::cbrt(blue)) / 2.).powi(3);
+    let background = 4080. / 4096.;
+    // A diagonal green site shares exactly one hit among nine samples.
+    let weight = 1. - (1. - background) / (0.06 / 9.);
+    for wb in [[2., 1., 1.5], [1.; 3]] {
+        let source = SdkSource::develop(
+            file.path(),
+            Options {
+                max_pixels: 4096,
+                white_balance: Some(wb),
+            },
+            &Cancellation::default(),
+        )
+        .unwrap();
+        let width = source.dimensions()[0] as usize;
+        for (offset, green) in [
+            (0, opposed),
+            (1, background + weight * (opposed - background)),
+            (2, background),
+        ] {
+            let p = source.camera_rgb()[(27 + offset) * width + 26 + offset];
+            let sensor = DVec3::from_array(p.map(f64::from)) / DVec3::from_array(wb);
+            let expected = DVec3::new(red / 2., green, blue / 1.5);
+            assert!(
+                (sensor - expected).abs().max_element() < 2e-6,
+                "{offset}: {sensor:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn distant_clipping_does_not_change_below_white_samples_even_after_gain_correction() {
     for signal in [[3686, 4096, 3277], [2044, 4076, 2728]] {
         for warp in [false, true] {
             let mut fixture = Fixture {
@@ -136,29 +206,18 @@ fn depressed_clipped_codes_lose_the_cast_while_below_common_white_colour_is_unch
                 let expected = DVec3::from_array(signal.map(|v| f64::from(v) / 4096.))
                     * gain
                     * DVec3::from_array(wb);
-                if depressed {
-                    let balanced = actual * DVec3::new(2. / wb[0], 1. / wb[1], 1.5 / wb[2]);
-                    let original = DVec3::from_array(signal.map(|v| f64::from(v) / 4096.))
-                        * gain
-                        * DVec3::new(2., 1., 1.5);
-                    assert!(
-                        balanced.max_element() - balanced.min_element()
-                            < (original.max_element() - original.min_element()) * 0.5,
-                        "the real gain-depressed clipping case must materially lose its cast"
-                    );
-                    assert!(balanced.y > 1.2, "cleanup must retain above-white light");
-                } else {
-                    // The second colour is below common balanced white, despite
-                    // its near-white sensor green and the frame's clipped corner.
-                    assert!((actual - expected).abs().max_element() < 2e-6);
-                }
+                // The SDK exposes the corrected RGB, not the original saturation
+                // mask. A hit in a distant corner is not evidence for a local lift.
+                assert!((actual - expected).abs().max_element() < 2e-6);
+                let corner = source.camera_rgb()[(3 * w + 3) as usize];
+                assert!(f64::from(corner[1]) / wb[1] > 1.5);
             }
         }
     }
 }
 
 #[test]
-fn pointwise_blend_handles_below_white_rows_across_sdk_tiles_and_workers() {
+fn local_repair_reads_across_worker_boundaries_without_spreading_down_a_gain_map() {
     for top in [64u32, 127] {
         let mut fixture = Fixture {
             side: 1024,
@@ -166,9 +225,9 @@ fn pointwise_blend_handles_below_white_rows_across_sdk_tiles_and_workers() {
             neutral: [(1, 2), (1, 1), (2, 3)],
             ..Default::default()
         };
-        let mut opcode = Opcode::gain(0.97, 1);
+        let mut opcode = Opcode::gain(0.995, 1);
         // Stage-2 rows above the gain retain the real sensor-clipped green.
-        // Row 64 also starts a new dirty tile; row 127 splits an eight-worker run.
+        // Row 64 starts a new processing band; row 127 splits an eight-worker run.
         opcode.data[..4].copy_from_slice(&top.to_be_bytes());
         opcode.data[8..12].copy_from_slice(&1016u32.to_be_bytes());
         opcode.data[12..16].copy_from_slice(&1016u32.to_be_bytes());
@@ -192,20 +251,21 @@ fn pointwise_blend_handles_below_white_rows_across_sdk_tiles_and_workers() {
             let pixel = |y: u32| {
                 DVec3::from_array(source.camera_rgb()[(y * w + w / 2) as usize].map(f64::from))
             };
-            let sensor = pixel(top) / DVec3::from_array(wb);
-            assert!(
-                sensor.y > 1.2,
-                "below-white input at a tile/worker boundary must actually be blended"
-            );
+            // Select a measured green in the first gain-depressed row. Only
+            // the preceding row supplies evidence for the partial repair.
+            let x = w / 2 + (top + 1) % 2;
+            let boundary = source.camera_rgb()[(top * w + x) as usize];
+            let green = f64::from(boundary[1]) / wb[1];
+            assert!((1.2..1.4).contains(&green), "partial lift: {green}");
             let interior = pixel(top + 2);
             assert!(
-                interior.y / wb[1] > 1.2,
-                "a uniform below-white region must be treated beyond the boundary"
+                (interior.y / wb[1] - 0.995).abs() < 2e-6,
+                "a below-white region without local hits cannot borrow distant clipping"
             );
             for y in [top + 16, top + 65] {
                 assert!(
                     (pixel(y) - interior).abs().max_element() < 2e-6,
-                    "uniform input must not gain a dirty-tile or worker seam: y={y}"
+                    "uniform input must not gain a worker seam: y={y}"
                 );
             }
         }
@@ -213,7 +273,7 @@ fn pointwise_blend_handles_below_white_rows_across_sdk_tiles_and_workers() {
 }
 
 #[test]
-fn active_blend_and_warp_headroom_match_across_worker_budgets() {
+fn active_repair_and_warp_headroom_match_across_worker_budgets() {
     let mut fixture = Fixture {
         side: 1031,
         ramp: true,

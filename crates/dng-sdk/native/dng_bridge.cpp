@@ -144,7 +144,7 @@ protected:
         // normalized white is not evidence that individual photosites clipped.
         if (source.is_bayer) {
             source.highlight_scale = antitone_dng::repair_highlights(
-                host, *fStage3Image.Get(), execution, source.view.as_shot_wb, source.view.wb,
+                host, fStage3Image, execution, source.view.as_shot_wb, source.view.wb,
                 OpcodeList3(), kMaximumCameraValue);
         }
     }

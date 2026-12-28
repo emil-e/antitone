@@ -184,7 +184,6 @@ public:
 
     std::array<float, 3> development_black() {
         // Use LibRaw's channel pedestals, including any black it folds in from the pattern.
-        // Blend has one reference per channel, not a spatially varying white map.
         // dcraw_process restores the unpacked colour record before developing.
         raw2image_start();
         adjust_bl();
@@ -200,53 +199,53 @@ public:
             return;
 
         const auto &sensor = d.rawdata.color;
-        std::array<float, 3> reference, balanced_white;
-        for (unsigned c = 0; c < 3; ++c) {
+        using RGB = antitone::HighlightRepair::RGB;
+        const int width = d.sizes.width;
+        const int height = d.sizes.height;
+        if (!(d.color.cam_mul[1] > 0))
+            return;
+        RGB threshold, to_capture, capture_white;
+        for (int c = 0; c < 3; ++c) {
+            if (!(d.color.pre_mul[c] > 0))
+                return;
             const auto white = sensor.linear_max[c];
+            // Some cameras saturate a few codes short of nominal white. Allow
+            // that margin only in the absence of a usable linearity limit.
             const float fraction = white <= 65535 && float(white) > black[c]
                                        ? (float(white) - black[c]) / float(d.color.maximum)
-                                       : 1.f;
-            reference[c] = 65535.f * d.color.pre_mul[c] * fraction;
-            // Scale both whites so per-channel ceilings cannot redefine capture neutrality.
-            balanced_white[c] = d.color.cam_mul[c] * fraction;
+                                       : 0.999f;
+            threshold[c] = std::floor(65535.f * d.color.pre_mul[c] * fraction);
+            capture_white[c] = d.color.cam_mul[c] * fraction;
+            // Undo development WB before estimating colour. The clipping threshold
+            // is not a colour gain, even when it differs between channels.
+            to_capture[c] = (d.color.cam_mul[c] / d.color.cam_mul[1]) *
+                            (d.color.pre_mul[1] / d.color.pre_mul[c]);
         }
-        const antitone::HighlightBlend repair(reference, balanced_white, true);
+        const antitone::HighlightRepair repair(width, height, threshold, to_capture, capture_white);
         if (!repair.supported())
             return;
-        const size_t count = size_t(d.sizes.width) * d.sizes.height;
-        // A changed clipped site proves both frame admission and the need for
-        // float storage. Otherwise a different, unclipped site may still change.
-        bool clipped = false, changed = false;
-#pragma omp parallel for schedule(static) num_threads(threads) reduction(|| : clipped, changed)
-        for (int64_t i = 0; i < static_cast<int64_t>(count); ++i) {
-            std::array<float, 3> pixel = {float(d.image[i][0]), float(d.image[i][1]),
-                                          float(d.image[i][2])};
-            if (!changed && repair.clipped(pixel)) {
-                clipped = true;
-                changed = repair.apply(pixel);
-            }
-        }
-        if (!clipped)
-            return;
-        if (!changed) {
-#pragma omp parallel for schedule(static) num_threads(threads) reduction(|| : changed)
-            for (int64_t i = 0; i < static_cast<int64_t>(count); ++i) {
-                std::array<float, 3> pixel = {float(d.image[i][0]), float(d.image[i][1]),
-                                              float(d.image[i][2])};
-                changed = changed || repair.apply(pixel);
-            }
-            if (!changed)
-                return;
-        }
 
-        // Every component is written below; avoid a serial zero-fill first.
-        highlight_rgb.reset(new float[count * 3]);
+        const auto read = [&](int x, int y) -> RGB {
+            const auto &p = d.image[size_t(y) * width + x];
+            return {float(p[0]), float(p[1]), float(p[2])};
+        };
+        // Keep the compact integer backing if no sample actually needs lifting.
+        bool changed = false;
+#pragma omp parallel for schedule(static) num_threads(threads) reduction(|| : changed)
+        for (int y = 0; y < height; ++y)
+            changed = changed || repair.changes_row(y, read);
+        if (!changed)
+            return;
+
+        highlight_rgb.reset(new float[size_t(width) * height * 3]);
 #pragma omp parallel for schedule(static) num_threads(threads)
-        for (int64_t i = 0; i < static_cast<int64_t>(count); ++i) {
-            std::array<float, 3> pixel = {float(d.image[i][0]), float(d.image[i][1]),
-                                          float(d.image[i][2])};
-            repair.apply(pixel);
-            std::copy(pixel.begin(), pixel.end(), highlight_rgb.get() + i * 3);
+        for (int y = 0; y < height; ++y) {
+            float *row = highlight_rgb.get() + size_t(y) * width * 3;
+            for (int x = 0; x < width; ++x) {
+                auto pixel = read(x, y);
+                repair.apply(x, y, pixel, read);
+                std::copy(pixel.begin(), pixel.end(), row + x * 3);
+            }
         }
         // Continuous source replaces RGB16; repeated development still starts from rawdata.
         free_image();
