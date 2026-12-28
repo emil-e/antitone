@@ -154,7 +154,6 @@ fn with_album(test: impl FnOnce(&mut TestApplication<'_, Album>, AutoCrop, &spat
         album.editing.writer(),
         album.host.handle(),
         regions.handle(),
-        Default::default(),
     );
     with_application(album, |app| {
         browse(app, selected);

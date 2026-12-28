@@ -166,10 +166,7 @@ fn browse(editor: &mut Editor, index: usize, cx: &UiContext<'_, Editor>) {
 fn batch_crop_closes_local_editing_and_preserves_masks_on_apply_and_cancel() {
     for apply in [false, true] {
         let (mut e, _directory) = fixture();
-        e.document
-            .presentation
-            .inspector_tab
-            .set(crate::editor::ui::InspectorTab::Photo);
+        e.inspector_tab = crate::editor::ui::InspectorTab::Photo;
         e.document.view().set_source(false);
         let id = e.document.view().id().unwrap();
         let mut layers = crate::project::AdjustmentLayers::default();

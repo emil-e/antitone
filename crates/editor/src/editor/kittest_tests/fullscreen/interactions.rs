@@ -158,7 +158,7 @@ fn crop_handles_and_floating_actions_edit_the_same_draft_fullscreen() {
 }
 
 #[test]
-fn dmin_picker_keeps_cropped_positive_composition_anchor_and_selection_fullscreen() {
+fn dmin_picker_keeps_cropped_positive_composition_and_selection_fullscreen() {
     super::super::tools::calibrated_harness(|mut h| {
         h.update(|editor| {
             let crop = Crop::from_region(Rect {
@@ -215,7 +215,7 @@ fn dmin_picker_keeps_cropped_positive_composition_anchor_and_selection_fullscree
         let after = h.read(|editor| editor.canvas_layout().unwrap().0);
         assert_eq!(after.composition, before.composition);
         assert_eq!(after.scale, before.scale);
-        assert!(after.source_point(after.canvas.center()).distance(anchor) < 1e-3);
+        assert!(after.canvas.contains(after.screen_point(anchor)));
         h.read(|editor| {
             assert!(!editor.document.view().showing_source());
             assert!(

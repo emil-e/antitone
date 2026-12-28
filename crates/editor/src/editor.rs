@@ -180,6 +180,9 @@ pub struct Editor {
     file_picker: file_picker::FilePicker,
     scopes: Scopes,
     fullscreen: Option<Fullscreen>,
+    viewer_mode: viewer_ui::Mode,
+    inspector_tab: ui::InspectorTab,
+    canvas_frame: canvas::Frame,
     display: canvas::preview::Display,
     status: status::Status,
     workspace_input: workspace_input::WorkspaceInput,
@@ -292,6 +295,8 @@ impl Editor {
     fn install_project(&mut self, document: Document) {
         self.end_tool();
         self.document = self.replacement(document);
+        self.viewer_mode = viewer_ui::Mode::Photo;
+        self.canvas_frame = Default::default();
         self.welcome = false;
         self.apply_cache_budgets();
         self.status.set("Project ready");
@@ -366,6 +371,9 @@ impl Editor {
             dust_search: crate::inference::find_dust(),
             scopes: Scopes::default(),
             fullscreen: None,
+            viewer_mode: Default::default(),
+            inspector_tab: Default::default(),
+            canvas_frame: Default::default(),
             display: Default::default(),
             started: false,
             menus: menu::Menus::default(),

@@ -209,7 +209,7 @@ fn lightbox_compares_live_photo_grades_and_enters_canvas_tools_in_photo() {
         assert!(!crop.accesskit_node().is_disabled());
         crop.click();
         h.step();
-        wait_for(&mut h, |e| e.cropping() && e.canvas_layout().is_some());
+        h.read(|e| assert!(e.cropping() && e.canvas_layout().is_some()));
         h.key_press(egui::Key::G);
         h.step();
         h.read(|e| assert!(e.cropping() && !e.showing_lightbox()));

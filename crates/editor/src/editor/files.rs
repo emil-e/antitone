@@ -233,10 +233,7 @@ impl Editor {
 
     pub(super) fn new_project(&mut self) {
         self.install_project(Document::default());
-        self.document
-            .presentation
-            .inspector_tab
-            .set(crate::editor::ui::InspectorTab::Conversion);
+        self.inspector_tab = crate::editor::ui::InspectorTab::Conversion;
         self.preferences
             .sections
             .insert("roll-calibration".into(), true);

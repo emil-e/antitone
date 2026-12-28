@@ -71,7 +71,7 @@ Every photo receives the same gain and starts at **0 Photo EV**. This preserves 
 
 ## Preparation and fitting
 
-The document owns [Analyze](../crates/editor/src/editor/analysis.rs), which installs its tool and requests shared regions. During review, the tool follows the Viewer’s current photo but keeps its own zoom and drag. Browsing resets those controls while preserving the roll-wide selection and filmstrip outlines. The [workspace](../crates/editor/src/editor/analysis/workspace.rs) chooses the tab and viewing mode.
+The document owns [Analyze](../crates/editor/src/editor/analysis.rs), which installs its tool and requests shared regions. During review, the tool follows the Viewer’s current photo but keeps its own zoom and drag. Browsing resets those controls while preserving the roll-wide selection and filmstrip outlines.
 
 Analyze captures the accepted document, correction and source-keyed windows when automatic preparation succeeds or the user confirms the area. Undo during review therefore affects the fit; browsing and reordering cannot retarget it.
 

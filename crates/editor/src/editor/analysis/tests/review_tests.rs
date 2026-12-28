@@ -474,23 +474,16 @@ fn manual_analysis_waits_for_a_picture_selection() {
 }
 
 #[test]
-fn roll_review_controls_restore_scope_visibility_and_context() {
+fn roll_review_preserves_the_inspector_tab_and_scope_visibility() {
     for scopes_visible in [false, true] {
         for exit in 0..5 {
             crate::application::test_support::with_application(ready_state(), |app| {
                 app.enter(|editor, cx| {
-                    editor
-                        .document
-                        .presentation
-                        .inspector_tab
-                        .set(crate::editor::ui::InspectorTab::Photo);
+                    editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
                     editor.scopes.visible = scopes_visible;
                     editor.preferences.scopes_visible = scopes_visible;
                     prepared(editor, cx);
-                    assert_eq!(
-                        editor.document.presentation.inspector_tab.get(),
-                        crate::editor::ui::InspectorTab::Conversion
-                    );
+                    assert_eq!(editor.inspector_tab, crate::editor::ui::InspectorTab::Photo);
                     assert_eq!(editor.scopes.visible, scopes_visible);
                 });
                 let ctx = egui::Context::default();
@@ -532,10 +525,7 @@ fn roll_review_controls_restore_scope_visibility_and_context() {
                 }
                 app.read(|editor| {
                     assert!(editor.document.analysis_review().is_none());
-                    assert_eq!(
-                        editor.document.presentation.inspector_tab.get(),
-                        crate::editor::ui::InspectorTab::Conversion
-                    );
+                    assert_eq!(editor.inspector_tab, crate::editor::ui::InspectorTab::Photo);
                     assert_eq!(editor.scopes.visible, scopes_visible);
                     assert_eq!(editor.preferences.scopes_visible, scopes_visible);
                 });

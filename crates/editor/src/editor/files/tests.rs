@@ -269,11 +269,7 @@ fn numeric_save(route: SaveInput) {
         .save(&path, crate::project::Save::New)
         .unwrap();
     let id = editor.document.view().id().unwrap();
-    editor
-        .document
-        .presentation
-        .inspector_tab
-        .set(crate::editor::ui::InspectorTab::Photo);
+    editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     for section in ["photo-white-balance", "photo-contrast", "photo-saturation"] {
         editor.preferences.sections.insert(section.into(), false);
     }

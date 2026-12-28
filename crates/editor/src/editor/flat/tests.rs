@@ -278,17 +278,7 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
     editor.install_flat_fixture(Some(image), Some(Coverage::rectangle(region)));
     with_application(editor, |app| {
         let context = egui::Context::default();
-        let mut output = context.run_ui(
-            egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(1100., 800.),
-                )),
-                ..Default::default()
-            },
-            |ui| crate::editor::tests::paint_controller(app, ui),
-        );
-        output.textures_delta.clear();
+        crate::editor::tests::app_frame(app, &context, vec![]);
         app.update(|editor| {
             let layout = editor.canvas_layout().unwrap().0;
             let mut ordinary = editor.document.view().viewport();
@@ -319,7 +309,7 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
                 Some(region)
             );
         });
-        app.enter(|e, cx| {
+        app.update(|e| {
             e.dialogs.answer_for_test("OK");
             e.end_tool();
             assert_eq!(e.document.accepted().project, original);
@@ -341,10 +331,10 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
                 e.document.view().framing(working_area).unwrap(),
                 composition
             );
-            assert!(
-                e.canvas_layout().is_none(),
-                "retirement cannot leave reference navigation metadata"
-            );
+        });
+        crate::editor::tests::app_frame(app, &context, vec![]);
+        app.enter(|e, cx| {
+            assert_eq!(e.canvas_layout().unwrap().0.composition, composition);
             e.begin_crop();
             let request = e.visit_lifetime();
             e.begin_flat_edit("another-light.ARW".into(), None, cx);

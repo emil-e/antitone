@@ -417,11 +417,7 @@ fn new_project_button_and_shortcut_leave_welcome_for_an_empty_workspace() {
     for shortcut in [false, true] {
         editor_harness(|mut harness, _| {
             harness.update(|editor| {
-                editor
-                    .document
-                    .presentation
-                    .inspector_tab
-                    .set(ui::InspectorTab::Photo);
+                editor.inspector_tab = ui::InspectorTab::Photo;
                 editor.show_startup_welcome();
             });
             wait_welcome_layout(&mut harness);
@@ -437,10 +433,7 @@ fn new_project_button_and_shortcut_leave_welcome_for_an_empty_workspace() {
                 assert!(!editor.workspace_input.is_blocked());
                 assert!(!editor.welcome);
                 assert!(editor.document.accepted().project.sources.is_empty());
-                assert_eq!(
-                    editor.document.presentation.inspector_tab.get(),
-                    ui::InspectorTab::Conversion
-                );
+                assert_eq!(editor.inspector_tab, ui::InspectorTab::Conversion);
             });
         });
     }

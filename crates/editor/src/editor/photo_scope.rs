@@ -99,7 +99,7 @@ impl Editor {
     }
 
     pub(super) fn begin_visit(&mut self, source: Option<super::SourceId>) {
-        self.document.presentation.clear_canvas();
+        self.canvas_frame = Default::default();
         self.document.reset_view(source);
     }
 }

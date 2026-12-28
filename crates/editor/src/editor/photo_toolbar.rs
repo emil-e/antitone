@@ -74,7 +74,6 @@ impl Editor {
             self.workspace_input.clone(),
         );
         if installed.is_some() {
-            self.enter_tool_view();
             self.document.view().set_source(false);
         }
     }

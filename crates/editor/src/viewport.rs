@@ -43,13 +43,6 @@ impl Viewport {
         self.preserve_anchor = false;
     }
 
-    /// Keep a zoomed image anchored at its current centre as the canvas grows.
-    pub(crate) fn preserve_anchor(&mut self) {
-        if self.zoom.is_some() {
-            self.preserve_anchor = true;
-        }
-    }
-
     pub fn fit(&mut self) {
         *self = Self::default();
     }

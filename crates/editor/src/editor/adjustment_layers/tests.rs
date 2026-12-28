@@ -54,10 +54,7 @@ impl Editor {
     }
 
     pub(in crate::editor) fn reveal_adjustment_layers(&mut self) {
-        self.document
-            .presentation
-            .inspector_tab
-            .set(ui::InspectorTab::Photo);
+        self.inspector_tab = ui::InspectorTab::Photo;
         self.document.visit.panel.layers.stack.reveal.set(true);
     }
 
@@ -66,15 +63,12 @@ impl Editor {
         kind: super::mask::Kind,
         id: Option<AdjustmentLayerId>,
     ) {
-        if self.tool_start_available()
-            && self
-                .document
+        if self.tool_start_available() {
+            self.document
                 .visit
                 .panel
                 .layers
-                .begin_mask(kind, id, &self.status.handle())
-        {
-            self.enter_tool_view();
+                .begin_mask(kind, id, &self.status.handle());
         }
     }
 
@@ -607,10 +601,7 @@ fn input_switch_keeps_the_photo_and_accepted_layers_but_resets_its_workspace() {
                 assert_eq!(editor.document.view().id(), source);
                 assert_eq!(editor.document.view().viewport(), Viewport::default());
                 assert_eq!(editor.adjustment_layer_target(), Target::Layer(fallback));
-                assert_eq!(
-                    editor.document.presentation.inspector_tab.get(),
-                    crate::editor::ui::InspectorTab::Photo
-                );
+                assert_eq!(editor.inspector_tab, crate::editor::ui::InspectorTab::Photo);
                 apply_drop(editor, drag, DropPosition::Above(fallback));
                 assert!(!editor.document.visit.panel.layers.show_coverage());
                 assert_eq!(editor.document.accepted().project.sources, accepted);
@@ -673,10 +664,7 @@ fn ending_a_roll_pick_preserves_the_selected_layer() {
         let before = editor.document.accepted().project.clone();
         editor.finish_pick(&crate::application::UiContext::render_only());
         assert_eq!(editor.adjustment_layer_target(), Target::Layer(id));
-        assert_eq!(
-            editor.document.presentation.inspector_tab.get(),
-            crate::editor::ui::InspectorTab::Photo
-        );
+        assert_eq!(editor.inspector_tab, crate::editor::ui::InspectorTab::Photo);
         assert_eq!(editor.document.accepted().project, before);
     });
 }

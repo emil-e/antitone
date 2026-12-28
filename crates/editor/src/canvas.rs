@@ -11,7 +11,6 @@ mod tests;
 #[derive(Clone, Copy)]
 pub(crate) enum Zoom {
     Fit,
-    PreserveAnchor,
     ActualSize,
     StepIn,
     StepOut,
@@ -222,14 +221,12 @@ fn layout_with_zoom(
 ) -> CanvasLayout {
     const ZOOM_STEP: f32 = 1.25;
 
-    match action {
-        Some(Zoom::Fit) => viewport.fit(),
-        Some(Zoom::PreserveAnchor) => viewport.preserve_anchor(),
-        _ => {}
+    if let Some(Zoom::Fit) = action {
+        viewport.fit();
     }
     let mut layout = relayout(viewport);
     let magnification = match action {
-        None | Some(Zoom::Fit | Zoom::PreserveAnchor) => return layout,
+        None | Some(Zoom::Fit) => return layout,
         Some(Zoom::ActualSize) => 1.,
         Some(Zoom::StepIn) => layout.scale * pixels_per_point * ZOOM_STEP,
         Some(Zoom::StepOut) => layout.scale * pixels_per_point * (1. / ZOOM_STEP),

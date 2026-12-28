@@ -198,7 +198,7 @@ fn regions_sampling_and_fitting_block_unrelated_controls_but_expose_cancellation
             }
             app.read(|editor| {
                 assert_eq!(
-                    editor.document.presentation.inspector_tab.get(),
+                    editor.inspector_tab,
                     crate::editor::ui::InspectorTab::Conversion
                 );
                 assert!(editor.interaction_blocked());
@@ -236,7 +236,7 @@ fn regions_sampling_and_fitting_block_unrelated_controls_but_expose_cancellation
             }
             app.read(|editor| {
                 assert_eq!(
-                    editor.document.presentation.inspector_tab.get(),
+                    editor.inspector_tab,
                     crate::editor::ui::InspectorTab::Photo,
                     "ordinary tab dispatch must resume after cancellation"
                 )
