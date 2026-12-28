@@ -13,7 +13,9 @@ impl RenderingPanel {
             .lut
             .is_some()
         {
-            set_lut(&self.writer, None)?;
+            let mut edit = self.writer.edit("LUT")?;
+            edit.update(|project| project.rendering.lut = None)?;
+            self.writer.commit(edit)?;
         }
         Ok(())
     }
