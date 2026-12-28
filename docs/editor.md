@@ -202,7 +202,9 @@ Fit samples the whole composition on the canvas’s physical pixel grid. For a p
 
 A failed preview keeps usable previous pixels and reports the failure in the existing status bar, with diagnostics on hover. Editing remains available; a changed preview request starts a new attempt, and changing photos retires the failure. The Single Photo viewer bar shows a spinner during photo loading and preview updates.
 
-Tools and ordinary viewing return a layout to the [canvas pass](../crates/editor/src/editor/canvas.rs) for navigation readouts, even before pixels are ready. When they also return a submitted frame, [scopes](scopes.md) use that image, mapping and size. Crop uses the same Fit and detail rendering as Photo. Its [viewport](../crates/editor/src/viewport.rs) shows the uncropped photograph beneath the draft. When straightening, it requests the rectangle enclosing the visible area and maps that image back under the handles. Fit covers only its own composition, so a cropped rendering cannot supply newly exposed margins.
+The viewer bar precedes the [canvas](../crates/editor/src/editor/canvas.rs), so navigation readouts use the previous paint’s layout, available even before pixels arrive. Each canvas pass replaces that record; opening or closing a tool leaves it intact. [Scopes](scopes.md) follow the canvas and use the current paint’s submitted image, mapping and size when available.
+
+Crop uses the same Fit and detail rendering as Photo. Its [viewport](../crates/editor/src/viewport.rs) shows the uncropped photograph beneath the draft. When straightening, it requests the rectangle enclosing the visible area and maps that image back under the handles. Fit covers only its own composition, so a cropped rendering cannot supply newly exposed margins.
 
 Analyze requests source inspection of the uncropped photograph without changing Viewer’s normal mode. The rectangle selects [which original samples to measure](roll-analysis.md#1-choose-what-to-sample), independently of the displayed pixels. Measurement pickers also use the working view. Flat paints its own [original-sample reconstruction](../crates/editor/src/editor/canvas/original.rs) of the reference, even before a photo is imported.
 
@@ -210,13 +212,19 @@ Analyze requests source inspection of the uncropped photograph without changing 
 
 Use the viewer bar or View → **Lightbox** (G) and **Single Photo** (E) to switch the canvas. Lightbox fills the available canvas width and shares the filmstrip's order, selection and preview types, including source previews before calibration. The viewer bar changes tile size without changing preview resolution. Filenames are available on hover.
 
-Double-click a photo in either surface to open Single Photo. When a Lightbox tile has focus, arrows move by row and column; the filmstrip uses left and right arrows. Both surfaces scroll to reveal the active photo when it changes. Starting a canvas tool switches to Single Photo and stays there when the tool closes. Scopes measure the painted single-photo image.
+Double-click a photo in either surface to open Single Photo. When a Lightbox tile has focus, arrows move by row and column; the filmstrip uses left and right arrows. Both surfaces scroll to reveal the active photo when it changes.
+
+[Editor](../crates/editor/src/editor.rs) owns the inspector tab, viewer mode and last canvas paint. The workspace shows hosted tools in Single Photo and stays there after dismissal. Opening a tool preserves the selected tab, including during Analyze review.
 
 ## Fullscreen viewer
 
-F or the fullscreen action enlarges the same feature-owned image, composition, viewport and interaction. The host makes the existing window borderless without entering a native fullscreen Space. The floating viewer bar shows the tool’s identity and actions. Canvas guidance and warnings keep it visible. Otherwise it fades after inactivity; moving near the bottom or pressing Tab reveals it. A hidden bar leaves no invisible canvas hitbox. Crop handles, picking, reference/Analyze areas, Auto-crop margins, Repair, Find dust and gradients remain interactive.
+F or the fullscreen action enlarges the viewer, including Lightbox and empty, loading or unavailable views. Welcome has no viewer. Workspace input reservations and pending window closure block the toggle; shortcuts also yield to text entry, popups and active gestures.
 
-F or Escape returns to the workspace without accepting or discarding drafts. Navigation and viewing changes remain in their existing owners; explicit zoom retains physical magnification and the current source anchor across the resize. Tool completion or replacement leaves fullscreen active. Native restoration acknowledgement ends the window transition, not a photographic-state restoration. Source and document replacement retire their own image requests and interactions through the ordinary scopes.
+The host makes the window borderless without entering a native fullscreen Space. Tools remain interactive. The floating viewer bar identifies the tool and offers its actions. Guidance and warnings keep it visible. Otherwise it fades after inactivity, freeing the canvas beneath. Moving near the bottom or pressing Tab reveals it.
+
+Entering or leaving fullscreen resizes the same viewport. Fit adapts to the available space; explicit zoom keeps physical magnification with the usual pan limits.
+
+Tool completion or replacement leaves fullscreen active. F or Escape exits without accepting or discarding drafts. The transition ends when the host confirms window restoration.
 
 ## Fast feedback is not authoritative data
 

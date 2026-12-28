@@ -3,7 +3,7 @@ use super::*;
 use super::{
     Activity, ActivityOptions, Document, GpuHandles, activity, canvas, context::Context,
     correction, editing::session::Writer, measurement, photo_analysis, source_sampling::Sampler,
-    spatial, status, tool, ui, viewer, viewer_ui, workspace::Presentation,
+    spatial, status, tool, ui, viewer, viewer_ui,
 };
 use crate::{
     Error,
@@ -20,11 +20,7 @@ use canvas::area::{AreaChange, AreaDrag, AreaView, Selection};
 use futures_channel::oneshot;
 #[cfg(test)]
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::{
-    cell::RefCell,
-    rc::{Rc, Weak},
-    sync::Arc,
-};
+use std::{cell::RefCell, rc::Rc, sync::Arc};
 
 use crate::roll_analysis::{
     self,
@@ -314,11 +310,10 @@ pub(super) struct Analyze {
     writer: Writer,
     tools: tool::Tools,
     services: Services,
-    presentation: Weak<Presentation>,
     installation: RefCell<tool::Installation>,
     decision: RefCell<Option<Task<()>>>,
     #[cfg(test)]
-    fixture: RefCell<Weak<RefCell<AnalyzeTool>>>,
+    fixture: RefCell<std::rc::Weak<RefCell<AnalyzeTool>>>,
     #[cfg(test)]
     pub workers: Rc<testing::Workers>,
 }
@@ -335,14 +330,12 @@ impl Analyze {
         writer: Writer,
         tools: tool::Tools,
         services: Services,
-        presentation: Weak<Presentation>,
     ) -> Rc<Self> {
         Rc::new(Self {
             viewer,
             writer,
             tools,
             services,
-            presentation,
             installation: Default::default(),
             decision: Default::default(),
             #[cfg(test)]
@@ -390,9 +383,6 @@ impl Analyze {
                 .await
         };
         self.install(operation, cx, confirmation)?;
-        if let Some(presentation) = self.presentation.upgrade() {
-            presentation.enter_tool_view();
-        }
         Some(())
     }
 
@@ -400,7 +390,6 @@ impl Analyze {
         Rc::new(Operation {
             viewer: self.viewer.clone(),
             writer: self.writer.clone(),
-            presentation: self.presentation.clone(),
             inputs,
             activities: cx.activities(),
             phase: RefCell::new(phase),
@@ -446,7 +435,9 @@ impl Analyze {
                 );
             }
             if receipt.dismiss() {
-                workspace::finish(&workflow.presentation, &workflow.viewer, accepted);
+                if accepted {
+                    workflow.viewer.current().set_source(false);
+                }
                 cx.request_repaint();
             }
         })?;
@@ -766,7 +757,6 @@ struct Operation {
     cancelled: Cancellation,
     viewer: viewer::Handle,
     writer: Writer,
-    presentation: Weak<Presentation>,
     activities: activity::Handle,
     inputs: Inputs,
     #[cfg(test)]
@@ -832,9 +822,6 @@ impl Operation {
         };
         #[cfg(test)]
         self.activity.take();
-        if let Some(presentation) = self.presentation.upgrade() {
-            presentation.inspector_tab.set(ui::InspectorTab::Conversion);
-        }
         cx.status("Set picture area for roll");
         result
     }

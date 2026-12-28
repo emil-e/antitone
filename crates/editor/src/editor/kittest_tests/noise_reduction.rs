@@ -169,10 +169,7 @@ fn out_of_range_roll_and_noise_controls_reopen_render_and_remain_editable() {
         }
         grain::painted(&mut h);
         h.read(|editor| {
-            assert_eq!(
-                editor.document.presentation.inspector_tab.get(),
-                ui::InspectorTab::Conversion
-            );
+            assert_eq!(editor.inspector_tab, ui::InspectorTab::Conversion);
             assert_eq!(
                 editor.input().film_baseline(),
                 project.input.film_baseline()

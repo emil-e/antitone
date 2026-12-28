@@ -150,14 +150,14 @@ impl Tools {
         self.dispatch(|tool| tool.shortcuts(ui));
     }
 
-    /// True only when this action finished and dismissed its own installation.
-    pub(super) fn action(&self, action: Action, cx: &Context<'_>) -> bool {
-        let Some(current) = self.installation() else {
-            return false;
-        };
-        matches!(
-            self.dispatch(|tool| tool.action(action, cx)),
-            Some(Outcome::Finish)
-        ) && current.dismiss()
+    pub(super) fn action(&self, action: Action, cx: &Context<'_>) {
+        if let Some(current) = self.installation()
+            && matches!(
+                self.dispatch(|tool| tool.action(action, cx)),
+                Some(Outcome::Finish)
+            )
+        {
+            current.dismiss();
+        }
     }
 }

@@ -67,11 +67,7 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
     }));
     editor.document.view().preview_mut().set_proxy(proxy);
     editor.document.view().set_source(false);
-    editor
-        .document
-        .presentation
-        .inspector_tab
-        .set(crate::editor::ui::InspectorTab::Photo);
+    editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     let mut layers = AdjustmentLayers::default();
     for (name, adjustment) in [
         ("Linear", local(0.7)),
@@ -115,12 +111,7 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
         area,
         1.,
     );
-    editor
-        .document
-        .presentation
-        .canvas_frame
-        .borrow_mut()
-        .layout = Some((layout, 1.));
+    editor.canvas_frame.layout = Some((layout, 1.));
     let selected = editor
         .selected_adjustment_layer_settings()
         .unwrap_or_default();
@@ -458,11 +449,7 @@ fn original_requests_and_scopes_capture_the_same_immutable_stack() {
     let mut editor = super::super::tests::authored_fixture(&["patches.dng"]);
     editor.set_dmin(Some(DVec3::splat(0.9)));
     editor.document.view().set_source(false);
-    editor
-        .document
-        .presentation
-        .inspector_tab
-        .set(crate::editor::ui::InspectorTab::Photo);
+    editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     let id = editor.document.view().id().unwrap();
     let layers = AdjustmentLayers::with_global(GradeSettings {
         exposure: 0.6,

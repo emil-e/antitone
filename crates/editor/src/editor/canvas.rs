@@ -16,12 +16,12 @@ pub(super) mod preview;
 #[cfg(test)]
 mod tests;
 
+/// The last canvas paint. The toolbar reads it before painting; scopes read it afterward.
 #[derive(Default)]
 pub(super) struct Frame {
     pub input_id: Option<egui::Id>,
     pub layout: Option<(CanvasLayout, f32)>,
     pub displayed: Option<crate::rendering::preview::PaintedFrame>,
-    pub preserve_anchor: bool,
 }
 
 /// A tool can lay out an image before any of its pixels are drawable.
@@ -31,17 +31,14 @@ pub(super) struct Paint {
 }
 
 impl Editor {
+    #[cfg(test)]
     pub(super) fn canvas_layout(&self) -> Option<(CanvasLayout, f32)> {
-        self.document.presentation.canvas_frame.borrow().layout
+        self.canvas_frame.layout
     }
 
+    #[cfg(test)]
     pub(super) fn displayed_frame(&self) -> Option<crate::rendering::preview::PaintedFrame> {
-        self.document
-            .presentation
-            .canvas_frame
-            .borrow()
-            .displayed
-            .clone()
+        self.canvas_frame.displayed.clone()
     }
 
     fn show_canvas(
@@ -50,13 +47,6 @@ impl Editor {
         zoom: Option<Zoom>,
         cx: &UiContext<'_, Self>,
     ) -> Option<CanvasLayout> {
-        let preserve_anchor = self
-            .document
-            .presentation
-            .canvas_frame
-            .take()
-            .preserve_anchor;
-        let zoom = zoom.or(preserve_anchor.then_some(Zoom::PreserveAnchor));
         let fullscreen = self.fullscreen.is_some();
         ui::viewer_surface(ui, fullscreen, |ui| {
             let size = ui
@@ -66,11 +56,10 @@ impl Editor {
                 .max(egui::vec2(1., 1.));
             let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
             let enabled = self.canvas_input_allowed(ui, rect);
-            self.document
-                .presentation
-                .canvas_frame
-                .borrow_mut()
-                .input_id = enabled.then_some(response.id);
+            self.canvas_frame = Frame {
+                input_id: enabled.then_some(response.id),
+                ..Default::default()
+            };
             let paint: Result<_, Error> = ui
                 .add_enabled_ui(enabled, |ui| {
                     let mut canvas = Canvas::new(
@@ -94,9 +83,8 @@ impl Editor {
                 .inner;
             if let Ok(Some(Paint { layout, displayed })) = paint {
                 let density = ui.ctx().pixels_per_point();
-                let mut frame = self.document.presentation.canvas_frame.borrow_mut();
-                frame.layout = Some((layout, density));
-                frame.displayed = displayed;
+                self.canvas_frame.layout = Some((layout, density));
+                self.canvas_frame.displayed = displayed;
                 return Some(layout);
             } else if let Err(error) = paint {
                 canvas_message(ui, rect, error.to_string());
@@ -163,7 +151,7 @@ impl Editor {
         if let Some((status, error)) = self.preview_failure_status() {
             return Some((status, error));
         }
-        let issue = match self.displayed_frame() {
+        let issue = match &self.canvas_frame.displayed {
             Some(frame) => self.display.renderer.as_ref()?.preview_issue(frame.view()),
             None => self.project_display_issue(),
         }?;
@@ -175,13 +163,7 @@ impl Editor {
     }
 
     pub(super) fn preview_failure_status(&self) -> Option<(ui::ContextualStatus, Error)> {
-        let displayed = self
-            .document
-            .presentation
-            .canvas_frame
-            .borrow()
-            .displayed
-            .is_some();
+        let displayed = self.canvas_frame.displayed.is_some();
         let error = self.document.view().failure(displayed)?;
         let preview = if displayed {
             "Preview not updated — showing previous image"
@@ -206,13 +188,14 @@ impl Editor {
     ) -> super::thumbnails::ThumbnailProvider {
         use viewer_ui::Mode;
 
-        if self.has_hosted_tool() && self.showing_lightbox() {
+        let bar_zoom = self.show_viewer_bar(ui, cx);
+        // The toolbar can itself open a tool. Stay in Single Photo after it closes.
+        if self.has_hosted_tool() {
             self.set_view_mode(Mode::Photo);
         }
-        let bar_zoom = self.show_viewer_bar(ui, cx);
         let fullscreen = self.fullscreen.is_some();
         let empty = self.document.accepted().project.sources.is_empty();
-        match self.document.presentation.viewer_mode.get() {
+        match self.viewer_mode {
             Mode::Lightbox if !empty => {
                 ui::viewer_surface(ui, fullscreen, |ui| self.show_lightbox(ui, cx))
             }
@@ -221,7 +204,7 @@ impl Editor {
                     .or(menu_zoom)
                     .or_else(|| self.photo_zoom_shortcut(ui));
                 if !self.has_hosted_tool() && empty {
-                    self.document.presentation.clear_canvas();
+                    self.canvas_frame = Frame::default();
                     ui::viewer_surface(ui, fullscreen, |ui| {
                         let rect = ui.available_rect_before_wrap().intersect(ui.clip_rect());
                         if let Some(task) = self.activities.view() {

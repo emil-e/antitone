@@ -102,13 +102,7 @@ fn one_manual_picture_area_survives_browsing_and_fits_the_roll_in_one_edit() {
         let cx = Context::new(app.access().executor(), &activities, &dialogs, &status);
         browse(app, &mut viewer, first);
         let browsing = viewer.following();
-        let analyze = Analyze::new(
-            browsing.clone(),
-            editing.writer(),
-            host.handle(),
-            services,
-            Default::default(),
-        );
+        let analyze = Analyze::new(browsing.clone(), editing.writer(), host.handle(), services);
         // The operation uses the resources installed at invocation, not construction or Apply.
         spatial.set_sources(sources.clone());
         measurements.install(

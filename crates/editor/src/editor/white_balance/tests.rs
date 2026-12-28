@@ -662,11 +662,7 @@ fn check_submitted_wb(next: NextTool) {
 fn the_modal_measurement_blocks_layer_list_input_until_completion() {
     let file = crate::raw_fixture::bayer_dng_with_rgb([350, 600, 450]);
     let mut editor = crate::editor::tests::authored_fixture(&[file.path().to_str().unwrap()]);
-    editor
-        .document
-        .presentation
-        .inspector_tab
-        .set(crate::editor::ui::InspectorTab::Photo);
+    editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     editor = crate::editor::tests::accepted_input(editor, InputSettings::Digital {});
     let source = editor.document.view().id().unwrap();
     let first = editor

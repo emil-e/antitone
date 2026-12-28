@@ -6,26 +6,6 @@ use std::time::Duration;
 
 mod tools;
 
-/// A document tool can bring its canvas or inspector into view without
-/// gaining access to selection, acquisition or the current visit.
-#[derive(Default)]
-pub(super) struct Presentation {
-    pub viewer_mode: std::cell::Cell<viewer_ui::Mode>,
-    pub inspector_tab: std::cell::Cell<ui::InspectorTab>,
-    pub canvas_frame: std::cell::RefCell<super::canvas::Frame>,
-}
-
-impl Presentation {
-    pub(super) fn enter_tool_view(&self) {
-        self.viewer_mode.set(viewer_ui::Mode::Photo);
-        self.clear_canvas();
-    }
-
-    pub(super) fn clear_canvas(&self) {
-        self.canvas_frame.take();
-    }
-}
-
 impl Editor {
     pub(super) fn draw_ui(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) {
         let context = ui.ctx().clone();
@@ -171,7 +151,7 @@ impl Editor {
             return;
         }
 
-        let canvas_input = self.document.presentation.canvas_frame.borrow().input_id;
+        let canvas_input = self.canvas_frame.input_id;
         if ui.memory(|memory| memory.focused().is_none_or(|id| Some(id) == canvas_input)) {
             self.select_active_shortcut(ui.ctx());
             self.tool_shortcuts(ui, cx);
@@ -303,17 +283,15 @@ impl Editor {
                 ui.ctx().request_repaint();
             }
 
-            let previous_tab = self.document.presentation.inspector_tab.get();
-            let mut tab = previous_tab;
-            ui::inspector_tabs(ui, &mut tab);
-            if tab != previous_tab {
-                self.document.presentation.inspector_tab.set(tab);
+            let previous_tab = self.inspector_tab;
+            ui::inspector_tabs(ui, &mut self.inspector_tab);
+            if self.inspector_tab != previous_tab {
                 ui.ctx().request_repaint();
             }
 
-            ui.push_id(tab, |ui| {
+            ui.push_id(self.inspector_tab, |ui| {
                 use ui::InspectorTab::{Conversion, Photo, Project, Rendering};
-                match tab {
+                match self.inspector_tab {
                     Conversion => {
                         ui.push_id("conversion", |ui| {
                             self.input_mode_control(ui, cx);

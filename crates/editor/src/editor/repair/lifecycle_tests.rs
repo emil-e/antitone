@@ -34,11 +34,7 @@ fn editor() -> Editor {
     let mut editor = super::super::tests::fixture();
     super::super::tests::add_ready_fixture(&mut editor);
     editor.document.view().set_source(false);
-    editor
-        .document
-        .presentation
-        .inspector_tab
-        .set(crate::editor::ui::InspectorTab::Photo);
+    editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     let source = editor.document.view().id().unwrap();
     let id = {
         let document = editor.document.accepted();

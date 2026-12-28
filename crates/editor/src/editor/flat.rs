@@ -131,7 +131,6 @@ pub(super) struct Controls {
     flat: Weak<FlatField>,
     viewer: viewer::Handle,
     measurements: super::measurement::Services,
-    presentation: Weak<super::workspace::Presentation>,
 }
 
 impl Controls {
@@ -139,13 +138,11 @@ impl Controls {
         flat: &Rc<FlatField>,
         viewer: viewer::Handle,
         measurements: super::measurement::Services,
-        presentation: &Rc<super::workspace::Presentation>,
     ) -> Self {
         Self {
             flat: Rc::downgrade(flat),
             viewer,
             measurements,
-            presentation: Rc::downgrade(presentation),
         }
     }
 
@@ -179,11 +176,7 @@ impl Controls {
         let Some((sources, view)) = self.viewer.reference_view() else {
             return;
         };
-        if flat.open(path, region, sources, view, cx).is_some()
-            && let Some(presentation) = self.presentation.upgrade()
-        {
-            presentation.enter_tool_view();
-        }
+        flat.open(path, region, sources, view, cx);
     }
 }
 

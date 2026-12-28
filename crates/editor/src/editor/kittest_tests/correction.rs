@@ -81,11 +81,7 @@ fn reopened_correction_resource_failure_shows_its_error_and_a_source_fallback() 
                 editor.status
             );
             editor.scopes.visible = false;
-            editor
-                .document
-                .presentation
-                .inspector_tab
-                .set(crate::editor::ui::InspectorTab::Conversion);
+            editor.inspector_tab = crate::editor::ui::InspectorTab::Conversion;
         });
         set_layout(&mut harness, egui::vec2(800., 600.), 270.);
         harness.get_by_label("Correction error").scroll_to_me();

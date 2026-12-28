@@ -6,7 +6,6 @@ use super::{
     spatial::{Evidence, Regions},
     status, tool, ui,
     viewer::{self, SelectedPhoto, source_composition},
-    workspace::Presentation,
 };
 use crate::{
     Error,
@@ -19,11 +18,7 @@ use crate::{
     spatial_metadata::Metadata,
     viewport::{CanvasLayout, Viewport},
 };
-use std::{
-    cell::RefCell,
-    rc::{Rc, Weak},
-    sync::Arc,
-};
+use std::{cell::RefCell, rc::Rc, sync::Arc};
 
 mod review;
 use review::{Draft, Entry, Inputs, Rejection, accepted, reason};
@@ -77,10 +72,9 @@ pub(super) struct AutoCrop {
     writer: Writer,
     tools: tool::Tools,
     regions: Regions,
-    presentation: Weak<Presentation>,
     installation: RefCell<tool::Installation>,
     #[cfg(test)]
-    fixture: RefCell<Weak<RefCell<ReviewTool>>>,
+    fixture: RefCell<std::rc::Weak<RefCell<ReviewTool>>>,
 }
 
 impl Drop for AutoCrop {
@@ -95,14 +89,12 @@ impl AutoCrop {
         writer: Writer,
         tools: tool::Tools,
         regions: Regions,
-        presentation: Weak<Presentation>,
     ) -> Self {
         Self {
             viewer,
             writer,
             tools,
             regions,
-            presentation,
             installation: Default::default(),
             #[cfg(test)]
             fixture: Default::default(),
@@ -122,11 +114,7 @@ impl AutoCrop {
     }
 
     pub(super) fn dismiss(&self) {
-        if self.installation.borrow().dismiss()
-            && let Some(presentation) = self.presentation.upgrade()
-        {
-            presentation.clear_canvas();
-        }
+        self.installation.borrow().dismiss();
     }
 
     pub(super) fn review_available(&self) -> bool {
@@ -151,7 +139,6 @@ impl AutoCrop {
         let viewer = self.viewer.clone();
         let evidence = self.regions.evidence();
         let regions = self.regions.prepare(cx)?;
-        let presentation = self.presentation.clone();
         let reader = self.writer.reader();
         // The task belongs to the tool; its only authority over the host is
         // to dismiss this installation if preparation fails.
@@ -173,20 +160,13 @@ impl AutoCrop {
             if let Some(draft) = &draft {
                 cx.status(&draft.summary);
             } else {
-                if installation.dismiss()
-                    && let Some(presentation) = presentation.upgrade()
-                {
-                    presentation.clear_canvas();
-                }
+                installation.dismiss();
                 cx.request_repaint();
             }
             draft
         })?;
         self.install(evidence, proposals, cx)?;
         installed.send(self.installation.borrow().clone()).ok()?;
-        if let Some(presentation) = self.presentation.upgrade() {
-            presentation.enter_tool_view();
-        }
         Some(())
     }
 

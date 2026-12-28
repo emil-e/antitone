@@ -17,7 +17,6 @@ pub(super) struct DocumentScope {
     pub thumbnails: super::Thumbnails,
     pub editing: Editing,
     pub negative: super::conversion_ui::Negative,
-    pub presentation: Rc<super::workspace::Presentation>,
 
     pub roll_selection: super::RollSelection,
     pub roll_order: super::roll_order::View,
@@ -124,9 +123,6 @@ impl DocumentScope {
             corrections,
             self.rendering.session.clone(),
         );
-        next.presentation
-            .inspector_tab
-            .set(self.presentation.inspector_tab.get());
         next.thumbnails = self.thumbnails.for_document(
             #[cfg(test)]
             next.cache.clone(),
@@ -277,14 +273,12 @@ impl DocumentScope {
             sampling_inputs: sampling_inputs.access(),
         };
 
-        let presentation = Rc::new(super::workspace::Presentation::default());
         let files = super::files::State::default();
         let analysis = super::analysis::Analyze::new(
             viewer.handle(),
             editing.writer(),
             tools.handle(),
             services.clone(),
-            Rc::downgrade(&presentation),
         );
         let auto_orient = super::auto_orient::AutoOrient::new(
             editing.writer(),
@@ -298,7 +292,6 @@ impl DocumentScope {
             editing.writer(),
             tools.handle(),
             spatial.handle(),
-            Rc::downgrade(&presentation),
         ));
         let flat = Rc::new(super::flat::FlatField::new(
             viewer.settings(),
@@ -307,7 +300,7 @@ impl DocumentScope {
             correction.publisher(),
         ));
         let flat_controls =
-            super::flat::Controls::new(&flat, viewer.handle(), measurements.clone(), &presentation);
+            super::flat::Controls::new(&flat, viewer.handle(), measurements.clone());
         let negative = super::conversion_ui::Negative::new(
             editing.writer(),
             viewer.handle(),
@@ -339,7 +332,6 @@ impl DocumentScope {
             input_change: None,
             _auto_orient: auto_orient,
             negative,
-            presentation,
 
             rendering: super::rendering_ui::RenderingPanel::new(editing.writer(), rendering),
             editing,

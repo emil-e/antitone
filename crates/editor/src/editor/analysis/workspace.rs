@@ -1,7 +1,7 @@
 //! Workspace entry points for the document's Analyze operation.
 use super::{Analyze, Mode, replaces_photos};
-use crate::editor::{context::Context, ui, viewer, workspace::Presentation};
-use std::rc::{Rc, Weak};
+use crate::editor::{context::Context, ui};
+use std::rc::Rc;
 
 impl Analyze {
     pub(in crate::editor) fn request(self: &Rc<Self>, mode: Mode, cx: &Context<'_>) {
@@ -42,20 +42,7 @@ impl Analyze {
     }
 
     pub(in crate::editor) fn dismiss(&self) {
-        if self.installation.borrow().dismiss()
-            && let Some(presentation) = self.presentation.upgrade()
-        {
-            presentation.clear_canvas();
-        }
-    }
-}
-
-pub(super) fn finish(presentation: &Weak<Presentation>, viewer: &viewer::Handle, accepted: bool) {
-    if let Some(presentation) = presentation.upgrade() {
-        presentation.clear_canvas();
-    }
-    if accepted {
-        viewer.current().set_source(false);
+        self.installation.borrow().dismiss();
     }
 }
 

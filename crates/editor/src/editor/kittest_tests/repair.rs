@@ -671,6 +671,7 @@ fn source_view_keeps_repair_identity_and_done_available_without_applying_repairs
         h.get_by_role_and_label(egui::accesskit::Role::Button, "Done")
             .click();
         h.step();
+        assert!(!h.get_by_label("Fit").accesskit_node().is_disabled());
         h.read(|editor| {
             assert!(!editor.repairing());
             assert_eq!(editor.document.accepted().project, before);

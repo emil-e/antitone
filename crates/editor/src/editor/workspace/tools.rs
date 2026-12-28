@@ -15,13 +15,8 @@ impl Editor {
         if !self.tool_start_available() {
             return false;
         }
-        self.enter_tool_view();
         self.document.tools.end();
         true
-    }
-
-    pub(in crate::editor) fn enter_tool_view(&mut self) {
-        self.document.presentation.enter_tool_view();
     }
 
     pub(in crate::editor) fn tool_presentation(&self) -> Option<Presentation> {
@@ -37,10 +32,7 @@ impl Editor {
     }
 
     pub(in crate::editor) fn end_tool(&mut self) {
-        if self.has_hosted_tool() {
-            self.document.tools.end();
-            self.document.presentation.clear_canvas();
-        }
+        self.document.tools.end();
     }
 
     pub(in crate::editor) fn tool_shortcuts(
@@ -70,14 +62,10 @@ impl Editor {
     }
 
     pub(in crate::editor) fn dispatch_tool(&mut self, action: Action, cx: &UiContext<'_, Self>) {
-        if self
-            .document
+        self.document
             .tools
             .handle()
-            .action(action, &self.context(cx))
-        {
-            self.document.presentation.clear_canvas();
-        }
+            .action(action, &self.context(cx));
     }
 
     #[cfg(test)]

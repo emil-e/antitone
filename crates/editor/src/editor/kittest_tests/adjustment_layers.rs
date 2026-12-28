@@ -28,9 +28,7 @@ fn header_label(harness: &Harness<'_, Editor>) -> String {
 
 pub(super) fn show_layers(harness: &mut Harness<'_, Editor>) {
     harness.try_run_realtime().unwrap();
-    if harness.read(|editor| {
-        editor.document.presentation.inspector_tab.get() != crate::editor::ui::InspectorTab::Photo
-    }) {
+    if harness.read(|editor| editor.inspector_tab != crate::editor::ui::InspectorTab::Photo) {
         stage(harness, "Photo");
     }
     if harness
@@ -796,13 +794,7 @@ fn an_inactive_layer_list_cannot_reorder_or_change_the_stack() {
         let to = harness.get_by_label("Foreground").rect().center() - egui::vec2(0., 5.);
         super::masks::hold_drag(&mut harness, from, to);
 
-        harness.update(|editor| {
-            editor
-                .document
-                .presentation
-                .inspector_tab
-                .set(crate::editor::ui::InspectorTab::Conversion)
-        });
+        harness.update(|editor| editor.inspector_tab = crate::editor::ui::InspectorTab::Conversion);
         harness.step();
         assert!(harness.query_by_label("Foreground").is_none());
         super::masks::pointer(&mut harness, to, false);
@@ -811,7 +803,7 @@ fn an_inactive_layer_list_cannot_reorder_or_change_the_stack() {
         harness.read(|editor| {
             assert!(!editor.dialogs.is_open());
             assert_eq!(
-                editor.document.presentation.inspector_tab.get(),
+                editor.inspector_tab,
                 crate::editor::ui::InspectorTab::Conversion
             );
             assert_eq!(editor.adjustment_layer_target(), selected);
@@ -836,22 +828,10 @@ fn held_layer_drag_survives_a_hidden_list_but_not_a_photo_change() {
 
         super::masks::hold_drag(&mut harness, from, to);
         harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
-        harness.update(|editor| {
-            editor
-                .document
-                .presentation
-                .inspector_tab
-                .set(crate::editor::ui::InspectorTab::Conversion)
-        });
+        harness.update(|editor| editor.inspector_tab = crate::editor::ui::InspectorTab::Conversion);
         harness.step();
         assert_eq!(harness.query_all_by_label("Foreground").count(), 0);
-        harness.update(|editor| {
-            editor
-                .document
-                .presentation
-                .inspector_tab
-                .set(crate::editor::ui::InspectorTab::Photo)
-        });
+        harness.update(|editor| editor.inspector_tab = crate::editor::ui::InspectorTab::Photo);
         harness.step();
         let to = harness.get_by_label("Foreground").rect().center() - egui::vec2(0., 5.);
         harness.hover_at(to);

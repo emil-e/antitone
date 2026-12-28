@@ -60,7 +60,6 @@ impl Editor {
         ) {
             Ok(review) => {
                 self.document.visit.find_dust = review.borrow().installation.clone();
-                self.enter_tool_view();
             }
             Err(error) => self.status.set(error),
         }

@@ -120,7 +120,7 @@ fn analysis_cancellation_is_reachable_from_every_stage_and_stays_pending_until_a
                     .as_ref()
                     .unwrap()
                     .clone();
-                editor.document.presentation.inspector_tab.set(tab);
+                editor.inspector_tab = tab;
                 let context = egui::Context::default();
                 app_frame(editor, &context, vec![]);
                 let labels = app_frame(editor, &context, vec![]);

@@ -57,11 +57,7 @@ fn reviewed_fit_with_browsing(hold_source: bool) {
         egui::Modifiers::COMMAND,
         &crate::application::UiContext::render_only(),
     );
-    editor
-        .document
-        .presentation
-        .inspector_tab
-        .set(crate::editor::ui::InspectorTab::Rendering);
+    editor.inspector_tab = crate::editor::ui::InspectorTab::Rendering;
     editor.scopes.visible = true;
     editor.preferences.scopes_visible = true;
     editor.document.view().viewport_mut().zoom = Some(0.5);
@@ -114,10 +110,7 @@ fn reviewed_fit_with_browsing(hold_source: bool) {
             assert_eq!(ready.key, e.document.accepted().source_key(other).unwrap());
             assert!(view.is_live());
             assert!(e.document.analysis_review().is_none());
-            assert_eq!(
-                e.document.presentation.inspector_tab.get(),
-                crate::editor::ui::InspectorTab::Conversion
-            );
+            assert_eq!(e.inspector_tab, crate::editor::ui::InspectorTab::Rendering);
             assert!(e.scopes.visible);
             assert!(
                 !e.document.roll_selection.contains(first)
@@ -169,11 +162,7 @@ fn cancelling_review_keeps_the_browsed_photo_and_its_layer_selection() {
         app.run_until(LIMIT, |editor| !editor.interaction_blocked());
         let selected = app.read(|editor| editor.adjustment_layer_target());
         app.enter(|editor, cx| {
-            editor
-                .document
-                .presentation
-                .inspector_tab
-                .set(crate::editor::ui::InspectorTab::Photo);
+            editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
             editor.document.view().viewport_mut().zoom = Some(0.75);
             editor.finish_pick(cx);
         });
@@ -183,10 +172,7 @@ fn cancelling_review_keeps_the_browsed_photo_and_its_layer_selection() {
             assert_eq!(editor.adjustment_layer_target(), selected);
             assert_ne!(selected, Target::Layer(old_layer));
             assert_eq!(editor.document.view().viewport().zoom, Some(0.75));
-            assert_eq!(
-                editor.document.presentation.inspector_tab.get(),
-                crate::editor::ui::InspectorTab::Photo
-            );
+            assert_eq!(editor.inspector_tab, crate::editor::ui::InspectorTab::Photo);
             assert!(editor.document.analysis_review().is_none() && editor.test_pick().is_none());
         });
     });

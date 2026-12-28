@@ -672,7 +672,7 @@ impl Tool for FinishingTool {
 }
 
 #[test]
-fn finishing_an_action_cannot_dismiss_its_replacement_or_clear_the_new_canvas() {
+fn finishing_an_action_cannot_dismiss_its_replacement() {
     let mut editor = Editor::state();
     let first = editor
         .document
@@ -689,35 +689,13 @@ fn finishing_an_action_cannot_dismiss_its_replacement_or_clear_the_new_canvas() 
     assert!(first.is_active());
     assert!(editor.document.visit.tools.owns_current());
 
-    editor
-        .document
-        .presentation
-        .canvas_frame
-        .borrow_mut()
-        .preserve_anchor = true;
     editor.hosted_action(Action::Dismiss);
     assert!(!first.is_active());
     assert!(!receipt.dismiss());
     assert!(editor.document.tools.owns_current());
-    assert!(
-        editor
-            .document
-            .presentation
-            .canvas_frame
-            .borrow()
-            .preserve_anchor
-    );
 
     editor.hosted_action(Action::Dismiss);
     assert!(!editor.has_hosted_tool());
-    assert!(
-        !editor
-            .document
-            .presentation
-            .canvas_frame
-            .borrow()
-            .preserve_anchor
-    );
 }
 
 #[test]

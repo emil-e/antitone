@@ -13,16 +13,8 @@ pub(super) struct Fullscreen {
 }
 
 impl Editor {
-    fn fullscreen_blocked(&self) -> bool {
-        self.workspace_input.is_blocked() || self.document.files.allow_close()
-    }
-
     pub(super) fn fullscreen_available(&self) -> bool {
-        !self.fullscreen_blocked()
-            && (self.fullscreen.is_some()
-                || self.showing_lightbox()
-                || self.canvas_layout().is_some()
-                || self.document.view().drawable_area().is_some())
+        !self.welcome && !self.workspace_input.is_blocked() && !self.document.files.allow_close()
     }
 
     pub(super) fn toggle_fullscreen(&mut self, context: &egui::Context) {
@@ -34,7 +26,6 @@ impl Editor {
                 view.exiting = true;
             }
         } else {
-            self.preserve_fullscreen_anchor();
             self.fullscreen = Some(Fullscreen {
                 native_before: context.input(|input| input.viewport().fullscreen == Some(true)),
                 restored: false,
@@ -48,11 +39,6 @@ impl Editor {
             }
         });
         context.request_repaint();
-    }
-
-    fn preserve_fullscreen_anchor(&mut self) {
-        let mut frame = self.document.presentation.canvas_frame.borrow_mut();
-        frame.preserve_anchor = frame.layout.is_some();
     }
 
     pub(super) fn fullscreen_requested(&self) -> bool {
@@ -75,7 +61,6 @@ impl Editor {
         if native_exit || returned {
             // An Escape arriving with the host's return still belongs to fullscreen.
             context.input_mut(|input| input.consume_shortcut(&EXIT_FULLSCREEN));
-            self.preserve_fullscreen_anchor();
             self.fullscreen = None;
             context.request_repaint();
         }

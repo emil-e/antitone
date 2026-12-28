@@ -89,11 +89,7 @@ fn authored_history_restores_import_crop_repair_local_and_analysis_before_consum
     // Calibration is fixture setup; accepted picks have independent controller coverage.
     editor.set_dmin(Some(DVec3::splat(0.2)));
     editor.document.view().set_source(false);
-    editor
-        .document
-        .presentation
-        .inspector_tab
-        .set(crate::editor::ui::InspectorTab::Photo);
+    editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     let before_crop = editor.history_snapshot();
     editor.begin_crop();
     editor

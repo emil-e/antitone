@@ -60,7 +60,7 @@ fn fullscreen_hides_workspace_and_keeps_view_edits_after_window_return() {
         editor.document.view().showing_source(),
         editor.document.view().viewing().exposure,
         editor.document.view().viewing().white_balance,
-        editor.document.presentation.inspector_tab.get(),
+        editor.inspector_tab,
     );
     let output = frame(&mut editor, &context, Some(false), key(egui::Key::F));
     assert!(editor.fullscreen_requested());
@@ -115,7 +115,7 @@ fn fullscreen_hides_workspace_and_keeps_view_edits_after_window_return() {
             editor.document.view().showing_source(),
             editor.document.view().viewing().exposure,
             editor.document.view().viewing().white_balance,
-            editor.document.presentation.inspector_tab.get()
+            editor.inspector_tab
         ),
         (
             !before.0,
@@ -201,14 +201,10 @@ fn fullscreen_entry_and_escape_keep_crop_and_picker_drafts() {
 }
 
 #[test]
-fn fullscreen_preserves_normal_navigation_anchor_with_or_without_a_hosted_interaction() {
+fn fullscreen_keeps_magnification_and_constrains_pan_with_or_without_repair() {
     for repairing in [false, true] {
         let mut editor = ready();
-        editor
-            .document
-            .presentation
-            .inspector_tab
-            .set(crate::editor::ui::InspectorTab::Photo);
+        editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
         let context = egui::Context::default();
         if repairing {
             editor.begin_repair();
@@ -225,9 +221,8 @@ fn fullscreen_preserves_normal_navigation_anchor_with_or_without_a_hosted_intera
             .pan(layout, 1., egui::vec2(80., -20.));
         frame(&mut editor, &context, Some(false), vec![]);
         let before = editor.canvas_layout().unwrap().0;
-        let anchor = before
-            .composition
-            .frame_to_source(before.frame_point(before.canvas.center()));
+        assert!(before.image.width() > before.canvas.width());
+        assert!(before.image.center().x > before.canvas.center().x);
         frame(&mut editor, &context, Some(false), key(egui::Key::F));
         frame_with_size(
             &mut editor,
@@ -237,16 +232,10 @@ fn fullscreen_preserves_normal_navigation_anchor_with_or_without_a_hosted_intera
             vec![],
         );
         let after = editor.canvas_layout().unwrap().0;
-        let actual = after
-            .composition
-            .frame_to_source(after.frame_point(after.canvas.center()));
         assert_eq!(after.scale, before.scale);
-        for axis in 0..2 {
-            assert!(
-                (actual.0[axis] - anchor.0[axis]).abs() < 1e-3,
-                "fullscreen moved the source anchor: {anchor:?} -> {actual:?}, Repair={repairing}"
-            );
-        }
+        assert!(after.image.width() < after.canvas.width());
+        assert_eq!(after.image.center().x, after.canvas.center().x);
+        assert_eq!(after.image.center().y - after.canvas.center().y, -20.);
         frame(&mut editor, &context, Some(true), key(egui::Key::Escape));
         editor.fullscreen_changed(false);
         frame(&mut editor, &context, Some(false), vec![]);
@@ -255,7 +244,7 @@ fn fullscreen_preserves_normal_navigation_anchor_with_or_without_a_hosted_intera
         assert!(
             returned
                 .source_point(returned.canvas.center())
-                .distance(before.source_point(before.canvas.center()))
+                .distance(after.source_point(after.canvas.center()))
                 < 1e-3
         );
         assert_eq!(editor.repairing(), repairing);
@@ -282,12 +271,6 @@ fn fullscreen_navigation_uses_the_same_crop_view_without_touching_normal_navigat
             width: 400,
             height: 300,
         }));
-    editor
-        .document
-        .presentation
-        .canvas_frame
-        .borrow_mut()
-        .layout = None;
     frame(&mut editor, &context, Some(false), vec![]);
     let draft = editor.document.crop_edit().unwrap().draft;
     let crop_view = editor.document.crop_viewport();
@@ -543,7 +526,7 @@ fn fullscreen_source_replacement_retires_the_departed_image_not_window_presentat
 }
 
 #[test]
-fn completed_new_cannot_reuse_the_departed_photos_fullscreen_evidence_before_a_paint() {
+fn new_project_clears_the_previous_paint_and_allows_fullscreen_before_repainting() {
     let editor = super::super::tests::authored_fixture(&["patches.dng"]);
     crate::application::test_support::with_application(editor, |app| {
         let context = egui::Context::default();
@@ -562,15 +545,15 @@ fn completed_new_cannot_reuse_the_departed_photos_fullscreen_evidence_before_a_p
                     && editor.document.accepted().project.sources.is_empty()
             );
             assert!(editor.document.view().drawable_area().is_none());
-            assert!(!editor.fullscreen_available());
+            assert!(editor.canvas_layout().is_none() && editor.displayed_frame().is_none());
             editor.toggle_fullscreen(&context);
-            assert!(editor.fullscreen.is_none());
+            assert!(editor.fullscreen_requested());
         });
     });
 }
 
 #[test]
-fn cold_photo_switch_cannot_reuse_the_previous_photos_fullscreen_evidence_before_a_paint() {
+fn fullscreen_can_start_during_a_cold_switch_and_stays_open_as_the_photo_loads() {
     let editor = super::super::tests::authored_fixture(&["patches.dng", "roll-0.dng"]);
     crate::application::test_support::with_application(editor, |app| {
         let hold = crate::background::testing::pause();
@@ -589,31 +572,41 @@ fn cold_photo_switch_cannot_reuse_the_previous_photos_fullscreen_evidence_before
                 editor.document.view().drawable_area().is_none(),
                 "fixture must exercise a cold switch without a usable placeholder"
             );
-            assert!(!editor.fullscreen_available());
+            assert!(editor.canvas_layout().is_none() && editor.displayed_frame().is_none());
             editor.toggle_fullscreen(&context);
-            assert!(editor.fullscreen.is_none());
+            assert!(editor.fullscreen_requested());
         });
         drop(hold);
         app.run_until(Duration::from_secs(20), |editor| {
             editor.document.view().loaded().is_some()
         });
+        frame(app, &context, Some(true), vec![]);
         app.read(|editor| {
-            assert!(
-                editor.fullscreen_available(),
-                "the prepared successor may be viewed fullscreen"
-            )
+            assert!(editor.fullscreen_requested());
+            assert!(editor.canvas_layout().is_some());
         });
     });
 }
 
 #[test]
-fn unavailable_images_and_blocking_transactions_cannot_enter_fullscreen() {
+fn fullscreen_enlarges_the_empty_viewer_but_not_welcome_or_a_blocked_workspace() {
     let mut editor = super::super::tests::fixture();
     let context = egui::Context::default();
+    editor.show_startup_welcome();
+    assert!(!editor.fullscreen_available());
+    editor.new_project();
     frame(&mut editor, &context, Some(false), vec![]);
-    frame(&mut editor, &context, Some(false), key(egui::Key::F));
+    let output = frame(&mut editor, &context, Some(false), key(egui::Key::F));
+    assert!(editor.fullscreen_requested());
+    assert!(
+        super::super::tests::ui_labels(output)
+            .iter()
+            .any(|(label, _)| label == "Add Scans…")
+    );
+    frame(&mut editor, &context, Some(true), key(egui::Key::Escape));
+    editor.fullscreen_changed(false);
+    frame(&mut editor, &context, Some(false), vec![]);
     assert!(editor.fullscreen.is_none());
-    super::super::tests::add_ready_fixture(&mut editor);
     editor.block_with_decision();
     frame(&mut editor, &context, Some(false), key(egui::Key::F));
     assert!(editor.fullscreen.is_none());

@@ -820,10 +820,7 @@ fn navigation_discards_the_unfinished_stroke_and_returning_can_start_a_new_one()
     let mut e = super::super::super::tests::authored_fixture(&["patches.dng", "roll-0.dng"]);
     e.set_dmin(Some(DVec3::splat(0.8)));
     e.document.view().set_source(false);
-    e.document
-        .presentation
-        .inspector_tab
-        .set(crate::editor::ui::InspectorTab::Photo);
+    e.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     with_search(e, |app, gate| {
         let old = app.read(|e| e.document.view().id().unwrap());
         let (other, index) = app.read(|e| {
@@ -1040,11 +1037,7 @@ fn stroke_tasks_return_their_outcome_and_completion_withdraws_pending_geometry()
         let mut editor = crate::editor::tests::fixture();
         crate::editor::tests::add_ready_fixture(&mut editor);
         editor.document.view().set_source(false);
-        editor
-            .document
-            .presentation
-            .inspector_tab
-            .set(crate::editor::ui::InspectorTab::Photo);
+        editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
         let gate = Gate::install(&mut editor);
         let expected = match &choice {
             Ok(SearchOutcome::Candidate(_)) => Ok(Some(RepairId(1))),

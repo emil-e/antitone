@@ -349,7 +349,7 @@ impl Editor {
             .activities
             .start(ActivityOptions::new("Loading photo…"));
         let arrival = cx.clone();
-        self.document.presentation.clear_canvas();
+        self.canvas_frame = Default::default();
         let result = self.document.select(source, &cx.executor(), move |result| {
             drop(activity);
             arrival.update(|editor| editor.source_arrived(result));

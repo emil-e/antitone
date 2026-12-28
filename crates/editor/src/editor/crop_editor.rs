@@ -225,7 +225,6 @@ impl Editor {
         let visit = &mut self.document.visit;
         if let Some(active) = crop.install(&visit.tools.handle()) {
             visit.crop = active;
-            self.enter_tool_view();
             self.status.set("Crop draft; changes are not applied");
         }
     }

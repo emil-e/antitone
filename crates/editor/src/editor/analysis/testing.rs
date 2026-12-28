@@ -361,7 +361,8 @@ impl Editor {
             result,
             cancelled,
         );
-        let analyze = &self.document._analysis;
-        workspace::finish(&analyze.presentation, &analyze.viewer, accepted);
+        if accepted {
+            self.document.view().set_source(false);
+        }
     }
 }
