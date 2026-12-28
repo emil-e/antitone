@@ -14,12 +14,26 @@ pub(super) fn bake(
     cancel: &AtomicBool,
     sample: &(impl Fn(DVec3) -> Result<DVec3, Error> + Sync),
 ) -> Result<Arc<Lut3D>, Error> {
+    bake_nodes(size, cancel, &|i| sample(smooth::scene(position(size, i))?))
+}
+
+pub(super) fn position(size: u32, i: usize) -> DVec3 {
+    let n = size as usize;
+    DVec3::new((i % n) as f64, (i / n % n) as f64, (i / (n * n)) as f64) / f64::from(size - 1)
+}
+
+/// Red varies fastest, then green, then blue. An aligned provider can supply
+/// a sample by index without inverting the smooth scene coordinates.
+pub(super) fn bake_nodes(
+    size: u32,
+    cancel: &AtomicBool,
+    sample: &(impl Fn(usize) -> Result<DVec3, Error> + Sync),
+) -> Result<Arc<Lut3D>, Error> {
     require(
         (2..=super::MAX_GRID_SIZE).contains(&size),
         "unsupported material LUT grid",
     )?;
     let n = size as usize;
-    let last = f64::from(size - 1);
     let workers = std::thread::available_parallelism()
         .map_or(1, usize::from)
         .min(4)
@@ -31,16 +45,12 @@ pub(super) fn bake(
                     let start = worker * n / workers;
                     let end = (worker + 1) * n / workers;
                     let mut values = Vec::with_capacity((end - start) * n * n);
-                    for b in start..end {
-                        for g in 0..n {
-                            if cancel.load(Ordering::Relaxed) {
-                                return Err(failure("look preparation cancelled"));
-                            }
-                            for r in 0..n {
-                                let index = DVec3::new(r as f64, g as f64, b as f64);
-                                let rgb = smooth::scene(index / last)?;
-                                values.push(sample(rgb)?.to_array().map(|v| v as f32));
-                            }
+                    for row in start * n..end * n {
+                        if cancel.load(Ordering::Relaxed) {
+                            return Err(failure("look preparation cancelled"));
+                        }
+                        for i in row * n..(row + 1) * n {
+                            values.push(sample(i)?.to_array().map(|v| v as f32));
                         }
                     }
                     Ok(values)

@@ -88,12 +88,7 @@ impl Formation {
     pub(in crate::colour_treatments) fn spectrum(
         &self,
     ) -> impl Iterator<Item = (usize, DVec3, f64)> + '_ {
-        self.profile
-            .support
-            .iter()
-            .enumerate()
-            .filter(|(_, supported)| **supported)
-            .map(|(index, _)| (index, self.profile.dyes[index], self.profile.base[index]))
+        self.profile.spectrum()
     }
 }
 

@@ -75,6 +75,7 @@ class Formation(unittest.TestCase):
                     self.assertEqual(
                         len(zlib.decompress(path.read_bytes())), runtime["scanner_size"] ** 3 * 12
                     )
+        pairs.extend((None, medium) for medium in catalogue["paper"])
         self.assertCountEqual([(p["negative"], p["paper"]) for p in runtime["pairs"]], pairs)
 
     def test_edition_labels_identify_the_data_sheets_without_changing_project_ids(self):
@@ -163,7 +164,8 @@ class Formation(unittest.TestCase):
             generate(output, directory)
             packed = unpack(output)
             (film,) = packed["negative"]
-            (pair,) = packed["pairs"]
+            pair, reference = packed["pairs"]
+            self.assertEqual((reference["negative"], reference["paper"]), (None, medium))
             self.assertEqual(film["id"], key)
             self.assertEqual(film["density_curves"][50], stock["response"]["density_curves"][50])
             self.assertEqual((pair["negative"], pair["paper"]), (key, medium))
@@ -320,7 +322,7 @@ class Reconstruction(unittest.TestCase):
         for pair in unpack(PACKED)["pairs"]:
             name, paper = pair["negative"], pair["paper"]
             with self.subTest(stock=name, paper=paper):
-                cc = np.asarray(settings[paper][name])
+                cc = np.asarray(settings[paper][name or "<reference>"])
                 self.assertEqual(cc.min(), 0)
                 self.assertLessEqual(cc.max(), 300)
                 # The uncovered part transmits the full spectrum; the rest

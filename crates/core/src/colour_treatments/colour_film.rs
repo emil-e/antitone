@@ -4,7 +4,7 @@
 //! https://github.com/andreavolpato/spektrafilm, see assets/formation/provenance.json.
 //! See assets/spektrafilm/LICENSE-code.txt. Evaluated profiles/tables are
 //! CC BY-SA 4.0; see LICENSE-data.txt and CHANGELOG.txt in that directory.
-//! Antitone supplies spectral exposure, S4 development and the direct-paper driver.
+//! Antitone supplies spectral exposure, S4 development and the reference negative.
 use super::{LutAsset, failure, require, storage::Provenance};
 use crate::Error;
 use glam::{DMat3, DVec3};
@@ -101,6 +101,8 @@ impl Selection {
         let mut attribution = format!("{ATTRIBUTION} {paper}");
         if let Some(stock) = self.negative {
             attribution.push_str(&stock.attribution());
+        } else {
+            attribution.push_str(direct_paper::ATTRIBUTION);
         }
         Provenance::Photochemical {
             negative: self.negative.map(|v| v.id().into()),
@@ -144,12 +146,9 @@ fn fingerprint(direct: bool) -> &'static str {
             hash.update(bytes);
         }
         let model = if direct {
-            hash.update(include_bytes!("records.rs"));
-            hash.update(include_bytes!("../processing/film_basis.rs"));
             hash.update(include_bytes!("colour_film/direct_paper.rs"));
-            hash.update(direct_paper::DEFINITION);
-            hash.update(include_bytes!("../processing/characteristic.rs"));
-            "antitone-direct-paper-apd-v2"
+            hash.update(direct_paper::COEFFICIENTS);
+            "antitone-reference-print-apd-v1"
         } else {
             hash.update(include_bytes!("colour_film/negative.rs"));
             "antitone-colour-print-s4-v1"
@@ -189,15 +188,9 @@ struct Filming {
     printing: CubicGrid,
 }
 impl Filming {
-    fn new(negative: Negative, paper: Paper, cancel: &AtomicBool) -> Result<Self, Error> {
-        let c = data::catalog();
+    fn new(negative: Negative, pair: &data::Pair, cancel: &AtomicBool) -> Result<Self, Error> {
         let formation = Formation::new(negative, cancel)?;
         let film = formation.profile;
-        let pair = c
-            .pairs
-            .iter()
-            .find(|p| p.negative == film.id && p.paper == paper.id())
-            .ok_or_else(|| failure("missing printing calibration"))?;
         let maximum = film
             .density_curves
             .iter()
@@ -231,12 +224,18 @@ impl Filming {
 
 /// Source: PrintingStage._film_cmy_to_print_log_raw and expose, spatial terms disabled.
 fn film_cmy_to_print_log_raw(film: &data::Film, pair: &data::Pair, d: DVec3) -> DVec3 {
+    project_print(pair, film.spectrum(), d)
+}
+
+fn project_print(
+    pair: &data::Pair,
+    bands: impl Iterator<Item = (usize, DVec3, f64)>,
+    coefficients: DVec3,
+) -> DVec3 {
     let mut raw = DVec3::ZERO;
-    for (i, weights) in pair.weights.iter().enumerate() {
-        if film.support[i] {
-            let density = film.dyes[i].dot(d) + film.base[i];
-            raw += *weights * 10_f64.powf(-density);
-        }
+    for (i, direction, base) in bands {
+        let density = direction.dot(coefficients) + base;
+        raw += pair.weights[i] * 10_f64.powf(-density);
     }
     print_log_exposure(raw, pair)
 }
@@ -260,10 +259,21 @@ pub struct Model {
 }
 impl Model {
     pub fn new(selection: Selection, cancel: &AtomicBool) -> Result<Self, Error> {
-        let paper = &data::catalog().paper[selection.paper.0];
+        if cancel.load(Ordering::Relaxed) {
+            return Err(failure("look preparation cancelled"));
+        }
+        let catalog = data::catalog();
+        let paper = &catalog.paper[selection.paper.0];
+        let pair = catalog
+            .pairs
+            .iter()
+            .find(|p| {
+                p.negative.as_deref() == selection.negative.map(Negative::id) && p.paper == paper.id
+            })
+            .ok_or_else(|| failure("missing printing calibration"))?;
         let input = match selection.negative {
-            Some(negative) => Input::Negative(Filming::new(negative, selection.paper, cancel)?),
-            None => Input::Direct(direct_paper::Driver::new(paper)),
+            Some(negative) => Input::Negative(Filming::new(negative, pair, cancel)?),
+            None => Input::Direct(direct_paper::Driver::new(pair)?),
         };
         Ok(Self {
             selection,
@@ -279,16 +289,30 @@ impl Model {
             Input::Direct(driver) => driver.expose(rgb),
         }
     }
+
+    /// Evaluate before final LUT sampling. For positive input, off-grid colours
+    /// interpolate the fitted negative coefficients before spectral printing.
     pub fn encoded(&self, rgb: DVec3) -> Result<DVec3, Error> {
         require(rgb.is_finite(), "nonfinite colour print input")?;
+        self.finish(self.paper_exposure(rgb))
+    }
+
+    fn finish(&self, exposure: DVec3) -> Result<DVec3, Error> {
         let calibration = &self.paper.calibration;
-        let h = self.paper_exposure(rgb) + calibration.log_h_offset;
+        let h = exposure + calibration.log_h_offset;
         let density = develop_print_morph(self.paper, h) * calibration.dye_scale;
         let value = self.scanner.sample(density);
         require(value.is_finite(), "nonfinite colour print output")?;
         Ok(value)
     }
+
     pub fn bake(&self, size: u32, cancel: &AtomicBool) -> Result<LutAsset, Error> {
+        if let Input::Direct(driver) = &self.input {
+            let lut = super::sampling::bake_nodes(size, cancel, &|i| {
+                self.finish(driver.expose_node(size, i))
+            })?;
+            return Ok(LutAsset::new(self.selection.name(), lut));
+        }
         super::authoring::bake(self.selection.name(), size, cancel, &|rgb| {
             self.encoded(rgb)
         })

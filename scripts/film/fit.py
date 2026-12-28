@@ -1,4 +1,4 @@
-"""Fit scanner and positive-input colour paper coefficients.
+"""Fit scanner and Frontier coefficients.
 
 Negative development adapts Andrea Volpato's spektrafilm (GPLv3,
 https://github.com/andreavolpato/spektrafilm). See assets/spektrafilm/
@@ -63,6 +63,16 @@ class Observation:
         return (through / through.sum(0)).T @ self.dyes
 
 
+def printing_observer(apd, base, dyes, support):
+    """Extend supported endpoints for APD integration only."""
+
+    def extend(x):
+        return np.interp(apd[:, 0], WAVELENGTH[support], x[support])
+
+    samples = np.stack([extend(channel) for channel in dyes.T], axis=1)
+    return Observation(apd[:, 1:] * 10 ** -extend(base)[:, None], samples)
+
+
 def develop(stock, exposure):
     def lookup(h, field):
         channels = np.array(stock[field]).T
@@ -93,12 +103,7 @@ class Film:
         self.midscale = develop(stock, np.log10(light + 1e-10))
 
     def printing(self, apd, dyes):
-        def extend(x):
-            return np.interp(apd[:, 0], WAVELENGTH[self.support], x[self.support])
-
-        mask = extend(self.mask)
-        samples = np.stack([extend(channel) for channel in dyes.T], 1)
-        return Observation(apd[:, 1:] * 10 ** (-mask[:, None]), samples)
+        return printing_observer(apd, self.mask, dyes, self.support)
 
     def observe(self, sensors, dyes):
         return Observation(sensors * self.base[:, None], dyes)
@@ -243,22 +248,3 @@ def scanner(films, apd, camera, css, white, bands, delta):
 
     features = rows(inv(camera)).reshape(len(camera), 9)
     return ridge(features, np.stack(targets)).astype("<f8")
-
-
-def paper(films, apd, catalogue):
-    pairs = {(p["negative"], p["paper"]): p for p in catalogue["pairs"]}
-    output = {}
-    for medium in catalogue["paper"]:
-        maps = []
-        for name, film in films.items():
-            pair = pairs[name, medium["id"]]
-            weights = np.array(pair["weights"]) * film.base[:, None]
-            transmitted = (10 ** (-film.grey @ film.dyes.T))[:, None] * weights
-            # The flash reaches the paper without passing through the negative.
-            flux = transmitted.sum(0) + pair["preflash"]
-            jacobian = (transmitted.T @ film.dyes) / flux[:, None]
-            printing = film.printing(apd, film.dyes)
-            gain = normalize(printing.density(film.bright), 1)
-            maps.append(jacobian @ inv(printing.reference_jacobian(film.grey)) @ np.diag(gain))
-        output[medium["id"]] = rows(np.mean(maps, axis=0))
-    return output

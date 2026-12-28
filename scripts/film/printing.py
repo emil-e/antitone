@@ -12,10 +12,10 @@ from .spectra import sample_table
 LIGHT_FLOOR = 1e-10
 
 
-def grey_transmission(film, table):
-    """Expose AP1 18% grey through the actual float32 grid and develop with S4."""
+def neutral_density(film, table, level):
+    """Expose an AP1 neutral through the actual float32 grid and develop with S4."""
     xyz = np.asarray(film["matrix"]) @ np.full(3, 0.18)
-    h = np.log10(sample_table(xyz, table) + LIGHT_FLOOR)
+    h = np.log10(level * sample_table(xyz, table) + LIGHT_FLOOR)
     axis = film["log_exposure"]
     curves = np.asarray(film["density_curves"]).T
     if not (np.isfinite(curves) & (curves >= 0)).all():
@@ -52,7 +52,12 @@ def grey_transmission(film, table):
     density = base + dyes @ amounts(corrected)
     if not np.isfinite(density).all() or (density[support] < 0).any():
         raise ValueError(f"{film['id']}: invalid optical density at grey")
-    return np.power(10.0, -density, where=support, out=np.zeros_like(density))
+    return density
+
+
+def grey_transmission(film, table):
+    density = neutral_density(film, table, 1)
+    return np.power(10.0, -density, where=film["support"], out=np.zeros_like(density))
 
 
 class Enlarger:

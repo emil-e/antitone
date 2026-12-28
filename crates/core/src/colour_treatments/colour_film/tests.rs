@@ -186,7 +186,8 @@ fn credits_distinguish_adapted_profiles_from_independent_reconstructions() {
         panic!("expected a direct colour print");
     };
     assert!(attribution.contains("AF3-0172U6"));
-    assert!(!attribution.contains("Athanor"));
+    assert!(attribution.contains("Athanor"));
+    assert!(attribution.contains("reference negative"));
 }
 
 #[test]
@@ -201,7 +202,7 @@ fn calibrated_prints_reach_grey_and_follow_relative_transmission() {
             let pair = catalog
                 .pairs
                 .iter()
-                .find(|p| p.negative == n.id() && p.paper == paper.id)
+                .find(|p| p.negative.as_deref() == Some(n.id()) && p.paper == paper.id)
                 .unwrap();
             let pivot = film_cmy_to_print_log_raw(formation.profile, pair, grey);
             assert!(

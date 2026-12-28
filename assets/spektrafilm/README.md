@@ -20,7 +20,7 @@ Frontier and paper use the same developed dye amounts. [Print calibration](../..
 
 The [print readout](../../scripts/film/readout.py) integrates the viewing light through the base and dyes against the CIE 1931 2° observer. It adapts XYZ to the authoring white, compresses chroma in CAM16-UCS and applies the inverse authoring DRT. All media compress gamut directly in the same wide authoring reference, without a separate lightness rolloff. Neutral exposure calibration and final readout use this common finish. The component is not a measured scanner-device profile. The component stores ACEScct/AP1 coordinates; ordinary selected-output ACES still follows the accepted final LUT. End users need neither Python, an OCIO installation nor a compiler.
 
-Printing media include papers and printing films. With **Simulated negative: None**, the driver uses direct paper exposure.
+Printing media include papers and printing films. With **Simulated negative: None**, they see a [shared spectral reference negative](#paper-exposure) built from the graded positive.
 
 Only final numeric LUTs execute on photographic pixels. Treatments use the shared 65³ float32 authoring grid; explicit bake dimensions remain available for diagnostics.
 
@@ -64,9 +64,11 @@ For a positive peak, leave records at or above 6% of that peak alone. For weaker
 
 ## Paper exposure
 
-Subtract the balanced density offsets mixed by the [medium’s response](../looks/direct-paper.json) from its layer-specific grey log exposures before developing the print curves. Increased density means less light at the paper.
+Three density readings don’t identify a unique spectrum. The [reference fit](../../scripts/film/README.md#spectral-reference-negative) estimates one without developing the positive through another camera stock. It pools a middle-grey density spectrum and three directions of change from nine still-film models. Each direction includes overlapping absorption; signed coefficients describe changes from grey, not amounts of isolated dyes.
 
-The [receiver fit](../../scripts/film/README.md#refit-from-supplied-inputs) relates each medium’s response to [Academy Printing Density](NOTICE-Academy-APD.txt). The nine reference stocks are Fujifilm C200, Pro 400H and X-TRA 400; Kodak Ektar 100, Gold 200, Portra 160/400/800 and Ultramax 400. For each, linearize the medium’s filtered transmission and APD at film grey. Multiply the paper density Jacobian by the inverse APD Jacobian and diagonal relative gamma, then average the resulting maps and normalize their rows. Each medium has its own response; the selected-stock path instead performs spectral projection for that specific stock/medium pair.
+[Academy Printing Density](NOTICE-Academy-APD.txt) gives the build a common meter. The fit preserves the pooled response to chromatic changes near grey and assigns equal meter changes to equal balanced density steps. It solves for the three coefficients that produce those readings through the non-flat spectrum. Matching the meter does not force the same readings on every paper.
+
+The [baker](../../crates/core/src/colour_treatments/colour_film/direct_paper.rs) reads one precomputed coefficient triple at each corresponding 65³ node. It integrates transmission through the filtered enlarger against the chosen medium’s sensitivities, just as for named negatives. Only middle grey is balanced. Spectral interactions and the print curves can both introduce colour crossover. Off-grid diagnostics interpolate coefficients; photographs interpolate only the finished treatment.
 
 The [independent controls](../../tests/fixtures/spektrafilm/README.md) check log exposures, the interpolated AP1 carrier and the viewed result. When evaluating saturated lights, distinguish increasing exposure at fixed chromaticity from mixing the core with a different edge colour. The latter can darken as saturation rises.
 

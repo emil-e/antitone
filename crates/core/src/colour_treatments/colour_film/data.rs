@@ -59,6 +59,17 @@ pub(super) struct Film {
     pub base: Vec<f64>,
     pub support: Vec<bool>,
 }
+
+impl Film {
+    pub(super) fn spectrum(&self) -> impl Iterator<Item = (usize, DVec3, f64)> + '_ {
+        self.support
+            .iter()
+            .enumerate()
+            .filter(|(_, supported)| **supported)
+            .map(|(i, _)| (i, self.dyes[i], self.base[i]))
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct PrintCalibration {
@@ -85,15 +96,32 @@ pub(super) struct Paper {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Pair {
-    pub negative: String,
+    pub negative: Option<String>,
     pub paper: String,
     pub weights: Vec<DVec3>,
     pub print_exposure: f64,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(super) struct ReferenceGrid {
+    pub size: u32,
+    pub coordinates: String,
+    pub density_blake3: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Reference {
+    pub grid: ReferenceGrid,
+    pub grey: Vec<f64>,
+    pub directions: Vec<DVec3>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Catalog {
     pub schema: u32,
+    pub reference: Reference,
     pub revision: String,
     pub spectra_size: usize,
     pub wavelengths: usize,
@@ -113,7 +141,10 @@ pub(super) fn component(name: &str) -> Result<&'static [u8], Error> {
 }
 
 pub(super) fn decompress(name: &str) -> Result<Vec<u8>, Error> {
-    let bytes = component(name)?;
+    inflate(component(name)?)
+}
+
+fn inflate(bytes: &[u8]) -> Result<Vec<u8>, Error> {
     let mut result = Vec::new();
     ZlibDecoder::new(bytes)
         .take(32 * 1024 * 1024 + 1)
@@ -145,7 +176,7 @@ pub(super) fn catalog() -> &'static Catalog {
 fn load_catalog() -> Result<Catalog, Error> {
     let value: Catalog = serde_json::from_slice(&decompress("catalog.json.z")?).map_err(failure)?;
     require(
-        value.schema == 6
+        value.schema == 7
             && value.revision.len() == 40
             && value.revision.bytes().all(|b| b.is_ascii_hexdigit())
             && value.wavelengths == 81
@@ -168,6 +199,17 @@ fn load_catalog() -> Result<Catalog, Error> {
                 .map(|v| (&v.id, &v.name))
                 .eq(value.paper.iter().map(|v| (&v.id, &v.name))),
         "colour film label/data mismatch",
+    )?;
+    let reference = &value.reference;
+    require(
+        reference.grid.size == crate::colour_treatments::authoring::DEFAULT_GRID
+            && reference.grid.coordinates == crate::colour_treatments::smooth::CONTRACT
+            && reference.grid.density_blake3.len() == 64
+            && reference.grey.len() == 61
+            && reference.directions.len() == 61
+            && reference.grey.iter().all(|d| d.is_finite() && *d >= 0.)
+            && reference.directions.iter().all(|v| v.is_finite()),
+        "invalid spectral reference negative",
     )?;
     let w = value.wavelengths;
     for f in &value.negative {
@@ -205,39 +247,52 @@ fn load_catalog() -> Result<Catalog, Error> {
                     .all(|v| v.is_finite() && v.min_element() >= 0.)
                 && pair.print_exposure.is_finite()
                 && pair.print_exposure > 0.
-                && value.negative.iter().any(|f| f.id == pair.negative)
+                && pair
+                    .negative
+                    .as_ref()
+                    .is_none_or(|id| value.negative.iter().any(|f| f.id == *id))
                 && value.paper.iter().any(|p| p.id == pair.paper),
             "invalid colour film printing calibration",
         )?;
     }
     require(
-        value.pairs.len() == value.negative.len() * value.paper.len(),
+        value.pairs.len() == (value.negative.len() + 1) * value.paper.len(),
         "incomplete colour film pair catalogue",
     )?;
     Ok(value)
 }
 
 pub(super) fn table(name: &str, count: usize) -> Result<Vec<DVec3>, Error> {
-    let bytes = decompress(name)?;
+    triples(component(name)?, count, |v| {
+        DVec3::from_array(v.map(f64::from))
+    })
+}
+
+pub(super) fn triples<T>(
+    packed: &[u8],
+    count: usize,
+    convert: impl Fn([f32; 3]) -> T,
+) -> Result<Vec<T>, Error> {
+    let bytes = inflate(packed)?;
     require(
         bytes.len() == count * 12,
         "invalid three-channel table length",
     )?;
-    let values = bytes
+    bytes
         .as_chunks::<12>()
         .0
         .iter()
         .map(|b| {
-            DVec3::from_array(std::array::from_fn(|c| {
-                f64::from(f32::from_le_bytes(b[c * 4..c * 4 + 4].try_into().unwrap()))
-            }))
+            let v = std::array::from_fn(|c| {
+                f32::from_le_bytes(b[c * 4..c * 4 + 4].try_into().unwrap())
+            });
+            require(
+                v.iter().all(|x| x.is_finite()),
+                "nonfinite three-channel table",
+            )?;
+            Ok(convert(v))
         })
-        .collect::<Vec<_>>();
-    require(
-        values.iter().all(|v| v.is_finite()),
-        "nonfinite three-channel table",
-    )?;
-    Ok(values)
+        .collect()
 }
 
 pub(super) fn scanner(paper: &Paper) -> Result<Arc<CubicGrid>, Error> {

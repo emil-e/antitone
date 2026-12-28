@@ -1,4 +1,4 @@
-"""Refit scanner, paper and Frontier calibration candidates from external references.
+"""Refit scanner and Frontier calibration candidates from external references.
 
 The neutral exposure calculation adapts Andrea Volpato's spektrafilm (GPLv3,
 https://github.com/andreavolpato/spektrafilm). See assets/spektrafilm/ for the
@@ -14,7 +14,7 @@ import zlib
 
 import numpy as np
 
-from .fit import STOCK_SEEDS, Film, paper, scanner
+from .fit import STOCK_SEEDS, Film, scanner
 from .inputs import archive, array
 from .spectra import load_catalogue, sample_xyz
 
@@ -51,36 +51,36 @@ def catalogue_films(directory):
     return catalogue, films
 
 
-def candidates(args):
-    apd = np.loadtxt(args.apd, delimiter=",", dtype="<f8")
+def read_apd(path):
+    apd = np.loadtxt(path, delimiter=",", dtype="<f8")
     if apd.shape != (186, 4) or sha256(apd.tobytes()).hexdigest() != APD_SHA256:
         raise ValueError("unexpected APD responsivities")
 
-    catalogue, films = catalogue_films(args.reference)
+    return apd
+
+
+def candidates(args):
+    apd = read_apd(args.apd)
+    _, films = catalogue_films(args.reference)
     files = {}
 
     def add(name, data):
         files[name] = (json.dumps(data, indent=2, allow_nan=False) + "\n").encode()
 
-    if args.paper:
-        media = paper(films, apd, catalogue)
-        add("direct-paper.json", {name: matrix.tolist() for name, matrix in media.items()})
-
-    if args.bank:
-        with archive(args.bank) as bank:
-            camera = array(bank, "camera", (66, 3, 3))
-            css = array(bank, "css", (66, 81, 3))
-            white = array(bank, "white", (38, 81))
-            bands = array(bank, "bands", (2, 81, 3))
-            delta = array(bank, "delta", (81, 3))
-            if args.correction:
-                target = array(bank, "target", (3, 3))
-        if any(np.min(a) < 0 for a in (css, white, bands)):
-            raise ValueError("camera sensitivities and light spectra must be nonnegative")
-        fit = scanner(films, apd, camera, css, white, bands, delta)
-        if fit.shape != (10, 117) or not np.isfinite(fit).all():
-            raise ValueError("invalid scanner fit")
-        files["characterization.f64"] = fit.tobytes()
+    with archive(args.bank) as bank:
+        camera = array(bank, "camera", (66, 3, 3))
+        css = array(bank, "css", (66, 81, 3))
+        white = array(bank, "white", (38, 81))
+        bands = array(bank, "bands", (2, 81, 3))
+        delta = array(bank, "delta", (81, 3))
+        if args.correction:
+            target = array(bank, "target", (3, 3))
+    if any(np.min(a) < 0 for a in (css, white, bands)):
+        raise ValueError("camera sensitivities and light spectra must be nonnegative")
+    fit = scanner(films, apd, camera, css, white, bands, delta)
+    if fit.shape != (10, 117) or not np.isfinite(fit).all():
+        raise ValueError("invalid scanner fit")
+    files["characterization.f64"] = fit.tobytes()
 
     if args.correction:
         from ..frontier.bake import checked
@@ -122,17 +122,14 @@ def main(argv=None):
     parser.add_argument(
         "--apd", type=Path, required=True, help="Academy wavelength,R,G,B table without header"
     )
-    parser.add_argument("--bank", type=Path, help="NPZ of camera, css, white, bands and delta")
-    parser.add_argument("--paper", action="store_true", help="fit direct-paper receivers")
+    parser.add_argument(
+        "--bank", type=Path, required=True, help="NPZ of camera, css, white, bands and delta"
+    )
     parser.add_argument(
         "--correction", type=Path, help="Frontier scanner-correction file; bank also needs target"
     )
     parser.add_argument("--output", type=Path, required=True, help="fresh candidate directory")
     args = parser.parse_args(argv)
-    if not (args.bank or args.paper):
-        parser.error("supply --bank for scanner calibration and/or --paper for paper")
-    if args.correction and not args.bank:
-        parser.error("Frontier calibration also needs --bank")
     if args.output.exists():
         parser.error("choose a fresh output directory")
 

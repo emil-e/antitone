@@ -66,7 +66,9 @@ fn print_readouts_match_source_and_composed_stock_bakes_track_direct_evaluation(
             let pair = data::catalog()
                 .pairs
                 .iter()
-                .find(|p| p.negative == case.negative && p.paper == case.paper)
+                .find(|p| {
+                    p.negative.as_deref() == Some(case.negative.as_str()) && p.paper == case.paper
+                })
                 .unwrap();
             for (i, ((input, target), dye)) in input
                 .into_iter()

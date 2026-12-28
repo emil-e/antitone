@@ -36,9 +36,10 @@ Antitone modifications:
 - Sample each paper-density readout together with the pinned inverse
   authoring DRT, storing ACEScct/AP1 values.
 - Reconstruct positive-input records with the inverse still-film fit and
-  reciprocal protection for weak records. Derive per-medium density mappings
-  from nine stocks' paper and Academy printing-density responses, applying
-  them around each medium's grey exposure. Frontier uses an estimated scanner
+  reciprocal protection for weak records. Pool nine still-film models'
+  grey spectra and density directions, fit coefficients to Academy printing
+  density changes and project that reference negative through the filtered
+  enlarger onto each medium. Frontier uses an estimated scanner
   observation of the same reference records with its own neutral calibration.
 - Use common p3rec50 authoring-reference gamut compression without a
   separate lightness rolloff for every medium, in calibration and final readout.
