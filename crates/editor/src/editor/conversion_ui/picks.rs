@@ -107,7 +107,7 @@ fn reference(
 ) -> Result<(DVec3, DMat3), Error> {
     let source = &context.source;
     let sample = query::reference(gpu, source, context.correction.gpu()?, region, cancelled)?;
-    Ok((sample, source.camera_to_ap1()))
+    Ok((sample, source.info().transforms.unity))
 }
 
 fn apply_dmin(visit: &Visit, mut edit: ProjectEdit, value: DVec3) -> Result<(), Error> {

@@ -178,8 +178,6 @@ fn mapped_pixels(
 #[test]
 #[ignore = "read-only train RAW, diagnostic calibration, Metal parity/timing and rotated local refinement; run explicitly in release"]
 fn real_raw_adjustment_layer_preview_tiles_and_refinement() {
-    let (scan, calibration) = crate::raw_test_support::train_raw::load();
-    let area = scan.area();
     let roll = FilmBaseline::default();
     let graded_global = GradeSettings {
         exposure: -2.,
@@ -196,11 +194,6 @@ fn real_raw_adjustment_layer_preview_tiles_and_refinement() {
     pollster::block_on(async {
         let instance = crate::gpu::instance();
         let adapter = instance.request_adapter(&Default::default()).await.unwrap();
-        println!(
-            "local_raw adapter={:?} camera={} source_area={area:?} samples=3 warmups=1 timing=encode_submit_gpu_completion excludes=raw_development_upload_readback_reconstruction_scopes_presentation calibration=diagnostic",
-            adapter.get_info(),
-            scan.camera_model()
-        );
         let (device, queue) = crate::gpu::submission::request_device(&adapter, &Default::default())
             .await
             .unwrap();
@@ -208,13 +201,34 @@ fn real_raw_adjustment_layer_preview_tiles_and_refinement() {
         let renderer = crate::render_fixture::RenderFixture::new(&device, &queue)
             .await
             .unwrap();
+        let (scan, calibration) =
+            crate::raw_test_support::train_raw::load(renderer.evaluation(), &queue);
+        let area = scan.area();
+        let camera =
+            crate::scan::CameraReference::new(&scan, renderer.evaluation(), &queue).unwrap();
+        println!(
+            "local_raw adapter={:?} camera={} source_area={area:?} samples=3 warmups=1 timing=encode_submit_gpu_completion excludes=raw_development_upload_readback_reconstruction_scopes_presentation calibration=diagnostic",
+            adapter.get_info(),
+            scan.camera_model()
+        );
         let mut rasters = Vec::new();
         for (label, maximum) in [
             ("preview_1024", 1024),
             ("preview_512", 512),
             ("preview_256", 256),
         ] {
-            let (width, height, pixels) = scan.preview_source(maximum).unwrap();
+            let scale = f64::from(maximum) / f64::from(area.width.max(area.height));
+            let [width, height] =
+                [area.width, area.height].map(|n| (f64::from(n) * scale).round().max(1.) as u32);
+            let pixels = crate::photographic::camera::read(
+                renderer.evaluation(),
+                &queue,
+                crate::photographic::camera::camera_source(&scan).unwrap(),
+                area,
+                [width, height],
+                || false,
+            )
+            .unwrap();
             rasters.push((
                 label,
                 SourceRaster::new(area, [width, height]).unwrap(),
@@ -234,6 +248,8 @@ fn real_raw_adjustment_layer_preview_tiles_and_refinement() {
             tile_area.y - area.y,
             1024,
             256,
+            renderer.evaluation(),
+            &queue,
         )
         .unwrap();
         let mut refinement_grade = None;
@@ -251,24 +267,41 @@ fn real_raw_adjustment_layer_preview_tiles_and_refinement() {
             let source = ProcessingSource::new_continuous(
                 &device,
                 &pixels,
-                scan.camera_to_ap1(),
+                scan.info().transforms.unity,
                 Some(geometry),
             )
             .unwrap();
 
             assert_eq!(source.byte_len(), pixels.len() as u64 * 16);
+            let composition =
+                Composition::new(region, Default::default(), Default::default()).unwrap();
+            let frame = FrameRaster::new(
+                composition,
+                FramePoint([0., 0.]),
+                FramePoint(composition.size().map(f64::from)),
+                size,
+            )
+            .unwrap();
             for i in [0, pixels.len() / 2, pixels.len() - 1] {
-                let xy = raster
-                    .source_pixel([i as u32 % size[0], i as u32 / size[0]])
-                    .unwrap();
-                assert_eq!(
-                    scan.pixel(xy[0], xy[1]).unwrap(),
-                    DVec3::new(
-                        f64::from(pixels[i][0]),
-                        f64::from(pixels[i][1]),
-                        f64::from(pixels[i][2])
-                    ) / 65535.
-                );
+                let pixel = [i as u32 % size[0], i as u32 / size[0]];
+                let [r, g, b, _] = pixels[i].map(f64::from);
+                let actual = DVec3::new(r, g, b);
+                if size == [region.width, region.height] {
+                    assert_eq!(
+                        camera.sample(raster.source_pixel(pixel).unwrap()).unwrap(),
+                        actual
+                    );
+                } else {
+                    let coverage = frame.footprint(pixel).unwrap();
+                    let mut expected = DVec3::ZERO;
+                    for (point, weight) in coverage.pixels(region).unwrap() {
+                        expected += camera.sample(point).unwrap() * weight / coverage.area();
+                    }
+                    assert!(
+                        (actual - expected).abs().max_element() < 5e-7,
+                        "{pixel:?}: {actual:?} vs {expected:?}"
+                    );
+                }
             }
             let output = device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("local RAW AP1"),
@@ -299,7 +332,7 @@ fn real_raw_adjustment_layer_preview_tiles_and_refinement() {
                     calibration,
                     roll,
                     snapshot.clone(),
-                    scan.camera_to_ap1(),
+                    scan.info().transforms.unity,
                     area,
                 ) {
                     Ok(grade) => Arc::new(grade),
@@ -340,9 +373,13 @@ fn real_raw_adjustment_layer_preview_tiles_and_refinement() {
                         "{label}: active layers must change the real RAW output"
                     );
                 }
-                let pipeline =
-                    AdjustmentLayerPipeline::new(calibration, roll, snapshot, scan.camera_to_ap1())
-                        .unwrap();
+                let pipeline = AdjustmentLayerPipeline::new(
+                    calibration,
+                    roll,
+                    snapshot,
+                    scan.info().transforms.unity,
+                )
+                .unwrap();
                 let mut working = Vec::with_capacity(pixels.len());
                 let mut worst = 0_f64;
                 let mut signed = 0;
@@ -355,7 +392,7 @@ fn real_raw_adjustment_layer_preview_tiles_and_refinement() {
                         f64::from(pixel[0]),
                         f64::from(pixel[1]),
                         f64::from(pixel[2]),
-                    ) / 65535.;
+                    );
                     let reference = pipeline.apply(camera, xy).unwrap();
                     assert_eq!(actual.w, 0.);
                     for c in 0..3 {
@@ -385,7 +422,7 @@ fn real_raw_adjustment_layer_preview_tiles_and_refinement() {
                         renderer.drt(target),
                         [size[0], size[1]],
                         &pixels,
-                        scan.camera_to_ap1(),
+                        scan.info().transforms.unity,
                         Some(geometry),
                     )
                     .await
@@ -434,7 +471,7 @@ fn real_raw_adjustment_layer_preview_tiles_and_refinement() {
             calibration,
             roll,
             grade.snapshot().clone(),
-            scan.camera_to_ap1(),
+            scan.info().transforms.unity,
         )
         .unwrap();
         let composition = Composition::with_crop(
@@ -442,7 +479,10 @@ fn real_raw_adjustment_layer_preview_tiles_and_refinement() {
             Default::default(),
             Default::default(),
             Some(Crop {
-                center: [f64::from(area.width) / 2., f64::from(area.height) / 2.],
+                center: [
+                    f64::from(area.x) + f64::from(area.width) / 2.,
+                    f64::from(area.y) + f64::from(area.height) / 2.,
+                ],
                 size: [1100, 300],
                 angle: 0.31,
             }),
@@ -465,7 +505,7 @@ fn real_raw_adjustment_layer_preview_tiles_and_refinement() {
             for x in bounds.x..bounds.x + bounds.width {
                 working.push(
                     pipeline
-                        .apply(scan.pixel(x, y).unwrap(), [x, y])
+                        .apply(camera.sample([x, y]).unwrap(), [x, y])
                         .unwrap()
                         .rgb,
                 );

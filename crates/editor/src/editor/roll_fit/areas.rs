@@ -79,7 +79,7 @@ pub(in crate::editor) fn review_windows(
     regions: &crate::spatial_metadata::SourceRegions,
 ) -> Result<Areas, Error> {
     let project = &document.project;
-    let active = regions.input.development.layout.active_area.into();
+    let active = regions.input.area.into();
     let mut areas = regions.sampling_areas();
     if areas.opening.is_none()
         && let Some(field) = project.input.flat_field()
@@ -123,7 +123,7 @@ pub(in crate::editor) fn assemble_review(
             .ok_or(Error::UnusableSample("shared area detection is not ready"))?;
         entries.push(ReviewedPhoto {
             source,
-            active: regions.input.development.layout.active_area.into(),
+            active: regions.input.area.into(),
             areas: review_windows(document, regions)?,
             file: document
                 .photo_facts(document.project.source(source)?)

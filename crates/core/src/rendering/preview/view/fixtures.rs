@@ -90,7 +90,7 @@ impl PreparedRaster {
     pub fn cached_neutral(
         renderer: Arc<crate::render_fixture::RenderFixture>,
         spec: &SourceRequest,
-        source: &Arc<DevelopedSource>,
+        source: &Arc<CapturedSource>,
         field: Option<Arc<GpuFlatField>>,
     ) -> Option<Arc<Self>> {
         let root = prefix_definitions(source, field, std::slice::from_ref(spec))
@@ -177,7 +177,7 @@ impl PreparedRaster {
         device: &wgpu::Device,
         queue: &crate::gpu::submission::Queue,
         renderer: Arc<crate::render_fixture::RenderFixture>,
-        source: &Arc<DevelopedSource>,
+        source: &Arc<CapturedSource>,
         field: Option<Arc<GpuFlatField>>,
         spec: SourceRequest,
         cancelled: impl Fn() -> bool,
@@ -199,7 +199,7 @@ impl PreparedRaster {
         device: &wgpu::Device,
         queue: &crate::gpu::submission::Queue,
         renderer: Arc<crate::render_fixture::RenderFixture>,
-        source: &Arc<DevelopedSource>,
+        source: &Arc<CapturedSource>,
         field: Option<Arc<GpuFlatField>>,
         specs: Vec<SourceRequest>,
         cancelled: impl Fn() -> bool,
@@ -214,7 +214,7 @@ impl PreparedRaster {
         device: &wgpu::Device,
         queue: &crate::gpu::submission::Queue,
         renderer: Arc<crate::render_fixture::RenderFixture>,
-        source: &Arc<DevelopedSource>,
+        source: &Arc<CapturedSource>,
         field: Option<Arc<GpuFlatField>>,
         specs: Vec<SourceRequest>,
         cancelled: impl Fn() -> bool,
@@ -234,11 +234,11 @@ impl PreparedRaster {
         source.validate_area(spec.area)?;
         if source.area() != spec.area
             || (if spec.is_inspection() {
-                source.camera_to_ap1() != spec.matrix()
+                source.info().transforms.unity != spec.matrix()
             } else {
                 !spec
                     .program()
-                    .is_some_and(|program| program.matches_developed(source, None).unwrap_or(false))
+                    .is_some_and(|program| program.matches_capture(source, None).unwrap_or(false))
             })
             || spec.field.as_ref() != field.as_ref().map(|f| f.field())
             || specs.iter().any(|other| !other.same_source(spec))
@@ -365,7 +365,7 @@ impl PreparedRaster {
 }
 
 pub(super) fn prefix_definitions(
-    source: &Arc<DevelopedSource>,
+    source: &Arc<CapturedSource>,
     field: Option<Arc<GpuFlatField>>,
     specs: &[SourceRequest],
 ) -> Result<Vec<e::Value>, Error> {

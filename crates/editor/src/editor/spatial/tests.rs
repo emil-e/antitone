@@ -196,7 +196,7 @@ fn missing_cached_camera_evidence_and_an_unavailable_worker_preserve_the_entire_
         app.run_until(LIMIT, |e| !e.interaction_blocked());
         app.read(|e| {
             assert!(
-                e.status.get().contains("RAW development worker stopped"),
+                e.status.get().contains("RAW capture worker stopped"),
                 "{}",
                 e.status
             );
@@ -475,10 +475,7 @@ fn analysis_reuses_one_mixed_raster_roll_in_the_new_review_order() {
     let mut order: Vec<_> = document.project.source_ids().collect();
     let expected = document.spatial_inputs();
     assert_eq!(expected.len(), 2);
-    assert_ne!(
-        expected[0].development.layout.active_area,
-        expected[1].development.layout.active_area
-    );
+    assert_ne!(expected[0].area, expected[1].area);
 
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.request_manual_analysis(cx));
@@ -505,10 +502,7 @@ fn analysis_reuses_one_mixed_raster_roll_in_the_new_review_order() {
             assert_eq!(review.approved.entries.len(), expected.len());
             for (row, input) in review.approved.entries.iter().zip(expected.iter().rev()) {
                 assert_eq!(row.source, input.source);
-                assert_eq!(
-                    row.active,
-                    analysis::rect(input.development.layout.active_area)
-                );
+                assert_eq!(row.active, analysis::rect(input.area));
             }
         });
     });

@@ -5,7 +5,7 @@ use crate::{
     image_recipe::ImageRecipe,
     project::AdjustmentLayers,
     rendering::preview::PhotographRequest,
-    source::Development,
+    source::SourceInfo,
 };
 
 pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::submission::Queue) {
@@ -16,15 +16,7 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
         .unwrap();
     let mut editor = super::super::tests::fixture();
 
-    let development = Development {
-        mode: crate::source::DevelopmentWhiteBalance::Unity,
-        white_balance: [1.; 4],
-        layout: crate::source::SourceLayout {
-            dimensions: [150, 100],
-            active_area: [120, 73, 23, 19],
-        },
-        camera_to_ap1: glam::DMat3::IDENTITY.to_cols_array_2d(),
-    };
+    let info = SourceInfo::synthetic([120, 73, 23, 19], glam::DMat3::IDENTITY.to_cols_array_2d());
     let registration = Source {
         starting_ev: None,
 
@@ -41,7 +33,7 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
     let id = editor
         .document
         .fixture()
-        .register_resolved(registration, development)
+        .register_resolved(registration, info)
         .unwrap();
     let key = editor.document.accepted().source_key(id).unwrap();
     editor.document.view().set_id(Some(id));
@@ -50,7 +42,7 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
     let pixels = Arc::new(
         crate::scan::SourceProxy::from_cached(
             [7, 5],
-            vec![[1100., 900., 750., 0.]; 35],
+            vec![[1100. / 65535., 900. / 65535., 750. / 65535., 0.]; 35],
             glam::DMat3::IDENTITY,
         )
         .unwrap(),
@@ -62,7 +54,7 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
     let proxy = crate::editor::tests::fixture_proxy(&renderer, pixels, &key);
     editor.document.view().set_loaded(Some(NativePhoto {
         reference: None,
-        developed: crate::editor::tests::developed_fixture(),
+        capture: crate::editor::tests::captured_fixture(),
         key,
     }));
     editor.document.view().preview_mut().set_proxy(proxy);
@@ -260,18 +252,11 @@ fn measured_film_base_is_captured_by_editor_and_document_recipes() {
         source.id = SourceId(0);
         source.path = "coarser-source.ARW".into();
         source.adjustment_layers = None;
-        let development = editor
-            .document
-            .view()
-            .loaded()
-            .unwrap()
-            .key
-            .development()
-            .clone();
+        let info = editor.document.view().loaded().unwrap().key.info().clone();
         let second = editor
             .document
             .fixture()
-            .register_resolved(source, development)
+            .register_resolved(source, info)
             .unwrap();
         let calibration = Calibration {
             dmin: editor.dmin().unwrap() * 1.1,
@@ -352,21 +337,10 @@ fn correction_leaves_inversion_parameters_and_captured_layer_stacks_unchanged() 
         repeated.neutral.set_correction(None);
         assert_eq!(corrected, repeated);
 
-        let mut digital_development = editor
-            .document
-            .accepted()
-            .source_key(id)
-            .unwrap()
-            .development()
-            .clone();
-        digital_development.mode = crate::source::DevelopmentWhiteBalance::AsShot;
-        editor
-            .document
-            .fixture()
-            .record_development(id, digital_development);
         let mut digital = editor.document.capture();
         digital.project.input = InputSettings::Digital {};
         let digital = digital.image_recipe(id).unwrap();
+        assert_eq!(digital.neutral.binding, first.neutral.binding);
         assert!(digital.neutral.correction().is_none());
 
         *editor
@@ -682,11 +656,7 @@ fn capturing_other_photos_does_not_retain_unreferenced_recipes() {
             .project
             .source(editor.document.view().id().unwrap())
             .unwrap();
-        let development = document
-            .source_key(record.id)
-            .unwrap()
-            .development()
-            .clone();
+        let info = document.source_key(record.id).unwrap().info().clone();
         let mut tracked = Vec::new();
         let mut held = None;
         for i in 0..36 {
@@ -695,7 +665,7 @@ fn capturing_other_photos_does_not_retain_unreferenced_recipes() {
             let id = editor
                 .document
                 .fixture()
-                .register_resolved(source, development.clone())
+                .register_resolved(source, info.clone())
                 .unwrap();
             let input = Arc::new(editor.document.photograph_for(id).unwrap());
             tracked.push(Arc::downgrade(&input));

@@ -33,9 +33,12 @@ pub mod cancellation;
 pub mod color;
 pub mod coverage;
 pub mod crop;
-#[cfg(all(test, feature = "raw"))]
+#[cfg(all(test, feature = "raw", feature = "gpu"))]
 #[path = "../../../tests/support/dng_fixture.rs"]
 mod dng_fixture;
+#[cfg(all(test, feature = "raw", feature = "gpu", feature = "dng-sdk"))]
+#[path = "../../../tests/support/dng_opcodes.rs"]
+mod dng_opcodes;
 #[cfg(feature = "gpu")]
 pub use antitone_evaluation::evaluation;
 #[cfg(all(feature = "raw", feature = "project"))]
@@ -70,7 +73,7 @@ pub mod logging;
 #[cfg(all(test, feature = "gpu"))]
 #[path = "../../../tests/support/numeric_key.rs"]
 mod numeric_fixture;
-#[cfg(feature = "project")]
+#[cfg(all(feature = "project", feature = "gpu", feature = "raw"))]
 pub mod photo_acquisition;
 #[cfg(feature = "photo-inference")]
 pub mod photo_inference;
@@ -116,7 +119,7 @@ mod refinement;
 #[cfg(feature = "render")]
 pub mod rendering;
 pub mod repair;
-#[cfg(feature = "raw")]
+#[cfg(all(feature = "raw", feature = "gpu", any(test, feature = "test-fixtures")))]
 pub mod repair_source;
 #[cfg(any(
     test,
@@ -174,16 +177,28 @@ pub mod scopes;
 ))]
 #[path = "../../../tests/support/cache_observation/mod.rs"]
 pub(crate) mod cache_observation;
-#[cfg(all(test, feature = "raw", feature = "project", feature = "ocio-reference"))]
+#[cfg(all(
+    test,
+    feature = "raw",
+    feature = "gpu",
+    feature = "project",
+    feature = "ocio-reference"
+))]
 #[path = "../../../tests/support/exposure_fixture.rs"]
 mod exposure_fixture;
-#[cfg(all(test, feature = "raw"))]
+#[cfg(all(test, feature = "raw", feature = "gpu"))]
 #[path = "../../../tests/support/fixture_path.rs"]
 mod fixture_path;
-#[cfg(all(test, feature = "raw", feature = "project", feature = "ocio-reference"))]
+#[cfg(all(
+    test,
+    feature = "raw",
+    feature = "gpu",
+    feature = "project",
+    feature = "ocio-reference"
+))]
 #[path = "../../../tests/support/preview_fixture.rs"]
 mod preview_fixture;
-#[cfg(all(test, feature = "raw"))]
+#[cfg(all(test, feature = "raw", feature = "gpu"))]
 #[path = "../../../tests/support/raw_fixture.rs"]
 mod raw_fixture;
 #[cfg(all(test, feature = "raw", feature = "gpu"))]

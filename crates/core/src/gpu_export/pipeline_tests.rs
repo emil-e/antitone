@@ -31,10 +31,9 @@ fn matches_native_arithmetic(actual: [f32; 3], expected: [f32; 3]) -> bool {
 #[test]
 fn supplied_pipeline_uses_original_neighbours_before_rotated_output_reconstruction() {
     let (device, queue, renderer) = super::tests::context();
-    let scan = DevelopedSource::open_fixture(
+    let scan = CapturedSource::open(
         &Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("tests/fixtures/raw/patches.dng"),
-        None,
     )
     .unwrap();
     let area = scan.area();
@@ -52,10 +51,9 @@ fn supplied_pipeline_uses_original_neighbours_before_rotated_output_reconstructi
         }),
     )
     .unwrap();
-    let matrix = InputSettings::Digital {}
-        .positive_matrix(scan.camera_to_ap1(), None)
-        .unwrap();
-    let at = |x: u32, y: u32| matrix * scan.pixel(x, y).unwrap();
+    let matrix = scan.info().transforms.as_shot.unwrap();
+    let camera = crate::scan::CameraReference::new(&scan, renderer.evaluation(), &queue).unwrap();
+    let at = |x: u32, y: u32| matrix * camera.sample([x, y]).unwrap();
     let bias =
         |x, y| DVec3::splat((f64::from(x) + 0.5) * 0.000001 + (f64::from(y) + 0.5) * 0.000002);
     let filtered = |x: u32, y: u32| {

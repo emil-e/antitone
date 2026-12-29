@@ -55,7 +55,7 @@ fn proxy() -> Arc<Proxy> {
     Arc::new(
         Proxy::from_cached(
             [3, 2],
-            vec![[8000., 6000., 4000., 0.]; 6],
+            vec![[0.125, 0.09375, 0.0625, 0.]; 6],
             glam::DMat3::IDENTITY,
         )
         .unwrap(),
@@ -71,11 +71,10 @@ fn add_source(editor: &mut Editor, path: PathBuf) -> SourceId {
         editor.initialize_viewer(editor.document.thumbnails.processed.gpu.clone().unwrap());
     }
     std::fs::write(&path, b"cache fixture, not a RAW").unwrap();
-    let development = [1.; 4];
     let id = editor
         .document
         .fixture()
-        .register_with_development(
+        .register_fixture(
             Source {
                 starting_ev: None,
 
@@ -88,16 +87,10 @@ fn add_source(editor: &mut Editor, path: PathBuf) -> SourceId {
                 crop: None,
             },
             [12, 7, 864, 576],
-            development,
         )
         .unwrap();
     editor.document.thumbnails.seed(
-        editor
-            .document
-            .accepted()
-            .source_key(id)
-            .unwrap()
-            .development(),
+        editor.document.accepted().source_key(id).unwrap().info(),
         FileKey::new(&path),
         proxy(),
     );
@@ -481,12 +474,7 @@ fn incompatible_cached_sources_keep_the_loading_placeholder() {
                 assert!(editor.document.view().loaded().is_none());
                 assert!(!editor.interaction_blocked());
                 editor.document.thumbnails.seed(
-                    editor
-                        .document
-                        .accepted()
-                        .source_key(id)
-                        .unwrap()
-                        .development(),
+                    editor.document.accepted().source_key(id).unwrap().info(),
                     editor.document.accepted().file_key(&path),
                     proxy(),
                 );
@@ -511,7 +499,7 @@ fn incompatible_cached_sources_keep_the_loading_placeholder() {
                 assert_eq!(acquisition.requested_file().unwrap().path(), changed);
                 assert!(
                     editor.document.accepted().source_key(id).is_err(),
-                    "the mismatched seed is not a resolved development"
+                    "the mismatched seed cannot provide source facts"
                 );
             });
         });
@@ -610,18 +598,12 @@ fn a_working_frame_retires_the_cached_proxy_only_when_it_can_paint() {
     editor.initialize_viewer(display.renderer(&queue));
     editor.set_source_backend(Some(provider), None);
     editor.document.thumbnails = editor.thumbnails_without_disk();
-    let scan =
-        DevelopedSource::open(&path, editor.document.accepted().project.acquisition_wb()).unwrap();
+    let scan = CapturedSource::open(&path).unwrap();
     let file_key = editor.document.accepted().file_key(&path);
     editor.document.thumbnails.seed(
-        editor
-            .document
-            .accepted()
-            .source_key(id)
-            .unwrap()
-            .development(),
+        editor.document.accepted().source_key(id).unwrap().info(),
         file_key,
-        Arc::new(Proxy::from_source(&scan).unwrap()),
+        Arc::new(crate::editor::tests::camera_proxy(&scan)),
     );
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
@@ -726,7 +708,7 @@ fn a_working_frame_retires_the_cached_proxy_only_when_it_can_paint() {
         app.read(|editor| {
             let scope = editor.scope_request().unwrap();
             let ready = editor.document.view().loaded().unwrap();
-            assert!(scope.view().matches_camera(&ready.developed));
+            assert!(scope.view().matches_camera(&ready.capture));
             let preview = editor.document.view().preview();
             let working = preview.working.displayed.as_ref().unwrap();
             assert!(Arc::ptr_eq(scope.view(), working));

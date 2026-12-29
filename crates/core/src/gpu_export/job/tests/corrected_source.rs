@@ -9,17 +9,28 @@ fn common_worker_preserves_fractional_above_white_sony_sources_with_residual_cor
     let mut tags = profile_tags(order);
     tags.push((0x7032, 8, order.signed(&[2, 16384, 16384])));
     let file = source(order, tags, false, false);
-    let scan = DevelopedSource::open_fixture(file.path(), Some([1.; 4])).unwrap();
-    assert!(scan.camera_image().unwrap().is_continuous());
+    let scan = CapturedSource::open(file.path()).unwrap();
     let a = scan.area();
-    let codes = crate::scan::tile_region(&scan, a, 0, 0, a.width, a.height).unwrap();
+    let (_, queue, resources) = super::super::super::tests::context();
+    let samples = crate::photographic::camera::read(
+        resources.evaluation(),
+        &queue,
+        crate::photographic::camera::camera_source(&scan).unwrap(),
+        a,
+        [a.width, a.height],
+        || false,
+    )
+    .unwrap();
     assert!(
-        codes.iter().any(|p| p[..3].iter().any(|&v| v > 65535.)),
+        samples.iter().any(|p| p[..3].iter().any(|&v| v > 1.)),
         "source headroom must be exercised"
     );
     assert!(
-        codes.iter().any(|p| p[..3].iter().any(|&v| v != v.floor())),
-        "source fractions must be exercised"
+        samples.iter().any(|p| p[..3].iter().any(|&v| {
+            let code = v * 65535.;
+            (code - code.round()).abs() > 0.1
+        })),
+        "camera samples must not land on the unsigned 16-bit code lattice"
     );
     let field = Arc::new(
         crate::flat_field::FlatField::from_nodes(
@@ -34,8 +45,6 @@ fn common_worker_preserves_fractional_above_white_sony_sources_with_residual_cor
         )
         .unwrap(),
     );
-    let scan_field = Some(field.clone());
-    let (_, queue, resources) = super::super::super::tests::context();
     let renderer = graph_renderer(&queue, &resources);
     let (mut project, id) = fixture(&scan);
     // The shaded source exceeds nominal white; keep the response off the black plateau.
@@ -55,14 +64,14 @@ fn common_worker_preserves_fractional_above_white_sony_sources_with_residual_cor
         size: [a.width - 16, a.height - 16],
         angle: 0.13,
     });
-    let mut recipe = project.image_recipe_for_native(id, &scan, None).unwrap();
-    recipe.neutral.set_correction(Some(field));
+    let mut recipe = project.image_recipe_for_capture(id, &scan, None).unwrap();
+    recipe.neutral.set_correction(Some(field.clone()));
     let input = recipe.neutral.input();
     let scalar = AdjustmentLayerPipeline::new(
         input,
         recipe.baseline,
         recipe.grade.clone(),
-        scan.camera_to_ap1(),
+        scan.info().transforms.unity,
     )
     .unwrap();
     let directory = tempfile::tempdir().unwrap();
@@ -101,11 +110,9 @@ fn common_worker_preserves_fractional_above_white_sony_sources_with_residual_cor
                 target,
                 Overwrite::Refuse,
                 |x, y| {
-                    let pixel = crate::flat_field::sample_camera_light(
-                        &scan,
-                        scan_field.as_deref(),
-                        [x, y],
-                    )?;
+                    let [r, g, b, _] = samples[((y - a.y) * a.width + x - a.x) as usize];
+                    let raw = DVec3::from_array([r, g, b].map(f64::from));
+                    let pixel = raw * field.gain([f64::from(x) + 0.5, f64::from(y) + 0.5])?;
                     scalar
                         .apply(if clip { pixel.min(DVec3::ONE) } else { pixel }, [x, y])
                         .map(|p| p.rgb)

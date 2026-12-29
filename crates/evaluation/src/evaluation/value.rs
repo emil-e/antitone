@@ -364,7 +364,7 @@ pub(super) fn constituents(calculation: &Calculation) -> Result<Option<Vec<Value
     if !calculation.primitive().is_some_and(|primitive| {
         matches!(
             primitive.operation.body.as_ref(),
-            Body::Gpu(_) | Body::Concatenate
+            Body::Gpu(_) | Body::GpuRaster(_) | Body::Concatenate
         )
     }) {
         return Ok(None);

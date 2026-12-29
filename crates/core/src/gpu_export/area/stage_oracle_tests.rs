@@ -32,7 +32,7 @@ fn production_repairs_grades_look_and_area_match_independent_scalar_ocio_in_line
     }
     let path = fixture_directory.path().join("marked.dng");
     std::fs::write(&path, bytes).unwrap();
-    let scan = DevelopedSource::open_fixture(&path, None).unwrap();
+    let scan = CapturedSource::open(&path).unwrap();
     let a = scan.area();
     let composition = Composition::with_crop(
         a,
@@ -83,9 +83,14 @@ fn production_repairs_grades_look_and_area_match_independent_scalar_ocio_in_line
         },
     ])
     .unwrap();
-    let pipeline =
-        AdjustmentLayerPipeline::new(calibration, roll, grade.clone(), scan.camera_to_ap1())
-            .unwrap();
+    let camera = crate::scan::CameraReference::new(&scan, renderer.evaluation(), &queue).unwrap();
+    let pipeline = AdjustmentLayerPipeline::new(
+        calibration,
+        roll,
+        grade.clone(),
+        scan.info().transforms.unity,
+    )
+    .unwrap();
     let centre = [160, 96];
     let repair = Repair {
         id: RepairId(1),
@@ -96,7 +101,15 @@ fn production_repairs_grades_look_and_area_match_independent_scalar_ocio_in_line
     // The scalar input is independent of GPU interpretation; healer fitting is shared.
     let evaluated = Arc::new(
         crate::repair_source::evaluate(
-            &crate::scan::ImageSource::new(&scan, calibration, None, None).unwrap(),
+            &crate::scan::ImageSource::new(
+                &scan,
+                calibration,
+                None,
+                None,
+                renderer.evaluation(),
+                &queue,
+            )
+            .unwrap(),
             &repair,
         )
         .unwrap(),
@@ -191,10 +204,7 @@ fn production_repairs_grades_look_and_area_match_independent_scalar_ocio_in_line
                                 .unwrap()
                                 .rgb
                         } else {
-                            pipeline
-                                .apply(scan.pixel(p[0], p[1]).unwrap(), *p)
-                                .unwrap()
-                                .rgb
+                            pipeline.apply(camera.sample(*p).unwrap(), *p).unwrap().rgb
                         };
                         look.as_ref()
                             .map_or(Ok(value), |asset| asset.lut().apply(value))
@@ -228,10 +238,7 @@ fn production_repairs_grades_look_and_area_match_independent_scalar_ocio_in_line
                     let plain = cells
                         .iter()
                         .map(|(p, _)| {
-                            let value = pipeline
-                                .apply(scan.pixel(p[0], p[1]).unwrap(), *p)
-                                .unwrap()
-                                .rgb;
+                            let value = pipeline.apply(camera.sample(*p).unwrap(), *p).unwrap().rgb;
                             look.as_ref()
                                 .map_or(Ok(value), |asset| asset.lut().apply(value))
                                 .unwrap()
@@ -258,7 +265,7 @@ fn production_repairs_grades_look_and_area_match_independent_scalar_ocio_in_line
     assert!(
         repair_effect > 0.01,
         "the marked defect must distinguish omitted healing: area={a:?}, centre={centre:?}, effect={repair_effect}, raw={:?}, healed={:?}",
-        scan.pixel(centre[0], centre[1]).unwrap(),
+        camera.sample(centre).unwrap(),
         evaluated.pixel(centre, [0.; 3])
     );
     assert!(

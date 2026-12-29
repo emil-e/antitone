@@ -31,6 +31,19 @@ fn gpu() -> (wgpu::Device, crate::gpu::submission::Queue) {
     })
 }
 
+fn camera_cells(scan: &CapturedSource) -> Vec<[f32; 4]> {
+    let area = scan.area();
+    crate::photographic::camera::read(
+        crate::editor::tests::fixture_evaluation(),
+        &crate::editor::tests::fixture_gpu().1,
+        crate::photographic::camera::camera_source(scan).unwrap(),
+        area,
+        [area.width, area.height],
+        || false,
+    )
+    .unwrap()
+}
+
 fn fixture_document(name: &str) -> (DocumentScope, crate::project::SourceId) {
     let path = fixture(name);
     let mut document = Document::default();
@@ -111,7 +124,7 @@ fn source_scope_cancellation_retires_the_continuation_before_publication() {
 }
 
 #[test]
-fn acquisition_preserves_source_identity_and_pixels_without_editor_or_gpu() {
+fn acquisition_preserves_source_identity_and_authored_samples_outside_the_editor() {
     let (document, id) = fixture_document("patches.dng");
     let scheduler = source_loading::SourceLoader::new();
     let load = acquire(
@@ -127,7 +140,7 @@ fn acquisition_preserves_source_identity_and_pixels_without_editor_or_gpu() {
         photo.key.path(),
         document.accepted().source_path(id).unwrap()
     );
-    let scan = photo.developed;
+    let scan = photo.capture;
     let shared = pollster::block_on(source_loading::SourceProvider::load_source(
         &scheduler,
         photo.key,
@@ -150,6 +163,8 @@ fn acquisition_preserves_source_identity_and_pixels_without_editor_or_gpu() {
             width: 16,
             height: 16,
         },
+        crate::editor::tests::fixture_evaluation(),
+        &crate::editor::tests::fixture_gpu().1,
     )
     .unwrap();
     // Authored 12-bit patch: black 64, white 4095, film-base code 3064.
@@ -166,11 +181,7 @@ fn acquisition_preserves_source_identity_and_pixels_without_editor_or_gpu() {
 fn incompatible_requests_reject_without_rewriting_document_authority() {
     let (document, id) = fixture_document("patches.dng");
     let accepted = document.accepted().project.clone();
-    let developed = DevelopedSource::open(
-        &document.accepted().source_path(id).unwrap(),
-        Some([2., 1., 1., 1.]),
-    )
-    .unwrap();
+    let other = CapturedSource::open(&fixture("roll-0.dng")).unwrap();
 
     let loader = source_loading::SourceLoader::new();
 
@@ -178,10 +189,10 @@ fn incompatible_requests_reject_without_rewriting_document_authority() {
     let load = acquire(&document.accepted(), id, provider).unwrap();
     let waiter = std::thread::spawn(move || pollster::block_on(load));
     let held = control.wait(Duration::from_secs(5));
-    assert!(held.complete(Ok(developed)));
+    assert!(held.complete(Ok(other)));
     let result = waiter.join().unwrap();
     assert!(
-        matches!(result, Err(Error::Project(ref message)) if message.contains("differs from requested development")),
+        matches!(result, Err(Error::Project(ref message)) if message.contains("differs")),
         "{:?}",
         result.err()
     );

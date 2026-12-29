@@ -145,6 +145,18 @@ impl InputTransform {
         Self::new(input, matrix)
     }
 
+    /// Select the conversion for unbalanced camera light. A missing capture white
+    /// prevents as-shot rendering, not transmission measurements or film inversion.
+    #[cfg(any(feature = "raw", feature = "project"))]
+    pub fn from_camera(
+        input: impl Into<InputInterpretation>,
+        camera: &crate::source::camera_basis::CameraTransforms,
+        reference_ev: Option<f64>,
+    ) -> Result<Self, Error> {
+        let input = input.into();
+        Self::new(input, input.camera_matrix(camera, reference_ev)?)
+    }
+
     pub fn new(input: impl Into<InputInterpretation>, matrix: DMat3) -> Result<Self, Error> {
         let input = input.into();
         let conversion = Conversion::new(input, matrix)?;
@@ -178,15 +190,11 @@ impl InputTransform {
 
     #[cfg(all(test, feature = "raw"))]
     pub(crate) fn for_source(
-        source: &crate::scan::DevelopedSource,
+        source: &crate::scan::CapturedSource,
         input: impl Into<InputInterpretation>,
         reference_ev: Option<f64>,
     ) -> Result<Self, Error> {
-        let input = input.into();
-        Self::new(
-            input,
-            input.positive_matrix(source.camera_to_ap1(), reference_ev)?,
-        )
+        Self::from_camera(input, &source.info().transforms, reference_ev)
     }
 
     pub fn source_continuous(
@@ -199,14 +207,14 @@ impl InputTransform {
     }
 
     #[cfg(all(test, feature = "raw", feature = "project", feature = "render"))]
-    pub(crate) fn matches_developed(
+    pub(crate) fn matches_capture(
         &self,
-        source: &crate::scan::DevelopedSource,
+        source: &crate::scan::CapturedSource,
         reference_ev: Option<f64>,
     ) -> Result<bool, Error> {
         Ok(self
             .input()
-            .positive_matrix(source.camera_to_ap1(), reference_ev)?
+            .camera_matrix(&source.info().transforms, reference_ev)?
             == self.matrix())
     }
 }

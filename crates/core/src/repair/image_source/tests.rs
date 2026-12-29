@@ -1,10 +1,10 @@
 use super::*;
-use crate::scan::DevelopedSource;
+use crate::scan::CapturedSource;
 mod healing;
 use crate::processing::InputSettings;
 use glam::{DMat3, DVec3};
 
-fn recipe(scan: &DevelopedSource, input: InputSettings) -> crate::image_recipe::ImageRecipe {
+fn recipe(scan: &CapturedSource, input: InputSettings) -> crate::image_recipe::ImageRecipe {
     let mut project = crate::project::Project {
         input,
         ..Default::default()
@@ -15,7 +15,7 @@ fn recipe(scan: &DevelopedSource, input: InputSettings) -> crate::image_recipe::
     let reference = (!project.input.is_negative())
         .then_some(crate::exposure_reference::ReferenceExposure::Recorded(0.));
     project
-        .image_recipe_for_native(id, scan, reference)
+        .image_recipe_for_capture(id, scan, reference)
         .unwrap()
 }
 
@@ -28,7 +28,7 @@ fn repair_inputs_share_corrected_signed_hdr_and_negative_values_across_blocks_an
         [260, 1000, 600],
         glam::DMat3::IDENTITY.to_cols_array(),
     );
-    let scan = DevelopedSource::open_fixture(file.path(), None).unwrap();
+    let scan = CapturedSource::open(file.path()).unwrap();
     let area = scan.area();
     let field = Arc::new(
         crate::flat_field::FlatField::from_nodes(
@@ -77,9 +77,19 @@ fn repair_inputs_share_corrected_signed_hdr_and_negative_values_across_blocks_an
             &input,
             scan_reference.as_ref().map(|reference| reference.ev()),
             scan_field.clone(),
+            renderer.evaluation(),
+            &queue,
         )
         .unwrap();
-        let uncorrected = crate::scan::ImageSource::new(&scan, &input, Some(ev), None).unwrap();
+        let uncorrected = crate::scan::ImageSource::new(
+            &scan,
+            &input,
+            Some(ev),
+            None,
+            renderer.evaluation(),
+            &queue,
+        )
+        .unwrap();
         let mut recipe = recipe(&scan, input.clone());
         recipe.neutral = crate::image_recipe::SourceRecipe::new(
             recipe.neutral.binding,
@@ -184,7 +194,7 @@ fn repair_inputs_keep_masked_values_zero_and_dense_negatives_finite_independentl
 {
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let file = crate::raw::fixture::bayer_dng_with_rgb([0; 3]);
-    let scan = DevelopedSource::open_fixture(file.path(), None).unwrap();
+    let scan = CapturedSource::open(file.path()).unwrap();
     let mut input = InputSettings::negative(crate::processing::Calibration {
         dmin: DVec3::splat(0.7),
     });
@@ -251,7 +261,7 @@ fn repair_inputs_keep_masked_values_zero_and_dense_negatives_finite_independentl
 fn masked_nonfinite_authored_values_are_unused_but_required_values_reject() {
     let (_device, queue, renderer) = crate::photographic::test_support::render_context();
     let file = crate::raw::fixture::bayer_dng_with_rgb([0; 3]);
-    let scan = DevelopedSource::open_fixture(file.path(), None).unwrap();
+    let scan = CapturedSource::open(file.path()).unwrap();
     let input = InputSettings::negative(crate::processing::Calibration {
         dmin: DVec3::splat(0.7),
     });
@@ -310,9 +320,12 @@ fn masked_nonfinite_authored_values_are_unused_but_required_values_reject() {
 fn repair_inputs_accept_developed_zero_and_native_white() {
     let (_device, queue, renderer) = crate::photographic::test_support::render_context();
     let file = crate::raw::fixture::bayer_dng_with_rgb([0, 65535, 600]);
-    let scan = DevelopedSource::open_fixture(file.path(), None).unwrap();
+    let scan = CapturedSource::open(file.path()).unwrap();
     let region = SourceRegion::from([scan.area().x + 16, scan.area().y + 16, 8, 8]);
-    let camera = scan.pixel(region.x, region.y).unwrap();
+    let camera = crate::scan::CameraReference::new(&scan, renderer.evaluation(), &queue)
+        .unwrap()
+        .sample([region.x, region.y])
+        .unwrap();
     assert_eq!(camera.x, 0.);
     assert_eq!(camera.y, 1.);
     let recipe = recipe(&scan, InputSettings::Digital {});
@@ -335,7 +348,7 @@ fn donor_search_reads_original_unrepaired_neutral_not_repaired_or_graded_output(
         ..Default::default()
     }
     .write();
-    let scan = DevelopedSource::open_fixture(file.path(), None).unwrap();
+    let scan = CapturedSource::open(file.path()).unwrap();
     let mut recipe = recipe(&scan, InputSettings::Digital {});
     recipe.neutral.input = crate::image_recipe::SourceInput::Digital {
         reference: Some(crate::exposure_reference::ReferenceExposure::Recorded(2.)),

@@ -22,7 +22,7 @@ fn request(ev: f64) -> Demand {
         target: OutputTarget::Srgb,
         view,
         composition: Composition::new(area, Default::default(), Default::default()).unwrap(),
-        source: crate::editor::tests::developed_fixture(),
+        source: crate::editor::tests::captured_fixture(),
     }
 }
 

@@ -23,7 +23,8 @@ fn neutral_definitions_and_live_values_do_not_change_with_processing_padding() {
         )
         .unwrap();
         let frame = FrameRaster::full(composition).unwrap();
-        let spec = SourceRequest::new(frame, calibration(), scan.camera_to_ap1(), None).unwrap();
+        let spec =
+            SourceRequest::new(frame, calibration(), scan.info().transforms.unity, None).unwrap();
         let large_spec = spec.clone().with_margin(8);
         let small_spec = spec.with_margin(2);
         assert_ne!(
@@ -82,7 +83,8 @@ fn independent_neutral_consumers_share_the_value_with_and_without_optional_reten
         let (device, queue, renderer) = context().await;
         let scan = scan();
         let frame = frame(&scan);
-        let spec = SourceRequest::new(frame, calibration(), scan.camera_to_ap1(), None).unwrap();
+        let spec =
+            SourceRequest::new(frame, calibration(), scan.info().transforms.unity, None).unwrap();
         let source = PreparedRaster::original_prefixes(
             &device,
             &queue,

@@ -3,7 +3,7 @@ use antitone::{
     geometry::SourceRegion,
     image_recipe::ImageRecipe,
     project::{Project, SourceId},
-    source::Development,
+    source::SourceInfo,
 };
 
 pub(crate) trait RecipeFixture {
@@ -12,9 +12,7 @@ pub(crate) trait RecipeFixture {
 
 impl RecipeFixture for Project {
     fn fixture_recipe(&self, id: SourceId, area: SourceRegion) -> Result<ImageRecipe, Error> {
-        let basis = Development::synthetic(
-            antitone::photo_acquisition::development_request(&self.input).mode,
-            [1.; 4],
+        let basis = SourceInfo::synthetic(
             [area.x, area.y, area.width, area.height],
             glam::DMat3::IDENTITY.to_cols_array_2d(),
         );

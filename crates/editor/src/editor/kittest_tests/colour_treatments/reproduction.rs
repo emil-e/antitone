@@ -318,7 +318,7 @@ fn colour_print_starts_paper_only_and_bypasses_as_a_whole() {
                 accepted.rendering.reproduction
             )
         });
-        // Switching interpretation uses production redevelop/admission, not a test-only input mutation.
+        // Switching interpretation uses production acquisition, not a test-only input mutation.
         h.enter(|e, cx| e.apply_input(crate::processing::InputSettings::Digital {}, cx));
         wait_for(&mut h, |e| {
             !e.interaction_blocked()

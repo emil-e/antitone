@@ -23,7 +23,6 @@ fn attach_film(request: &mut Request, index: usize, boundaries: [Boundary; 4]) {
         .collect();
     let metadata = Metadata {
         roll: Some(RollRegions {
-            white_balance: sources[0].input.development.white_balance,
             common_size: CommonSize::fit(&sources),
             sources,
         }),
@@ -40,7 +39,7 @@ fn attach_film(request: &mut Request, index: usize, boundaries: [Boundary; 4]) {
 
 // This fixture is smaller than the cache limit: each cached site is one original
 // pixel. Independently enumerate the source-wide 90x91 statistical strata.
-fn statistical_sites(source: &DevelopedSource) -> Vec<[u32; 2]> {
+fn statistical_sites(source: &CapturedSource) -> Vec<[u32; 2]> {
     assert_eq!(array(source.area()), [8, 8, 496, 496]);
     (0..91)
         .flat_map(|y| {
@@ -126,6 +125,12 @@ fn measured_film_edge_filters_picture_samples_without_rephasing() {
         .unwrap()
         .unwrap();
         let sites = statistical_sites(&source);
+        let light = crate::scan::CameraReference::new(
+            &source,
+            &state.capture.evaluation,
+            &state.capture.queue,
+        )
+        .unwrap();
         assert_eq!(sites.len(), 8190);
         let mut expected_picture = vec![];
         let mut nominal_picture = 0;
@@ -137,7 +142,7 @@ fn measured_film_edge_filters_picture_samples_without_rephasing() {
                 continue;
             }
             if picture {
-                expected_picture.push(source.camera_image().unwrap().pixel(x, y).unwrap());
+                expected_picture.push(light.sample([x, y]).unwrap());
             }
         }
         if index == 0 {
@@ -231,6 +236,12 @@ fn nominal_crop_and_authored_areas_do_not_admit_light_into_either_analysis_popul
         .unwrap()
         .unwrap();
         let sites = statistical_sites(&source);
+        let light = crate::scan::CameraReference::new(
+            &source,
+            &state.capture.evaluation,
+            &state.capture.queue,
+        )
+        .unwrap();
         let mut picture = vec![];
         for [x, y] in sites {
             // Material samples have centres 4.5, 12.5, ... in active-local units.
@@ -238,7 +249,7 @@ fn nominal_crop_and_authored_areas_do_not_admit_light_into_either_analysis_popul
             if index == 0 && x <= 98 {
                 continue;
             }
-            let p = source.camera_image().unwrap().pixel(x, y).unwrap();
+            let p = light.sample([x, y]).unwrap();
             if (96..416).contains(&x) && (96..416).contains(&y) {
                 picture.push(p);
             }

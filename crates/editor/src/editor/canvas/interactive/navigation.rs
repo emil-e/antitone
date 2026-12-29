@@ -88,7 +88,7 @@ mod tests {
             OutputTarget,
             preview::{PhotographRequest, PreviewRenderer},
         },
-        scan::DevelopedSource,
+        scan::CapturedSource,
     };
 
     #[test]
@@ -99,14 +99,11 @@ mod tests {
             let (device, queue) = gpu::submission::request_device(&adapter, &Default::default())
                 .await
                 .unwrap();
-            let source = Arc::new(
-                DevelopedSource::open(
-                    &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                        .join("../../tests/fixtures/raw/patches.dng"),
-                    None,
-                )
-                .unwrap(),
-            );
+            let source = CapturedSource::open(
+                &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../tests/fixtures/raw/patches.dng"),
+            )
+            .unwrap();
             let composition =
                 Composition::new(source.area(), Default::default(), Default::default()).unwrap();
             let full = FrameRaster::full(composition).unwrap();

@@ -10,7 +10,7 @@ use crate::{
 
 fn capture(
     device: &wgpu::Device,
-    scan: &DevelopedSource,
+    scan: &CapturedSource,
     film: GrainSettings,
     frame_size: [u32; 2],
 ) -> AuthoredPhotograph {
@@ -21,7 +21,8 @@ fn capture(
             Default::default(),
             GradingSnapshot::new(vec![]).unwrap(),
             InputSettings::Digital {}
-                .positive_matrix(scan.camera_to_ap1(), None)
+                .interpretation()
+                .camera_matrix(&scan.info().transforms, None)
                 .unwrap(),
             scan.area(),
         )
@@ -54,7 +55,7 @@ fn small_source_composed_processing_accepts_and_executes_finite_grain() {
     pollster::block_on(async {
         let (device, queue, renderer) = context().await;
         let fixture = crate::dng_fixture::Fixture::default().write();
-        let scan = DevelopedSource::open_fixture(fixture.path(), None).unwrap();
+        let scan = CapturedSource::open(fixture.path()).unwrap();
         assert!(
             scan.area().height <= 64,
             "exercise the formerly false-rejected small-source domain"
@@ -79,7 +80,8 @@ fn small_source_composed_processing_accepts_and_executes_finite_grain() {
             frame,
             InputSettings::Digital {},
             InputSettings::Digital {}
-                .positive_matrix(scan.camera_to_ap1(), None)
+                .interpretation()
+                .camera_matrix(&scan.info().transforms, None)
                 .unwrap(),
             None,
         )
@@ -125,7 +127,7 @@ fn acquired_source_edges_match_clamped_native_gaussian_and_rotated_constants_sta
                 ..Default::default()
             }
             .write();
-            let scan = DevelopedSource::open_fixture(fixture.path(), None).unwrap();
+            let scan = CapturedSource::open(fixture.path()).unwrap();
             let composition = if ramp {
                 Composition::new(scan.area(), Default::default(), Default::default()).unwrap()
             } else {
@@ -165,7 +167,8 @@ fn acquired_source_edges_match_clamped_native_gaussian_and_rotated_constants_sta
             };
             let input = capture(&device, &scan, film, composition.crop().size);
             let matrix = InputSettings::Digital {}
-                .positive_matrix(scan.camera_to_ap1(), None)
+                .interpretation()
+                .camera_matrix(&scan.info().transforms, None)
                 .unwrap();
             let spec = SourceRequest::new(frame, InputSettings::Digital {}, matrix, None)
                 .unwrap()
@@ -182,10 +185,16 @@ fn acquired_source_edges_match_clamped_native_gaussian_and_rotated_constants_sta
             .unwrap()
             .unwrap();
             let pixels = render(&device, &queue, source, &input);
+            let camera =
+                crate::scan::CameraReference::new(&scan, renderer.evaluation(), &queue).unwrap();
             let scalar = InputPipeline::new(InputSettings::Digital {}, matrix).unwrap();
             if !ramp {
                 let expected = scalar
-                    .apply(scan.pixel(scan.area().x + 12, scan.area().y + 12).unwrap())
+                    .apply(
+                        camera
+                            .sample([scan.area().x + 12, scan.area().y + 12])
+                            .unwrap(),
+                    )
                     .unwrap()
                     .rgb;
                 for p in pixels {
@@ -225,7 +234,7 @@ fn acquired_source_edges_match_clamped_native_gaussian_and_rotated_constants_sta
                                 scan.area().y as i32,
                                 (scan.area().y + scan.area().height - 1) as i32,
                             ) as u32;
-                            let value = scalar.apply(scan.pixel(sx, sy).unwrap()).unwrap().rgb;
+                            let value = scalar.apply(camera.sample([sx, sy]).unwrap()).unwrap().rgb;
                             expected += weight * value / (mass * mass);
                             if x + dx >= 0 && y + dy >= 0 {
                                 truncated += weight * value;
@@ -262,7 +271,7 @@ fn padded_repaired_graph_preserves_layout_at_crop_and_source_edges() {
             ..Default::default()
         }
         .write();
-        let scan = DevelopedSource::open_fixture(fixture.path(), None).unwrap();
+        let scan = CapturedSource::open(fixture.path()).unwrap();
         for at_source_edge in [false, true] {
             let point = [
                 // The current healer needs two real exterior pixels around its support.
@@ -328,7 +337,8 @@ fn padded_repaired_graph_preserves_layout_at_crop_and_source_edges() {
                 frame,
                 InputSettings::Digital {},
                 InputSettings::Digital {}
-                    .positive_matrix(scan.camera_to_ap1(), None)
+                    .interpretation()
+                    .camera_matrix(&scan.info().transforms, None)
                     .unwrap(),
                 None,
             )

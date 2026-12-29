@@ -185,7 +185,7 @@ fn state() -> Editor {
     let id = editor
         .document
         .fixture()
-        .register_with_development(
+        .register_fixture(
             Source {
                 starting_ev: None,
 
@@ -198,7 +198,6 @@ fn state() -> Editor {
                 crop: None,
             },
             [12, 12, 800, 600],
-            [1.; 4],
         )
         .unwrap();
     editor.document.view().set_id(Some(id));
@@ -325,7 +324,7 @@ fn partial_shared_wb_contribution_is_reported_without_omitting_the_photo() {
     editor
         .document
         .fixture()
-        .register_with_development(second, [12, 12, 800, 600], [1.; 4])
+        .register_fixture(second, [12, 12, 800, 600])
         .unwrap();
     let (edit, mut result) = captured_fit(&editor);
     let rejected = edit.initial().sources[1].id;
@@ -435,7 +434,7 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
     editor
         .document
         .fixture()
-        .register_with_development(second, [12, 12, 800, 600], [1.; 4])
+        .register_fixture(second, [12, 12, 800, 600])
         .unwrap();
     let before = editor.document.accepted().project.clone();
     editor.document.view().viewport_mut().zoom = Some(1.7);
@@ -721,12 +720,7 @@ fn nominal_picture_without_an_opening_uses_normal_inset_and_masks_film_samples()
         input: Input {
             source: source.id,
             source_path: source.path.clone(),
-            development: crate::source::Development::synthetic(
-                crate::source::DevelopmentWhiteBalance::Unity,
-                [1.; 4],
-                request.document.fixture_area(source.id),
-                glam::DMat3::IDENTITY.to_cols_array_2d(),
-            ),
+            area: request.document.fixture_area(source.id),
             correction: None,
         },
         picture: Some(picture),

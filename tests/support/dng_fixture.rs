@@ -192,7 +192,7 @@ impl Fixture {
             let at = 10 + 12 * i;
             let size = match kind {
                 3 => 2,
-                4 => 4,
+                4 | 11 => 4,
                 5 | 10 => 8,
                 _ => 1,
             };

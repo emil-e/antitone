@@ -717,7 +717,7 @@ fn export_replace_decision_dispatches_the_staged_format_and_current_accepted_gra
             .unwrap();
         assert!(Arc::ptr_eq(
             &expected.source,
-            &editor.document.view().loaded().unwrap().developed
+            &editor.document.view().loaded().unwrap().capture
         ));
         assert_eq!(
             expected.recipe.neutral.input().calibration().unwrap(),
@@ -828,7 +828,7 @@ fn fixture() -> Editor {
     editor
         .document
         .fixture()
-        .register_with_development(
+        .register_fixture(
             Source {
                 starting_ev: None,
 
@@ -841,7 +841,6 @@ fn fixture() -> Editor {
                 crop: None,
             },
             [0, 0, 900, 600],
-            [1.; 4],
         )
         .unwrap();
     editor
@@ -1110,7 +1109,7 @@ fn save_snapshot_flushes_current_photo_and_retains_other_source_settings() {
 }
 
 #[test]
-fn new_resets_development_and_replaces_the_previous_document() {
+fn new_resets_calibration_and_replaces_the_previous_document() {
     let editor = fixture();
     let previous = editor.visit_lifetime();
     with_application(editor, |app| {

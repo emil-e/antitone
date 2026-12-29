@@ -6,6 +6,6 @@ pub(crate) mod fixtures;
 pub(crate) mod operation;
 mod solver;
 
-#[cfg(feature = "raw")]
+#[cfg(all(feature = "raw", feature = "gpu", any(test, feature = "test-fixtures")))]
 pub(crate) use solver::evaluate_with;
 pub use solver::{EvaluatedRepair, evaluate, heal_ranked};

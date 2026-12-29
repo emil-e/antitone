@@ -87,10 +87,7 @@ impl evaluation::Source for CameraCodes {
     }
 
     fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
-        Ok(vec![
-            [16383.75, 32767.5, 49151.25, 0.];
-            region.width as usize
-        ])
+        Ok(vec![[0.25, 0.5, 0.75, 0.]; region.width as usize])
     }
 }
 
@@ -204,12 +201,7 @@ fn fixture_recipe(project: &Project, id: SourceId) -> ImageRecipe {
 fn fixture_recipe_in(project: &Project, id: SourceId, area: [u32; 4]) -> ImageRecipe {
     let mut recipe = project.fixture_recipe(id, area.into()).unwrap();
     let matrix = DMat3::from_diagonal(DVec3::new(1.2, 0.8, 0.4));
-    let development = crate::source::Development::synthetic(
-        crate::photo_acquisition::development_request(&project.input).mode,
-        [1.; 4],
-        area,
-        matrix.to_cols_array_2d(),
-    );
+    let development = crate::source::SourceInfo::synthetic(area, matrix.to_cols_array_2d());
     recipe.neutral.binding = development.into();
     recipe
 }
@@ -268,9 +260,9 @@ impl evaluation::Source for PatternCodes {
             .flat_map(|y| {
                 (region.x..region.right()).map(move |x| {
                     if (x / 11 + y / 7) % 2 == 0 {
-                        [12000., 4000., 23000., 0.]
+                        [0.18, 0.06, 0.35, 0.]
                     } else {
-                        [75000., 42000., 9000., 0.]
+                        [1.15, 0.64, 0.14, 0.]
                     }
                 })
             })
@@ -306,7 +298,7 @@ fn camera_codes_do_not_require_resources_for_a_later_corrected_prefix() {
     let codes = evaluation::source(Arc::new(CameraCodes));
     assert_eq!(
         read(&renderer, &queue, codes.clone()),
-        vec![[16383.75, 32767.5, 49151.25, 0.]; 3]
+        vec![[0.25, 0.5, 0.75, 0.]; 3]
     );
     assert!(original_camera(codes.clone(), None, &recipe).is_err());
     let field = Arc::new(GpuFlatField::new(&device, correction).unwrap());
@@ -315,6 +307,31 @@ fn camera_codes_do_not_require_resources_for_a_later_corrected_prefix() {
         &read(&renderer, &queue, corrected),
         DVec3::new(0.5, 0.25, 0.9375),
     );
+}
+
+#[cfg(feature = "raw")]
+#[test]
+fn a_silver_proxy_needs_no_invertible_colour_basis_but_inspection_does() {
+    let (device, queue, renderer) = crate::photographic::test_support::render_context();
+    let (project, id) = project(silver_negative());
+    let mut recipe = fixture_recipe(&project, id);
+    let area = [0, 0, 3, 1];
+    recipe.neutral.binding =
+        crate::source::SourceInfo::synthetic(area, DMat3::ZERO.to_cols_array_2d()).into();
+    let proxy = ProcessingSource::new_continuous(
+        &device,
+        &[[0.25, 0.5, 0.75, 0.]; 3],
+        DMat3::ZERO,
+        Some(crate::photographic::camera::SourceGeometry::new(area, [3, 1]).unwrap()),
+    )
+    .unwrap();
+    let image = processed_resident(&device.limits(), &proxy, [3, 1], None, &recipe).unwrap();
+    for p in read(&renderer, &queue, image) {
+        assert!(p[0] > 0. && p[0] == p[1] && p[1] == p[2], "{p:?}");
+    }
+    let view = InspectionView::new(DMat3::IDENTITY, 0.).unwrap();
+    let light = resident::codes(&proxy, resident::raster(&proxy, [3, 1])).unwrap();
+    assert!(resident::inspection(light, &proxy, None, view).is_err());
 }
 
 #[test]
@@ -344,9 +361,7 @@ fn matrix_range_is_required_only_for_paths_that_apply_it_to_camera_light() {
 
     let recipe = |project: &Project, gain: f64| {
         let mut recipe = project.fixture_recipe(id, [0, 0, 3, 1].into()).unwrap();
-        recipe.neutral.binding = crate::source::Development::synthetic(
-            crate::photo_acquisition::development_request(&project.input).mode,
-            [1.; 4],
+        recipe.neutral.binding = crate::source::SourceInfo::synthetic(
             [0, 0, 3, 1],
             (DMat3::IDENTITY * gain).to_cols_array_2d(),
         )
@@ -488,7 +503,15 @@ fn scan_correction_is_shared_upstream_of_positive_and_inspection() {
     ))]
     {
         let frame = crate::frame_raster::FrameRaster::full(recipe.composition).unwrap();
-        assert!(grade_display_grid(&device.limits(), positive.clone(), &recipe, frame).is_ok());
+        assert!(
+            view_grading(
+                &device.limits(),
+                &recipe,
+                frame,
+                positive.domain().grid.coverage
+            )
+            .is_ok()
+        );
     }
     for branch in [positive, inspection] {
         assert!(
@@ -708,10 +731,10 @@ fn proxy_and_measurement_omit_repairs_without_stripping_the_captured_intent() {
         "measurements must bypass repairs"
     );
 
-    let matrix = DMat3::from_cols_array_2d(&recipe.neutral.binding.development().camera_to_ap1);
+    let matrix = recipe.neutral.binding.info().transforms.unity;
     let camera = ProcessingSource::new_continuous(
         &device,
-        &vec![[16383.75, 32767.5, 49151.25, 0.]; 32 * 24],
+        &vec![[0.25, 0.5, 0.75, 0.]; 32 * 24],
         matrix,
         Some(SourceGeometry::new([area.x, area.y, area.width, area.height], [32, 24]).unwrap()),
     )
@@ -758,7 +781,7 @@ fn proxy_and_measurement_omit_repairs_without_stripping_the_captured_intent() {
 
     let changed_camera = ProcessingSource::new_continuous(
         &device,
-        &vec![[32767.5, 16383.75, 8191.875, 0.]; 32 * 24],
+        &vec![[0.5, 0.25, 0.125, 0.]; 32 * 24],
         matrix,
         Some(SourceGeometry::new([area.x, area.y, area.width, area.height], [32, 24]).unwrap()),
     )
@@ -808,10 +831,26 @@ fn display_grid_grading_preserves_the_photographs_mask_extent() {
     let codes = evaluation::source(Arc::new(CameraCodes));
     let neutral = original_unrepaired(codes, None, &recipe).unwrap();
     let full = crate::frame_raster::FrameRaster::full(recipe.composition).unwrap();
-    assert!(grade_display_grid(&device.limits(), neutral.clone(), &recipe, full).is_ok());
+    assert!(
+        view_grading(
+            &device.limits(),
+            &recipe,
+            full,
+            neutral.domain().grid.coverage
+        )
+        .is_ok()
+    );
     let other_extent = crate::frame_raster::FrameRaster::full(
         Composition::new([1, 0, 1, 1].into(), Default::default(), Default::default()).unwrap(),
     )
     .unwrap();
-    assert!(grade_display_grid(&device.limits(), neutral, &recipe, other_extent).is_err());
+    assert!(
+        view_grading(
+            &device.limits(),
+            &recipe,
+            other_extent,
+            neutral.domain().grid.coverage
+        )
+        .is_err()
+    );
 }

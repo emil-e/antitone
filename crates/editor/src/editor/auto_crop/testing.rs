@@ -4,7 +4,7 @@ use crate::{
     spatial_metadata::{CommonSize, Metadata, Region, RollRegions, SourceRegions, VERSION},
 };
 
-/// Supply framing for a same-development fixture without invoking picture detection.
+/// Supply framing for a fixture with matching source geometry without invoking picture detection.
 pub(in crate::editor) fn declared_picture_regions(
     document: &Document,
     geometry: &PictureGeometry,
@@ -13,12 +13,7 @@ pub(in crate::editor) fn declared_picture_regions(
         .spatial_inputs()
         .into_iter()
         .map(|input| {
-            let region = Region::from_picture(
-                geometry,
-                input.development.layout.active_area.into(),
-                [true; 4],
-            )
-            .unwrap();
+            let region = Region::from_picture(geometry, input.area.into(), [true; 4]).unwrap();
             SourceRegions {
                 input,
                 observation: Some(region.clone()),
@@ -33,7 +28,6 @@ pub(in crate::editor) fn declared_picture_regions(
     Metadata {
         version: VERSION,
         roll: Some(RollRegions {
-            white_balance: sources[0].input.development.white_balance,
             common_size: CommonSize::fit(&sources),
             sources,
         }),

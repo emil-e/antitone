@@ -277,6 +277,7 @@ impl GpuRasterKernel for Endpoint {
                     bindings,
                     groups: [columns, rows, z],
                     initialize: None,
+                    sampling_work: 1,
                     unit_output: None,
                 });
             };

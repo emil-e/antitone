@@ -26,7 +26,7 @@ impl FlatFieldSettings {
     }
 }
 
-#[cfg(feature = "raw")]
+#[cfg(all(feature = "raw", feature = "gpu"))]
 pub mod reference;
 
 const MAXIMUM: usize = 256;
@@ -232,23 +232,9 @@ impl FlatField {
     }
 }
 
-/// Read original camera light with the optional illumination gain at its pixel centre.
-#[cfg(feature = "raw")]
-pub fn sample_camera_light(
-    source: &crate::scan::DevelopedSource,
-    field: Option<&FlatField>,
-    [x, y]: [u32; 2],
-) -> Result<DVec3, Error> {
-    let mut camera = source.camera_image()?.pixel(x, y)?;
-    if let Some(field) = field {
-        camera *= field.gain([f64::from(x) + 0.5, f64::from(y) + 0.5])?;
-    }
-    Ok(camera)
-}
-
 /// Propose central rectangular illumination from block luminance profiles.
 /// Boundary cells are discarded; ambiguity returns no rectangle, never an assumed mask.
-#[cfg(feature = "raw")]
+#[cfg(any(test, all(feature = "raw", feature = "gpu")))]
 pub(crate) fn propose_support(values: &[f64], size: [usize; 2], center: f64) -> Option<[usize; 4]> {
     let [w, h] = size;
     if w < 7

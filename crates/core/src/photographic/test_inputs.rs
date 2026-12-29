@@ -163,13 +163,7 @@ impl AuthoredPhotograph {
             recipe.baseline,
             recipe.grade.clone(),
             matrix,
-            recipe
-                .neutral
-                .binding
-                .development()
-                .layout
-                .active_area
-                .into(),
+            recipe.neutral.binding.info().area.into(),
         )?
         .with_luts(recipe.treatments.lut.clone())
         .with_definition({
@@ -415,9 +409,7 @@ mod tests {
             ),
         )));
         let source = project.source(id).unwrap();
-        let development = crate::source::Development::synthetic(
-            crate::photo_acquisition::development_request(&project.input).mode,
-            [1.; 4],
+        let development = crate::source::SourceInfo::synthetic(
             [12, 12, 600, 400],
             DMat3::from_diagonal(DVec3::new(0.9, 1.1, 1.2)).to_cols_array_2d(),
         );

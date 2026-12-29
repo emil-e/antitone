@@ -6,12 +6,24 @@ pub(crate) use coordinates::Mapping;
 use glam::DMat3;
 use wgpu::util::DeviceExt;
 
+#[cfg(feature = "raw")]
+mod development;
 #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 pub(crate) mod identity;
-#[cfg(all(feature = "raw", feature = "render"))]
-mod native;
-#[cfg(all(feature = "raw", feature = "render"))]
-pub use native::camera_source;
+#[cfg(feature = "raw")]
+pub(crate) mod measurement;
+#[cfg(feature = "raw")]
+pub use development::develop;
+#[cfg(feature = "raw")]
+pub use measurement::{proxy, read_grid as read};
+
+/// Construct the common camera-light calculation without executing it.
+#[cfg(feature = "raw")]
+pub fn camera_source(
+    source: &crate::scan::CapturedSource,
+) -> Result<crate::evaluation::Value, Error> {
+    Ok(develop(source.file().clone(), source.capture().clone())?)
+}
 
 /// Validated source mapping: a nearest-centre raster or two concatenated original rectangles.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -134,18 +146,18 @@ impl ProcessingSource {
         )
     }
 
-    /// Continuous camera RGB in native code units, not rounded or packed into RGB16.
+    /// Signed camera light in units of nominal sensor white.
     pub fn new_continuous(
         device: &wgpu::Device,
         pixels: &[[f32; 4]],
         matrix: DMat3,
         geometry: Option<SourceGeometry>,
     ) -> Result<Self, Error> {
-        // Graph range checks assume bounded camera codes before scan correction.
-        if pixels.iter().any(|pixel| {
+        // Range validation precedes any residual scan correction.
+        if !pixels.iter().all(|pixel| {
             pixel[..3]
                 .iter()
-                .any(|code| !(0. ..=crate::source::MAX_CAMERA_SOURCE_CODE).contains(code))
+                .all(|value| value.abs() <= crate::source::MAX_SOURCE_GAIN as f32)
         }) {
             return Err(Error::Gpu(
                 "continuous camera sample outside the supported range".into(),
@@ -182,8 +194,11 @@ impl ProcessingSource {
                 "source geometry differs from sample storage".into(),
             ));
         }
-        crate::source::validate_camera_matrix(matrix)?;
-        let camera_to_ap1 = matrix;
+        // Silver negatives need no colour basis. Invertibility belongs to
+        // the conversions that actually use it, not to the pixel upload.
+        if !matrix.is_finite() {
+            return Err(Error::InvalidParameter("non-finite camera matrix"));
+        }
         Ok(Self {
             input: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("camera source samples"),
@@ -192,7 +207,7 @@ impl ProcessingSource {
             }),
             identity: std::sync::Arc::new(()),
             pixels: count,
-            camera_to_ap1,
+            camera_to_ap1: matrix,
             geometry,
             continuous,
         })

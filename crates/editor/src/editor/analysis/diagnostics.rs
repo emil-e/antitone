@@ -51,7 +51,7 @@ fn render_roll(
     let document = editor.document.accepted();
     let project = &document.project;
     let calibration = project.calibration()?.ok_or("no installed calibration")?;
-    let loader = crate::source::SourceLoader::for_tests();
+    let loader = crate::source::SourceLoader::new();
     let renderer = crate::ocio::CpuRenderer::new(OutputTarget::Srgb)?;
     let mut frames = Vec::new();
     for record in &project.sources {
@@ -61,23 +61,34 @@ fn render_roll(
             record.id,
             loader.provider(None),
         )?)?;
-        let source = &photo.developed;
+        let source = &photo.capture;
+        let gpu = editor.gpu.as_ref().ok_or("GPU resources unavailable")?;
         let correction = project.input.flat_field().map(|field| field.map.as_ref());
         let pipeline = crate::adjustment_layers::AdjustmentLayerPipeline::new(
             project.input.with_calibration((calibration).validate()?),
             project.input.film_baseline(),
             record.grade_snapshot(),
-            source.camera_to_ap1(),
+            source.info().transforms.unity,
         )?;
-        let (w, h) = source.preview_dimensions(384)?;
-        let grid = crate::geometry::SourceRaster::new(source.area(), [w, h])?;
+        let (_, grid) = crate::scan::AnalysisInput::capture_with_photo_grid(
+            source,
+            &gpu.evaluation,
+            &gpu.queue,
+            || false,
+        )?
+        .ok_or(crate::Error::Cancelled)?;
+        let [w, h] = grid.size();
         let mut working = Vec::with_capacity((w * h) as usize);
         let mut luminances = Vec::new();
         let mut camera_picture = Vec::new();
         for y in 0..h {
             for x in 0..w {
-                let point @ [sx, sy] = grid.source_pixel([x, y])?;
-                let camera = crate::flat_field::sample_camera_light(source, correction, point)?;
+                let i = (y * w + x) as usize;
+                let point @ [sx, sy] = grid.position(i)?;
+                let mut camera = grid.source_light(i)?;
+                if let Some(field) = correction {
+                    camera *= field.gain(point.map(|n| f64::from(n) + 0.5))?;
+                }
                 let rgb = pipeline.apply(camera, point)?.rgb;
                 if sx >= picture.x
                     && sx < picture.x + picture.width
@@ -108,9 +119,16 @@ fn render_roll(
                     + values[at.ceil() as usize] * fraction
             })
         });
+        let support = crate::flat_field::reference::suggest_from_light(
+            &gpu.evaluation,
+            &gpu.queue,
+            crate::photographic::camera::camera_source(source)?,
+            source.info().transforms.unity,
+            || false,
+        )?;
         frames.push(json!({
             "file": path.file_name().unwrap().to_string_lossy(),
-            "local_support": crate::flat_field::reference::suggest_region(source)?.map(array),
+            "local_support": support.map(array),
             "preview_picture_samples": camera_picture.len(),
             "preview_picture_ap1_luminance_median": luminances.get(luminances.len()/2),
             "preview_picture_channel_lower_half_percent": lower_tail,

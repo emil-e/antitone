@@ -1,54 +1,39 @@
 use super::*;
-use crate::processing::{InputSettings, Pipeline};
-use crate::raw::{RawFile, fixture};
+use crate::{evaluation::Context, photographic::camera, processing::InputSettings, raw::fixture};
+use glam::DVec3;
 
 #[test]
-fn digital_neutral_reference_reaches_ap1_middle_gray_at_zero_user_exposure() {
-    // Black=0, white=65535; the declared WB makes all three camera channels
-    // 11796 codes, within 0.3 code of 18% white. LibRaw's max-WB scale is 1/4.
-    let file = fixture::bayer_dng_with_rgb([2949, 11796, 5898]);
-    let scan = DevelopedSource::from_fixture(
-        RawFile::open_uncorrected(file.path()).unwrap(),
-        Some([4., 1., 2., 1.]),
-    )
-    .unwrap();
-    let pixel = scan.pixel(32, 32).unwrap();
-    assert!(
-        (pixel - DVec3::splat(0.18)).abs().max_element() < 2e-5,
-        "{pixel:?}"
-    );
-    let pipeline = Pipeline::new(
+fn digital_neutral_reference_reaches_ap1_middle_gray_without_balancing_camera_light() {
+    // At nominal white 65535, capture gains [4,1,2] make this 11796 in each
+    // channel, within 0.3 code of 18% white. The original and proxy are unbalanced.
+    let codes = [2949, 11796, 5898];
+    let file = fixture::bayer_dng_with_as_shot(codes, [4, 1, 2]);
+    let scan = CapturedSource::open(file.path()).unwrap();
+    let (device, queue) = crate::gpu::test_device();
+    let context = Context::new(&device, Default::default());
+    let pixel = CameraReference::new(&scan, &context, &queue)
+        .unwrap()
+        .sample([32, 32])
+        .unwrap();
+    let expected = DVec3::from_array(codes.map(f64::from)) / 65535.;
+    assert!((pixel - expected).abs().max_element() < 1e-7, "{pixel:?}");
+    let image = ImageSource::new(
+        &scan,
         InputSettings::Digital {},
-        Default::default(),
-        scan.camera_to_ap1(),
+        None,
+        None,
+        &context,
+        &queue,
     )
     .unwrap();
-    let ap1 = pipeline.apply(pixel).unwrap().rgb;
+    let ap1 = image.sample([32, 32]).unwrap();
     assert!(
         (ap1 - DVec3::splat(0.18)).abs().max_element() < 5e-5,
         "{ap1:?}"
     );
-    let proxy = SourceProxy::from_source(&scan).unwrap();
+    let proxy = camera::proxy(&context, &queue, &scan).unwrap();
     let proxy = proxy.expand()[(32 + 32 * proxy.dimensions()[0]) as usize];
-    for value in &proxy[..3] {
-        // Binary16 spacing around 11796 is eight camera codes.
-        assert_eq!(*value, 11792.);
-    }
-}
-
-#[cfg(feature = "dng-sdk")]
-#[test]
-fn sdk_developed_neutral_reaches_ap1_middle_gray() {
-    let file = fixture::bayer_dng_with_rgb([2949, 11796, 5898]);
-    let scan = DevelopedSource::open_fixture(file.path(), Some([4., 1., 2., 1.])).unwrap();
-    let ap1 =
-        crate::processing::InputPipeline::new(InputSettings::Digital {}, scan.camera_to_ap1())
-            .unwrap()
-            .apply(scan.pixel(32, 32).unwrap())
-            .unwrap()
-            .rgb;
-    assert!(
-        (ap1 - DVec3::splat(0.18)).abs().max_element() < 5e-5,
-        "{ap1:?}"
-    );
+    // The green channel rounds to the nearest 1/8192 in binary16.
+    let green = 1475. / 8192.;
+    assert_eq!(proxy[..3], [green / 4., green, green / 2.]);
 }

@@ -1,11 +1,13 @@
-//! Native pixels for a photograph, independent of edits and display resources.
-use super::{PhotoFacts, Photos, development_request};
+//! A photograph's sensor measurements and optional Digital starting exposure.
+use super::{PhotoFacts, Photos};
 use crate::{
     Error,
+    evaluation::Context,
     exposure_reference::ReferenceExposure,
     geometry::Orientation,
+    gpu::submission::Queue,
     processing::InputSettings,
-    scan::DevelopedSource,
+    scan::CapturedSource,
     source::{Priority, SourceKey},
 };
 use std::{path::PathBuf, sync::Arc};
@@ -13,66 +15,104 @@ use std::{path::PathBuf, sync::Arc};
 #[derive(Clone)]
 pub struct NativePhoto {
     pub key: SourceKey,
-    pub developed: Arc<DevelopedSource>,
+    pub capture: Arc<CapturedSource>,
     pub reference: Option<ReferenceExposure>,
 }
 
 impl NativePhoto {
     pub fn area(&self) -> crate::raw::Rect {
-        self.key.development().layout.active_area.into()
+        self.key.info().area.into()
+    }
+
+    pub async fn ensure_reference(
+        &mut self,
+        photos: &Photos,
+        facts: Arc<PhotoFacts>,
+        context: &Context,
+        queue: &Queue,
+    ) -> Result<(), Error> {
+        if self.key.file() != &facts.file {
+            return Err(Error::Project(
+                "reference belongs to a different source".into(),
+            ));
+        }
+        self.reference = Some(
+            photos
+                .starting_exposure(
+                    &self.key,
+                    facts,
+                    Some(self.capture.clone()),
+                    Priority::Foreground,
+                    context,
+                    queue,
+                )
+                .await?,
+        );
+        Ok(())
     }
 }
 
 impl Photos {
-    /// Capture only the photographic choices that affect acquisition.
+    /// A pending or completed capture can survive a change of interpretation.
+    pub fn capture(
+        &self,
+        locator: PathBuf,
+        facts: Arc<PhotoFacts>,
+        orientation: Option<Orientation>,
+    ) -> impl Future<Output = Result<NativePhoto, Error>> + use<> {
+        let photos = self.clone();
+        async move {
+            let at_source = |error| match error {
+                Error::Cancelled => Error::Cancelled,
+                Error::Raw(message) => Error::Raw(format!("{}: {message}", locator.display())),
+                other => Error::Raw(format!("{}: {other}", locator.display())),
+            };
+            let key = photos
+                .source_key(&locator, &facts)
+                .await
+                .map_err(at_source)?;
+            crate::project::require_orientation(orientation, facts.initial_orientation())
+                .map_err(at_source)?;
+            let capture = photos
+                .sources
+                .load_source(key.clone(), Priority::Foreground)
+                .await
+                .map_err(|error| at_source(error.into()))?;
+            if !key.matches(&capture) {
+                return Err(Error::Project(
+                    "capture differs from source inspection".into(),
+                ));
+            }
+            Ok(NativePhoto {
+                key,
+                capture,
+                reference: facts.reference.get().cloned(),
+            })
+        }
+    }
+
     pub fn acquire(
         &self,
         locator: PathBuf,
         facts: Arc<PhotoFacts>,
         input: &InputSettings,
         orientation: Option<Orientation>,
+        context: &Context,
+        queue: &Queue,
     ) -> impl Future<Output = Result<NativePhoto, Error>> + use<> {
+        let capture = self.capture(locator, facts.clone(), orientation);
         let photos = self.clone();
-        let request = development_request(input);
         let meter = !input.is_negative();
+        let context = context.clone();
+        let queue = queue.clone();
         async move {
-            let at_source = |error| Error::Raw(format!("{}: {error}", locator.display()));
-            let key = photos
-                .source_key(&locator, &facts, request.mode)
-                .await
-                .map_err(at_source)?;
-            crate::project::require_orientation(orientation, facts.initial_orientation())
-                .map_err(at_source)?;
-            let developed = photos
-                .sources
-                .load_source(key.clone(), Priority::Foreground)
-                .await?;
-            if !key.matches(&developed) {
-                return Err(Error::Project(
-                    "prepared source differs from requested development".into(),
-                ));
+            let mut photo = capture.await?;
+            if meter {
+                photo
+                    .ensure_reference(&photos, facts, &context, &queue)
+                    .await?;
             }
-            super::require_compatible_white_balance(request, developed.white_balance())?;
-
-            let reference = if meter {
-                Some(
-                    photos
-                        .starting_exposure(
-                            &key,
-                            facts,
-                            Some(developed.clone()),
-                            Priority::Foreground,
-                        )
-                        .await?,
-                )
-            } else {
-                None
-            };
-            Ok(NativePhoto {
-                key,
-                developed,
-                reference,
-            })
+            Ok(photo)
         }
     }
 }
@@ -80,85 +120,27 @@ impl Photos {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::source::{Development, FileKey, SourceLoader, SourceProvider};
-    use futures_lite::future::block_on;
+    use crate::source::{FileKey, SourceFuture, SourceProvider};
 
     #[test]
-    fn negative_acquisition_rejects_non_unity_pixels_even_if_the_binding_matches() {
-        use crate::source::DevelopmentWhiteBalance::Unity;
-
-        let raw = crate::raw::fixture::bayer_dng_with_as_shot([8000, 16000, 24000], [2, 1, 3]);
-        let loader = SourceLoader::for_tests();
-        let pixels = DevelopedSource::open_fixture(raw.path(), None).unwrap();
-        assert_eq!(pixels.white_balance(), [2., 1., 3., 1.]);
-        let facts = Arc::new(PhotoFacts::new(FileKey::new(raw.path()), None));
-        facts
-            .bind(Development::from_developed(&pixels, Unity).unwrap())
-            .unwrap();
-        let input = InputSettings::default();
-        let photos = Photos {
-            sources: loader.provider(None),
-        };
-        let result =
-            block_on(photos.acquire(raw.path().into(), facts, &input, Some(Default::default())));
-        assert!(matches!(result, Err(Error::Raw(message))
-            if message == "source white balance differs from input interpretation"));
-
-        let facts = Arc::new(PhotoFacts::new(FileKey::new(raw.path()), None));
-        let photo =
-            block_on(photos.acquire(raw.path().into(), facts.clone(), &input, None)).unwrap();
-        assert_eq!(photo.developed.white_balance(), crate::source::UNITY_WB);
-        assert!(facts.reference.get().is_none());
-        loader.close();
-    }
-
-    #[test]
-    fn cacheless_preparation_does_not_bypass_backend_development_validation() {
-        use crate::scan::DevelopedSource;
-        use crate::source::{DevelopmentWhiteBalance, Error as SourceError, SourceFuture};
-        use std::sync::atomic::{AtomicUsize, Ordering};
-
-        struct Existing {
-            source: Arc<DevelopedSource>,
-            calls: AtomicUsize,
-        }
-
+    fn cacheless_preparation_checks_the_backend_against_the_inspection() {
+        struct Existing(Arc<CapturedSource>);
         impl SourceProvider for Existing {
             fn load_source(&self, _: SourceKey, _: Priority) -> SourceFuture<'_> {
-                self.calls.fetch_add(1, Ordering::Relaxed);
-                Box::pin(async { Ok::<_, SourceError>(self.source.clone()) })
+                Box::pin(async { Ok(self.0.clone()) })
             }
         }
-
         let file = crate::raw::fixture::bayer_dng();
-        let source = DevelopedSource::open_fixture(file.path(), Some([1.; 4])).unwrap();
-        let mut development =
-            Development::from_developed(&source, DevelopmentWhiteBalance::AsShot).unwrap();
-        development.camera_to_ap1[0][0] *= 1.01;
-        let key = SourceKey::new(file.path(), &development);
-        assert!(
-            !key.matches(&source),
-            "control must describe different source pixels"
-        );
-
-        let provider = Arc::new(Existing {
-            source,
-            calls: AtomicUsize::new(0),
-        });
-        let facts = Arc::new(PhotoFacts::new(key.file().clone(), None));
-        facts.bind(development).unwrap();
-        let result = block_on(
-            Photos {
-                sources: provider.clone(),
-            }
-            .acquire(
-                file.path().into(),
-                facts,
-                &InputSettings::Digital {},
-                Some(Default::default()),
-            ),
-        );
+        let source = CapturedSource::open(file.path()).unwrap();
+        let mut info = source.info().clone();
+        info.transforms.unity.x_axis.x += 0.1;
+        let facts = Arc::new(PhotoFacts::new(FileKey::new(file.path()), None));
+        facts.bind(info).unwrap();
+        let photos = Photos {
+            sources: Arc::new(Existing(source)),
+        };
+        let result =
+            pollster::block_on(photos.capture(file.path().into(), facts, Some(Default::default())));
         assert!(matches!(result, Err(Error::Project(_))));
-        assert_eq!(provider.calls.load(Ordering::Relaxed), 1);
     }
 }

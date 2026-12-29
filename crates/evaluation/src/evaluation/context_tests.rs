@@ -518,9 +518,7 @@ fn abandoning_an_unsubmitted_generated_value_releases_its_reservation() {
             &RetainedKey::new("abandoned typed field"),
             layout,
             true,
-            true,
         )
-        .unwrap()
         .unwrap();
     assert!(!work.ready());
     assert_eq!(context.retained_bytes(), layout.bytes());

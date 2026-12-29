@@ -1,12 +1,93 @@
-use super::*;
+use super::{CameraIdentity, CapturedSource};
 use crate::{
+    Error,
+    evaluation::{Context, Value},
     flat_field::FlatField,
+    gpu::submission::Queue,
+    photographic::camera,
     processing::{InputInterpretation, InputPipeline},
+    raw::Rect,
 };
+use glam::{DMat3, DVec3};
+use std::{cell::RefCell, collections::VecDeque, sync::Arc};
+type Result<T> = std::result::Result<T, Error>;
+
+struct Tile {
+    area: Rect,
+    pixels: Vec<[f32; 4]>,
+}
+
+/// Original camera light for scalar fixture checks. A bounded tile LRU
+/// supports scanline and rotated access without reading the full sensor.
+pub struct CameraReference<'a> {
+    area: Rect,
+    light: Value,
+    context: &'a Context,
+    queue: &'a Queue,
+    tiles: RefCell<VecDeque<Tile>>,
+}
+
+impl<'a> CameraReference<'a> {
+    pub fn new(source: &CapturedSource, context: &'a Context, queue: &'a Queue) -> Result<Self> {
+        Ok(Self {
+            area: source.area(),
+            light: camera::camera_source(source)?,
+            context,
+            queue,
+            tiles: RefCell::default(),
+        })
+    }
+
+    pub fn sample(&self, [x, y]: [u32; 2]) -> Result<DVec3> {
+        let point = Rect::from([x, y, 1, 1]);
+        if !self.area.contains_region(point) {
+            return Err(Error::InvalidParameter("point outside camera frame"));
+        }
+        let mut tiles = self.tiles.borrow_mut();
+        if let Some(i) = tiles.iter().position(|t| t.area.contains_region(point)) {
+            if i != 0 {
+                let hit = tiles.remove(i).unwrap();
+                tiles.push_front(hit);
+            }
+        } else {
+            // 32 MiB holds a strip up to 16384 pixels in either direction.
+            const EDGE: u32 = 128;
+            if tiles.len() == 128 {
+                tiles.pop_back();
+            }
+            let tx = self.area.x + (x - self.area.x) / EDGE * EDGE;
+            let ty = self.area.y + (y - self.area.y) / EDGE * EDGE;
+            let width = EDGE.min(self.area.x + self.area.width - tx);
+            let height = EDGE.min(self.area.y + self.area.height - ty);
+            let area = Rect::from([tx, ty, width, height]);
+            let pixels = camera::read(
+                self.context,
+                self.queue,
+                self.light.clone(),
+                area,
+                [width, height],
+                || false,
+            )?;
+            tiles.push_front(Tile { area, pixels });
+        }
+        let tile = &tiles[0];
+        let index = (y - tile.area.y) * tile.area.width + x - tile.area.x;
+        let [r, g, b, _] = tile.pixels[index as usize].map(f64::from);
+        Ok(DVec3::new(r, g, b))
+    }
+
+    pub fn corrected(&self, field: Option<&FlatField>, point: [u32; 2]) -> Result<DVec3> {
+        let light = self.sample(point)?;
+        match field {
+            Some(field) => Ok(light * field.gain(point.map(|v| f64::from(v) + 0.5))?),
+            None => Ok(light),
+        }
+    }
+}
 
 /// Resolved working-positive sampling in original source coordinates.
 pub struct ImageSource<'a> {
-    source: &'a DevelopedSource,
+    source: CameraReference<'a>,
     pipeline: InputPipeline,
     identity: ImageIdentity,
 }
@@ -29,34 +110,47 @@ impl PartialEq for ImageIdentity {
     }
 }
 
-impl ImageSource<'_> {
+impl<'a> ImageSource<'a> {
     pub fn new(
-        source: &DevelopedSource,
+        source: &CapturedSource,
         input: impl Into<InputInterpretation>,
         reference_ev: Option<f64>,
         correction: Option<Arc<FlatField>>,
-    ) -> Result<ImageSource<'_>> {
+        context: &'a Context,
+        queue: &'a Queue,
+    ) -> Result<Self> {
         let input = input.into();
-        let matrix = input.positive_matrix(source.camera_to_ap1(), reference_ev)?;
-        Self::with_transform(source, input, matrix, correction)
+        let matrix = input.camera_matrix(&source.info().transforms, reference_ev)?;
+        Self::with_transform(source, input, matrix, correction, context, queue)
     }
 
     #[cfg(feature = "project")]
-    pub fn from_recipe<'a>(
-        source: &'a DevelopedSource,
+    pub fn from_recipe(
+        source: &CapturedSource,
         recipe: &crate::image_recipe::SourceRecipe,
-    ) -> Result<ImageSource<'a>> {
+        context: &'a Context,
+        queue: &'a Queue,
+    ) -> Result<Self> {
         recipe.require_source(source)?;
         let (input, matrix) = recipe.processing_transform()?;
-        Self::with_transform(source, input, matrix, recipe.correction().cloned())
+        Self::with_transform(
+            source,
+            input,
+            matrix,
+            recipe.correction().cloned(),
+            context,
+            queue,
+        )
     }
 
     fn with_transform(
-        source: &DevelopedSource,
+        source: &CapturedSource,
         input: InputInterpretation,
         matrix: DMat3,
         correction: Option<Arc<FlatField>>,
-    ) -> Result<ImageSource<'_>> {
+        context: &'a Context,
+        queue: &'a Queue,
+    ) -> Result<Self> {
         let pipeline = InputPipeline::new(input, matrix)?;
         let identity = ImageIdentity {
             camera: source.identity(),
@@ -65,14 +159,14 @@ impl ImageSource<'_> {
             correction,
         };
         Ok(ImageSource {
-            source,
+            source: CameraReference::new(source, context, queue)?,
             pipeline,
             identity,
         })
     }
 
     pub fn area(&self) -> Rect {
-        self.source.area()
+        self.source.area
     }
 
     pub fn identity(&self) -> &ImageIdentity {
@@ -80,23 +174,12 @@ impl ImageSource<'_> {
     }
 
     pub fn sample(&self, pixel: [u32; 2]) -> Result<DVec3> {
-        let camera = crate::flat_field::sample_camera_light(
-            self.source,
-            self.identity.correction.as_deref(),
-            pixel,
-        )?;
+        let camera = self
+            .source
+            .corrected(self.identity.correction.as_deref(), pixel)?;
         Ok(self.pipeline.apply(camera)?.rgb)
     }
 
-    pub fn read_tile(&self, region: Rect) -> Result<Vec<DVec3>> {
-        self.source.validate_area(region)?;
-        (region.y..region.y + region.height)
-            .flat_map(|y| (region.x..region.x + region.width).map(move |x| [x, y]))
-            .map(|point| self.sample(point))
-            .collect()
-    }
-
-    #[cfg(feature = "gpu")]
     pub fn gpu_program(
         &self,
     ) -> Result<crate::photographic::stages::interpretation::InputTransform> {
@@ -112,22 +195,45 @@ mod tests {
     use super::*;
     #[test]
     fn resolved_images_keep_their_normalization_and_identity_after_native_rebinding() {
+        let (device, queue) = crate::gpu::test_device();
+        let context = Context::new(&device, Default::default());
         let file = crate::raw::fixture::bayer_dng();
-        let native = DevelopedSource::open_fixture(file.path(), Some([1.; 4])).unwrap();
-        let first =
-            ImageSource::new(&native, InputInterpretation::Digital, Some(1.), None).unwrap();
+        let native = CapturedSource::open(file.path()).unwrap();
+        let first = ImageSource::new(
+            &native,
+            InputInterpretation::Digital,
+            Some(1.),
+            None,
+            &context,
+            &queue,
+        )
+        .unwrap();
         let before = first.sample([32, 32]).unwrap();
         let identity = first.identity().clone();
-        let second =
-            ImageSource::new(&native, InputInterpretation::Digital, Some(2.), None).unwrap();
+        let second = ImageSource::new(
+            &native,
+            InputInterpretation::Digital,
+            Some(2.),
+            None,
+            &context,
+            &queue,
+        )
+        .unwrap();
         let after = second.sample([32, 32]).unwrap();
         assert!((after - before * 2.).abs().max_element() < 1e-12);
         assert!(first.identity() != second.identity());
         assert!(first.identity() == &identity);
         assert_eq!(first.sample([32, 32]).unwrap(), before);
-        let reloaded = DevelopedSource::open_fixture(file.path(), Some([1.; 4])).unwrap();
-        let image =
-            ImageSource::new(&reloaded, InputInterpretation::Digital, Some(1.), None).unwrap();
+        let reloaded = CapturedSource::open(file.path()).unwrap();
+        let image = ImageSource::new(
+            &reloaded,
+            InputInterpretation::Digital,
+            Some(1.),
+            None,
+            &context,
+            &queue,
+        )
+        .unwrap();
         assert!(
             image.identity() == first.identity(),
             "reload of matching captured pixels must preserve content identity"
@@ -136,11 +242,29 @@ mod tests {
 
     #[test]
     fn matching_native_reload_preserves_identity_without_persistence() {
+        let (device, queue) = crate::gpu::test_device();
+        let context = Context::new(&device, Default::default());
         let file = crate::raw::fixture::bayer_dng();
-        let first = DevelopedSource::open_fixture(file.path(), Some([1.; 4])).unwrap();
-        let second = DevelopedSource::open_fixture(file.path(), Some([1.; 4])).unwrap();
-        let image = ImageSource::new(&first, InputInterpretation::Digital, None, None).unwrap();
-        let reloaded = ImageSource::new(&second, InputInterpretation::Digital, None, None).unwrap();
+        let first = CapturedSource::open(file.path()).unwrap();
+        let second = CapturedSource::open(file.path()).unwrap();
+        let image = ImageSource::new(
+            &first,
+            InputInterpretation::Digital,
+            None,
+            None,
+            &context,
+            &queue,
+        )
+        .unwrap();
+        let reloaded = ImageSource::new(
+            &second,
+            InputInterpretation::Digital,
+            None,
+            None,
+            &context,
+            &queue,
+        )
+        .unwrap();
         assert!(image.identity() == reloaded.identity());
         assert_eq!(
             image.sample([32, 32]).unwrap(),
@@ -150,10 +274,20 @@ mod tests {
 
     #[test]
     fn retaining_an_image_identity_does_not_retain_native_pixels() {
+        let (device, queue) = crate::gpu::test_device();
+        let context = Context::new(&device, Default::default());
         let file = crate::raw::fixture::bayer_dng();
         let (identity, native) = {
-            let scan = DevelopedSource::open_fixture(file.path(), Some([1.; 4])).unwrap();
-            let image = ImageSource::new(&scan, InputInterpretation::Digital, None, None).unwrap();
+            let scan = CapturedSource::open(file.path()).unwrap();
+            let image = ImageSource::new(
+                &scan,
+                InputInterpretation::Digital,
+                None,
+                None,
+                &context,
+                &queue,
+            )
+            .unwrap();
             (image.identity().clone(), Arc::downgrade(&scan))
         };
         assert!(native.upgrade().is_none());

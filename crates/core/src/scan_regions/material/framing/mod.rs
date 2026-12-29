@@ -10,7 +10,7 @@ mod workers;
 
 pub use workers::SpatialWorkers;
 
-/// One bounded, immutable camera-RGB capture. Native developments and UI state are not retained.
+/// One bounded, immutable camera-RGB capture. Source leases and UI state are not retained.
 pub struct FrameInput {
     input: Input,
     capture: Capture,
@@ -24,13 +24,7 @@ impl FrameInput {
         rgb: Vec<[f32; 3]>,
         evidence: Evidence,
     ) -> Result<Self, Error> {
-        input.development.validate()?;
-        let capture = Capture::new(
-            input.development.layout.active_area.into(),
-            size,
-            rgb,
-            evidence.clone(),
-        )?;
+        let capture = Capture::new(input.area.into(), size, rgb, evidence.clone())?;
         Ok(Self {
             input,
             capture,
@@ -43,20 +37,17 @@ impl FrameInput {
 /// must be safe to call concurrently from photo workers.
 pub fn prepare_spatial(
     frames: Vec<FrameInput>,
-    white_balance: [f64; 4],
     checkpoint: impl Fn() -> Result<(), String> + Sync,
 ) -> Result<Metadata, String> {
-    SpatialWorkers::new(frames.len()).prepare(frames, white_balance, checkpoint)
+    SpatialWorkers::new(frames.len()).prepare(frames, checkpoint)
 }
 
 impl SpatialWorkers {
     pub fn prepare(
         &self,
         mut frames: Vec<FrameInput>,
-        white_balance: [f64; 4],
         checkpoint: impl Fn() -> Result<(), String> + Sync,
     ) -> Result<Metadata, String> {
-        crate::source::validate_white_balance(white_balance).map_err(|error| error.to_string())?;
         frames.sort_by_key(|frame| frame.input.source.0);
         if frames
             .windows(2)
@@ -69,7 +60,7 @@ impl SpatialWorkers {
             return Ok(Metadata::default());
         }
         let metadata = Metadata {
-            roll: Some(scene::prepare(frames, white_balance, self, &checkpoint)?),
+            roll: Some(scene::prepare(frames, self, &checkpoint)?),
             ..Metadata::default()
         };
         metadata.validate().map_err(|e| e.to_string())?;

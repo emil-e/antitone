@@ -57,10 +57,7 @@ fn recorded_value_images_publish_after_commit_without_blocking_independent_produ
             backing: ImageBacking::Buffer,
         };
         let key = RetainedKey::new("constant recorded image witness");
-        let recorded = scope
-            .generated_image(&device, &key, layout, true, true)
-            .unwrap()
-            .unwrap();
+        let recorded = scope.generated_image(&device, &key, layout, true).unwrap();
         assert!(!recorded.ready());
         assert!(
             scope

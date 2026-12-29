@@ -3,7 +3,7 @@
 #[cfg(test)]
 use super::view_source::SourceRequest;
 use super::*;
-use crate::image_recipe::{ImageRecipe, quality::Quality};
+use crate::image_recipe::ImageRecipe;
 #[cfg(test)]
 use crate::photographic::camera::camera_source;
 use crate::photographic::parameters::ProcessingParameters;
@@ -11,7 +11,7 @@ use crate::photographic::stages::interpretation::InspectionView;
 #[cfg(test)]
 use crate::photographic::test_inputs::AuthoredPhotograph;
 #[cfg(test)]
-use crate::scan::DevelopedSource;
+use crate::scan::CapturedSource;
 
 #[derive(Clone, PartialEq)]
 pub enum PhotographRequest {
@@ -65,30 +65,6 @@ impl PhotographRequest {
         }
     }
 
-    pub(crate) fn input_transform(
-        &self,
-    ) -> Result<crate::photographic::stages::interpretation::InputTransform, Error> {
-        match self {
-            Self::Recipe(recipe) => {
-                crate::photographic::stages::interpretation::InputTransform::from_recipe(
-                    &recipe.neutral,
-                )
-            }
-            Self::Inspection(_, _) => Err(Error::InvalidParameter(
-                "a positive requires input interpretation",
-            )),
-            #[cfg(test)]
-            Self::Fixture(input) => {
-                input
-                    .source_transform()
-                    .cloned()
-                    .ok_or(Error::InvalidParameter(
-                        "fixture has no input interpretation",
-                    ))
-            }
-        }
-    }
-
     fn neutral(
         &self,
         source: Value,
@@ -96,48 +72,39 @@ impl PhotographRequest {
         mapping: Mapping,
         matrix: glam::DMat3,
         continuous: bool,
-        quality: Quality,
     ) -> Result<Value, Error> {
-        let (program, repairs) = match self {
-            Self::Recipe(recipe) => {
-                composition::require_field(field.as_ref(), recipe)?;
-                let repairs = if quality.includes_repairs() {
-                    recipe.repairs.as_slice()
-                } else {
-                    &[]
-                };
-                (Some(self.input_transform()?), repairs)
-            }
-            Self::Inspection(_, _) => (None, &[][..]),
-            #[cfg(test)]
-            Self::Fixture(input) => (input.source_transform().cloned(), input.repairs.as_slice()),
-        };
-        #[cfg(test)]
-        let replacements = match self {
-            Self::Fixture(input) => input.replacements.as_slice(),
-            _ => &[],
-        };
-        let unrepaired = if let Some(program) = program {
-            program.validate_range(field.as_deref(), continuous)?;
-            program.positive(camera_image(source, field, mapping))?
-        } else {
-            // The viewing transform follows reconstruction on the presentation grid.
-            composition::inspection(
+        match self {
+            Self::Recipe(recipe) => match mapping {
+                Mapping::Originals => composition::original_neutral(source, field, recipe),
+                Mapping::Resident(_) => {
+                    composition::interpret(source, field, recipe, mapping, continuous)
+                }
+            },
+            Self::Inspection(_, _) => composition::inspection(
                 source,
                 field,
                 mapping,
                 matrix,
                 continuous,
                 InspectionView::new(glam::DMat3::IDENTITY, 0.)?,
-            )?
-        };
-        composition::repair_neutral(
-            unrepaired,
-            mapping,
-            repairs,
+            ),
             #[cfg(test)]
-            replacements,
-        )
+            Self::Fixture(input) => {
+                let Some(program) = input.source_transform() else {
+                    return composition::inspection(
+                        source,
+                        field,
+                        mapping,
+                        matrix,
+                        continuous,
+                        InspectionView::new(glam::DMat3::IDENTITY, 0.)?,
+                    );
+                };
+                program.validate_range(field.as_deref(), continuous)?;
+                let positive = program.positive(camera_image(source, field, mapping)?)?;
+                composition::repair_neutral(positive, mapping, &input.repairs, &input.replacements)
+            }
+        }
     }
 
     pub(crate) fn original_neutral(
@@ -151,14 +118,7 @@ impl PhotographRequest {
                 "neutral conversion requires original camera cells",
             ));
         }
-        self.neutral(
-            source,
-            field,
-            Mapping::Originals,
-            matrix,
-            true,
-            Quality::Originals,
-        )
+        self.neutral(source, field, Mapping::Originals, matrix, true)
     }
 
     pub(crate) fn proxy_prefix(
@@ -196,18 +156,13 @@ impl PhotographRequest {
         let raster =
             crate::photographic::raster::Raster::region(geometry.region(), geometry.size());
         let codes = resident::codes(source, raster)?;
-        if let Some(recipe) = self.recipe() {
-            composition::sampled_unrepaired(codes, source, field, recipe)
-        } else {
-            self.neutral(
-                codes,
-                field,
-                Mapping::Resident(Some(geometry)),
-                source.camera_matrix(),
-                source.continuous,
-                Quality::CameraProxy,
-            )
-        }
+        self.neutral(
+            codes,
+            field,
+            Mapping::Resident(Some(geometry)),
+            source.camera_matrix(),
+            source.continuous,
+        )
     }
 
     pub(crate) fn require_sampled(
@@ -234,9 +189,9 @@ impl PhotographRequest {
                 "captured recipe belongs to a different source file".into(),
             ));
         }
-        if !identity.matches_development(expected.development()) {
+        if !identity.matches_info(expected.info()) {
             return Err(Error::Raw(
-                "captured recipe differs from proxy development".into(),
+                "captured recipe differs from proxy source".into(),
             ));
         }
         Ok(())
@@ -291,12 +246,15 @@ impl PhotographRequest {
     #[cfg(test)]
     pub(crate) fn source_view(
         &self,
-        developed: &Arc<DevelopedSource>,
+        developed: &Arc<CapturedSource>,
         field: Option<Arc<GpuFlatField>>,
         spec: &SourceRequest,
     ) -> Result<Value, Error> {
-        let neutral =
-            self.original_neutral(camera_source(developed)?, field, developed.camera_to_ap1())?;
+        let neutral = self.original_neutral(
+            camera_source(developed)?,
+            field,
+            developed.info().transforms.unity,
+        )?;
         reconstruct_view_input(neutral, spec.working_frame())
     }
 
@@ -358,20 +316,18 @@ impl PhotographRequest {
         &self,
         limits: &wgpu::Limits,
         source: &ProcessingSource,
-
         field: Option<Arc<GpuFlatField>>,
         frame: crate::frame_raster::FrameRaster,
     ) -> Result<Value, Error> {
-        let neutral = self.proxy_prefix(source, field, frame)?;
         let processed = match self {
-            Self::Recipe(recipe) => {
-                composition::grade_display_grid(limits, neutral, recipe, frame)?
-            }
+            Self::Recipe(recipe) => composition::proxy_view(limits, source, field, recipe, frame)?,
             Self::Inspection(view, _) => {
+                let neutral = self.proxy_prefix(source, field, frame)?;
                 composition::inspection_view(neutral, view.parameters()?, frame)?
             }
             #[cfg(test)]
             Self::Fixture(input) if input.is_positive() => {
+                let neutral = self.proxy_prefix(source, field, frame)?;
                 let grading = input
                     .grade()
                     .unwrap()
@@ -380,7 +336,9 @@ impl PhotographRequest {
                 authoring::filtered(&grading, neutral, &input.definition(), frame, frame)?
             }
             #[cfg(test)]
-            Self::Fixture(input) => Self::inspection_fixture(neutral, input, frame)?,
+            Self::Fixture(input) => {
+                Self::inspection_fixture(self.proxy_prefix(source, field, frame)?, input, frame)?
+            }
         };
         Ok(processed)
     }

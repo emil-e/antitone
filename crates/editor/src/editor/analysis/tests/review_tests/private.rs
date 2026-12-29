@@ -71,7 +71,7 @@ fn complete_private_roll_analyzes_without_review_and_round_trips() {
         let inputs = document.spatial_inputs();
         assert_eq!(inputs.len(), count);
         for (entry, input) in approved.iter().zip(&inputs) {
-            let active: Rect = input.development.layout.active_area.into();
+            let active: Rect = input.area.into();
             assert_eq!(entry.source, input.source);
             assert_eq!(entry.active, active);
             entry.areas.validate(active).unwrap();

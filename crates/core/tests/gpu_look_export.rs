@@ -23,7 +23,7 @@ use antitone::{
     grade::GradingSnapshot,
     processing::{Calibration, FilmBaseline, InputSettings},
     rendering::OutputTarget,
-    scan::DevelopedSource,
+    scan::CapturedSource,
 };
 use authored_export::{Format, Request};
 use glam::DVec3;
@@ -50,16 +50,15 @@ fn context() -> (
     })
 }
 fn fixture() -> (
-    Arc<DevelopedSource>,
+    Arc<CapturedSource>,
     Calibration,
     FilmBaseline,
     GradingSnapshot,
     Composition,
 ) {
-    let scan = DevelopedSource::open_fixture(
+    let scan = CapturedSource::open(
         &Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("tests/fixtures/raw/patches.dng"),
-        None,
     )
     .unwrap();
     let calibration = Calibration {
@@ -96,7 +95,9 @@ fn look(minimum: [f32; 3], maximum: [f32; 3]) -> Arc<LutAsset> {
     ))
 }
 fn repairs(
-    scan: &DevelopedSource,
+    scan: &CapturedSource,
+    renderer: &crate::render_fixture::RenderFixture,
+    queue: &antitone::gpu::submission::Queue,
     calibration: Calibration,
 ) -> (
     Vec<antitone::repair::Repair>,
@@ -112,7 +113,15 @@ fn repairs(
     let input = InputSettings::negative(calibration.validate().unwrap());
     let evaluated = vec![Arc::new(
         antitone::repair_source::evaluate(
-            &antitone::scan::ImageSource::new(scan, input, None, None).unwrap(),
+            &antitone::scan::ImageSource::new(
+                scan,
+                input,
+                None,
+                None,
+                renderer.evaluation(),
+                queue,
+            )
+            .unwrap(),
             &repair,
         )
         .unwrap(),
@@ -160,15 +169,17 @@ fn compare_tiff(repaired: bool, asset: Arc<LutAsset>) {
     let (device, queue, renderer) = context();
     let (scan, calibration, roll, grade, composition) = fixture();
     let (instructions, repairs) = if repaired {
-        repairs(&scan, calibration)
+        repairs(&scan, &renderer, &queue, calibration)
     } else {
         (vec![], vec![])
     };
+    let camera =
+        antitone::scan::CameraReference::new(&scan, renderer.evaluation(), &queue).unwrap();
     let pipeline = AdjustmentLayerPipeline::new(
         InputSettings::negative((calibration).validate().unwrap()),
         roll,
         grade.clone(),
-        scan.camera_to_ap1(),
+        scan.info().transforms.unity,
     )
     .unwrap();
     let directory = tempfile::tempdir().unwrap();
@@ -219,7 +230,7 @@ fn compare_tiff(repaired: bool, asset: Arc<LutAsset>) {
                         )?
                         .rgb
                 } else {
-                    pipeline.apply(scan.pixel(x, y)?, [x, y])?.rgb
+                    pipeline.apply(camera.sample([x, y])?, [x, y])?.rgb
                 };
                 asset.lut().apply(value)
             },
@@ -250,7 +261,7 @@ fn compare_exr(repaired: bool) {
     let (device, queue, renderer) = context();
     let (scan, calibration, roll, grade, composition) = fixture();
     let (instructions, _repairs) = if repaired {
-        repairs(&scan, calibration)
+        repairs(&scan, &renderer, &queue, calibration)
     } else {
         (vec![], vec![])
     };
@@ -311,11 +322,13 @@ fn compare_exr(repaired: bool) {
 fn narrow_lut_renders_crop_and_full_image_and_invalid_settings_preserve_destination() {
     let (device, queue, renderer) = context();
     let (scan, calibration, roll, grade, composition) = fixture();
+    let camera =
+        antitone::scan::CameraReference::new(&scan, renderer.evaluation(), &queue).unwrap();
     let pipeline = AdjustmentLayerPipeline::new(
         InputSettings::negative((calibration).validate().unwrap()),
         roll,
         grade.clone(),
-        scan.camera_to_ap1(),
+        scan.info().transforms.unity,
     )
     .unwrap();
     let [x, y] = [
@@ -323,7 +336,7 @@ fn narrow_lut_renders_crop_and_full_image_and_invalid_settings_preserve_destinat
         scan.area().y + scan.area().height / 2,
     ];
     let scene = pipeline
-        .apply(scan.pixel(x, y).unwrap(), [x, y])
+        .apply(camera.sample([x, y]).unwrap(), [x, y])
         .unwrap()
         .rgb;
     let encoded = scene.to_array().map(|v| {
@@ -402,7 +415,7 @@ fn narrow_lut_renders_crop_and_full_image_and_invalid_settings_preserve_destinat
         |x, y| {
             asset
                 .lut()
-                .apply(pipeline.apply(scan.pixel(x, y)?, [x, y])?.rgb)
+                .apply(pipeline.apply(camera.sample([x, y])?, [x, y])?.rgb)
         },
     )
     .unwrap();

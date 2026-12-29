@@ -1,6 +1,6 @@
 //! Score existing nominees using the frozen local gate and a two-view context verifier.
 
-use super::Candidate;
+use super::nomination::Nomination;
 
 mod pixels;
 
@@ -36,22 +36,20 @@ fn check(cancelled: &impl Fn() -> bool) -> Result<(), String> {
     }
 }
 
-/// Read active-relative, native-resolution linear camera RGB, not display pixels.
-/// The crop and nominees use the same coordinates as [crate::candidates].
-pub fn scores<R: Fn([u32; 2]) -> Result<[f64; 3], String>>(
+/// Read native-resolution linear camera RGB in the nomination's active-relative frame.
+pub fn scores(
     predictor: &impl Predictor,
-    size: [u32; 2],
-    crop: [[f64; 2]; 4],
-    nominees: &[Candidate],
-    reader: impl Fn() -> Result<R, String> + Sync,
+    nomination: &Nomination,
+    read: impl Fn([u32; 2], [u32; 2]) -> Result<Vec<[f32; 4]>, String>,
     cancelled: impl Fn() -> bool + Sync,
 ) -> Result<Vec<f64>, String> {
+    let nominees = &nomination.candidates;
     if nominees.is_empty() {
         return Ok(vec![]);
     }
 
     check(&cancelled)?;
-    let views = pixels::Views::prepare(size, crop, reader, &cancelled)?;
+    let views = pixels::Views::prepare(nomination, read, &cancelled)?;
     let points = nominees
         .iter()
         .map(|p| {
@@ -183,17 +181,20 @@ mod tests {
             embeds: Cell::new(0),
         };
         let nominees: Vec<_> = (0..=BATCH)
-            .map(|x| Candidate {
+            .map(|x| crate::Candidate {
                 point: [x as u32, 1],
                 features: vec![],
             })
             .collect();
         let scores = scores(
             &model,
-            [32, 8],
-            [[0., 0.], [32., 0.], [32., 8.], [0., 8.]],
-            &nominees,
-            || Ok(|_| Ok([0.3; 3])),
+            &Nomination {
+                size: [32, 8],
+                origin: [0; 2],
+                candidates: nominees,
+                samples: std::array::from_fn(|_| vec![0.3f64.ln()]),
+            },
+            |_, _| Ok(vec![[0.3; 4]; 32 * 8]),
             || false,
         )
         .unwrap();

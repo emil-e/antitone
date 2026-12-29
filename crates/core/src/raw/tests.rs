@@ -1,26 +1,37 @@
 use super::*;
-use crate::sampling::camera::sample_mean;
+
 use std::path::Path;
 
+#[cfg(feature = "gpu")]
 #[test]
 fn a_camera_patch_mean_includes_every_developed_pixel() {
     let file = fixture::bayer_dng_with_as_shot_samples([1; 3], |x, y| {
         let ramp = (64 * x + 256 * y) as u16;
         [4000 + ramp, 8000 + ramp, 12000 + ramp]
     });
-    let mut raw = RawFile::open_uncorrected(file.path()).unwrap();
-    let image = raw.develop_fixture([1.; 4]).unwrap();
+    use crate::photographic::camera;
+    let (device, queue) = crate::gpu::test_device();
+    let context = crate::evaluation::Context::new(&device, Default::default());
+    let source = crate::scan::CapturedSource::open(file.path()).unwrap();
     let area = Rect::from([31, 31, 2, 2]);
-    let samples = [[31, 31], [32, 31], [31, 32], [32, 32]].map(|[x, y]| image.pixel(x, y).unwrap());
+    let read = |area, size| {
+        camera::read(
+            &context,
+            &queue,
+            camera::camera_source(&source).unwrap(),
+            area,
+            size,
+            || false,
+        )
+    };
+    let samples = read(area, [2, 2]).unwrap();
     assert!(samples.windows(2).all(|pair| pair[0] != pair[1]));
-    let expected = samples.into_iter().sum::<DVec3>() / 4.;
-    assert!(
-        (sample_mean(&image, area, DMat3::IDENTITY).unwrap() - expected)
-            .abs()
-            .max_element()
-            < 1e-12
-    );
-    assert!(sample_mean(&image, Rect { width: 0, ..area }, DMat3::IDENTITY).is_err());
+    let mean = read(area, [1, 1]).unwrap()[0];
+    for c in 0..3 {
+        let expected = samples.iter().map(|p| p[c]).sum::<f32>() / 4.;
+        assert!((mean[c] - expected).abs() < 1e-7);
+    }
+    assert!(read(Rect { width: 0, ..area }, [1, 1]).is_err());
 }
 
 #[test]
@@ -105,23 +116,6 @@ fn seeded_orientation_displays_libraw_flip_index_pixels() {
     }
 }
 
-#[cfg(feature = "project")]
-#[test]
-fn capture_time_comes_from_valid_exif_original_not_digitization() {
-    let original = fixture::bayer_dng_with_exif_date(0x9003, b"2024:02:29 15:07:18\0");
-    let digitized = fixture::bayer_dng_with_exif_date(0x9004, b"2024:02:29 15:07:18\0");
-    let invalid = fixture::bayer_dng_with_exif_date(0x9003, b"2023:02:29 15:07:18\0");
-    let time = |file: &fixture::FixturePath| {
-        RawFile::open(file.path())
-            .unwrap()
-            .metadata()
-            .capture_time()
-    };
-    assert_eq!(time(&original), Some(20240229150718u64.try_into().unwrap()));
-    assert_eq!(time(&digitized), None);
-    assert_eq!(time(&invalid), None);
-}
-
 #[test]
 #[ignore = "read-only local portrait Canon RAW sample; composition-seed invariant"]
 fn portrait_sources_seed_the_composition_orientation_setting() {
@@ -129,20 +123,17 @@ fn portrait_sources_seed_the_composition_orientation_setting() {
         env!("CARGO_MANIFEST_DIR"),
         "/../../samples/raw-downloads/negative-scans/negadoctor-challenge-canondslr.CR2"
     ));
-    let mut raw = RawFile::open(path).unwrap();
-    assert_eq!(raw.metadata().flip, 6);
+    let raw = crate::scan::CapturedSource::open(path).unwrap();
+    assert_eq!(raw.capture_flip().unwrap(), 6);
     assert_eq!(
-        crate::raw::photo_orientation(&raw.metadata()).unwrap(),
+        photo_orientation_from_libraw_flip(raw.capture_flip().unwrap()).unwrap(),
         crate::geometry::Orientation {
             turns: crate::geometry::QuarterTurns::One,
             ..Default::default()
         }
     );
     // The developed raster keeps native sensor orientation; only the setting rotates.
-    let image = raw.develop_fixture(raw.metadata().as_shot_wb()).unwrap();
+    let image = raw.area();
     assert!(image.width > image.height);
-    assert_eq!(
-        [image.width, image.height],
-        raw.metadata().source_dimensions().unwrap()
-    );
+    assert_eq!(image, raw.capture().header().developed_area());
 }

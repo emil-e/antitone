@@ -15,8 +15,20 @@ use {
 #[test]
 #[ignore = "read-only local train RAW and diagnostic calibration; run explicitly in release"]
 fn train_native_source_and_gpu_match_scalar_with_unchanged_numerical_gate() {
-    let (train, cal) = train_raw::load();
-    let (_, _, codes) = train.preview_source(512).unwrap();
+    let (device, queue) = crate::gpu::test_device();
+    let context = crate::evaluation::Context::new(&device, Default::default());
+    let (train, cal) = train_raw::load(&context, &queue);
+    let area = train.area();
+    let size = crate::scan::SourceProxy::dimensions_for(area).unwrap();
+    let samples = crate::photographic::camera::read(
+        &context,
+        &queue,
+        crate::photographic::camera::camera_source(&train).unwrap(),
+        area,
+        size,
+        || false,
+    )
+    .unwrap();
     let roll = FilmBaseline {
         exposure: 0.5,
         ..FilmBaseline::default()
@@ -42,22 +54,19 @@ fn train_native_source_and_gpu_match_scalar_with_unchanged_numerical_gate() {
             input,
             roll,
             layers,
-            train.camera_to_ap1(),
+            train.info().transforms.unity,
         )
     })
     .unwrap();
     pollster::block_on(async {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::METAL,
-            ..wgpu::InstanceDescriptor::new_without_display_handle()
-        });
-        let adapter = instance.request_adapter(&Default::default()).await.unwrap();
-        let (device, queue) = crate::gpu::submission::request_device(&adapter, &Default::default())
-            .await
-            .unwrap();
-        let source =
-            ProcessingSource::new_continuous(&device, &codes, train.camera_to_ap1(), None).unwrap();
-        assert_eq!(source.byte_len(), codes.len() as u64 * 16);
+        let source = ProcessingSource::new_continuous(
+            &device,
+            &samples,
+            train.info().transforms.unity,
+            None,
+        )
+        .unwrap();
+        assert_eq!(source.byte_len(), samples.len() as u64 * 16);
         let kernel = CameraFixture::new(&device).await.unwrap();
         let grade = antitone::photographic::test_inputs::AuthoredPhotograph::new(
             &device.limits(),
@@ -67,11 +76,11 @@ fn train_native_source_and_gpu_match_scalar_with_unchanged_numerical_gate() {
                 antitone::adjustment_layers::AdjustmentLayer::global(photo),
             ])
             .unwrap(),
-            train.camera_to_ap1(),
-            [0, 0, codes.len() as u32, 1].into(),
+            train.info().transforms.unity,
+            [0, 0, samples.len() as u32, 1].into(),
         )
         .unwrap();
-        let bytes = codes.len() as u64 * 16;
+        let bytes = samples.len() as u64 * 16;
         let output = device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
             size: bytes,
@@ -101,8 +110,8 @@ fn train_native_source_and_gpu_match_scalar_with_unchanged_numerical_gate() {
         let mapped = readback.slice(..).get_mapped_range().unwrap();
         let actual: &[Vec4] = bytemuck::cast_slice(&mapped);
         let mut worst = 0_f64;
-        for (code, actual) in codes.iter().zip(actual) {
-            let camera = glam::DVec3::new(code[0] as f64, code[1] as f64, code[2] as f64) / 65535.;
+        for (code, actual) in samples.iter().zip(actual) {
+            let camera = glam::DVec3::new(code[0] as f64, code[1] as f64, code[2] as f64);
             let reference = pipeline.apply(camera, [0, 0]).unwrap();
             assert_eq!(actual.w, 0.);
             for c in 0..3 {
@@ -116,8 +125,8 @@ fn train_native_source_and_gpu_match_scalar_with_unchanged_numerical_gate() {
             }
         }
         println!(
-            "train model-4 native RGB16 samples={} worst tolerance multiple={worst:.9e}; diagnostic anchors, not photographic calibration",
-            codes.len()
+            "train camera light samples={} worst tolerance multiple={worst:.9e}; diagnostic anchors, not photographic calibration",
+            samples.len()
         );
     });
 }

@@ -23,19 +23,21 @@ pub struct RecordedImage {
     context: Context,
     pixels: BufferImage,
     pending: std::sync::Mutex<Option<Recorded>>,
+    retain_on_submit: bool,
 }
 
 impl RecordedImage {
-    fn new(context: &Context, pixels: BufferImage, pending: Option<Recorded>) -> Self {
+    fn ready(context: &Context, pixels: BufferImage) -> Self {
         Self {
             context: context.clone(),
             pixels,
-            pending: std::sync::Mutex::new(pending),
+            pending: std::sync::Mutex::new(None),
+            retain_on_submit: false,
         }
     }
 
     fn from_produced(context: &Context, image: Image<ImageLayout>) -> Result<Self, Error> {
-        Ok(Self::new(context, image.try_into()?, None))
+        Ok(Self::ready(context, image.try_into()?))
     }
 
     /// Buffer handle for encoding a dependent use. Call `submit` to initialize any pending work
@@ -122,10 +124,14 @@ impl RecordedImage {
         if let Some(recorded) = pending.take() {
             recorded.submitted();
         }
+        // Only the producer contributes a new retention request. Redrawing a
+        // live image leaves its existing eligibility with the shared store.
+        let retain = encoded.is_some() && self.retain_on_submit;
         if let (Some(mut counts), BufferImage::Produced(image)) = (encoded, &self.pixels) {
             counts.cost.materialize(&image.image);
         }
-        self.pixels.submitted(&self.context.materializations());
+        self.pixels
+            .submitted(&self.context.materializations(), retain);
         Ok(())
     }
 
@@ -181,7 +187,12 @@ impl Preparation {
                     .executor()
                     .prepare_compiled(context.device(), plan)?;
                 let pixels = BufferImage::recorded(root, region, output_buffer(context, region)?)?;
-                Ok(RecordedImage::new(context, pixels, Some(commands)))
+                Ok(RecordedImage {
+                    context: context.clone(),
+                    pixels,
+                    pending: std::sync::Mutex::new(Some(commands)),
+                    retain_on_submit: self.evaluation.retain,
+                })
             }
             PreparedWork::Produce(_) | PreparedWork::Units => Err(Error::InvalidParameter(
                 "image preparation requires production before recording",
@@ -250,7 +261,7 @@ impl Context {
                 "imported image requires float RGBA buffer storage",
             ));
         }
-        Ok(RecordedImage::new(self, buffer.into(), None))
+        Ok(RecordedImage::ready(self, buffer.into()))
     }
 
     /// Use a previously produced buffer-backed image without recording another evaluation.

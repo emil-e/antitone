@@ -155,7 +155,7 @@ fn captured_loaded_source_keys_accept_locator_aliases_but_reject_foreign_inputs(
             } else {
                 ready.key.file().clone()
             };
-            ready.key = crate::source::SourceKey::for_load(&locator, file, ready.key.development());
+            ready.key = crate::source::SourceKey::for_load(&locator, file, ready.key.info());
         }
         let before = editor.document.accepted().project.clone();
         editor.begin_auto_crop_review(vec![id]);

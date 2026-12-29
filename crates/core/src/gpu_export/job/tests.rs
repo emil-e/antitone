@@ -22,8 +22,7 @@ use crate::{
     photographic::test_inputs::AuthoredPhotograph,
     project::{Project, Source, SourceId},
     repair::{RepairMask, RepairOrigin},
-    scan::DevelopedSource,
-    source::Development,
+    scan::CapturedSource,
 };
 mod cancellation;
 #[cfg(feature = "ocio-reference")]
@@ -31,7 +30,7 @@ mod corrected_source;
 #[cfg(feature = "ocio-reference")]
 mod starting_exposure;
 
-fn fixture(scan: &DevelopedSource) -> (Project, SourceId) {
+fn fixture(scan: &CapturedSource) -> (Project, SourceId) {
     let a = scan.area();
 
     let mut project = Project {
@@ -85,9 +84,9 @@ fn prepared_export_needs_display_targets_only_for_display_output() {
     assert_eq!(PreparedExport::new(&renderer, tiff).err(), Some(failure));
 
     let file = crate::raw::fixture::bayer_dng();
-    let source = DevelopedSource::open_fixture(file.path(), None).unwrap();
+    let source = CapturedSource::open(file.path()).unwrap();
     let (project, id) = fixture(&source);
-    let recipe = project.image_recipe_for_native(id, &source, None).unwrap();
+    let recipe = project.image_recipe_for_capture(id, &source, None).unwrap();
     let plan = Format::Exr(ExrPrecision::Full).plan();
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("scene.exr");
@@ -110,11 +109,11 @@ fn captured_display_export_uses_the_same_process_as_preview_but_scene_linear_nev
     let (_, queue, resources) = super::super::tests::context();
     let renderer = graph_renderer(&queue, &resources);
     let file = crate::raw::fixture::bayer_dng();
-    let source = DevelopedSource::open_fixture(file.path(), None).unwrap();
+    let source = CapturedSource::open(file.path()).unwrap();
     let (mut project, id) = fixture(&source);
     let selection = Selection::BlackAndWhitePrint(monochrome::Paper::default().into());
     project.rendering.reproduction = Some(selection.record());
-    let recipe = project.image_recipe_for_native(id, &source, None).unwrap();
+    let recipe = project.image_recipe_for_capture(id, &source, None).unwrap();
     let target = OutputTarget::Srgb;
     let display = || PreparedExport::new(&renderer, Format::Tiff(target).plan()).unwrap();
     let scene = PreparedExport::new(&renderer, Format::Exr(ExrPrecision::Full).plan()).unwrap();
@@ -130,7 +129,7 @@ fn captured_display_export_uses_the_same_process_as_preview_but_scene_linear_nev
     assert!(export.as_mut().now_or_never().is_none());
     assert!(PreviewRenderer::display_issue(Some(&renderer), &recipe.treatments).is_none());
     project.rendering.reproduction = None;
-    let plain = project.image_recipe_for_native(id, &source, None).unwrap();
+    let plain = project.image_recipe_for_capture(id, &source, None).unwrap();
     let unlooked = display()
         .calculation(&source, &plain)
         .now_or_never()
@@ -153,7 +152,7 @@ fn captured_display_export_uses_the_same_process_as_preview_but_scene_linear_nev
         negative: None,
         paper: "retired".into(),
     });
-    let missing = project.image_recipe_for_native(id, &source, None).unwrap();
+    let missing = project.image_recipe_for_capture(id, &source, None).unwrap();
     let issue = PreviewRenderer::display_issue(None, &missing.treatments).unwrap();
     let failure = pollster::block_on(display().calculation(&source, &missing))
         .err()
@@ -172,7 +171,7 @@ fn captured_display_export_uses_the_same_process_as_preview_but_scene_linear_nev
 fn calibrated_neutral_readout_matches_an_ordinary_finite_source_sample() {
     let (device, queue, renderer) = super::super::tests::context();
     let file = crate::raw::fixture::bayer_dng();
-    let scan = DevelopedSource::open_fixture(file.path(), None).unwrap();
+    let scan = CapturedSource::open(file.path()).unwrap();
     let area = scan.area();
     let scan_field = Some(Arc::new(
         crate::flat_field::FlatField::from_nodes(
@@ -198,10 +197,10 @@ fn calibrated_neutral_readout_matches_an_ordinary_finite_source_sample() {
         *gamma = 0.1;
     }
     project.input.film_baseline_mut().unwrap().exposure = 0.5;
-    let mut recipe = project.image_recipe_for_native(id, &scan, None).unwrap();
+    let mut recipe = project.image_recipe_for_capture(id, &scan, None).unwrap();
     recipe.neutral.set_correction(scan_field.clone());
     let input = recipe.neutral.input();
-    let matrix = input.positive_matrix(scan.camera_to_ap1(), None).unwrap();
+    let matrix = input.camera_matrix(&scan.info().transforms, None).unwrap();
     assert!(
         AuthoredPhotograph::new(
             &device.limits(),
@@ -214,10 +213,15 @@ fn calibrated_neutral_readout_matches_an_ordinary_finite_source_sample() {
         .is_ok(),
         "valid photographic controls must not require a parameter-wide neutral range proof"
     );
-    let actual_local = crate::scan::ImageSource::new(&scan, input, None, scan_field.clone())
-        .unwrap()
-        .sample([area.x + 16, area.y + 16])
-        .unwrap();
+    let actual_local = crate::scan::ImageSource::from_recipe(
+        &scan,
+        &recipe.neutral,
+        renderer.evaluation(),
+        &queue,
+    )
+    .unwrap()
+    .sample([area.x + 16, area.y + 16])
+    .unwrap();
     assert!(
         actual_local.as_vec3().is_finite(),
         "this local sample exercises ordinary HDR, not arithmetic saturation"
@@ -248,7 +252,7 @@ fn calibrated_neutral_readout_matches_an_ordinary_finite_source_sample() {
 }
 
 fn repair_demand(
-    scan: &Arc<DevelopedSource>,
+    scan: &Arc<CapturedSource>,
     recipe: &crate::image_recipe::ImageRecipe,
     device: &wgpu::Device,
     index: usize,
@@ -284,10 +288,9 @@ fn repair_demand(
 #[test]
 fn film_mtf_requests_a_failed_repair_outside_the_crop() {
     let (device, _, _) = super::super::tests::context();
-    let scan = DevelopedSource::open_fixture(
+    let scan = CapturedSource::open(
         &Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("tests/fixtures/raw/roll-0.dng"),
-        None,
     )
     .unwrap();
     let area = scan.area();
@@ -306,7 +309,7 @@ fn film_mtf_requests_a_failed_repair_outside_the_crop() {
         size: [32, 32],
         angle: 0.,
     });
-    let mut recipe = project.image_recipe_for_native(id, &scan, None).unwrap();
+    let mut recipe = project.image_recipe_for_capture(id, &scan, None).unwrap();
     assert!(repair_demand(&scan, &recipe, &device, 0).is_empty());
     use crate::photographic::stages::grain::{GrainSettings, MAX_SIZE};
     recipe.grain = GrainSettings {
@@ -322,10 +325,9 @@ fn film_mtf_requests_a_failed_repair_outside_the_crop() {
 #[test]
 fn immutable_worker_job_resolves_cold_repairs_skips_irrelevant_failures_and_honours_stops() {
     let (device, queue, renderer) = super::super::tests::context();
-    let scan = DevelopedSource::open_fixture(
+    let scan = CapturedSource::open(
         &Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("tests/fixtures/raw/patches.dng"),
-        None,
     )
     .unwrap();
     let a = scan.area();
@@ -356,11 +358,17 @@ fn immutable_worker_job_resolves_cold_repairs_skips_irrelevant_failures_and_hono
             [64, 0],
         )
         .unwrap();
-    let recipe = project.image_recipe_for_native(id, &scan, None).unwrap();
+    let recipe = project.image_recipe_for_capture(id, &scan, None).unwrap();
     assert_eq!(recipe.repairs.len(), 2);
     assert!(
         crate::repair_source::evaluate(
-            &crate::scan::ImageSource::new(&scan, recipe.neutral.input(), None, None).unwrap(),
+            &crate::scan::ImageSource::from_recipe(
+                &scan,
+                &recipe.neutral,
+                renderer.evaluation(),
+                &queue
+            )
+            .unwrap(),
             &recipe.repairs[1]
         )
         .is_err(),
@@ -417,11 +425,10 @@ fn immutable_worker_job_resolves_cold_repairs_skips_irrelevant_failures_and_hono
         assert_eq!(std::fs::read(&path).unwrap(), b"keep existing output");
         assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
     }
-    let mut wrong =
-        Development::from_developed(&scan, crate::source::DevelopmentWhiteBalance::Unity).unwrap();
-    wrong.white_balance[0] *= 2.;
-    let mut stale = project.image_recipe_for_native(id, &scan, None).unwrap();
-    stale.neutral.binding = wrong.into();
+    let mut wrong = scan.info().clone();
+    wrong.transforms.unity.x_axis *= 2.;
+    let mut stale = project.image_recipe_for_capture(id, &scan, None).unwrap();
+    stale.neutral.binding = crate::image_recipe::SourceBinding::from_file(wrong, scan.path());
     assert!(
         write(
             &graph_renderer(&queue, &renderer),
@@ -439,15 +446,14 @@ fn immutable_worker_job_resolves_cold_repairs_skips_irrelevant_failures_and_hono
 
 #[test]
 fn cold_frame_edge_repairs_use_the_common_engine_for_tiff_and_exr() {
-    let scan = DevelopedSource::open_fixture(
+    let scan = CapturedSource::open(
         &Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("tests/fixtures/raw/patches.dng"),
-        None,
     )
     .unwrap();
     let (mut project, id) = fixture(&scan);
     let composition = project
-        .image_recipe_for_native(id, &scan, None)
+        .image_recipe_for_capture(id, &scan, None)
         .unwrap()
         .composition;
     let p = composition
@@ -467,7 +473,7 @@ fn cold_frame_edge_repairs_use_the_common_engine_for_tiff_and_exr() {
             [32, 0],
         )
         .unwrap();
-    let recipe = project.image_recipe_for_native(id, &scan, None).unwrap();
+    let recipe = project.image_recipe_for_capture(id, &scan, None).unwrap();
     let (device, queue, renderer) = super::super::tests::context();
     assert!(
         !repair_demand(&scan, &recipe, &device, 0).is_empty(),
@@ -494,6 +500,65 @@ fn cold_frame_edge_repairs_use_the_common_engine_for_tiff_and_exr() {
     assert_eq!(project, before);
 }
 
+#[cfg(feature = "dng-sdk")]
+#[test]
+fn scene_export_preserves_signed_camera_light_at_the_original_dng_crop_origin() {
+    // All channels carry the same stored ramp. Raising black by 512 codes places
+    // it below zero; a single marker is 512 codes above nominal white.
+    let file = crate::dng_fixture::Fixture {
+        linear_rgb: true,
+        ramp: true,
+        signal: [0; 3],
+        marker: Some((24, 32, 5184)),
+        extra: vec![
+            (50714, 4, 576_u32.to_le_bytes().repeat(3)),
+            (50717, 4, 4672_u32.to_le_bytes().repeat(3)),
+        ],
+        ..Default::default()
+    }
+    .write();
+    let source = CapturedSource::open(file.path()).unwrap();
+    assert_eq!(source.info().area, [3, 5, 48, 46]);
+    let (mut project, id) = fixture(&source);
+    project.input = InputSettings::Digital {};
+    project.source_mut(id).unwrap().crop = None;
+    let recipe = project
+        .image_recipe_for_capture(
+            id,
+            &source,
+            Some(crate::exposure_reference::ReferenceExposure::Recorded(0.)),
+        )
+        .unwrap();
+    let (_, queue, resources) = super::super::tests::context();
+    let renderer = graph_renderer(&queue, &resources);
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("signed.exr");
+    PreparedExport::new(&renderer, Format::Exr(ExrPrecision::Full).plan())
+        .unwrap()
+        .write(&source, &recipe, (&path, Overwrite::Refuse), &|| false)
+        .unwrap();
+
+    let pixels = super::super::tests::exr_pixels(&path);
+    assert_eq!(pixels.len(), 48 * 46);
+    let to_ap0 = crate::color::ap1_to_ap0() * source.info().transforms.as_shot.unwrap();
+    for (index, actual) in pixels.into_iter().enumerate() {
+        // The default crop starts at (3,5) relative to active origin (6,4).
+        let x = index % 48 + 9;
+        let y = index / 48 + 9;
+        let signal = if (x, y) == (24, 32) {
+            4608.
+        } else {
+            (4 * x + 2 * y) as f64 - 512.
+        };
+        let expected = to_ap0 * DVec3::splat(signal / 4096.);
+        let actual = DVec3::from_array(actual.map(f64::from));
+        assert!(
+            (actual - expected).abs().max_element() < 2e-6,
+            "stored ({x},{y}): {actual} vs {expected}"
+        );
+    }
+}
+
 #[test]
 fn digital_source_scale_reaches_neutral_repairs_and_scene_linear_exports_at_zero_ev() {
     let (device, queue) = pollster::block_on(async {
@@ -512,14 +577,8 @@ fn digital_source_scale_reaches_neutral_repairs_and_scene_linear_exports_at_zero
         ([5898, 23592, 11796], 0.36_f32),
     ] {
         let file = crate::raw::fixture::bayer_dng_with_as_shot(rgb, [4, 1, 2]);
-        let scan = std::sync::Arc::new(
-            DevelopedSource::from_fixture(
-                crate::raw::RawFile::open_uncorrected(file.path()).unwrap(),
-                None,
-            )
-            .unwrap(),
-        );
-        assert_eq!(scan.dimensions().unwrap(), (64, 64));
+        let scan = CapturedSource::open(file.path()).unwrap();
+        assert_eq!(scan.info().area, [0, 0, 64, 64]);
         let mut project = Project {
             input: InputSettings::Digital {},
             ..Default::default()
@@ -557,12 +616,13 @@ fn digital_source_scale_reaches_neutral_repairs_and_scene_linear_exports_at_zero
                 .iter()
                 .all(|layer| layer.grade.exposure == 0.)
         );
-        let reference = crate::photo_acquisition::digital_reference(&scan);
+        let reference = crate::photo_acquisition::digital_reference(&scan, &context, &queue);
         let recipe = project
-            .image_recipe_for_native(id, &scan, Some(reference))
+            .image_recipe_for_capture(id, &scan, Some(reference))
             .unwrap();
         let healed = crate::repair_source::evaluate(
-            &crate::scan::ImageSource::new(&scan, InputSettings::Digital {}, None, None).unwrap(),
+            &crate::scan::ImageSource::from_recipe(&scan, &recipe.neutral, &context, &queue)
+                .unwrap(),
             &recipe.repairs[0],
         )
         .unwrap();
@@ -606,10 +666,9 @@ fn digital_source_scale_reaches_neutral_repairs_and_scene_linear_exports_at_zero
 
 #[test]
 fn cold_exports_with_a_failed_heal_match_unrepaired_tiff_and_exr_pixels() {
-    let scan = DevelopedSource::open_fixture(
+    let scan = CapturedSource::open(
         &Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("tests/fixtures/raw/patches.dng"),
-        Some([1.; 4]),
     )
     .unwrap();
     let (mut project, id) = fixture(&scan);
@@ -623,7 +682,7 @@ fn cold_exports_with_a_failed_heal_match_unrepaired_tiff_and_exr_pixels() {
             [32, 0],
         )
         .unwrap();
-    let repaired = project.image_recipe_for_native(id, &scan, None).unwrap();
+    let repaired = project.image_recipe_for_capture(id, &scan, None).unwrap();
     let mut original = repaired.clone();
     original.repairs.clear();
     let (device, queue, _) = crate::gpu_export::tests::context();

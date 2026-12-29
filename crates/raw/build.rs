@@ -18,7 +18,6 @@ fn main() {
     println!("cargo:rerun-if-changed=native/raw_bridge.cpp");
     println!("cargo:rerun-if-changed=native/raw_bridge.h");
     println!("cargo:rerun-if-changed=../../native/logging.h");
-    println!("cargo:rerun-if-changed=../../native/raw-development/highlights.h");
     #[cfg(feature = "native")]
     build_raw();
 }
@@ -40,7 +39,7 @@ fn build_raw() {
     use std::{fs, path::PathBuf};
     println!("cargo:rerun-if-changed=native/rawspeed");
     let windows = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows");
-    let revision = native_pin("native/libraw/dht-hashes.txt", "patched");
+    let revision = native_pin("native/libraw/source.txt", "sha256");
     let speed_revision = native_pin("native/rawspeed/pins.txt", "revision");
     for (pin, length) in [(&revision, 64), (&speed_revision, 40)] {
         assert!(pin.len() == length && pin.bytes().all(|c| c.is_ascii_hexdigit()));

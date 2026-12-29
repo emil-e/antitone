@@ -63,9 +63,14 @@ fn captured_measurement_keeps_the_shared_gpu_copy_after_correction_replacement_a
         width: 32,
         height: 32,
     });
-    let expected =
-        crate::sampling::camera::reference_coverage(&scan, scan_field.as_deref(), coverage)
-            .unwrap();
+    let expected = crate::sampling::camera::reference_coverage(
+        &scan,
+        scan_field.as_deref(),
+        coverage,
+        &gpu.evaluation,
+        &gpu.queue,
+    )
+    .unwrap();
     let samples = query::Samples::new(&gpu, &context.source, field, coverage, &|| false).unwrap();
     let actual = samples
         .mean(samples.camera_light().unwrap(), &|| false)
@@ -75,7 +80,7 @@ fn captured_measurement_keeps_the_shared_gpu_copy_after_correction_replacement_a
 
 #[test]
 fn original_grid_measurement_does_not_require_display_initialization() {
-    let scan = crate::scan::DevelopedSource::open(&fixture("patches.dng"), Some([1.; 4])).unwrap();
+    let scan = crate::scan::CapturedSource::open(&fixture("patches.dng")).unwrap();
     let (device, queue) = pollster::block_on(async {
         let adapter = crate::gpu::instance()
             .request_adapter(&Default::default())
@@ -96,7 +101,14 @@ fn original_grid_measurement_does_not_require_display_initialization() {
         width: 32,
         height: 32,
     });
-    let expected = crate::sampling::camera::reference_coverage(&scan, None, coverage).unwrap();
+    let expected = crate::sampling::camera::reference_coverage(
+        &scan,
+        None,
+        coverage,
+        &gpu.evaluation,
+        &gpu.queue,
+    )
+    .unwrap();
     let samples = query::Samples::new(&gpu, &scan, None, coverage, &|| false).unwrap();
     let actual = samples
         .mean(samples.camera_light().unwrap(), &|| false)
@@ -104,9 +116,6 @@ fn original_grid_measurement_does_not_require_display_initialization() {
     assert!((actual - expected).abs().max_element() / expected.abs().max_element() < 2e-6);
 }
 
-// Gated to macOS: LibRaw holds an open RAW with write sharing denied on Windows, so the test cannot
-// change the source beneath the captured measurement.
-#[cfg(target_os = "macos")]
 #[test]
 fn calibration_uses_captured_ready_pixels_without_source_loading_services() {
     pollster::block_on(async {
@@ -131,14 +140,21 @@ fn calibration_uses_captured_ready_pixels_without_source_loading_services() {
             &crate::source::SourceLoader::new(),
             None,
         );
-        let scan = ready.developed.clone();
+        let scan = ready.capture.clone();
         let region = Coverage::rectangle(Rect {
             x: 16,
             y: 16,
             width: 32,
             height: 32,
         });
-        let expected = crate::sampling::camera::reference_coverage(&scan, None, region).unwrap();
+        let expected = crate::sampling::camera::reference_coverage(
+            &scan,
+            None,
+            region,
+            renderers.evaluation(),
+            &queue,
+        )
+        .unwrap();
         let lease = Arc::downgrade(&scan);
 
         editor.gpu = Some(GpuHandles {
@@ -168,7 +184,11 @@ fn calibration_uses_captured_ready_pixels_without_source_loading_services() {
             app.pump();
             assert!(app.read(|editor| editor.measurement_pending()));
             app.update(|editor| editor.document.view().set_loaded(None));
-            std::fs::write(&path, b"replaced after the operation captured its input").unwrap();
+            directory.close().unwrap();
+            assert!(
+                !path.exists(),
+                "measurement cannot fall back to reopening the file"
+            );
             assert!(lease.upgrade().is_some());
             assert_eq!(
                 app.read(|editor| editor.document.cache.charges().retained),
@@ -203,7 +223,7 @@ fn calibration_uses_captured_ready_pixels_without_source_loading_services() {
 fn cancellation_before_the_picker_resumes_does_not_acquire_measurement_inputs() {
     let mut editor = crate::editor::tests::fixture();
     crate::editor::tests::add_ready_fixture(&mut editor);
-    let source = Arc::downgrade(&editor.document.view().loaded().unwrap().developed);
+    let source = Arc::downgrade(&editor.document.view().loaded().unwrap().capture);
     let before = editor.document.accepted().project.clone();
     crate::application::test_support::with_application(editor, |app| {
         let tasks = app.access();
@@ -240,9 +260,16 @@ fn service_rejection_retires_the_pick_without_changing_processing_or_history() {
         height: 4,
     });
     let source = editor.source_context().unwrap().source;
-    let expected_error = crate::sampling::camera::reference_coverage(&source, None, region)
-        .expect_err("coverage outside the sensor must be rejected")
-        .to_string();
+    let gpu = editor.gpu.as_ref().unwrap();
+    let expected_error = crate::sampling::camera::reference_coverage(
+        &source,
+        None,
+        region,
+        &gpu.evaluation,
+        &gpu.queue,
+    )
+    .expect_err("coverage outside the sensor must be rejected")
+    .to_string();
     let before = editor.document.accepted().project.clone();
     let undo = editor
         .history_label(crate::editor::history::Direction::Undo)
@@ -278,7 +305,7 @@ fn cancelling_or_replacing_a_queued_measurement_does_not_finish_new_work() {
         let mut editor =
             crate::editor::tests::with_document_services(crate::editor::tests::fixture());
         crate::editor::tests::add_ready_fixture(&mut editor);
-        let source = Arc::downgrade(&editor.document.view().loaded().unwrap().developed);
+        let source = Arc::downgrade(&editor.document.view().loaded().unwrap().capture);
         let replacement_path = fixture("patches.dng");
         let (provider, held) =
             ProviderFixture::holding(editor.source_backend.clone().unwrap(), move |key, _| {
@@ -361,7 +388,7 @@ fn cancelling_or_replacing_a_queued_measurement_does_not_finish_new_work() {
 fn cancelling_a_running_measurement_retains_its_source_until_physical_cleanup() {
     let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
     editor.document.cache.set_budget(0);
-    let source = Arc::downgrade(&editor.document.view().loaded().unwrap().developed);
+    let source = Arc::downgrade(&editor.document.view().loaded().unwrap().capture);
     let before = editor.document.accepted().project.clone();
     let gate = testing::Gate::install(&mut editor);
     crate::application::test_support::with_application(editor, |app| {
@@ -509,8 +536,15 @@ fn pending_source_acquisition_does_not_block_independent_work() {
         width: 32,
         height: 32,
     });
-    let expected =
-        crate::sampling::camera::reference_coverage(&context.source, None, region).unwrap();
+    let gpu = editor.gpu.as_ref().unwrap();
+    let expected = crate::sampling::camera::reference_coverage(
+        &context.source,
+        None,
+        region,
+        &gpu.evaluation,
+        &gpu.queue,
+    )
+    .unwrap();
     drop(context);
 
     let id = editor.document.view().id().unwrap();

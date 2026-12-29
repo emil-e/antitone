@@ -219,8 +219,9 @@ fn roll_selection_removal_empty_reopen_and_reimport_preserve_accepted_state() {
             })
         });
         wait_for(&mut harness, |editor| {
-            editor.document.view().preview().developed_proxy().is_some()
+            editor.document.view().loaded().is_some()
         });
+        harness.read(|editor| editor.document.view().supply_camera_proxy());
         let upload = harness.read(|editor| {
             std::sync::Arc::downgrade(editor.document.view().preview().developed_proxy().unwrap())
         });

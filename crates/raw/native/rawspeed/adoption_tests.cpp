@@ -107,6 +107,13 @@ void same_sensor(const TestRaw &expected, const TestRaw &actual) {
                 actual.imgdata.sizes.raw_height == sizes.raw_height &&
                 actual.imgdata.rawdata.raw_image,
             "LibRaw adopted/fallback raster layout");
+    const auto &a = expected.imgdata.rawdata;
+    const auto &b = actual.imgdata.rawdata;
+    require(a.iparams.filters == b.iparams.filters && a.color.black == b.color.black &&
+                a.color.maximum == b.color.maximum &&
+                !std::memcmp(a.color.cblack, b.color.cblack, sizeof a.color.cblack) &&
+                !std::memcmp(a.color.linear_max, b.color.linear_max, sizeof a.color.linear_max),
+            "Provider or fallback changed the CFA or sensor levels");
     for (unsigned row = 0; row < sizes.raw_height; ++row)
         require(std::memcmp(expected.imgdata.rawdata.raw_image + row * (sizes.raw_pitch / 2),
                             actual.imgdata.rawdata.raw_image +
@@ -115,22 +122,6 @@ void same_sensor(const TestRaw &expected, const TestRaw &actual) {
                 "Provider or fallback changed sensor samples");
 }
 
-std::vector<uint8_t> develop(TestRaw &raw) {
-    auto &p = raw.imgdata.params;
-    p.user_qual = 11;
-    p.no_auto_bright = 1;
-    p.output_bps = 16;
-    p.gamm[0] = p.gamm[1] = 1;
-    for (auto &gain : p.user_mul)
-        gain = 1;
-    require(raw.dcraw_process() == LIBRAW_SUCCESS, "LibRaw DHT development");
-    int error = 0;
-    auto *image = raw.dcraw_make_mem_image(&error);
-    require(image && error == LIBRAW_SUCCESS, "Developed pixel storage");
-    std::vector<uint8_t> pixels(image->data, image->data + image->data_size);
-    LibRaw::dcraw_clear_mem(image);
-    return pixels;
-}
 }
 
 int main(int argc, char **argv) try {
@@ -149,13 +140,9 @@ int main(int argc, char **argv) try {
                     "Layout rejection must reach the native unpack fallback");
             same_sensor(*original, *adopted);
             same_sensor(*original, *rejected);
-            const auto expected = develop(*original);
-            require(develop(*adopted) == expected && develop(*rejected) == expected,
-                    "Provider/fallback must preserve LibRaw DHT output");
         }
     }
-    std::puts(
-        "LibRaw adoption: accepted/rejected sensor, curve and DHT parity passed at 1/4 threads");
+    std::puts("LibRaw adoption: sensor codes, levels, CFA and curve passed at 1/4 threads");
     return 0;
 } catch (const std::exception &error) {
 

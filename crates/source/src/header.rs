@@ -1,30 +1,25 @@
-use super::{
-    CaptureTime, Development, DevelopmentRequest, FileKey, SourceKey, identity::SourceFile,
-};
-use crate::{Error, SourcePreview};
+use crate::{CaptureTime, Error, FileKey, SourceFile, SourceInfo, SourceKey};
 use futures_util::{
     FutureExt,
     future::{BoxFuture, WeakShared},
 };
 use std::{collections::HashMap, path::PathBuf, sync::Mutex};
 
-/// The captured file and how the caller wants its RAW developed.
+/// The captured file identity and the caller's locator for later pixel acquisition.
 #[derive(Clone, Debug, PartialEq)]
 pub struct InspectionRequest {
     file: SourceFile,
-    pub development: DevelopmentRequest,
 }
 
 impl InspectionRequest {
-    pub fn new(locator: PathBuf, identity: FileKey, development: DevelopmentRequest) -> Self {
+    pub fn new(locator: PathBuf, identity: FileKey) -> Self {
         Self {
             file: SourceFile::new(locator, identity),
-            development,
         }
     }
 
     /// Resolve a locator and its file identity on a blocking worker.
-    pub async fn capture(locator: PathBuf, development: DevelopmentRequest) -> Result<Self, Error> {
+    pub async fn capture(locator: PathBuf) -> Result<Self, Error> {
         crate::run_blocking(move || {
             let locator = if locator.is_absolute() {
                 locator
@@ -34,20 +29,19 @@ impl InspectionRequest {
                     .join(locator)
             };
             let identity = FileKey::new(&locator);
-            Ok(Self::new(locator, identity, development))
+            Ok(Self::new(locator, identity))
         })
         .await
         .map_err(|_| Error::Unavailable("source locator worker panicked"))?
     }
 }
 
-/// Decoder facts obtained without unpacking or developing the RAW.
+/// Decoder facts obtained without unpacking the sensor.
 #[derive(Clone, Debug)]
 pub struct InspectedHeader {
-    pub(super) key: SourceKey,
+    key: SourceKey,
     pub capture_time: Option<CaptureTime>,
     pub capture_flip: Result<i32, Error>,
-    pub viewing: SourcePreview,
 }
 
 impl InspectedHeader {
@@ -58,33 +52,33 @@ impl InspectedHeader {
     pub fn into_key(self) -> SourceKey {
         self.key
     }
+
+    fn for_file(mut self, file: SourceFile) -> Self {
+        self.key = SourceKey::from_file(file, self.key.info().clone());
+        self
+    }
 }
 
-/// Inspect a captured RAW on a blocking worker, without retaining its native handle.
 pub(super) async fn read(request: InspectionRequest) -> Result<InspectedHeader, Error> {
     crate::run_blocking(move || {
-        let (raw, development) = Development::read_header_with(
-            request.file.key.path(),
-            Some(&request.file.key),
-            request.development,
-        )?;
-        Ok(facts(
-            SourceKey::from_file(request.file, development),
-            &raw.metadata(),
-        ))
+        let header = antitone_raw::capture::inspect(request.file.key.path())?;
+        let info = SourceInfo::for_registration(&header)?;
+        Ok(InspectedHeader {
+            key: SourceKey::from_file(request.file, info),
+            capture_time: CaptureTime::from_exif(&header.date_time_original),
+            capture_flip: header.capture_flip().map_err(Into::into),
+        })
     })
     .await
     .map_err(|_| Error::Unavailable("source header worker panicked"))?
 }
 
 type Read = BoxFuture<'static, Result<InspectedHeader, Error>>;
+
 #[derive(Default)]
 struct FileMetadataEntry {
     capture_time: Option<Option<CaptureTime>>,
-    requests: Vec<(DevelopmentRequest, Entry)>,
-    // Viewing metadata from native leases describes their resolved development.
-    // It does not answer a new RAW inspection request.
-    developed_viewing: Vec<(Development, SourcePreview)>,
+    inspection: Option<Entry>,
 }
 
 enum Entry {
@@ -102,46 +96,27 @@ impl Headers {
         request: InspectionRequest,
         read: impl FnOnce(InspectionRequest) -> Read,
     ) -> Result<InspectedHeader, Error> {
-        if request
-            .development
-            .white_balance_override
-            .is_some_and(|gains| gains.iter().any(|gain| gain.is_nan()))
-        {
-            return read(request).await;
-        }
-        let InspectionRequest { file, development } = request;
+        let file = request.file;
         let flight = {
             let mut headers = self.0.lock().unwrap();
-            let entries = &mut headers.entry(file.key.clone()).or_default().requests;
-            let index = entries.iter().position(|(known, _)| *known == development);
-            let existing = match index.map(|i| &entries[i].1) {
-                Some(Entry::Known(header)) => return Ok(for_file(header.as_ref().clone(), file)),
+            let entry = headers.entry(file.key.clone()).or_default();
+            let existing = match &entry.inspection {
+                Some(Entry::Known(header)) => return Ok(header.as_ref().clone().for_file(file)),
                 Some(Entry::Reading(flight)) => flight.upgrade(),
                 None => None,
             };
-            if let Some(flight) = existing {
-                flight
-            } else {
-                // The caller locator affects subsequent pixel loading, not the header read.
-                let request = InspectionRequest::new(
-                    file.key.path().to_owned(),
-                    file.key.clone(),
-                    development,
-                );
+            existing.unwrap_or_else(|| {
+                let request = InspectionRequest::new(file.key.path().to_owned(), file.key.clone());
                 let flight = read(request).shared();
-                let entry = Entry::Reading(flight.downgrade().expect("new header read"));
-                if let Some(index) = index {
-                    entries[index].1 = entry;
-                } else {
-                    entries.push((development, entry));
-                }
+                entry.inspection =
+                    Some(Entry::Reading(flight.downgrade().expect("new header read")));
                 flight
-            }
+            })
         };
 
         // Check the backend's identity before rebinding the locator for each waiter.
         let result = flight.clone().await.and_then(|header| {
-            if header.key.file() != &file.key || header.key.development().mode != development.mode {
+            if header.key.file() != &file.key {
                 return Err(Error::Acquisition(
                     "header differs from requested source".into(),
                 ));
@@ -149,51 +124,36 @@ impl Headers {
             Ok(header)
         });
         let mut headers = self.0.lock().unwrap();
-        if let Some(file_headers) = headers.get_mut(&file.key)
-            && let Some(index) = file_headers
-                .requests
-                .iter()
-                .position(|(_, entry)| match entry {
-                    Entry::Reading(pending) => pending
-                        .upgrade()
-                        .is_some_and(|pending| pending.ptr_eq(&flight)),
-                    Entry::Known(_) => false,
-                })
+        if let Some(entry) = headers.get_mut(&file.key)
+            && let Some(Entry::Reading(pending)) = &entry.inspection
+            && pending
+                .upgrade()
+                .is_some_and(|pending| pending.ptr_eq(&flight))
         {
             match &result {
                 Ok(header) => {
-                    file_headers.capture_time.get_or_insert(header.capture_time);
-                    file_headers.requests[index].1 = Entry::Known(Box::new(header.clone()));
+                    entry.capture_time.get_or_insert(header.capture_time);
+                    entry.inspection = Some(Entry::Known(Box::new(header.clone())));
                 }
+                Err(_) if entry.capture_time.is_some() => entry.inspection = None,
                 Err(_) => {
-                    file_headers.requests.remove(index);
-                    if file_headers.requests.is_empty()
-                        && file_headers.developed_viewing.is_empty()
-                        && file_headers.capture_time.is_none()
-                    {
-                        headers.remove(&file.key);
-                    }
+                    headers.remove(&file.key);
                 }
             }
         }
-        result.map(|header| for_file(header, file))
+        result.map(|header| header.for_file(file))
     }
 
-    /// An admitted native lease supplies facts for its exact resolved gains only.
-    pub(super) fn observe_developed(&self, key: &SourceKey, source: &crate::DevelopedSource) {
-        if source.path() != key.file().path() {
-            return;
-        }
-        let expected = key.development();
-        let mut headers = self.0.lock().unwrap();
-        let file = headers.entry(key.file().clone()).or_default();
-        let metadata = source.metadata();
-        file.capture_time
-            .get_or_insert_with(|| metadata.capture_time());
-        if file.viewing(expected).is_none() {
-            let viewing = metadata.source_preview(expected.white_balance);
-            file.developed_viewing.push((expected.clone(), viewing));
-        }
+    pub(super) fn observe(&self, source: &crate::CapturedSource) {
+        self.0
+            .lock()
+            .unwrap()
+            .entry(source.file().clone())
+            .or_default()
+            .capture_time
+            .get_or_insert_with(|| {
+                CaptureTime::from_exif(&source.capture().header().date_time_original)
+            });
     }
 
     pub(super) async fn capture_time(&self, file: FileKey) -> Result<Option<CaptureTime>, Error> {
@@ -218,55 +178,35 @@ impl Headers {
             .capture_time
             .get_or_insert(time))
     }
-
-    pub(super) fn viewing(&self, key: &SourceKey) -> Option<SourcePreview> {
-        let headers = self.0.lock().unwrap();
-        headers.get(key.file())?.viewing(key.development())
-    }
-}
-
-impl FileMetadataEntry {
-    fn viewing(&self, development: &Development) -> Option<SourcePreview> {
-        self.requests
-            .iter()
-            .find_map(|(_, entry)| match entry {
-                Entry::Known(header) if header.key().development() == development => {
-                    Some(header.viewing)
-                }
-                _ => None,
-            })
-            .or_else(|| {
-                self.developed_viewing
-                    .iter()
-                    .find_map(|(known, preview)| (known == development).then_some(*preview))
-            })
-    }
-}
-
-fn facts(key: SourceKey, metadata: &crate::raw::Metadata) -> InspectedHeader {
-    let viewing = metadata.source_preview(key.development().white_balance);
-    InspectedHeader {
-        key,
-        capture_time: metadata.capture_time(),
-        capture_flip: metadata.capture_flip().map_err(Into::into),
-        viewing,
-    }
-}
-
-fn for_file(mut header: InspectedHeader, file: SourceFile) -> InspectedHeader {
-    header.key = SourceKey::from_file(file, header.key.development().clone());
-    header
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{DevelopmentWhiteBalance, Priority, SourceLoader, SourceProvider};
+    use crate::{Priority, SourceLoader, SourceProvider};
     use futures_lite::future::{block_on, poll_once};
 
     #[test]
-    fn date_only_admission_retains_file_facts_without_admitting_a_development() {
-        let raw = crate::raw::fixture::bayer_dng_with_exif_date(0x9003, b"2025:01:02 09:00:00\0");
+    fn inspection_reports_valid_exif_original_time_not_digitization() {
+        let loader = SourceLoader::new();
+        let provider = loader.provider(None);
+        let inspect = |tag, date| {
+            let raw = crate::raw_fixture::bayer_dng_with_exif_date(tag, date);
+            let request = InspectionRequest::new(raw.path().into(), FileKey::new(raw.path()));
+            block_on(provider.inspect(request)).unwrap().capture_time
+        };
+        let leap_day = b"2024:02:29 15:07:18\0";
+        assert_eq!(
+            inspect(0x9003, leap_day),
+            Some(20240229150718u64.try_into().unwrap())
+        );
+        assert_eq!(inspect(0x9004, leap_day), None);
+        assert_eq!(inspect(0x9003, b"2023:02:29 15:07:18\0"), None);
+    }
+
+    #[test]
+    fn date_only_admission_retains_file_facts_without_admitting_a_header() {
+        let raw = crate::raw_fixture::bayer_dng_with_exif_date(0x9003, b"2025:01:02 09:00:00\0");
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("cold.dng");
         let file = FileKey::from_locator(&path);
@@ -281,8 +221,7 @@ mod tests {
         );
         std::fs::remove_file(&path).unwrap();
 
-        let unity = DevelopmentRequest::new(DevelopmentWhiteBalance::Unity);
-        let request = InspectionRequest::new(path, file.clone(), unity);
+        let request = InspectionRequest::new(path, file.clone());
         let loader = SourceLoader::new();
         let provider = loader.provider(Some(scope.clone()));
         assert!(block_on(provider.inspect(request)).is_err());
@@ -293,7 +232,7 @@ mod tests {
 
     #[test]
     fn an_inspected_file_without_original_capture_time_does_not_need_another_read() {
-        let raw = crate::raw::fixture::bayer_dng_with_exif_date(0x9004, b"2025:01:02 09:00:00\0");
+        let raw = crate::raw_fixture::bayer_dng_with_exif_date(0x9004, b"2025:01:02 09:00:00\0");
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("scanned.dng");
         std::fs::copy(raw.path(), &path).unwrap();
@@ -336,16 +275,16 @@ mod tests {
         }
 
         block_on(async {
-            let raw = crate::raw::fixture::bayer_dng();
+            let raw = crate::raw_fixture::bayer_dng();
             let file = FileKey::new(raw.path());
             let alias = raw.path().with_file_name("another-locator.dng");
-            let unity = DevelopmentRequest::new(DevelopmentWhiteBalance::Unity);
+
             let (release, resume) = futures_channel::oneshot::channel();
             let backend = Arc::new(Backend(Mutex::new(Some(resume))));
             let scope = Arc::new(crate::PixelCache::new(0));
             let viewer = scope.provider(backend.clone());
             let export = scope.provider_without_pixel_retention(backend.clone());
-            let original = InspectionRequest::new(raw.path().to_owned(), file.clone(), unity);
+            let original = InspectionRequest::new(raw.path().to_owned(), file.clone());
             let mut first = viewer.inspect(original.clone());
             assert!(poll_once(&mut first).await.is_none());
             assert!(
@@ -353,8 +292,7 @@ mod tests {
                 "must inspect through the backend"
             );
 
-            let mut second =
-                export.inspect(InspectionRequest::new(alias.clone(), file.clone(), unity));
+            let mut second = export.inspect(InspectionRequest::new(alias.clone(), file.clone()));
             assert!(poll_once(&mut second).await.is_none());
             drop(first);
             drop(viewer);
@@ -375,15 +313,10 @@ mod tests {
 
     #[test]
     fn another_files_header_is_neither_relabelled_nor_retained() {
-        let raw = crate::raw::fixture::bayer_dng();
-        let other = crate::raw::fixture::bayer_dng();
-        let request = |path: &std::path::Path| {
-            InspectionRequest::new(
-                path.to_owned(),
-                FileKey::new(path),
-                DevelopmentRequest::new(DevelopmentWhiteBalance::Unity),
-            )
-        };
+        let raw = crate::raw_fixture::bayer_dng();
+        let other = crate::raw_fixture::bayer_dng();
+        let request =
+            |path: &std::path::Path| InspectionRequest::new(path.to_owned(), FileKey::new(path));
         let headers = Headers::default();
         let wrong = block_on(headers.inspect(request(raw.path()), |_| {
             Box::pin(read(request(other.path())))
@@ -397,12 +330,8 @@ mod tests {
     #[test]
     fn an_old_failed_waiter_cannot_discard_a_successful_retry() {
         block_on(async {
-            let raw = crate::raw::fixture::bayer_dng();
-            let request = InspectionRequest::new(
-                raw.path().to_owned(),
-                FileKey::new(raw.path()),
-                DevelopmentRequest::new(DevelopmentWhiteBalance::Unity),
-            );
+            let raw = crate::raw_fixture::bayer_dng();
+            let request = InspectionRequest::new(raw.path().to_owned(), FileKey::new(raw.path()));
             let headers = Headers::default();
             let (fail, resume) = futures_channel::oneshot::channel();
             let mut first = Box::pin(headers.inspect(request.clone(), |_| {
@@ -435,28 +364,28 @@ mod tests {
 
     #[test]
     fn scoped_providers_retry_failed_reads_and_share_headers_without_pixel_retention() {
-        let raw = crate::raw::fixture::bayer_dng_with_as_shot([8000, 16000, 24000], [2, 1, 3]);
+        let raw = crate::raw_fixture::bayer_dng_with_as_shot([8000, 16000, 24000], [2, 1, 3]);
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("restore.dng");
         let identity = FileKey::from_locator(&path);
-        let as_shot = DevelopmentRequest::new(DevelopmentWhiteBalance::AsShot);
-        let request = InspectionRequest::new(path.clone(), identity.clone(), as_shot);
-        let loader = SourceLoader::for_tests();
+
+        let request = InspectionRequest::new(path.clone(), identity.clone());
+        let loader = SourceLoader::new();
         let scope = std::sync::Arc::new(crate::PixelCache::new(1 << 20));
         let viewer = scope.provider(loader.provider(None));
         let export = scope.provider_without_pixel_retention(loader.provider(None));
         assert!(block_on(viewer.inspect(request.clone())).is_err());
         std::fs::copy(raw.path(), &path).unwrap();
         let header = block_on(export.inspect(request.clone())).unwrap();
-        assert_eq!(header.key().development().white_balance, [2., 1., 3., 1.]);
+        assert!(header.key().info().transforms.as_shot.is_some());
         let key = header.into_key();
-        let developed = block_on(export.load_source(key.clone(), Priority::Foreground)).unwrap();
-        assert_eq!(developed.white_balance(), [2., 1., 3., 1.]);
+        let decoded = block_on(export.load_source(key.clone(), Priority::Foreground)).unwrap();
+        assert_eq!(decoded.info(), key.info());
         assert!(
             scope.get(&key).is_none(),
             "export does not admit pixels into the editor cache"
         );
-        drop(developed);
+        drop(decoded);
         scope.set_budget(0);
         std::fs::remove_file(&path).unwrap();
         assert!(block_on(viewer.inspect(request.clone())).is_ok());
@@ -464,11 +393,7 @@ mod tests {
             block_on(loader.inspect(request.clone())).is_err(),
             "header facts belong to the scope"
         );
-        let unity = DevelopmentRequest::new(DevelopmentWhiteBalance::Unity);
-        assert!(
-            block_on(viewer.inspect(InspectionRequest::new(path, identity, unity))).is_err(),
-            "a different requested development must not reuse the as-shot header"
-        );
+
         let weak = std::sync::Arc::downgrade(&scope);
         drop((viewer, scope));
         assert!(
@@ -480,44 +405,37 @@ mod tests {
     }
 
     #[test]
-    fn inspected_development_drives_the_provider_without_reapplying_as_shot_gains() {
-        let raw = crate::raw::fixture::bayer_dng_with_as_shot([8000, 16000, 24000], [2, 1, 3]);
-        let request = InspectionRequest::new(
-            raw.path().to_owned(),
-            FileKey::new(raw.path()),
-            DevelopmentRequest::new(DevelopmentWhiteBalance::AsShot)
-                .with_white_balance(Some([1.; 4])),
-        );
-        let loader = SourceLoader::for_tests();
-        let provider = loader.provider(None);
-        let header = block_on(provider.inspect(request)).unwrap();
+    fn inspection_and_decode_preserve_as_shot_metadata_without_applying_gains() {
+        let raw = crate::raw_fixture::bayer_dng_with_as_shot([8000, 16000, 24000], [2, 1, 3]);
+        let request = InspectionRequest::new(raw.path().to_owned(), FileKey::new(raw.path()));
+        let loader = SourceLoader::new();
+        let header = block_on(loader.inspect(request)).unwrap();
         assert_eq!(header.capture_flip.unwrap(), 0);
-        assert_eq!(
-            header.key.development().mode,
-            DevelopmentWhiteBalance::AsShot
+        let source = block_on(loader.load_source(header.key, Priority::Foreground)).unwrap();
+        let capture = source.capture();
+        assert_ne!(
+            source.info().transforms.as_shot,
+            Some(source.info().transforms.unity)
         );
-        assert_eq!(header.key.development().white_balance, [1.; 4]);
-
-        let pixels = block_on(provider.load_source(header.key, Priority::Foreground)).unwrap();
-        assert_eq!(pixels.white_balance(), [1.; 4]);
+        let antitone_raw::capture::Samples::Mosaic { sites, .. } = capture.samples() else {
+            panic!("expected mosaic")
+        };
+        assert_eq!(&sites[..2], &[8000, 16000]);
+        assert_eq!(&sites[64..66], &[16000, 24000]);
         loader.close_and_wait().unwrap();
     }
 
     #[cfg(unix)]
     #[test]
     fn inspection_uses_captured_identity_but_loading_still_uses_the_locator() {
-        let raw = crate::raw::fixture::bayer_dng();
+        let raw = crate::raw_fixture::bayer_dng();
         let directory = tempfile::tempdir().unwrap();
         let locator = directory.path().join("alias.dng");
         std::os::unix::fs::symlink(raw.path(), &locator).unwrap();
         let identity = FileKey::new(&locator);
         assert_ne!(identity.path(), locator);
         std::fs::remove_file(&locator).unwrap();
-        let request = InspectionRequest::new(
-            locator.clone(),
-            identity.clone(),
-            DevelopmentRequest::new(DevelopmentWhiteBalance::Unity),
-        );
+        let request = InspectionRequest::new(locator.clone(), identity.clone());
         let loader = SourceLoader::new();
         let provider = loader.provider(None);
         let header = block_on(provider.inspect(request)).unwrap();

@@ -1,6 +1,5 @@
 #include "raw_bridge.h"
 #include "logging.h"
-#include "raw-development/highlights.h"
 #include "rawspeed/adapter.h"
 #include <libraw/libraw.h>
 #include <algorithm>
@@ -8,134 +7,37 @@
 #include <cstdio>
 #include <cmath>
 #include <cstring>
-#if defined(__APPLE__)
-#include <malloc/malloc.h>
-#elif defined(__linux__) || defined(_WIN32)
-#include <malloc.h>
-#endif
 #include <memory>
 #include <mutex>
+#include <stdexcept>
 #include <string>
 #if defined(_WIN32)
 #include <windows.h>
 #endif
 
-static_assert(sizeof(AntitoneRawMetadata) == 520);
+static_assert(sizeof(AntitoneRawMetadata) == 448);
 static_assert(sizeof(AntitoneRawTag) == 40);
 static_assert(LIBRAW_IFD_MAXCOUNT == 10); // Matches Rust's bounded callback directory table.
-static_assert(sizeof(AntitoneRawView) == 72);
+static_assert(sizeof(AntitoneRawCapture) == 104);
 static_assert(sizeof(AntitoneRawThumbnail) == 32);
 
 namespace {
-// dcraw_process catches LibRaw errors and allocation failures. Unwind to our own
-// bridge before any later native stage can consume an unfinished mosaic.
-struct BayerFailure {
-    const char *reason;
-};
-
 class PreviewRaw : public LibRaw {
     std::array<bool, LIBRAW_IFD_MAXCOUNT> oriented_ifds{};
-    const AntitoneRawDemosaicer *demosaicer = nullptr;
-    bool custom_demosaic = false;
 
-    bool bayer_layout() {
-        if (imgdata.idata.colors != 3 || imgdata.idata.filters <= 1000)
-            return false;
-        static constexpr int patterns[4][4] = {
-            {0, 1, 1, 2}, {2, 1, 1, 0}, {1, 0, 2, 1}, {1, 2, 0, 1}};
-        for (const auto &pattern : patterns) {
-            bool matches = true;
-            for (int y = 0; y < 8; ++y)
-                for (int x = 0; x < 2; ++x) {
-                    int color = COLOR(y, x);
-                    if (color == 3)
-                        color = 1;
-                    matches &= color == pattern[(y & 1) * 2 + x];
-                }
-            if (matches)
-                return true;
-        }
-        return false;
-    }
-
-    static void demosaic_bayer(void *owner) {
-        auto &raw = *static_cast<PreviewRaw *>(static_cast<LibRaw *>(owner));
-        uint8_t pattern[4];
-        for (int y = 0; y < 2; ++y)
-            for (int x = 0; x < 2; ++x)
-                pattern[y * 2 + x] = raw.COLOR(y, x);
-        const auto &sizes = raw.imgdata.sizes;
-        // pre_interpolate must have merged the second green before borrowing RGBG.
-        const bool merged =
-            std::all_of(std::begin(pattern), std::end(pattern), [](uint8_t c) { return c <= 2; });
-        if (!merged || !raw.imgdata.image)
-            throw BayerFailure{"Invalid prepared Bayer image"};
-        if (raw.demosaicer->run(raw.demosaicer->context, raw.imgdata.image[0], sizes.iwidth,
-                                sizes.iheight, pattern) != 0)
-            throw BayerFailure{"GPU Bayer demosaicing failed"};
-        raw.custom_demosaic = true;
-    }
+    void capture_levels(AntitoneRawCapture &out);
 
 public:
-    std::unique_ptr<float[]> highlight_rgb;
-
-    void scale_colors_loop(float mul[4]) override {
-        // LibRaw's zero-black branch is independent per site. Keep any residual
-        // channel or repeating-pattern subtraction in LibRaw.
-        const auto *black = imgdata.color.cblack;
-        if (std::any_of(black, black + 6, [](auto value) { return value != 0; })) {
-            LibRaw::scale_colors_loop(mul);
-            return;
-        }
-        const int64_t count = int64_t(imgdata.sizes.iwidth) * imgdata.sizes.iheight;
-        auto *image = imgdata.image;
-#pragma omp parallel for schedule(static)
-        for (int64_t i = 0; i < count; ++i) {
-            for (int c = 0; c < 4; ++c)
-                image[i][c] = std::clamp(int(image[i][c] * mul[c]), 0, 65535);
-        }
-    }
-
-    void convert_to_rgb_loop(float matrix[3][4]) override {
-        // For raw camera output LibRaw 0.22 only fills its writer histogram here.
-        // We borrow the pixels directly and never ask LibRaw to encode them.
-        if (imgdata.params.output_color != 0 ||
-            !libraw_internal_data.internal_output_params.raw_color)
-            LibRaw::convert_to_rgb_loop(matrix);
-    }
-
-    bool used_custom_demosaic() const {
-        return custom_demosaic;
-    }
-
-    int process_with_demosaic(const AntitoneRawDemosaicer *borrowed, bool libraw_reference) {
-        custom_demosaic = false;
-
-        struct Reset {
-            PreviewRaw &raw;
-
-            ~Reset() {
-                raw.callbacks.interpolate_bayer_cb = nullptr;
-                raw.demosaicer = nullptr;
-            }
-        } reset{*this};
-
-        if (libraw_reference || !bayer_layout())
-            return dcraw_process();
-        if (!borrowed || !borrowed->run)
-            throw BayerFailure{"Bayer development requires a GPU demosaicer"};
-        demosaicer = borrowed;
-        callbacks.interpolate_bayer_cb = demosaic_bayer;
-        int code = dcraw_process();
-        if (code == 0 && !custom_demosaic)
-            throw BayerFailure{"LibRaw skipped GPU Bayer demosaicing"};
-        return code;
-    }
-
     int get_decoder_info(libraw_decoder_info_t *info) override {
         const int code = LibRaw::get_decoder_info(info);
         if (code)
             return code;
+        // Phase One correction reads tightly packed rows. Only the LibRaw decoder
+        // also supplies its row/column black tables and corrected white level.
+        if (is_phaseone_compressed()) {
+            info->decoder_flags &= ~LIBRAW_DECODER_TRYRAWSPEED3;
+            return 0;
+        }
         // These codec families were added to RawSpeed after LibRaw's integration pin.
         // Its own support check and our raster validation still decide each attempt.
         static constexpr const char *modern[] = {
@@ -174,82 +76,11 @@ public:
         antitone_rawspeed_prepare(_rawspeed3_handle, &request);
     }
 
-    uint64_t unpack_retained_bytes() const {
-        return antitone_rawspeed_retained_bytes(_rawspeed3_handle);
-    }
-
     int rawspeed_status() const {
         return antitone_rawspeed_status(_rawspeed3_handle);
     }
 
-    std::array<float, 3> development_black() {
-        // Use LibRaw's channel pedestals, including any black it folds in from the pattern.
-        // dcraw_process restores the unpacked colour record before developing.
-        raw2image_start();
-        adjust_bl();
-        const auto &black = imgdata.color.cblack;
-        return {float(black[0]), float(black[1]), float(black[2])};
-    }
-
-    void repair_highlights(int threads, const std::array<float, 3> &black) {
-        const auto &d = imgdata;
-        // A pre-balanced transformed RAW does not expose original sensor clipping
-        // through these uniform developed ceilings.
-        if (d.color.as_shot_wb_applied || !d.color.maximum)
-            return;
-
-        const auto &sensor = d.rawdata.color;
-        using RGB = antitone::HighlightRepair::RGB;
-        const int width = d.sizes.width;
-        const int height = d.sizes.height;
-        if (!(d.color.cam_mul[1] > 0))
-            return;
-        RGB threshold, to_capture, capture_white;
-        for (int c = 0; c < 3; ++c) {
-            if (!(d.color.pre_mul[c] > 0))
-                return;
-            const auto white = sensor.linear_max[c];
-            // Some cameras saturate a few codes short of nominal white. Allow
-            // that margin only in the absence of a usable linearity limit.
-            const float fraction = white <= 65535 && float(white) > black[c]
-                                       ? (float(white) - black[c]) / float(d.color.maximum)
-                                       : 0.999f;
-            threshold[c] = std::floor(65535.f * d.color.pre_mul[c] * fraction);
-            capture_white[c] = d.color.cam_mul[c] * fraction;
-            // Undo development WB before estimating colour. The clipping threshold
-            // is not a colour gain, even when it differs between channels.
-            to_capture[c] = (d.color.cam_mul[c] / d.color.cam_mul[1]) *
-                            (d.color.pre_mul[1] / d.color.pre_mul[c]);
-        }
-        const antitone::HighlightRepair repair(width, height, threshold, to_capture, capture_white);
-        if (!repair.supported())
-            return;
-
-        const auto read = [&](int x, int y) -> RGB {
-            const auto &p = d.image[size_t(y) * width + x];
-            return {float(p[0]), float(p[1]), float(p[2])};
-        };
-        // Keep the compact integer backing if no sample actually needs lifting.
-        bool changed = false;
-#pragma omp parallel for schedule(static) num_threads(threads) reduction(|| : changed)
-        for (int y = 0; y < height; ++y)
-            changed = changed || repair.changes_row(y, read);
-        if (!changed)
-            return;
-
-        highlight_rgb.reset(new float[size_t(width) * height * 3]);
-#pragma omp parallel for schedule(static) num_threads(threads)
-        for (int y = 0; y < height; ++y) {
-            float *row = highlight_rgb.get() + size_t(y) * width * 3;
-            for (int x = 0; x < width; ++x) {
-                auto pixel = read(x, y);
-                repair.apply(x, y, pixel, read);
-                std::copy(pixel.begin(), pixel.end(), row + x * 3);
-            }
-        }
-        // Continuous source replaces RGB16; repeated development still starts from rawdata.
-        free_image();
-    }
+    int capture(uint16_t *samples, size_t count, AntitoneRawCapture &out);
 
     void capture_orientation(int encoded_tag) {
         const auto tag = uint32_t(encoded_tag);
@@ -298,6 +129,156 @@ public:
         return imgdata.makernotes.common.ColorSpace;
     }
 };
+
+void capture_cfa(LibRaw &raw, AntitoneRawCapture &out) {
+    const auto filters = raw.imgdata.idata.filters;
+    if (!filters)
+        return;
+
+    // fcol addresses the active image. COLOR instead remaps packed Fuji SuperCCD
+    // coordinates; raw2image has already placed these on their rectangular grid.
+    if (filters == LIBRAW_XTRANS) {
+        out.period = 6;
+        unsigned colors = 0;
+        for (int i = 0; i < 36; ++i) {
+            const int c = raw.fcol(i / 6, i % 6);
+            if (c < 0 || c > 2)
+                throw std::runtime_error("Non-RGB site in 6×6 RAW mosaic");
+            out.cfa[i] = uint8_t(c);
+            colors |= 1u << c;
+        }
+        if (colors != 7)
+            throw std::runtime_error("Incomplete RGB channels in 6×6 RAW mosaic");
+        return;
+    }
+
+    // LibRaw's packed filter word describes eight rows of two sites each.
+    if (filters <= 1000 || filters != (filters & 0xffu) * 0x01010101u)
+        throw std::runtime_error("Unsupported RAW mosaic repeat");
+    out.period = 2;
+    for (int i = 0; i < 4; ++i)
+        out.cfa[i] = uint8_t(raw.fcol(i / 2, i % 2));
+    const auto *cfa = out.cfa;
+    const auto red = std::find(cfa, cfa + 4, 0) - cfa;
+    const auto green = std::count(cfa, cfa + 4, 1);
+    const auto second_green = std::count(cfa, cfa + 4, 3);
+    if (red == 4 || cfa[3 - red] != 2 || green == 0 || green + second_green != 2)
+        throw std::runtime_error("Unsupported non-Bayer 2×2 RAW mosaic");
+}
+
+void copy_capture_samples(const libraw_data_t &data, const AntitoneRawCapture &capture, bool direct,
+                          uint16_t *samples) {
+    const auto &sensor = data.rawdata;
+    const auto &s = sensor.sizes;
+    const bool mix_green = sensor.ioparams.mix_green != 0;
+
+#pragma omp parallel for schedule(static)
+    for (int y = 0; y < s.height; ++y) {
+        const size_t row = size_t(y) * s.width;
+        if (direct) {
+            const auto offset = size_t(y + s.top_margin) * (s.raw_pitch / 2) + s.left_margin;
+            std::copy_n(sensor.raw_image + offset, s.width, samples + row);
+        } else if (capture.period) {
+            const auto *channels = capture.cfa + y % capture.period * capture.period;
+            unsigned phase = 0;
+            for (int x = 0; x < s.width; ++x) {
+                samples[row + x] = data.image[row + x][channels[phase]];
+                if (++phase == capture.period)
+                    phase = 0;
+            }
+        } else {
+            for (int x = 0; x < s.width; ++x) {
+                const auto &pixel = data.image[row + x];
+                auto *rgb = samples + (row + x) * 3;
+                rgb[0] = pixel[0];
+                rgb[1] = mix_green ? (pixel[1] + pixel[3]) / 2 : pixel[1];
+                rgb[2] = pixel[2];
+            }
+        }
+    }
+}
+
+void PreviewRaw::capture_levels(AntitoneRawCapture &out) {
+    auto &color = imgdata.color;
+    auto *black = color.cblack;
+    if (uint64_t(black[4]) * black[5] > LIBRAW_CBLACK_SIZE - 6)
+        throw std::runtime_error("Invalid RAW black pattern");
+
+    // When both greens occupy slot 1, adjust_bl still assigns the second
+    // site's repeat offset to slot 3. Supply its shared base before folding.
+    const bool shared_green = out.period == 2 && std::count(out.cfa, out.cfa + 4, 1) == 2;
+    if (shared_green) {
+        if (!black[3])
+            black[3] = black[1];
+        if (!color.linear_max[3])
+            color.linear_max[3] = color.linear_max[1];
+        const auto second = out.cfa[2] == 1 ? 2 : 3;
+        out.cfa[second] = 3;
+    }
+    adjust_bl();
+    if (black[4] && black[5]) {
+        out.rows = black[4];
+        out.columns = black[5];
+        out.residual = black + 6;
+    }
+    for (int c = 0; c < 4; ++c) {
+        out.black[c] = black[c];
+        out.white[c] = color.maximum;
+        const auto limit = color.linear_max[c];
+        if (!color.as_shot_wb_applied && limit > black[c] && limit <= UINT16_MAX)
+            out.linear_max[c] = limit;
+    }
+    if (imgdata.rawdata.ioparams.mix_green) {
+        // Multi-shot RGBG decoders supply two green observations per pixel.
+        out.black[1] = (black[1] + black[3]) / 2;
+        out.linear_max[1] = 0;
+    }
+}
+
+int PreviewRaw::capture(uint16_t *samples, size_t count, AntitoneRawCapture &out) {
+    const auto &sensor = imgdata.rawdata;
+    const auto &s = sensor.sizes;
+    const bool mosaic = sensor.iparams.filters != 0;
+    if (sensor.iparams.colors != 3 || std::strncmp(sensor.iparams.cdesc, "RGB", 3) != 0)
+        throw std::runtime_error("Expected three RGB camera channels");
+    if (!s.width || !s.height || size_t(s.width) * s.height * (mosaic ? 1 : 3) != count ||
+        (mosaic ? !sensor.raw_image : !sensor.color3_image && !sensor.color4_image))
+        throw std::runtime_error("Unexpected unpacked RAW raster");
+    if (!sensor.ioparams.fuji_width &&
+        (s.left_margin + s.width > s.raw_width || s.top_margin + s.height > s.raw_height))
+        throw std::runtime_error("Active RAW area exceeds the decoded raster");
+
+    // Without decoder corrections raw2image would just scatter our plane into
+    // an eight-byte-per-site temporary. Restore the same unpacked metadata and
+    // copy pitched rows directly in this case.
+    const bool direct = mosaic && !sensor.ioparams.fuji_width && !sensor.ioparams.zero_is_bad &&
+                        !is_phaseone_compressed() && !is_canon_600();
+    if (direct) {
+        if (s.raw_pitch % 2 || s.raw_pitch / 2 < unsigned(s.left_margin + s.width))
+            throw std::runtime_error("Invalid RAW row pitch");
+        raw2image_start();
+    } else if (const int code = raw2image_ex(0)) { // No inline pedestal subtraction.
+        return code;
+    }
+
+    struct Release {
+        LibRaw &raw;
+
+        ~Release() {
+            raw.free_image();
+        }
+    } release{*this};
+
+    if (imgdata.sizes.iwidth != s.width || imgdata.sizes.iheight != s.height)
+        throw std::runtime_error("Unexpected RAW capture dimensions");
+    out = {};
+    capture_cfa(*this, out);
+    if (sensor.ioparams.zero_is_bad)
+        remove_zeroes();
+    copy_capture_samples(imgdata, out, direct, samples);
+    capture_levels(out);
+    return 0;
+}
 
 int check(int code, char *error, size_t size) {
     if (code)
@@ -365,6 +346,27 @@ void header_tag(void *context, int tag, int type, int count, unsigned order, voi
     }
 }
 
+// Canon's DefaultCropAbsolute ends are inclusive. LibRaw's metadata fallback can
+// exclude the final row and column even when the independent inset includes both.
+void reconcile_canon_frame(LibRaw &raw) {
+    auto &data = raw.imgdata;
+    if (data.idata.maker_index != LIBRAW_CAMERAMAKER_Canon)
+        return;
+
+    auto &s = data.sizes;
+    const auto &canon = data.makernotes.canon;
+    const auto &bounds = canon.DefaultCropAbsolute;
+    const auto &crop = s.raw_inset_crops[0];
+    if (canon.SensorWidth == s.raw_width && canon.SensorHeight == s.raw_height &&
+        bounds.l == s.left_margin && bounds.t == s.top_margin &&
+        bounds.r == s.left_margin + s.width && bounds.b == s.top_margin + s.height &&
+        crop.cleft == s.left_margin && crop.ctop == s.top_margin && crop.cwidth == s.width + 1 &&
+        crop.cheight == s.height + 1 && raw.adjust_to_raw_inset_crop(1)) {
+        s.iwidth = s.width;
+        s.iheight = s.height;
+    }
+}
+
 void metadata(LibRaw &raw, AntitoneRawMetadata &out) {
     const auto &d = raw.imgdata;
     const auto &s = d.sizes;
@@ -375,12 +377,9 @@ void metadata(LibRaw &raw, AntitoneRawMetadata &out) {
     std::snprintf(out.make, sizeof out.make, "%s", d.idata.make);
     std::snprintf(out.model, sizeof out.model, "%s", d.idata.model);
     std::snprintf(out.decoder, sizeof out.decoder, "%s", decoder.decoder_name);
-    out.lens_disabled = 0;
     out.as_shot_wb_applied = c.as_shot_wb_applied;
     out.width = s.width;
     out.height = s.height;
-    out.raw_width = s.raw_width;
-    out.raw_height = s.raw_height;
     out.left_margin = s.left_margin;
     out.top_margin = s.top_margin;
     out.inset_left = inset.cleft;
@@ -388,14 +387,9 @@ void metadata(LibRaw &raw, AntitoneRawMetadata &out) {
     out.inset_width = inset.cwidth;
     out.inset_height = inset.cheight;
     out.flip = s.flip;
-    out.colors = d.idata.colors;
     out.filters = d.idata.filters;
     out.raw_bps = c.raw_bps;
-    out.black = c.black;
-    out.maximum = c.maximum;
-    for (int i = 0; i < 4; ++i) {
-        out.cblack[i] = c.cblack[i];
-        out.linear_max[i] = c.linear_max[i];
+    for (int i = 0; i < 3; ++i) {
         out.cam_mul[i] = c.cam_mul[i];
         out.daylight_mul[i] = c.pre_mul[i];
     }
@@ -404,60 +398,6 @@ void metadata(LibRaw &raw, AntitoneRawMetadata &out) {
         for (int col = 0; col < 3; ++col)
             out.rgb_cam[col * 3 + row] = c.rgb_cam[row][col];
 }
-}
-
-extern "C" uint64_t antitone_raw_freeze(void *handle) {
-    auto &raw = *static_cast<LibRaw *>(handle);
-    // Frozen pixels no longer need input. Keeping the stream would lock the file on Windows.
-    raw.recycle_datastream();
-#if defined(__APPLE__) || defined(__linux__) || defined(_WIN32)
-    const auto &d = raw.imgdata;
-    const auto &internal = *raw.get_internal_data_pointer();
-    // Match the explicit allocations released by pinned LibRaw::recycle, plus the owner.
-    // SDK-private pools, stdlib storage and allocator-held VM are not measured.
-    std::array<const void *, 11 + LIBRAW_AFDATA_MAXCOUNT> blocks = {
-        handle,
-        d.image,
-        d.rawdata.raw_alloc,
-        d.thumbnail.thumb,
-        internal.internal_data.meta_data,
-        internal.output_data.histogram,
-        internal.output_data.oprof,
-        d.color.profile,
-        d.rawdata.ph1_cblack,
-        d.rawdata.ph1_rblack,
-        d.idata.xmpdata};
-    for (size_t i = 0; i < LIBRAW_AFDATA_MAXCOUNT; ++i)
-        blocks[11 + i] = d.makernotes.common.afdata[i].AFInfoData;
-    const auto &owner = static_cast<PreviewRaw &>(raw);
-    uint64_t total = owner.unpack_retained_bytes();
-    if (owner.highlight_rgb)
-        total += uint64_t(d.sizes.width) * d.sizes.height * 3 * sizeof(float);
-    for (size_t i = 0; i < blocks.size(); ++i) {
-        const auto *block = blocks[i];
-        if (!block || std::find(blocks.begin(), blocks.begin() + i, block) != blocks.begin() + i)
-            continue;
-#if defined(__APPLE__)
-        const auto bytes = malloc_size(block);
-#elif defined(__linux__)
-        const auto bytes = malloc_usable_size(const_cast<void *>(block));
-#else
-        const auto bytes = _msize(const_cast<void *>(block));
-#endif
-        if (!bytes || bytes == SIZE_MAX || bytes > UINT64_MAX - total)
-            return 0;
-        total += bytes;
-    }
-    return total;
-#else
-    return 0;
-#endif
-}
-
-extern "C" void antitone_raw_free_image(void *handle) {
-    auto &raw = *static_cast<PreviewRaw *>(static_cast<LibRaw *>(handle));
-    raw.free_image();
-    raw.highlight_rgb.reset();
 }
 
 extern "C" const char *antitone_raw_version() {
@@ -549,7 +489,7 @@ extern "C" void *antitone_raw_open(const char *path, AntitoneRawMetadata *out,
     if (!raw)
         return nullptr;
     if (raw->imgdata.idata.colors != 3) {
-        std::snprintf(error, size, "RAW development requires three camera color channels");
+        std::snprintf(error, size, "RAW capture requires three camera color channels");
         return nullptr;
     }
     if (raw->imgdata.color.as_shot_wb_applied) {
@@ -561,6 +501,7 @@ extern "C" void *antitone_raw_open(const char *path, AntitoneRawMetadata *out,
             }
         }
     }
+    reconcile_canon_frame(*raw);
     metadata(*raw, *out);
     std::memcpy(out->capture_time, capture_time.data(), capture_time.size());
     diagnostic.complete();
@@ -568,7 +509,7 @@ extern "C" void *antitone_raw_open(const char *path, AntitoneRawMetadata *out,
 } catch (const std::bad_alloc &) {
 
     // Allocation failure must not unwind across the Rust C ABI.
-    std::snprintf(error, size, "Unable to allocate LibRaw developer");
+    std::snprintf(error, size, "Unable to allocate LibRaw decoder");
     return nullptr;
 }
 
@@ -660,77 +601,24 @@ extern "C" int antitone_raw_unpack_status(const void *handle) {
     return static_cast<const PreviewRaw *>(static_cast<const LibRaw *>(handle))->rawspeed_status();
 }
 
-extern "C" int antitone_raw_develop(void *handle, const double *wb, int output_color, int threads,
-                                    const AntitoneRawDemosaicer *demosaicer, int libraw_reference,
-                                    AntitoneRawView *view, char *error, size_t size) try {
-    antitone::NativeLog diagnostic("raw", "develop");
+extern "C" int antitone_raw_capture(void *handle, int threads, uint16_t *samples, size_t count,
+                                    AntitoneRawCapture *capture, char *error, size_t size) try {
+    antitone::NativeLog diagnostic("raw", "capture");
     if (check_threads(threads, error, size))
         return -1;
     ThreadBudget budget(threads);
     auto &raw = *static_cast<PreviewRaw *>(static_cast<LibRaw *>(handle));
-    raw.highlight_rgb.reset();
-    auto &p = raw.imgdata.params;
-    for (int c = 0; c < 4; ++c)
-        p.user_mul[c] = static_cast<float>(wb[c]);
-    // LibRaw undoes baked-in WB on RGB only. Its unused fourth gain still participates
-    // in maximum-gain normalization, so give it the effective green, not unadjusted WB.
-    if (raw.imgdata.color.as_shot_wb_applied)
-        p.user_mul[3] = p.user_mul[1] / raw.imgdata.color.cam_mul[1];
-    p.output_color = output_color;
-    p.output_bps = 16;
-    p.gamm[0] = p.gamm[1] = 1.0;
-    p.no_auto_bright = 1;
-    p.adjust_maximum_thr = 0.0f;
-    p.use_auto_wb = p.use_camera_wb = 0;
-    p.no_auto_scale = 0;
-    p.highlight = 1;
-    // Ratio-based Bayer reconstruction avoids borrowing absolute green texture into
-    // weak channels. X-Trans retains its three-pass interpolation; RGB bypasses it.
-    p.user_qual = raw.imgdata.idata.filters == 9 ? 3 : 11;
-    p.half_size = 0;
-    p.four_color_rgb = 0;
-    p.med_passes = p.fbdd_noiserd = p.green_matching = 0;
-    p.threshold = 0.0f;
-    p.exp_correc = 0;
-    p.user_flip = 0;
-    p.use_fuji_rotate = 0;
-    p.camera_profile = p.output_profile = nullptr;
-
-    const auto black = output_color == 0 ? raw.development_black() : std::array<float, 3>{};
-    int code = raw.process_with_demosaic(demosaicer, libraw_reference != 0);
-    if (code != 0)
-        diagnostic.complete(code, 2);
+    const int code = raw.capture(samples, count, *capture);
     if (check(code, error, size))
         return code;
-    const auto &d = raw.imgdata;
-    if (!d.image || d.idata.colors != 3) {
-        std::snprintf(error, size, "Developer did not return a three-channel camera image");
-        return -1;
-    }
-    if (output_color == 0)
-        raw.repair_highlights(threads, black);
-    view->pixels = reinterpret_cast<const uint16_t *>(d.image);
-    view->rgb = raw.highlight_rgb.get();
-    view->width = d.sizes.width;
-    view->height = d.sizes.height;
-    view->maximum = d.color.maximum;
-    view->data_maximum = d.color.data_maximum;
-    view->warnings = d.process_warnings;
-    view->custom_demosaic = raw.used_custom_demosaic();
-    for (int c = 0; c < 4; ++c)
-        view->pre_mul[c] = d.color.pre_mul[c];
     diagnostic.complete();
     return 0;
-}
+} catch (const std::exception &exception) {
 
-catch (const BayerFailure &failure) {
-
-    std::snprintf(error, size, "%s", failure.reason);
+    std::snprintf(error, size, "%s", exception.what());
     return -1;
-}
-
-catch (const std::bad_alloc &) {
-    std::snprintf(error, size, "Unable to allocate highlight development");
+} catch (...) {
+    std::snprintf(error, size, "Failed to prepare RAW measurements");
     return -1;
 }
 

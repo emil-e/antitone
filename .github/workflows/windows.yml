@@ -76,7 +76,7 @@ jobs:
           $tests | Write-Output
           if (@($tests | Where-Object { $_ -match ': test$' }).Count -eq 0) { throw 'No authored RAW tests discovered' }
           cargo test --locked --features raw --test raw_dng
-      - name: Standalone RAW development and SDK adapter tests (no GPU)
+      - name: Standalone RAW decoding and SDK adapter tests (no GPU)
         run: |
           cargo test --locked --package antitone-raw --features dng-sdk
           cargo test --locked --package antitone-source --features dng-sdk

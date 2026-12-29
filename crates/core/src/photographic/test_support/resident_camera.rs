@@ -139,6 +139,7 @@ fn packed_and_continuous_camera_cells_share_conversion_grade_and_repair_boundari
                         p[2] as f32,
                         0.,
                     ]
+                    .map(|v| v / 65535.)
                 })
                 .collect();
             let source = if continuous {
@@ -193,8 +194,7 @@ fn packed_and_continuous_camera_cells_share_conversion_grade_and_repair_boundari
                                 / (2 * u64::from(size[1]))) as u32,
                     ];
                     let position = SourcePoint(point.map(|v| f64::from(v) + 0.5));
-                    let raw =
-                        DVec3::new(value[0] as f64, value[1] as f64, value[2] as f64) / 65535.;
+                    let raw = DVec3::new(value[0] as f64, value[1] as f64, value[2] as f64);
                     let base = scalar_input
                         .apply(raw * field.gain(position.0).unwrap())
                         .unwrap();
@@ -301,9 +301,9 @@ fn resident_camera_execution_resources() {
                 let x = (i % side) as f32 / side as f32;
                 let y = (i / side) as f32 / side as f32;
                 [
-                    (0.15 + x) * 65535.,
-                    (0.2 + y * 0.5) * 65535.,
-                    (0.7 - x * 0.2) * 65535.,
+                    0.15 + x,
+                    0.2 + y * 0.5,
+                    0.7 - x * 0.2,
                     0.,
                 ]
             })
@@ -464,6 +464,7 @@ fn cropped_resident_codes_keep_full_stride_and_integer_nearest_centre_correction
                     f32::from(p[2]),
                     0.,
                 ]
+                .map(|v| v / 65535.)
             })
             .collect();
         let source = if continuous {
@@ -515,7 +516,7 @@ fn cropped_resident_codes_keep_full_stride_and_integer_nearest_centre_correction
                 ];
                 let original = values[(y * size[0] + x) as usize];
                 for channel in 0..3 {
-                    let expected = f64::from(original[channel]) / 65535. * gain[channel];
+                    let expected = f64::from(original[channel]) * gain[channel];
                     assert!(
                         (f64::from(pixel[channel]) - expected).abs() < 3e-6,
                         "continuous={continuous} pixel={i} channel={channel}: {pixel:?} expected={expected}"

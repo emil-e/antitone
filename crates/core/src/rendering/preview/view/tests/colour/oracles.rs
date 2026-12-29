@@ -127,6 +127,8 @@ fn physical_view_original_footprints_match_scalar_correction_base_clipping_and_h
     pollster::block_on(async {
         let (device, queue, renderer) = context().await;
         let scan = scan();
+        let camera =
+            crate::scan::CameraReference::new(&scan, renderer.evaluation(), &queue).unwrap();
         let area = scan.area();
         let correction = field(area);
         let scan_field = Some(correction.clone());
@@ -141,12 +143,17 @@ fn physical_view_original_footprints_match_scalar_correction_base_clipping_and_h
             height: area.height * 3 / 4,
         };
         let frame = cropped(area, region, [13, 9], 0.23);
-        let spec = SourceRequest::new(frame, input, scan.camera_to_ap1(), Some(correction.clone()))
-            .unwrap();
+        let spec = SourceRequest::new(
+            frame,
+            input,
+            scan.info().transforms.unity,
+            Some(correction.clone()),
+        )
+        .unwrap();
         let source = PreparedRaster::prefix(
             &device,
             &queue,
-            renderer,
+            renderer.clone(),
             &scan,
             Some(Arc::new(GpuFlatField::new(&device, correction).unwrap())),
             spec,
@@ -161,7 +168,7 @@ fn physical_view_original_footprints_match_scalar_correction_base_clipping_and_h
                 GradeSettings::default(),
             )])
             .unwrap(),
-            scan.camera_to_ap1(),
+            scan.info().transforms.unity,
         )
         .unwrap();
         let actual = read(&device, &queue, source.pixels());
@@ -171,15 +178,7 @@ fn physical_view_original_footprints_match_scalar_correction_base_clipping_and_h
             let mut flags = 0;
             for (p, w) in footprint.pixels(area).unwrap() {
                 let value = scalar
-                    .apply(
-                        crate::flat_field::sample_camera_light(
-                            &scan,
-                            scan_field.as_deref(),
-                            [p[0], p[1]],
-                        )
-                        .unwrap(),
-                        p,
-                    )
+                    .apply(camera.corrected(scan_field.as_deref(), p).unwrap(), p)
                     .unwrap();
                 expected += value.rgb * w;
                 flags |= 8;

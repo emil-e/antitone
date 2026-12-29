@@ -140,14 +140,9 @@ impl Thumbnails {
     }
 
     #[cfg(test)]
-    pub fn seed(
-        &mut self,
-        development: &crate::source::Development,
-        file: FileKey,
-        proxy: Arc<Proxy>,
-    ) {
+    pub fn seed(&mut self, info: &crate::source::SourceInfo, file: FileKey, proxy: Arc<Proxy>) {
         let path = file.path().to_path_buf();
-        let key = crate::source::SourceKey::for_load(&path, file, development);
+        let key = crate::source::SourceKey::for_load(&path, file, info);
         self.seed_proxy(key, proxy);
     }
 
@@ -306,7 +301,7 @@ impl Thumbnails {
         renderers: Arc<crate::editor::display::DisplayFixture>,
         disk: Option<disk::DiskCache>,
     ) -> Self {
-        Self::with_developments(
+        Self::with_loader(
             device,
             queue,
             renderers,
@@ -316,20 +311,14 @@ impl Thumbnails {
     }
 
     #[cfg(test)]
-    fn with_developments(
+    fn with_loader(
         device: wgpu::Device,
         queue: Queue,
         renderers: Arc<crate::editor::display::DisplayFixture>,
         disk: Option<disk::DiskCache>,
-        developments: source_loading::SourceLoader,
+        loader: source_loading::SourceLoader,
     ) -> Self {
-        Self::with_provider(
-            &device,
-            &queue,
-            &renderers,
-            disk,
-            developments.provider(None),
-        )
+        Self::with_provider(&device, &queue, &renderers, disk, loader.provider(None))
     }
 
     #[cfg(test)]
@@ -455,12 +444,8 @@ impl Editor {
     }
 
     fn thumbnail_key(&self, source: &Source) -> ImageKey {
-        let key = ThumbnailSourceKey {
-            id: source.id,
-            facts: self.document.accepted().photo_facts(source),
-            mode: crate::photo_acquisition::development_request(self.input().interpretation()).mode,
-        };
-        let version = if key.development().is_ok() {
+        let key = ThumbnailSourceKey::for_document(source, &self.document.accepted());
+        let version = if key.facts.info().is_ok() {
             match self.thumbnail_recipe(source.id) {
                 Ok(None) => Version::Camera,
                 Ok(Some(recipe)) => Version::Graded(recipe),
@@ -773,9 +758,11 @@ impl ThumbnailProvider {
     ) -> CardImage<'a> {
         let key = editor.thumbnail_key(source);
         let thumbnails = &editor.document.thumbnails;
-        let composition = key.source.development().and_then(|development| {
-            editor.thumbnail_composition(source, development.layout.active_area.into())
-        });
+        let composition = key
+            .source
+            .facts
+            .info()
+            .and_then(|info| editor.thumbnail_composition(source, info.area.into()));
         let camera_preview = thumbnails
             .embedded
             .get(&key.source)

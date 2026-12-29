@@ -162,7 +162,7 @@ fn a_late_patch_uses_the_correction_captured_before_undo() {
             (
                 open(e, cx),
                 e.document.photograph().unwrap(),
-                e.document.view().loaded().unwrap().developed.clone(),
+                e.document.view().loaded().unwrap().capture.clone(),
                 e.display.renderer.clone().unwrap(),
             )
         });
@@ -253,13 +253,25 @@ fn nominations_do_not_wait_for_correction_or_display() {
         .publisher()
         .publish(correction.clone());
     editor.display.renderer = None;
-    editor.gpu = None;
 
     with_application(editor, |app| {
+        app.enter(|editor, cx| {
+            let mut services = editor.dust_services();
+            services.gpu = None;
+            let result = Review::open(
+                editor.document.view(),
+                editor.document.editing.writer(),
+                services,
+                &editor.document.visit.tools.handle(),
+                &editor.context(cx),
+            );
+            assert!(matches!(result, Err(error) if error == "Missing camera evaluation services"));
+            assert!(!editor.finding_dust());
+        });
         for failed in [false, true] {
             if failed {
                 assert!(pollster::block_on(correction.clone().acquire()).is_err());
-                // Cold native acquisition can use the development loader without a display.
+                // Cold capture and evaluation also work without a display.
                 app.enter(|e, _| {
                     e.document.view().set_loaded(None);
                 });
@@ -328,21 +340,14 @@ fn cold_detection_uses_the_canvas_frame_without_a_recorded_orientation() {
         .source_mut(source)
         .unwrap()
         .orientation = None;
-    let development = editor
-        .document
-        .accepted()
-        .known_development(source)
-        .unwrap();
-    editor
-        .document
-        .fixture()
-        .record_development(source, development);
+    let info = editor.document.accepted().known_info(source).unwrap();
+    editor.document.fixture().record_info(source, info);
 
     let area = editor
         .document
         .view()
         .area()
-        .expect("resolved development supplies the grid");
+        .expect("source metadata supplies the grid");
     let frame = editor.document.view().framing(area).unwrap();
     assert!(matches!(
         editor.document.accepted().image_recipe(source),

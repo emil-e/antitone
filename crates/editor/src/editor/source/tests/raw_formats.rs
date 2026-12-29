@@ -7,6 +7,7 @@ use crate::{
     geometry::{Composition, FramePoint},
     gpu_export::PreparedExport,
     processing::{Calibration, InputSettings},
+    raw::capture,
     rendering::{OutputTarget, preview::PhotographRequest},
     source::SourceProvider,
 };
@@ -42,21 +43,21 @@ fn authored_capture_balance_is_per_source_across_input_stage_switches() {
             .iter()
             .zip([[2048., 1024., 1536.], [4096., 1024., 2048.]])
         {
-            let scan = crate::editor::prepare_source(&document, source.id, &loader, None).developed;
-            let expected = if input.is_negative() {
-                crate::source::UNITY_WB
-            } else {
-                [balance[0], balance[1], balance[2], balance[1]]
-            };
-            assert_eq!(scan.white_balance(), expected);
+            let scan = crate::editor::prepare_source(&document, source.id, &loader, None).capture;
             assert_eq!(
-                document
-                    .source_key(source.id)
-                    .unwrap()
-                    .development()
-                    .white_balance,
-                expected
+                scan.capture().header().colour.capture_balance(),
+                Some([balance[0] / balance[1], 1., balance[2] / balance[1]])
             );
+            assert_eq!(document.source_key(source.id).unwrap().info(), scan.info());
+            let recipe = document.image_recipe(source.id).unwrap();
+            let transforms = &scan.info().transforms;
+            let expected = if input.is_negative() {
+                transforms.unity
+            } else {
+                transforms.as_shot.unwrap()
+                    * recipe.neutral.starting_exposure().unwrap().ev().exp2()
+            };
+            assert_eq!(recipe.neutral.processing_transform().unwrap().1, expected);
         }
         serde_json::to_value(&document.project).unwrap();
     }
@@ -72,10 +73,9 @@ fn non_cfa_import_reopen_view_and_bounded_exports() {
     .collect();
     assert!(!paths.is_empty());
     for path in &paths {
-        let header = crate::raw::RawFile::open(path).unwrap().metadata();
-        assert_eq!(
-            header.filters,
-            0,
+        let raw = capture::decode(path).unwrap();
+        assert!(
+            matches!(raw.samples(), capture::Samples::CameraRgb(_)),
             "{} must actually be non-CFA",
             path.display()
         );
@@ -88,8 +88,11 @@ fn non_cfa_import_reopen_view_and_bounded_exports() {
 fn nikon_z_corrected_import_reopen_view_and_bounded_exports() {
     let path =
         PathBuf::from(std::env::var_os("ANTITONE_NIKON_Z_EDITOR_SAMPLE").expect("set sample path"));
-    let raw = crate::raw::RawFile::open(&path).unwrap();
-    assert!(raw.metadata().lens_geometry().unwrap().is_some());
+    let header = capture::inspect(&path).unwrap();
+    assert!(matches!(
+        header.corrections.reconstructed.as_slice(),
+        [capture::Correction::Radial(_)]
+    ));
     import_reopen_view_and_bounded_exports(&[path]);
 }
 
@@ -102,10 +105,9 @@ fn raf_import_reopen_view_and_bounded_exports() {
     .collect();
     assert!(!paths.is_empty());
     for path in &paths {
-        let header = crate::raw::RawFile::open(path).unwrap().metadata();
-        assert_eq!(
-            header.filters,
-            9,
+        let raw = capture::decode(path).unwrap();
+        assert!(
+            matches!(raw.samples(), capture::Samples::Mosaic {pattern,..} if pattern.period() == 6),
             "{} must actually be X-Trans",
             path.display()
         );
@@ -134,7 +136,7 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
     std::fs::create_dir_all(&output_root).unwrap();
     for (index, path) in paths.iter().enumerate() {
         let before = std::fs::metadata(path).unwrap();
-        let header = crate::raw::RawFile::open(path).unwrap().metadata();
+        let header = capture::inspect(path).unwrap();
         let mut bases = Vec::new();
         for digital in [false, true] {
             let mode = if digital { "digital" } else { "negative" };
@@ -155,45 +157,48 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
             let expected = accepted.project.source(id).unwrap();
             assert_eq!(
                 expected.orientation.unwrap_or_default(),
-                crate::raw::photo_orientation(&header).unwrap()
+                crate::raw::photo_orientation_from_libraw_flip(header.capture_flip().unwrap())
+                    .unwrap()
             );
-            let loader = source_loading::SourceLoader::with_gpu(&device, &queue, 3 << 30);
+            let loader = source_loading::SourceLoader::new();
             let load = |document: &DocumentScope, backend: Arc<dyn SourceProvider>| {
                 pollster::block_on(
                     acquire(&document.accepted(), id, document.cache.provider(backend)).unwrap(),
                 )
                 .unwrap()
             };
-            let developed = load(&document, loader.provider(None));
-            let scan = developed.developed.clone();
-            assert_eq!(scan.area(), header.image_area().unwrap());
-            let [width, height] = header.source_dimensions().unwrap();
-            assert_eq!(scan.dimensions().unwrap(), (width, height));
-            assert_eq!(
-                scan.white_balance(),
-                if digital {
-                    header.as_shot_wb()
-                } else {
-                    crate::source::UNITY_WB
-                }
-            );
-            assert!(scan.camera_to_ap1().is_finite());
+            let acquired = load(&document, loader.provider(None));
+            let scan = acquired.capture.clone();
+            assert_eq!(scan.area(), header.developed_area());
+            assert_eq!(scan.capture().header().geometry, header.geometry);
+            assert!(scan.info().transforms.unity.is_finite());
             if digital {
-                assert!(developed.reference.is_some());
-                eprintln!("{} brightness={:?}", path.display(), developed.reference);
+                assert!(acquired.reference.is_some());
+                eprintln!("{} brightness={:?}", path.display(), acquired.reference);
             }
-            let (_, _, pixels) = scan.preview_source(128).unwrap();
-            assert!(
-                pixels
-                    .iter()
-                    .all(|p| p[..3].iter().all(|v| v.is_finite() && *v >= 0.))
-            );
+            let measure = |source: &CapturedSource| {
+                let area = source.area();
+                crate::photographic::camera::read(
+                    display.evaluation(),
+                    &queue,
+                    crate::photographic::camera::camera_source(source).unwrap(),
+                    area,
+                    [area.width.min(128), area.height.min(128)],
+                    || false,
+                )
+                .unwrap()
+            };
+            let pixels = measure(&scan);
+            assert!(pixels.iter().flatten().all(|v| v.is_finite()));
             assert!(pixels.windows(2).any(|p| p[0][..3] != p[1][..3]));
             bases.push(pixels);
             let proxy = crate::editor::tests::fixture_proxy(
                 &renderer,
-                scan.camera_proxy().unwrap(),
-                &developed.key,
+                Arc::new(
+                    crate::photographic::camera::proxy(display.evaluation(), &queue, &scan)
+                        .unwrap(),
+                ),
+                &acquired.key,
             );
             assert!(
                 proxy
@@ -216,6 +221,7 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
             .unwrap();
             let photograph =
                 PhotographRequest::Recipe(Arc::new(accepted.image_recipe(id).unwrap()));
+            let mut export_patch = None;
             for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
                 let view = pollster::block_on(renderer.request_frame(
                     &proxy,
@@ -230,6 +236,9 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
                 assert_eq!(pixels.len(), (view_size[0] * view_size[1]) as usize);
                 assert!(pixels.iter().flatten().all(|v| v.is_finite()));
                 assert!(pixels.windows(2).any(|p| p[0][..3] != p[1][..3]));
+                if target == OutputTarget::Srgb {
+                    export_patch = Some(contrast_patch(frame, &pixels));
+                }
                 if retained_output.is_some() && target == OutputTarget::Srgb {
                     let rgb: Vec<u8> = pixels
                         .iter()
@@ -263,7 +272,7 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
             assert_eq!(reopened.accepted().project.input, accepted.project.input);
             let misses = Arc::new(AtomicUsize::new(0));
             let observed = misses.clone();
-            let reload = source_loading::SourceLoader::with_gpu(&device, &queue, 3 << 30);
+            let reload = source_loading::SourceLoader::new();
             let provider = ProviderFixture::observing(reload.provider(None), move |_, _| {
                 observed.fetch_add(1, Ordering::Relaxed);
             });
@@ -271,42 +280,27 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
             let reopened = load(&reopened_scope, provider);
             let mut export_recipe = reopened_scope.accepted().image_recipe(id).unwrap();
             assert_eq!(misses.load(Ordering::Relaxed), 1);
-            let reopened_scan = reopened.developed.clone();
+            let reopened_scan = reopened.capture.clone();
             assert!(
                 !Arc::ptr_eq(&reopened_scan, &scan),
                 "cold reopen must acquire an independent source lease"
             );
-            let reopened_pixels = reopened_scan.preview_source(128).unwrap().2;
+            let reopened_pixels = measure(&reopened_scan);
             assert!(
                 reopened_pixels == *bases.last().unwrap(),
-                "save/reopen must preserve developed camera pixels"
+                "save/reopen must preserve acquired camera pixels"
             );
             assert_eq!(
                 reopened
                     .reference
                     .as_ref()
                     .map(crate::exposure_reference::ReferenceExposure::ev),
-                developed
+                acquired
                     .reference
                     .as_ref()
                     .map(crate::exposure_reference::ReferenceExposure::ev)
             );
-            let area = scan.area();
-            let export_size = [area.width.min(192), area.height.min(128)];
-            let crop = Composition::with_crop(
-                area,
-                Default::default(),
-                expected.orientation.unwrap_or_default(),
-                Some(crate::crop::Crop {
-                    center: [
-                        f64::from(area.x) + f64::from(area.width) / 2.,
-                        f64::from(area.y) + f64::from(area.height) / 2.,
-                    ],
-                    size: export_size,
-                    angle: 0.,
-                }),
-            )
-            .unwrap();
+            let crop = composition.cropped(export_patch.unwrap()).unwrap();
             export_recipe.composition = crop;
             for (extension, format) in [
                 ("tif", Format::Tiff(OutputTarget::Srgb)),
@@ -334,22 +328,43 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
             eprintln!(
                 "{} {mode}: {}x{}, area={:?}, import/reopen/view/TIFF/EXR passed",
                 path.display(),
-                header.width,
-                header.height,
+                header.geometry.raster[0],
+                header.geometry.raster[1],
                 scan.area()
             );
         }
-        let wb = header.as_shot_wb();
-        if wb[..3].iter().any(|v| *v != wb[1]) {
-            assert!(
-                bases[0] != bases[1],
-                "non-neutral as-shot WB must affect developed pixels"
-            );
-        }
+        assert!(
+            bases[0] == bases[1],
+            "the camera-light raster is independent of interpretation"
+        );
         let after = std::fs::metadata(path).unwrap();
         assert_eq!(before.len(), after.len());
         assert_eq!(before.modified().unwrap(), after.modified().unwrap());
     }
+}
+
+// Synthetic inversion can clip the entire centre of a scene to white. Pick a
+// visible edge before export, so a uniform encoded patch still fails the check.
+fn contrast_patch(frame: FrameRaster, pixels: &[[f32; 4]]) -> crate::crop::Crop {
+    let width = frame.output[0] as usize;
+    let (index, _) = pixels
+        .windows(2)
+        .enumerate()
+        .filter(|(i, _)| (i + 1) % width != 0)
+        .map(|(i, pair)| {
+            let contrast = (0..3).map(|c| (pair[0][c] - pair[1][c]).abs()).sum::<f32>();
+            (i, contrast)
+        })
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .unwrap();
+    let point = [(index % width + 1) as f64, (index / width) as f64 + 0.5];
+    crate::crop::Crop {
+        center: frame.source_point(point).0,
+        size: [192, 128],
+        angle: 0.,
+    }
+    .constrained(frame.composition.area())
+    .unwrap()
 }
 
 fn assert_encoded_pixels(path: &Path, size: [u32; 2], format: Format) {

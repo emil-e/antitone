@@ -287,7 +287,7 @@ fn leaving_a_visit_retires_its_real_measurement_without_releasing_running_inputs
         ))
         .unwrap();
     let before = editor.document.accepted().project.clone();
-    let source = Arc::downgrade(&editor.document.view().loaded().unwrap().developed);
+    let source = Arc::downgrade(&editor.document.view().loaded().unwrap().capture);
     let gate = testing::Gate::install(&mut editor);
 
     with_application(editor, |app| {

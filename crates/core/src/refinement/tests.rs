@@ -23,13 +23,10 @@ fn corrected_affine_refinement_matches_scalar_coverage() {
         let (device, queue) = crate::gpu::submission::request_device(&adapter, &Default::default())
             .await
             .unwrap();
-        let scan = DevelopedSource::open_fixture(
-            &PathBuf::from(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../../samples/DSC04416.ARW"
-            )),
-            None,
-        )
+        let scan = CapturedSource::open(&PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../samples/DSC04416.ARW"
+        )))
         .unwrap();
         let a = scan.area();
         let field = Arc::new(
@@ -62,7 +59,7 @@ fn corrected_affine_refinement_matches_scalar_coverage() {
                 calibration,
                 roll,
                 layers,
-                scan.camera_to_ap1(),
+                scan.info().transforms.unity,
             )
         })
         .unwrap();
@@ -71,13 +68,15 @@ fn corrected_affine_refinement_matches_scalar_coverage() {
             calibration,
             roll,
             crate::grade::GradingSnapshot::new(vec![]).unwrap(),
-            scan.camera_to_ap1(),
+            scan.info().transforms.unity,
             scan.area(),
         )
         .unwrap();
         let renderer = crate::render_fixture::RenderFixture::new(&device, &queue)
             .await
             .unwrap();
+        let camera =
+            crate::scan::CameraReference::new(&scan, renderer.evaluation(), &queue).unwrap();
         let generation = AtomicU64::new(0);
         for angle in [-23.7_f64, 31.2] {
             let composition = Composition::with_crop(
@@ -121,12 +120,7 @@ fn corrected_affine_refinement_matches_scalar_coverage() {
                     working.push(
                         pipeline
                             .apply(
-                                crate::flat_field::sample_camera_light(
-                                    &scan,
-                                    scan_field.as_deref(),
-                                    [x, y],
-                                )
-                                .unwrap(),
+                                camera.corrected(scan_field.as_deref(), [x, y]).unwrap(),
                                 [x, y],
                             )
                             .unwrap()

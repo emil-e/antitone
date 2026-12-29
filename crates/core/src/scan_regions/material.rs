@@ -35,7 +35,7 @@ pub(super) struct Selection {
 }
 
 // Log-colour evidence needs positive light. Nominal white is not a clipping sentinel
-// after development WB/shading, and fractional positive samples remain useful.
+// after shading correction, and fractional positive samples remain useful.
 pub(super) fn logs(v: [f32; 3]) -> Option<[f64; 3]> {
     v.iter()
         .all(|&v| v.is_finite() && v > 0.)
@@ -746,7 +746,7 @@ fn side_evidence(c: &Capture, m: &Material, f: &Family, s: usize, l: &Line) -> (
         });
         if let (Some(a), Some(b)) = (c.rgb(points[0]), c.rgb(points[1])) {
             deltas.push(std::array::from_fn::<_, 3, _>(|ch| {
-                (f64::from(a[ch]) - f64::from(b[ch])) / 65535.
+                f64::from(a[ch]) - f64::from(b[ch])
             }));
         }
     }

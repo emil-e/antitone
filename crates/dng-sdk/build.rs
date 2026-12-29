@@ -23,12 +23,10 @@ fn main() {
     println!("cargo:rerun-if-env-changed=CMAKE");
     println!("cargo:rerun-if-changed={}", source.display());
     println!("cargo:rerun-if-changed={}", native.display());
-    for header in ["raw-development/highlights.h", "logging.h"] {
-        println!(
-            "cargo:rerun-if-changed={}",
-            shared_native.join(header).display()
-        );
-    }
+    println!(
+        "cargo:rerun-if-changed={}",
+        shared_native.join("logging.h").display()
+    );
 
     let defines = fs::read_to_string(native.join("defines.txt")).unwrap();
     let compiler = cc::Build::new().cpp(true).get_compiler();

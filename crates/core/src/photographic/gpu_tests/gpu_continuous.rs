@@ -83,9 +83,9 @@ fn fractional_camera_values_survive_source_inspection_and_continuous_inversion()
         let pixels: Vec<_> = (0..67)
             .map(|i| {
                 [
-                    1000.25 + i as f32 * 467.5,
-                    2000.75 + i as f32 * 123.25,
-                    5000.125 + i as f32 * 91.125,
+                    (1000.25 + i as f32 * 467.5) / 65535.,
+                    (2000.75 + i as f32 * 123.25) / 65535.,
+                    (5000.125 + i as f32 * 91.125) / 65535.,
                     0.,
                 ]
             })
@@ -96,7 +96,7 @@ fn fractional_camera_values_survive_source_inspection_and_continuous_inversion()
         let inspected = process(&device, &queue, &kernel, &source, pixels.len(), None);
         for (pixel, actual) in pixels.iter().zip(inspected) {
             for c in 0..3 {
-                assert_eq!(actual[c], (f64::from(pixel[c]) / 65535.) as f32);
+                assert_eq!(actual[c], pixel[c]);
             }
             assert_eq!(actual[3], 0.);
         }
@@ -143,7 +143,7 @@ fn fractional_camera_values_survive_source_inspection_and_continuous_inversion()
         for (pixel, actual) in pixels.iter().zip(actual) {
             let expected = reference
                 .apply(
-                    DVec3::new(pixel[0] as f64, pixel[1] as f64, pixel[2] as f64) / 65535.,
+                    DVec3::new(pixel[0] as f64, pixel[1] as f64, pixel[2] as f64),
                     [0, 0],
                 )
                 .unwrap();
@@ -158,6 +158,18 @@ fn fractional_camera_values_survive_source_inspection_and_continuous_inversion()
 }
 
 #[test]
+fn source_inspection_keeps_signed_light_and_above_white_samples() {
+    pollster::block_on(async {
+        let (device, queue, kernel) = context().await;
+        let pixels = [[-0.0078125, 0.125, 1.5, 0.], [2., -0.5, 0., 0.]];
+        let source =
+            ProcessingSource::new_continuous(&device, &pixels, DMat3::IDENTITY, None).unwrap();
+        let actual = process(&device, &queue, &kernel, &source, pixels.len(), None);
+        assert_eq!(actual, pixels);
+    });
+}
+
+#[test]
 fn camera_gain_headroom_is_checked_before_a_compensating_matrix() {
     use std::sync::Arc;
     use {
@@ -168,7 +180,7 @@ fn camera_gain_headroom_is_checked_before_a_compensating_matrix() {
     pollster::block_on(async {
         let (device, queue, kernel) = context().await;
         let matrix = DMat3::from_diagonal(DVec3::new(2f64.powi(-80), 2f64.powi(40), 2f64.powi(40)));
-        let pixels = [[8. * 65535., 65535., 65535., 0.]];
+        let pixels = [[8., 1., 1., 0.]];
         let source = ProcessingSource::new_continuous(
             &device,
             &pixels,
@@ -229,7 +241,7 @@ fn integer_values_preserve_output_bits_in_native_and_continuous_transport() {
         let codes: Vec<[u16; 4]> = (0..67u32)
             .map(|i| [(i * 977) as u16, (i * 431) as u16, (i * 167) as u16, 0])
             .collect();
-        let floats: Vec<_> = codes.iter().map(|p| p.map(f32::from)).collect();
+        let floats: Vec<_> = codes.iter().map(super::packed_light).collect();
         let integer = ProcessingSource::new(&device, &codes, DMat3::IDENTITY, None).unwrap();
         let continuous =
             ProcessingSource::new_continuous(&device, &floats, DMat3::IDENTITY, None).unwrap();

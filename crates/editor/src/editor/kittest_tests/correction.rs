@@ -447,7 +447,7 @@ fn reference_view_zoom_pan_and_cancel_leave_the_working_view_and_render_products
         let (photo, viewport, mode, displayed, visit) = harness.update(|e| {
             let viewer = e.document.view();
             (
-                viewer.loaded().unwrap().developed,
+                viewer.loaded().unwrap().capture,
                 viewer.viewport(),
                 e.document.view().showing_source(),
                 viewer
@@ -470,7 +470,7 @@ fn reference_view_zoom_pan_and_cancel_leave_the_working_view_and_render_products
             assert_eq!(viewer.viewport(), viewport);
             assert_eq!(e.document.view().showing_source(), mode);
             assert!(visit.is_live());
-            assert!(Arc::ptr_eq(&photo, &viewer.loaded().unwrap().developed));
+            assert!(Arc::ptr_eq(&photo, &viewer.loaded().unwrap().capture));
             assert!(Arc::ptr_eq(
                 &displayed,
                 viewer
@@ -722,6 +722,8 @@ fn correction_reset_preserves_a_completed_numeric_edit_and_finishes_without_anot
                         width: 32,
                         height: 32,
                     },
+                    fixture_evaluation(),
+                    &fixture_gpu().1,
                 )
                 .unwrap(),
             ));
@@ -1012,8 +1014,8 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
         harness.read(|editor| {
             assert!(editor.document.accepted().find_source(&reference).is_none());
         });
-        let wb = harness.read(|editor| editor.document.accepted().project.acquisition_wb());
-        let scan = DevelopedSource::open(&fixture("illuminated-patches.dng"), wb).unwrap();
+        let scan = CapturedSource::open(&fixture("illuminated-patches.dng")).unwrap();
+        let camera = CameraReference::new(&scan, fixture_evaluation(), &fixture_gpu().1).unwrap();
         let scan_field = Some(settings.map.clone());
         let [x, y, w, h] = settings.map.area();
         let mut patches = Vec::new();
@@ -1025,9 +1027,13 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
                     width: 32,
                     height: 32,
                 };
-                if let Ok(rgb) =
-                    crate::sampling::camera::reference(&scan, scan_field.as_deref(), region)
-                {
+                if let Ok(rgb) = crate::sampling::camera::reference(
+                    &scan,
+                    scan_field.as_deref(),
+                    region,
+                    fixture_evaluation(),
+                    &fixture_gpu().1,
+                ) {
                     patches.push((region, rgb));
                 }
             }
@@ -1054,7 +1060,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
                     *rgb,
                     negative.calibration,
                     negative.illumination().unwrap(),
-                    scan.camera_to_ap1(),
+                    scan.info().transforms.unity,
                 )
                 .unwrap();
                 if spans.min_element() < 0.5 || spans.max_element() > 2. * spans.min_element() {
@@ -1111,7 +1117,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
             editor_input,
             roll,
             GradingSnapshot::new(vec![]).unwrap(),
-            scan.camera_to_ap1(),
+            scan.info().transforms.unity,
         )
         .unwrap();
         let (region, balance) = patches
@@ -1121,11 +1127,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
                 // from the neutral balance of the coverage-weighted mean.
                 let samples = Coverage::rectangle(*r).pixels(scan.area()).unwrap();
                 let mean = crate::sampling::weighted_mean_iter(samples.map(|(point, area)| {
-                    let light = crate::flat_field::sample_camera_light(
-                        &scan,
-                        scan_field.as_deref(),
-                        point,
-                    )?;
+                    let light = camera.corrected(scan_field.as_deref(), point)?;
                     Ok((pipeline.apply(light, point)?.rgb, area))
                 }))
                 .ok()?;

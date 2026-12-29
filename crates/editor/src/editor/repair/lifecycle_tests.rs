@@ -71,18 +71,14 @@ fn viewer_recipes_freeze_effective_repair_drafts_without_changing_accepted_or_ot
         .unwrap()
         .clone();
     other.path = "other-repair-photo.dng".into();
-    let development = e
+    let info = e
         .document
         .accepted()
         .source_key(source)
         .unwrap()
-        .development()
+        .info()
         .clone();
-    let other = e
-        .document
-        .fixture()
-        .register_resolved(other, development)
-        .unwrap();
+    let other = e.document.fixture().register_resolved(other, info).unwrap();
     let before = e.document.accepted().project.clone();
     let capture = |e: &Editor| e.document.repair_preview().unwrap();
     e.begin_repair();

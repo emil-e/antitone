@@ -1,11 +1,9 @@
-//! Bounded camera-code geometry: gradient observations as line and segment hypotheses per side.
+//! Bounded camera-light geometry: gradient observations as line and segment hypotheses per side.
 //! Strength and polarity are not material identity; nothing here develops, repairs or grades.
 use super::lines::{Evidence, Line, SIDES, Surface, gradient_ratio};
 use std::collections::BTreeMap;
 
 const PI: f64 = std::f64::consts::PI;
-/// Evidence scores and surface colours use nominal-white units; this is not a clipping limit.
-const NOMINAL_WHITE: f64 = 65535.;
 
 /// Positional nearest-rank quantile, matching a k-th-element selection over the observed values.
 pub(super) fn quantile(values: &mut [f32], q: f64) -> f32 {
@@ -73,7 +71,7 @@ fn gradient_along(
     (!out.is_empty()).then_some(observed)
 }
 
-/// Median camera code on the surface beyond a candidate line, sampled at whole pixels.
+/// Median camera light on the surface beyond a candidate line, sampled at whole pixels.
 fn surface_along(
     rgb: &[[f32; 3]],
     size: [u32; 2],
@@ -105,7 +103,7 @@ fn surface_along(
         }
         let pixel = rgb[y as usize * w as usize + x as usize];
         for (channel, value) in channels.iter_mut().zip(pixel) {
-            channel.push((f64::from(value) / NOMINAL_WHITE) as f32);
+            channel.push(value);
         }
     }
     if channels[0].len() < (count / 2) as usize {
@@ -116,7 +114,7 @@ fn surface_along(
     }))
 }
 
-/// Camera-code change across a candidate line along its normal, and how consistently it repeats.
+/// Camera-light change across a candidate line along its normal, and how consistently it repeats.
 #[derive(Clone, Copy)]
 struct Transition {
     mean_delta: [f64; 3],
@@ -146,10 +144,9 @@ fn normal_transition(
         let y = py.floor();
         let (dx, dy) = (px - x, py - y);
         let i = y as usize * w as usize + x as usize;
-        let code = |offset: usize| f64::from(rgb[i + offset][channel]);
-        ((code(0) * (1. - dx) + code(1) * dx) * (1. - dy)
-            + (code(w as usize) * (1. - dx) + code(w as usize + 1) * dx) * dy)
-            / NOMINAL_WHITE
+        let light = |offset: usize| f64::from(rgb[i + offset][channel]);
+        (light(0) * (1. - dx) + light(1) * dx) * (1. - dy)
+            + (light(w as usize) * (1. - dx) + light(w as usize + 1) * dx) * dy
     };
     let mut deltas = vec![];
     let mut mean = [0.; 3];
@@ -419,8 +416,8 @@ fn gradients(rgb: &[[f32; 3]], size: [u32; 2]) -> (Vec<f32>, Vec<f32>) {
             for ((&left, right), (&above, below)) in
                 left.iter().zip(right).zip(above.iter().zip(below))
             {
-                let horizontal = (f64::from(right) - f64::from(left)) / NOMINAL_WHITE;
-                let vertical = (f64::from(below) - f64::from(above)) / NOMINAL_WHITE;
+                let horizontal = f64::from(right) - f64::from(left);
+                let vertical = f64::from(below) - f64::from(above);
                 dx += horizontal * horizontal;
                 dy += vertical * vertical;
             }
@@ -431,7 +428,7 @@ fn gradients(rgb: &[[f32; 3]], size: [u32; 2]) -> (Vec<f32>, Vec<f32>) {
     (gx, gy)
 }
 
-/// Observes one bounded camera-code raster: up to five lines and three segments per side.
+/// Observes one bounded camera-light raster: up to five lines and three segments per side.
 pub(super) fn observe(size: [u32; 2], rgb: &[[f32; 3]]) -> Evidence {
     let [w, h] = size;
     let (gx, gy) = gradients(rgb, size);

@@ -62,19 +62,8 @@ impl SourceProvider for SourceCache {
                 return Ok(source);
             }
             let source = self.backend.load_source(key.clone(), priority).await?;
-            if !key.matches(&source) {
-                return Err(Error::Acquisition(
-                    "developed source differs from requested development".into(),
-                ));
-            }
-            Ok(pixels
-                .publish_source(key, source.clone())?
-                .unwrap_or(source))
+            pixels.publish_source(key, source)
         })
-    }
-
-    fn known_viewing(&self, key: &SourceKey) -> Option<crate::SourcePreview> {
-        self.headers.viewing(key)
     }
 
     fn load_preview(&self, key: SourceKey) -> PreviewFuture<'_> {
@@ -95,10 +84,11 @@ impl SourceProvider for SourceCache {
 
 pub(super) async fn preview(loader: &PreviewLoader, key: SourceKey) -> PreviewResult {
     let file = key.file().clone();
-    let development = key.development().clone();
-    let path = key.path().to_owned();
-    let read = move || crate::embedded_preview::read(&path, &development);
-    loader.load(file, read).await
+    loader
+        .load(file, move || {
+            crate::embedded_preview::read(key.path(), key.info())
+        })
+        .await
 }
 
 fn retain_preview(cache: &PixelCache, file: super::FileKey, result: &PreviewResult) {
@@ -112,11 +102,11 @@ fn retain_preview(cache: &PixelCache, file: super::FileKey, result: &PreviewResu
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{DevelopedSource, Development, SourceProxies};
+    use crate::{CapturedSource, SourceProxies, pixels::fixture_proxy};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     struct Backend {
-        source: Arc<DevelopedSource>,
+        source: Arc<CapturedSource>,
         calls: AtomicUsize,
     }
     impl SourceProvider for Backend {
@@ -130,11 +120,9 @@ mod tests {
 
     #[test]
     fn scoped_and_cacheless_providers_share_one_acquisition_contract_without_sharing_retention() {
-        let file = crate::raw::fixture::bayer_dng();
-        let scan = DevelopedSource::open_fixture(file.path(), Some([1.; 4])).unwrap();
-        let development =
-            Development::from_developed(&scan, crate::DevelopmentWhiteBalance::AsShot).unwrap();
-        let key = SourceKey::capture(file.path(), &development).unwrap();
+        let file = crate::raw_fixture::bayer_dng();
+        let scan = CapturedSource::open(file.path()).unwrap();
+        let key = SourceKey::capture(file.path(), scan.info()).unwrap();
         let backend = Arc::new(Backend {
             source: scan.clone(),
             calls: AtomicUsize::new(0),
@@ -156,13 +144,17 @@ mod tests {
         assert_eq!(backend.calls.load(Ordering::SeqCst), 1);
         let proxies = SourceProxies::new(scoped.clone(), pixels, None);
         let acquire = || {
-            futures_lite::future::block_on(proxies.acquire(key.clone(), Priority::Foreground))
-                .unwrap()
+            futures_lite::future::block_on(proxies.acquire(
+                key.clone(),
+                Priority::Foreground,
+                |source, _| fixture_proxy(source),
+            ))
+            .unwrap()
         };
         let proxy = acquire();
         let reused_proxy = acquire();
-        assert!(Arc::ptr_eq(proxy.developed.as_ref().unwrap(), &first));
-        assert!(reused_proxy.developed.is_none());
+        assert!(Arc::ptr_eq(proxy.capture.as_ref().unwrap(), &first));
+        assert!(reused_proxy.capture.is_none());
         let proxy = proxy.pixels;
         assert!(Arc::ptr_eq(&proxy, &reused_proxy.pixels));
         assert_eq!(

@@ -160,11 +160,10 @@ pub(super) fn dng_with_red_as_shot(bytes: &[u8]) -> Vec<u8> {
 }
 
 pub(super) fn with_registered_photo(editor: &mut Editor) {
-    let development = [1.; 4];
     editor
         .document
         .fixture()
-        .register_with_development(
+        .register_fixture(
             crate::project::Source {
                 starting_ev: None,
                 id: SourceId(0),
@@ -176,7 +175,6 @@ pub(super) fn with_registered_photo(editor: &mut Editor) {
                 crop: None,
             },
             [0, 0, 900, 600],
-            development,
         )
         .unwrap();
 }
@@ -294,14 +292,7 @@ pub(super) fn with_document_services(mut editor: Editor) -> Editor {
         queue: renderer.queue().clone(),
     });
     editor.set_source_backend(
-        Some(
-            crate::source::SourceLoader::with_gpu(
-                renderer.evaluation().device(),
-                renderer.queue(),
-                3 << 30,
-            )
-            .provider(None),
-        ),
+        Some(crate::source::SourceLoader::new().provider(None)),
         None,
     );
     editor
@@ -648,9 +639,18 @@ impl Editor {
     }
 }
 
-pub(super) fn developed_fixture() -> Arc<crate::scan::DevelopedSource> {
+pub(super) fn fixture_evaluation() -> &'static crate::evaluation::Context {
+    static CONTEXT: std::sync::OnceLock<crate::evaluation::Context> = std::sync::OnceLock::new();
+    CONTEXT.get_or_init(|| crate::evaluation::Context::new(&fixture_gpu().0, Default::default()))
+}
+
+pub(super) fn camera_proxy(source: &Arc<crate::scan::CapturedSource>) -> crate::scan::SourceProxy {
+    crate::photographic::camera::proxy(fixture_evaluation(), &fixture_gpu().1, source).unwrap()
+}
+
+pub(super) fn captured_fixture() -> Arc<crate::scan::CapturedSource> {
     let file = crate::raw_fixture::bayer_dng();
-    DevelopedSource::open(file.path(), Some([1.; 4])).unwrap()
+    crate::scan::CapturedSource::open(file.path()).unwrap()
 }
 
 pub(super) fn fixture_proxy(
@@ -689,16 +689,19 @@ pub(super) fn paused_reference_fixture(
     reference: NativePhoto,
     region: Option<Rect>,
 ) {
+    let renderer = editor.document.view().preview().renderer().unwrap();
+    // Controller fixtures may use a synthetic registration for the working
+    // photo. The independent reference always displays its actual capture.
+    let key = crate::source::SourceKey::for_load(
+        reference.capture.path(),
+        reference.capture.file().clone(),
+        reference.capture.info(),
+    );
+    let proxy = fixture_proxy(&renderer, Arc::new(camera_proxy(&reference.capture)), &key);
     let view = Some(canvas::ReferenceImage {
         path: reference.key.path().to_owned(),
-        source: reference.developed,
-        proxy: editor
-            .document
-            .view()
-            .preview()
-            .developed_proxy()
-            .cloned()
-            .expect("drawable reference fixture"),
+        source: reference.capture,
+        proxy,
     });
     editor.install_flat_fixture(view, region.map(Coverage::rectangle));
 }
@@ -725,20 +728,15 @@ pub(super) fn add_ready_fixture(editor: &mut Editor) {
     let pixels = Arc::new(
         crate::scan::SourceProxy::from_cached(
             [1, 1],
-            vec![[1000., 1000., 1000., 0.]],
+            vec![[0.015, 0.015, 0.015, 0.]],
             glam::DMat3::IDENTITY,
         )
         .unwrap(),
     );
-    let development = crate::source::Development {
-        mode: crate::source::DevelopmentWhiteBalance::Unity,
-        white_balance: [1.; 4],
-        layout: crate::source::SourceLayout {
-            dimensions: [900, 600],
-            active_area: [12, 7, 864, 576],
-        },
-        camera_to_ap1: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
-    };
+    let info = crate::source::SourceInfo::synthetic(
+        [12, 7, 864, 576],
+        glam::DMat3::IDENTITY.to_cols_array_2d(),
+    );
     let registration = Source {
         starting_ev: None,
         id: SourceId(0),
@@ -754,7 +752,7 @@ pub(super) fn add_ready_fixture(editor: &mut Editor) {
     let id = editor
         .document
         .fixture()
-        .register_resolved(registration, development)
+        .register_resolved(registration, info)
         .unwrap();
     editor.document.view().set_id(Some(id));
     crate::editor::source::testing::capture_selected_demand(editor);
@@ -762,7 +760,7 @@ pub(super) fn add_ready_fixture(editor: &mut Editor) {
     let proxy = fixture_proxy(&renderer, pixels, &key);
     editor.document.view().set_loaded(Some(NativePhoto {
         reference: None,
-        developed: developed_fixture(),
+        capture: captured_fixture(),
         key,
     }));
     if proxy_only {
@@ -2268,7 +2266,7 @@ fn repicking_uses_current_selection_and_starts_without_a_rectangle() {
     for path in ["previous.arw", "current.arw"] {
         editor
             .document.fixture()
-            .register_with_development(
+            .register_fixture(
                 Source {
                     starting_ev: None,
 
@@ -2283,7 +2281,6 @@ fn repicking_uses_current_selection_and_starts_without_a_rectangle() {
                     crop: None,
                 },
                 [0, 0, 900, 600],
-                [1.; 4],
             )
             .unwrap();
     }

@@ -1,14 +1,15 @@
-use super::api::{processing::Calibration, raw::Rect, scan::DevelopedSource};
+use super::api::{
+    evaluation::Context, gpu::submission::Queue, processing::Calibration, raw::Rect,
+    scan::CapturedSource,
+};
 use std::{path::PathBuf, sync::Arc};
 
-pub fn load() -> (Arc<DevelopedSource>, Calibration) {
+pub fn load(context: &Context, queue: &Queue) -> (Arc<CapturedSource>, Calibration) {
     let root = std::env::var_os("ANTITONE_RAW_SAMPLES")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../samples")));
-    // Calibration and scan samples use the Negative stage's unity-WB development basis.
-    let dmin = DevelopedSource::open_fixture(&root.join("DSC04397.ARW"), Some([1.; 4])).unwrap();
-    let wb = dmin.white_balance();
-    let matrix = dmin.camera_to_ap1();
+    let dmin = CapturedSource::open(&root.join("DSC04397.ARW")).unwrap();
+    let matrix = dmin.info().transforms.unity;
     let model = dmin.camera_model().to_owned();
     let base = super::api::sampling::camera::reference(
         &dmin,
@@ -19,13 +20,14 @@ pub fn load() -> (Arc<DevelopedSource>, Calibration) {
             width: 128,
             height: 32,
         },
+        context,
+        queue,
     )
     .unwrap();
     drop(dmin);
-    let train = DevelopedSource::open_fixture(&root.join("DSC04524.ARW"), Some(wb)).unwrap();
-    assert_eq!(train.camera_to_ap1(), matrix);
+    let train = CapturedSource::open(&root.join("DSC04524.ARW")).unwrap();
+    assert_eq!(train.info().transforms.unity, matrix);
     assert_eq!(train.camera_model(), model);
-    assert_eq!(train.white_balance(), wb);
     let calibration = Calibration { dmin: base }.validate().unwrap();
     (train, calibration)
 }

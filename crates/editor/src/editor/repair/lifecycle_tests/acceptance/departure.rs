@@ -64,8 +64,16 @@ fn successful_new_or_open_retires_a_running_search_without_accepting_or_waiting_
                     editor.status.get(),
                 )
             });
+            let capture = &call.input.context.source;
+            let area = capture.area();
+            let camera = crate::scan::CameraReference::new(
+                capture,
+                crate::editor::tests::fixture_evaluation(),
+                &crate::editor::tests::fixture_gpu().1,
+            )
+            .unwrap();
             assert!(
-                call.input.context.source.camera_image().is_ok(),
+                camera.sample([area.x, area.y]).unwrap().is_finite(),
                 "captured physical input remains usable through cleanup"
             );
             call.complete(Err("late retired search failure".into()));

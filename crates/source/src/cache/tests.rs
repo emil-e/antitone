@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
-    self as source_loading, DevelopedSource, Development, Priority, SourceLoader, SourceProvider,
-    loader::NativePhase, raw::fixture,
+    self as source_loading, CapturedSource, Priority, SourceInfo, SourceLoader, SourceProvider,
+    raw_fixture as fixture,
 };
 use std::sync::{
     Weak,
@@ -11,26 +11,19 @@ use std::sync::{
 fn input() -> (
     crate::fixture_path::FixturePath,
     SourceKey,
-    Arc<DevelopedSource>,
+    Arc<CapturedSource>,
 ) {
     let file = fixture::bayer_dng();
-    let source = DevelopedSource::open_fixture(file.path(), Some([1.; 4])).unwrap();
-    let development =
-        Development::from_developed(&source, crate::DevelopmentWhiteBalance::AsShot).unwrap();
-    let key = SourceKey::new(file.path(), &development);
+    let source = CapturedSource::open(file.path()).unwrap();
+    let key = SourceKey::new(file.path(), source.info());
     (file, key, source)
 }
 
 fn proxy(name: &str) -> (SourceKey, Arc<SourceProxy>) {
     let path = std::path::Path::new(name);
     let matrix = glam::DMat3::IDENTITY;
-    let development = Development::synthetic(
-        crate::DevelopmentWhiteBalance::Unity,
-        crate::UNITY_WB,
-        [0, 0, 1, 1],
-        matrix.to_cols_array_2d(),
-    );
-    let key = SourceKey::for_load(path, FileKey::from_locator(path), &development);
+    let info = SourceInfo::synthetic([0, 0, 1, 1], matrix.to_cols_array_2d());
+    let key = SourceKey::for_load(path, FileKey::from_locator(path), &info);
     let pixels = SourceProxy::from_cached([1, 1], vec![[1.; 4]], matrix).unwrap();
     (key, Arc::new(pixels))
 }
@@ -38,9 +31,9 @@ fn proxy(name: &str) -> (SourceKey, Arc<SourceProxy>) {
 #[test]
 fn native_proxy_and_embedded_pixels_compete_in_one_lru() {
     let (_file, key, source) = input();
-    let proxy = source.camera_proxy().unwrap();
+    let proxy = Arc::new(crate::pixels::fixture_proxy(source.clone()).unwrap());
     let preview = Arc::new(Preview::from_srgb(image::RgbImage::new(16, 8), 0));
-    let native_bytes = source.retained_bytes().unwrap();
+    let native_bytes = source.retained_bytes();
     let proxy_bytes = proxy.retained_bytes();
     let preview_bytes = preview.retained_bytes();
     let cache = PixelCache::new(native_bytes + proxy_bytes + preview_bytes - 1);
@@ -66,10 +59,7 @@ fn zero_budget_shares_one_proxy_until_the_last_lease_drops() {
 
     let (_, duplicate) = proxy("overlap.raw");
     let unused = Arc::downgrade(&duplicate);
-    let second = cache
-        .publish_proxy(key.clone(), duplicate)
-        .unwrap()
-        .unwrap();
+    let second = cache.publish_proxy(key.clone(), duplicate).unwrap();
     assert!(Arc::ptr_eq(&first, &second));
     assert!(unused.upgrade().is_none());
     assert_eq!(
@@ -140,14 +130,47 @@ fn trimming_skips_weak_leases_and_releases_all_unleased_proxies() {
     assert_eq!(cache.charges().retained, 0);
 }
 
+#[test]
+fn accounting_rejects_reweighting_and_overflow_including_leased_storage() {
+    let store = PixelCache::new(u64::MAX);
+    let (_file, key, first) = input();
+    let (_other_file, other, second) = input();
+    let publish = |key: SourceKey, source: Arc<CapturedSource>, bytes| {
+        store.publish_resource(
+            ResourceKey::Source(Box::new(key)),
+            Owned::Native(source),
+            bytes,
+        )
+    };
+    assert!(publish(key.clone(), first.clone(), 0).is_err());
+    publish(key.clone(), first.clone(), u64::MAX).unwrap();
+    assert!(publish(key, first.clone(), 1).is_err());
+    store.set_budget(0);
+    assert!(matches!(
+        publish(other.clone(), second.clone(), 1),
+        Err(Error::NumericalOverflow)
+    ));
+    assert_eq!(
+        store.charges(),
+        Charges {
+            retained: 0,
+            leased_only: u64::MAX
+        }
+    );
+    drop(first);
+    assert_eq!(store.charges(), Charges::default());
+    publish(other, second, 1).unwrap();
+    assert_eq!(store.charges(), Charges::default());
+}
+
 struct Existing {
-    source: Weak<DevelopedSource>,
+    source: Weak<CapturedSource>,
     calls: AtomicUsize,
     priorities: std::sync::Mutex<Vec<Priority>>,
 }
 
 impl Existing {
-    fn new(source: &Arc<DevelopedSource>) -> Self {
+    fn new(source: &Arc<CapturedSource>) -> Self {
         Self {
             source: Arc::downgrade(source),
             calls: AtomicUsize::new(0),
@@ -171,7 +194,7 @@ impl SourceProvider for Existing {
 #[test]
 fn zero_retention_reuses_live_consumer_leases_without_owning_the_pixels() {
     let (_file, key, original) = input();
-    let bytes = original.retained_bytes().unwrap();
+    let bytes = original.retained_bytes();
     let weak = Arc::downgrade(&original);
     let store = Arc::new(PixelCache::new(0));
     let cache = store.clone();
@@ -216,7 +239,7 @@ fn zero_retention_reuses_live_consumer_leases_without_owning_the_pixels() {
 #[test]
 fn cache_budget_owns_a_keepalive_after_consumers_finish() {
     let (_file, key, original) = input();
-    let bytes = original.retained_bytes().unwrap();
+    let bytes = original.retained_bytes();
     let weak = Arc::downgrade(&original);
     let store = Arc::new(PixelCache::new(bytes));
     let cache = store.clone();
@@ -296,10 +319,10 @@ fn concurrent_document_cache_misses_join_native_work_and_one_waiter_can_leave() 
     let (entered, starts) = std::sync::mpsc::channel();
     let (release, resume) = std::sync::mpsc::channel();
     let resume = Mutex::new(resume);
-    let developments = Arc::new(AtomicUsize::new(0));
-    let observed = developments.clone();
-    let scheduler = source_loading::SourceLoader::new_observed(move |_, phase, _| {
-        if matches!(phase, NativePhase::UnpackBegin) {
+    let decodes = Arc::new(AtomicUsize::new(0));
+    let observed = decodes.clone();
+    let scheduler = source_loading::SourceLoader::new_observed(move |_, _| {
+        {
             entered.send(()).unwrap();
             resume
                 .lock()
@@ -307,9 +330,7 @@ fn concurrent_document_cache_misses_join_native_work_and_one_waiter_can_leave() 
                 .recv_timeout(Duration::from_secs(5))
                 .unwrap();
         }
-        if matches!(phase, NativePhase::DevelopBegin) {
-            observed.fetch_add(1, Ordering::Relaxed);
-        }
+        observed.fetch_add(1, Ordering::Relaxed);
         Ok(())
     });
     let loader = scheduler.clone();
@@ -346,8 +367,8 @@ fn concurrent_document_cache_misses_join_native_work_and_one_waiter_can_leave() 
         }
         release.send(()).unwrap();
         let lease = second.await.unwrap();
-        assert_eq!(developments.load(Ordering::Relaxed), 1);
-        assert!(lease.camera_image().is_ok());
+        assert_eq!(decodes.load(Ordering::Relaxed), 1);
+        assert_eq!(lease.capture().header().geometry.raster, [64, 64]);
     });
 }
 
@@ -357,10 +378,8 @@ fn completed_native_result_is_reused_before_any_cache_wrapper_has_published_it()
     let (_file, key, _original) = input();
     let calls = Arc::new(AtomicUsize::new(0));
     let observed = calls.clone();
-    let scheduler = source_loading::SourceLoader::new_observed(move |_, phase, _| {
-        if matches!(phase, NativePhase::DevelopBegin) {
-            observed.fetch_add(1, Ordering::Relaxed);
-        }
+    let scheduler = source_loading::SourceLoader::new_observed(move |_, _| {
+        observed.fetch_add(1, Ordering::Relaxed);
         Ok(())
     });
     let mut first =
@@ -391,7 +410,7 @@ fn completed_native_result_is_reused_before_any_cache_wrapper_has_published_it()
     assert_eq!(
         calls.load(Ordering::Relaxed),
         1,
-        "publication handoff must not cause another development"
+        "publication handoff must not cause another decode"
     );
     drop((produced, lease));
     assert!(
@@ -401,24 +420,17 @@ fn completed_native_result_is_reused_before_any_cache_wrapper_has_published_it()
 }
 
 #[test]
-fn native_loader_returns_the_requested_development_and_rejects_a_different_basis() {
+fn native_loader_returns_the_requested_decode_and_rejects_a_different_basis() {
     let (_file, key, source) = input();
-    let loader = SourceLoader::for_tests();
+    let loader = SourceLoader::new();
     let lease = futures_lite::future::block_on(
         loader.load_source(key.clone(), source_loading::Priority::Foreground),
     )
     .unwrap();
     assert!(key.matches(&lease));
-    assert_eq!(
-        lease.camera_image().unwrap().pixel_samples(16, 16).unwrap(),
-        source
-            .camera_image()
-            .unwrap()
-            .pixel_samples(16, 16)
-            .unwrap()
-    );
-    let mut different = key.development().clone();
-    different.camera_to_ap1[0][0] *= 1.01;
+    assert_eq!(lease.info(), source.info());
+    let mut different = key.info().clone();
+    different.transforms.unity.x_axis.x *= 1.01;
     let wrong = SourceKey::new(key.path(), &different);
     assert!(matches!(
         futures_lite::future::block_on(

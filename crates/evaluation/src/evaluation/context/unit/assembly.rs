@@ -94,11 +94,11 @@ impl Copies {
             }
         }
         let bytes = u64::from(overlap.width) * u64::from(overlap.height) * 16;
-        self.counts.cost.add(if image.as_host().is_some() {
-            Cost::upload(bytes)
+        if image.as_host().is_some() {
+            self.counts.cost.add(Cost::upload(bytes));
         } else {
-            Cost::copy(bytes)
-        });
+            self.counts.cost.assemble(bytes);
+        }
         self.images.push(CopyInput {
             image,
             output,

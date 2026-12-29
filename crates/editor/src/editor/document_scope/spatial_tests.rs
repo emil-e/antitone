@@ -9,7 +9,7 @@ fn metadata(document: &Document, inset: f64) -> Metadata {
         .spatial_inputs()
         .into_iter()
         .map(|input| {
-            let [x, y, w, h] = input.development.layout.active_area;
+            let [x, y, w, h] = input.area;
             let picture = Region {
                 angle: 0.,
                 skew: 0.,
@@ -39,7 +39,6 @@ fn metadata(document: &Document, inset: f64) -> Metadata {
     let value = Metadata {
         version: VERSION,
         roll: Some(RollRegions {
-            white_balance: sources[0].input.development.white_balance,
             common_size: CommonSize::fit(&sources),
             sources,
         }),

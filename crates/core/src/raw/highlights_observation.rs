@@ -1,12 +1,15 @@
 //! Read-only photographic source-development diagnostic; outputs stay in .cache.
 use crate::evaluation::*;
-use crate::photographic::graph::original_image;
-use crate::photographic::stages::grading::Grading;
+use crate::photographic::{
+    camera,
+    graph::original_image,
+    stages::{grading::Grading, interpretation::InputTransform},
+};
 use crate::{
     grade::GradingSnapshot,
     processing::{FilmBaseline, InputSettings},
     render_fixture::RenderFixture,
-    scan::{DevelopedSource, ImageSource},
+    scan::CapturedSource,
 };
 use std::{
     path::{Path, PathBuf},
@@ -110,42 +113,61 @@ fn supplied_early_highlights_source_observation() {
         let mut retained = None;
         for _ in 0..3 {
             let start = Instant::now();
-            let scan = DevelopedSource::open_fixture(&root.join(relative), None).unwrap();
+            let scan = CapturedSource::open(&root.join(relative)).unwrap();
             timings.push(start.elapsed().as_secs_f64() * 1000.);
             retained = Some(scan);
         }
         let scan = retained.unwrap();
         if name == "zv1" {
             assert!(
-                scan.metadata().lens_identity().unwrap().is_some(),
+                scan.capture()
+                    .header()
+                    .corrections
+                    .reconstructed
+                    .iter()
+                    .any(|correction| matches!(
+                        correction,
+                        crate::raw::capture::Correction::Radial(_)
+                    )),
                 "Sony optics must remain enabled"
             );
         }
-        let image = scan.camera_image().unwrap();
+        let start = Instant::now();
+        let light = camera::camera_source(&scan).unwrap();
+        let area = scan.area();
         let mut hash = blake3::Hasher::new();
-        let mut row = vec![[0.; 4]; image.width as usize];
-        for y in 0..image.height {
-            image
-                .copy_samples(
-                    crate::raw::Rect::from([0, y, image.width, 1]),
-                    &mut row,
-                    image.width as usize,
-                )
-                .unwrap();
-            hash.update(bytemuck::cast_slice(&row));
+        // Keep the hash in raster order without reading a full photograph into host memory.
+        for offset in (0..area.height).step_by(1024) {
+            let strip = crate::raw::Rect {
+                y: area.y + offset,
+                height: 1024.min(area.height - offset),
+                ..area
+            };
+            let pixels = camera::read(
+                renderer.evaluation(),
+                &queue,
+                light.clone(),
+                strip,
+                [strip.width, strip.height],
+                || false,
+            )
+            .unwrap();
+            hash.update(bytemuck::cast_slice(&pixels));
         }
         println!(
-            "{name} development_ms={timings:?} continuous={} source_bytes={:?} camera_hash={}",
-            image.is_continuous(),
+            "{name} capture_ms={timings:?} develop_read_hash_ms={} capture_bytes={} camera_hash={}",
+            start.elapsed().as_secs_f64() * 1000.,
             scan.retained_bytes(),
             hash.finalize()
         );
-        let bounds: CellRegion = crate::geometry::cell_region(scan.area()).unwrap();
+        let bounds = crate::geometry::cell_region(area).unwrap();
         for ev in [0., -2.] {
-            let program = ImageSource::new(&scan, InputSettings::Digital {}, None, None)
-                .unwrap()
-                .gpu_program()
-                .unwrap();
+            let program = InputTransform::from_camera(
+                InputSettings::Digital {},
+                &scan.info().transforms,
+                None,
+            )
+            .unwrap();
             let grading = Grading::new(
                 &device.limits(),
                 FilmBaseline {
@@ -156,14 +178,7 @@ fn supplied_early_highlights_source_observation() {
                 scan.area(),
             )
             .unwrap();
-            let image = original_image(
-                crate::photographic::camera::camera_source(&scan).unwrap(),
-                None,
-                program,
-                grading,
-                &[],
-            )
-            .unwrap();
+            let image = original_image(light.clone(), None, program, grading, &[]).unwrap();
             let height =
                 (f64::from(bounds.height) * 1280. / f64::from(bounds.width)).round() as u32;
             render(

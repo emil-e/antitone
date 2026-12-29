@@ -322,7 +322,7 @@ impl Editor {
 /// Reference tools admit a drawable reference from their own independent acquisition.
 pub(super) struct ReferenceImage {
     pub path: PathBuf,
-    pub source: Arc<crate::scan::DevelopedSource>,
+    pub source: Arc<crate::scan::CapturedSource>,
     pub proxy: Arc<crate::rendering::preview::GpuSourceProxy>,
 }
 
@@ -383,7 +383,7 @@ impl SourceView {
         } = viewing;
         let status = cx.status_handle();
         let executor = cx.executor();
-        let preview = source.metadata().source_preview(source.white_balance());
+        let preview = source.info().viewing();
         let capture = match crate::photographic::parameters::ProcessingParameters::source_preview(
             exposure,
             preview.transform(white_balance),

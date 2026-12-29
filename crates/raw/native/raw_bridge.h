@@ -13,31 +13,24 @@ typedef void (*AntitoneRawTagVisitor)(void *context, const AntitoneRawTag *tag, 
 
 struct AntitoneRawMetadata {
     char make[64], model[64], decoder[128];
-    uint32_t width, height, raw_width, raw_height, left_margin, top_margin;
+    uint32_t width, height, left_margin, top_margin;
     uint32_t inset_left, inset_top, inset_width, inset_height;
     int32_t flip;
-    uint32_t colors, filters, raw_bps, black, maximum;
-    uint32_t cblack[4], linear_max[4];
-    double cam_mul[4], daylight_mul[4], rgb_cam[9];
-    uint32_t lens_disabled;
-    uint32_t as_shot_wb_applied;
+    uint32_t filters, raw_bps, as_shot_wb_applied;
+    double cam_mul[3], daylight_mul[3], rgb_cam[9];
     char capture_time[20];
 };
 
-struct AntitoneRawView {
-    const uint16_t *pixels;
-    const float *rgb; // Optional continuous camera RGB, three floats per pixel.
-    uint32_t width, height, maximum, data_maximum, warnings;
-    uint32_t custom_demosaic;
-    double pre_mul[4];
-};
-
-// Borrowed only during development. Success replaces the complete prepared RGBG image;
-// failure aborts development without publishing an image.
-struct AntitoneRawDemosaicer {
-    void *context;
-    int (*run)(void *context, uint16_t *image, uint32_t width, uint32_t height,
-               const uint8_t *bayer);
+// Absolute levels in the returned samples' code space. CFA indices and levels use
+// RGBG order. A zero linear_max means no usable linearity limit was reported.
+struct AntitoneRawCapture {
+    uint32_t black[4], white[4], linear_max[4];
+    uint32_t period; // 0: interleaved RGB, otherwise one sample per site.
+    uint8_t cfa[36]; // period × period, row-major from the first returned site.
+    // Optional additional black offsets in row-major order from that same origin.
+    // When present, rows * columns entries are borrowed until decoder close.
+    uint32_t rows, columns;
+    const uint32_t *residual;
 };
 
 struct AntitoneRawThumbnail {
@@ -63,12 +56,8 @@ int antitone_raw_is_dng(const void *handle);
 int antitone_raw_unpack(void *handle, int threads, char *error, size_t error_size);
 const char *antitone_raw_unpack_backend(const void *handle);
 int antitone_raw_unpack_status(const void *handle);
-int antitone_raw_develop(void *handle, const double *wb, int output_color, int threads,
-                         const AntitoneRawDemosaicer *demosaicer, int libraw_reference,
-                         AntitoneRawView *view, char *error, size_t error_size);
-// Close the input stream and return retained allocation bytes; zero means unavailable.
-uint64_t antitone_raw_freeze(void *handle);
-// Release LibRaw's developed RGB after materializing corrected camera RGB.
-void antitone_raw_free_image(void *handle);
+// After unpack. Fill the caller's complete active raster (count in uint16_t elements).
+int antitone_raw_capture(void *handle, int threads, uint16_t *samples, size_t count,
+                         AntitoneRawCapture *capture, char *error, size_t error_size);
 void antitone_raw_close(void *handle);
 }

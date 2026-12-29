@@ -33,24 +33,23 @@ fn authored_raw_produces_resident_and_graded_thumbnails_without_a_painter() {
     };
     project.rendering.grain.enabled = false;
     project.rendering.halation.enabled = false;
-    let (raw, _) = crate::source::Development::read_header(
-        file.path(),
-        crate::source::DevelopmentRequest::new(crate::source::DevelopmentWhiteBalance::AsShot),
-    )
-    .unwrap();
-    assert!(raw.metadata().uses_sdk());
+    let header = crate::raw::capture::inspect(file.path()).unwrap();
+    assert!(matches!(
+        header.colour,
+        crate::raw::capture::Colour::Profile(_)
+    ));
     let mut source = crate::project::Source::new(file.path().into());
-    source.orientation = Some(crate::raw::photo_orientation(&raw.metadata()).unwrap());
+    source.orientation = Some(
+        crate::raw::photo_orientation_from_libraw_flip(header.capture_flip().unwrap()).unwrap(),
+    );
     let id = project.add_source(source).unwrap();
     let source = project.source(id).unwrap().clone();
     let locator = FileKey::new(file.path());
     let facts = Arc::new(PhotoFacts::new(locator, None));
     let reference = &facts.reference;
-    let mode = crate::photo_acquisition::development_request(&project.input).mode;
     let source_key = ThumbnailSourceKey {
         id,
         facts: facts.clone(),
-        mode,
     };
     let loader = source_loading::SourceLoader::new();
     let cache = Arc::new(source_loading::PixelCache::new(8 << 20));
@@ -59,7 +58,7 @@ fn authored_raw_produces_resident_and_graded_thumbnails_without_a_painter() {
 
     let lookup = PhotoFacts::new(facts.file.clone(), None);
     let native_key =
-        pollster::block_on(acquisition.photos.source_key(file.path(), &lookup, mode)).unwrap();
+        pollster::block_on(acquisition.photos.source_key(file.path(), &lookup)).unwrap();
     assert!(
         pollster::block_on(acquisition.proxies.samples().cached(&native_key))
             .unwrap()
@@ -67,13 +66,7 @@ fn authored_raw_produces_resident_and_graded_thumbnails_without_a_painter() {
     );
     assert!(cache.get_proxy(&native_key).is_none());
     assert!(lookup.reference.get().is_none());
-    assert!(
-        acquisition
-            .photos
-            .sources
-            .known_viewing(&native_key)
-            .is_some()
-    );
+    assert_eq!(native_key.info(), &crate::source::SourceInfo::from(&header));
 
     let mut thumbnail = |version| {
         let key = ImageKey {
@@ -135,7 +128,7 @@ fn authored_raw_produces_resident_and_graded_thumbnails_without_a_painter() {
 
     let other_cache = Arc::new(source_loading::PixelCache::new(0));
     let other = Acquisition::new(loader.provider(None), other_cache.clone(), None);
-    assert!(other.photos.sources.known_viewing(&native_key).is_none());
+    assert!(other_cache.get_proxy(&native_key).is_none());
     assert!(
         pollster::block_on(other.proxies.samples().cached(&native_key))
             .unwrap()
@@ -183,7 +176,7 @@ fn authored_raw_produces_resident_and_graded_thumbnails_without_a_painter() {
             project
                 .image_recipe_with_reference(
                     &source,
-                    facts.binding(mode).unwrap(),
+                    facts.binding().unwrap(),
                     None,
                     facts.initial_orientation(),
                 )

@@ -314,7 +314,7 @@ fn matching_success_retires_source_and_measurement_activity() {
                     source_completion = Some(ready);
                 }
                 _ => {
-                    let source = editor.document.view().loaded().unwrap().developed.clone();
+                    let source = editor.document.view().loaded().unwrap().capture.clone();
                     let area = source.area();
                     // The synthetic SDK source marks its repeated borders ineligible.
                     // This scenario needs a successful pick, not a rejected capture.

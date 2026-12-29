@@ -4,7 +4,6 @@ use super::*;
 use crate::{
     project::SourceId,
     scan_regions::{Evidence, FrameInput, prepare_spatial},
-    source::Development,
     spatial_metadata::Input,
 };
 
@@ -119,15 +118,7 @@ fn shared_preparation_publishes_holder_safe_support_and_keeps_a_nonrecurring_dar
                     source: SourceId(i as u64 + 1),
                     source_path: path,
                     correction: None,
-                    development: Development {
-                        mode: crate::source::DevelopmentWhiteBalance::Unity,
-                        white_balance: [1.; 4],
-                        layout: crate::source::SourceLayout {
-                            dimensions: [800, 600],
-                            active_area: [12, 20, 768, 512],
-                        },
-                        camera_to_ap1: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
-                    },
+                    area: [12, 20, 768, 512],
                 };
                 FrameInput::new(
                     input,
@@ -138,7 +129,7 @@ fn shared_preparation_publishes_holder_safe_support_and_keeps_a_nonrecurring_dar
                 .unwrap()
             })
             .collect();
-        let metadata = prepare_spatial(frames, [1.; 4], || Ok(())).unwrap();
+        let metadata = prepare_spatial(frames, || Ok(())).unwrap();
         assert_eq!(metadata.sources().len(), 3);
         let mut checked_holder = 0;
         for (c, source) in captures.iter().zip(metadata.sources()) {

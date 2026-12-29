@@ -63,11 +63,11 @@ impl Operation for ResidentCamera {
         _budget: crate::evaluation::Tiling,
     ) -> Result<Option<crate::evaluation::value::Calculation>, crate::evaluation::Error> {
         let (element, value) = if self.continuous {
-            ("vec4f", "return resident_codes[index];")
+            ("vec4f", "return vec4f(resident_codes[index].rgb, 0.0);")
         } else {
             (
                 "vec2u",
-                "let packed=resident_codes[index];return vec4f(f32(packed.x&65535u),f32(packed.x>>16u),f32(packed.y&65535u),0.0);",
+                "let packed=resident_codes[index];return vec4f(unpack2x16unorm(packed.x),unpack2x16unorm(packed.y).x,0.0);",
             )
         };
         let code = format!(

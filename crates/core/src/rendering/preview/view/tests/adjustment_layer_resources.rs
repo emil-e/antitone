@@ -16,7 +16,7 @@ fn physical_view_adjustment_layer_resources() {
     observation::with_monitor(exercise).unwrap();
 }
 
-fn snapshot(scan: &DevelopedSource, local: bool, edit: u32) -> Result<GradingSnapshot, Error> {
+fn snapshot(scan: &CapturedSource, local: bool, edit: u32) -> Result<GradingSnapshot, Error> {
     let area = scan.area();
     let (x, y, w, h) = (
         f64::from(area.x),
@@ -103,12 +103,15 @@ fn exercise(
             return Err("sample path must be absolute".into());
         }
         for name in ["DSC04378.ARW", "DSC04397.ARW", "DSC04524.ARW"] {
-            let raw =
-                crate::raw::RawFile::open(&root.join(name)).map_err(|error| error.to_string())?;
-            observation::source_bound(&raw.metadata())?;
+            let header = crate::raw::capture::inspect(&root.join(name))
+                .map_err(|error| error.to_string())?;
+            observation::source_bound(&header)?;
         }
         monitor.phase("read-only-native-source", || {
-            Ok::<_, Error>(crate::raw_test_support::train_raw::load())
+            Ok::<_, Error>(crate::raw_test_support::train_raw::load(
+                renderer.evaluation(),
+                queue,
+            ))
         })?
     } else {
         (
@@ -146,7 +149,7 @@ fn exercise(
             let cal = (basis).validate()?;
             let mut frame = frame(&scan);
             frame.output = [1920, 1080];
-            let spec = SourceRequest::new(frame, cal, scan.camera_to_ap1(), field.clone())?;
+            let spec = SourceRequest::new(frame, cal, scan.info().transforms.unity, field.clone())?;
             let specs = vec![spec.clone(), spec.underlay()?];
             let gpu_field = field
                 .as_ref()
@@ -186,7 +189,7 @@ fn exercise(
                         cal,
                         FilmBaseline::default(),
                         snapshot.clone(),
-                        scan.camera_to_ap1(),
+                        scan.info().transforms.unity,
                         scan.area(),
                     )?)
                     .into()

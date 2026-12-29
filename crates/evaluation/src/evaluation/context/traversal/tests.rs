@@ -1,6 +1,31 @@
 use super::*;
 
 #[test]
+fn input_layouts_follow_uploads_and_deferred_calculations_across_blocks() {
+    use crate::evaluation::{
+        test_support::{block_mean, partitioned},
+        tests::fixture,
+    };
+    let source = value::source(Arc::new(fixture()));
+    let domain = source.domain();
+    let bounds = domain.finite().unwrap();
+    let deferred = partitioned(block_mean(source.clone(), domain, [1; 2]), [16; 2]);
+    let mut layouts = InputLayoutChanges::default();
+    let mut observe = |value, offset, size| {
+        let region = CellRegion::new([bounds.x + offset, bounds.y], size);
+        let plan = Plan::new(value, region, Tiling { tile: [32; 2] }).unwrap();
+        layouts.observe(&plan);
+        layouts.count()
+    };
+    assert_eq!(observe(source.clone(), 0, [24, 24]), 1);
+    assert_eq!(observe(source.clone(), 24, [24, 24]), 1);
+    assert_eq!(observe(deferred.clone(), 0, [20, 24]), 2);
+    assert_eq!(observe(deferred.clone(), 20, [20, 24]), 2);
+    assert_eq!(observe(deferred, 40, [20, 20]), 3);
+    assert_eq!(observe(source, 0, [24, 24]), 4);
+}
+
+#[test]
 fn bounded_delivery_preserves_pixels_and_drains_a_submitted_block_when_stopped() {
     use std::{cell::Cell, sync::mpsc};
 

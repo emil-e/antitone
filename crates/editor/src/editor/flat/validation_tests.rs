@@ -276,13 +276,11 @@ fn correction_acceptance_does_not_preflight_the_photographic_stack() {
         .clone();
     let mut document = document();
     let source = &document.project.sources[0];
-    let development = crate::source::Development::synthetic(
-        crate::source::DevelopmentWhiteBalance::Unity,
-        [1.; 4],
+    let development = crate::source::SourceInfo::synthetic(
         document.fixture_area(source.id),
         (glam::DMat3::IDENTITY * 1e15).to_cols_array_2d(),
     );
-    document.record_development(source.id, development);
+    document.record_info(source.id, development);
 
     set_map(&mut document, 1.);
     let cache = Arc::new(correction::Cache::new(&device));

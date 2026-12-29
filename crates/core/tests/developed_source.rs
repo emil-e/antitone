@@ -1,12 +1,16 @@
-#![cfg(all(feature = "raw", feature = "project"))]
+#![cfg(all(feature = "raw", feature = "gpu"))]
 
 use antitone::{
-    flat_field::{FlatField, sample_camera_light},
-    raw::{RawFile, Rect},
+    evaluation::Context,
+    flat_field::FlatField,
+    gpu::{submission::Queue, test_device},
+    photographic::camera,
+    raw::{Rect, capture},
     sampling::camera::reference,
-    scan::DevelopedSource,
+    scan::{AnalysisInput, CameraReference, CapturedSource},
+    source::SourceInfo,
 };
-use glam::{DMat3, DVec3};
+use glam::DVec3;
 use std::sync::{Arc, Barrier};
 
 #[path = "../../../tests/support/raw_fixture.rs"]
@@ -14,164 +18,148 @@ mod fixture;
 #[path = "../../../tests/support/fixture_path.rs"]
 mod fixture_path;
 
-const WB: [f64; 4] = [1.0; 4];
-
 fn region() -> Rect {
-    Rect {
-        x: 8,
-        y: 8,
-        width: 16,
-        height: 16,
+    Rect::from([8, 8, 16, 16])
+}
+
+fn light(source: &CapturedSource, context: &Context, queue: &Queue) -> Vec<[f32; 4]> {
+    let area = source.area();
+    camera::read(
+        context,
+        queue,
+        camera::camera_source(source).unwrap(),
+        area,
+        [area.width, area.height],
+        || false,
+    )
+    .unwrap()
+}
+
+#[test]
+fn the_decoded_capture_matches_inspection_and_yields_unbalanced_camera_light() {
+    let file = fixture::bayer_dng_with_as_shot([8000, 16000, 24000], [2, 1, 3]);
+    let header = capture::inspect(file.path()).unwrap();
+    let source = CapturedSource::open(file.path()).unwrap();
+    assert_eq!(header.geometry.raster, [fixture::SIDE; 2]);
+    assert_eq!(source.capture().header().geometry, header.geometry);
+    assert_eq!(source.info(), &SourceInfo::from(&header));
+    assert_eq!(source.area(), header.developed_area());
+    assert_eq!(
+        source.camera_model(),
+        format!("{} {}", header.make, header.model).trim()
+    );
+    assert_ne!(
+        source.info().transforms.as_shot.unwrap(),
+        source.info().transforms.unity
+    );
+
+    let (device, queue) = test_device();
+    let context = Context::new(&device, Default::default());
+    let samples = light(&source, &context, &queue);
+    assert_eq!(samples.len(), fixture::SIDE.pow(2) as usize);
+    let expected = DVec3::new(8000., 16000., 24000.) / 65535.;
+    let sites = AnalysisInput::capture(&source, &context, &queue, || false)
+        .unwrap()
+        .unwrap();
+    assert_eq!(sites.size(), [fixture::SIDE; 2]);
+    for (i, [r, g, b, _]) in samples.into_iter().enumerate() {
+        let pixel = DVec3::new(r.into(), g.into(), b.into());
+        assert!((pixel - expected).abs().max_element() < 2e-6, "{pixel:?}");
+        assert_eq!(sites.source_light(i).unwrap(), pixel);
     }
 }
 
-fn codes(source: &DevelopedSource) -> Vec<[f32; 4]> {
-    let image = source.camera_image().unwrap();
-    (0..image.height)
-        .flat_map(|y| (0..image.width).map(move |x| (x, y)))
-        .map(|(x, y)| image.pixel_samples(x, y).unwrap())
-        .collect()
-}
-
 #[test]
-fn frozen_pixels_and_metadata_match_unique_development() {
+fn leases_keep_captures_alive_with_independent_correction_contexts() {
     let file = fixture::bayer_dng();
-    let mut raw = RawFile::open(file.path()).unwrap();
-    assert_eq!(
-        (raw.metadata().width, raw.metadata().height),
-        (fixture::SIDE, fixture::SIDE)
-    );
-    let metadata = raw.metadata();
-    let image = raw.develop_fixture(WB).unwrap();
-    let expected: Vec<_> = (0..image.height)
-        .flat_map(|y| (0..image.width).map(move |x| (x, y)))
-        .map(|(x, y)| image.pixel_samples(x, y).unwrap())
-        .collect();
-    let view = (
-        image.width,
-        image.height,
-        image.maximum,
-        image.data_maximum,
-        image.warnings,
-        image.pre_mul,
-    );
-    drop(raw);
-
-    let source = DevelopedSource::open_fixture(file.path(), Some(WB)).unwrap();
-    assert_eq!(format!("{:?}", source.metadata()), format!("{metadata:?}"));
-    assert_eq!(source.white_balance(), WB);
-    assert_eq!(source.camera_model(), metadata.camera_model());
-    assert_eq!(source.camera_to_ap1(), metadata.camera_to_ap1().unwrap());
-    assert_eq!(source.area(), metadata.image_area().unwrap());
-    assert_eq!(codes(&source), expected);
-    let image = source.camera_image().unwrap();
-    assert_eq!(
-        (
-            image.width,
-            image.height,
-            image.maximum,
-            image.data_maximum,
-            image.warnings,
-            image.pre_mul
-        ),
-        view
-    );
-}
-
-#[test]
-fn leases_keep_native_storage_alive_with_independent_correction_contexts() {
-    let file = fixture::bayer_dng();
-    let source = DevelopedSource::open_fixture(file.path(), Some(WB)).unwrap();
+    let source = CapturedSource::open(file.path()).unwrap();
     let weak = Arc::downgrade(&source);
     let corrected_lease = source.clone();
-    let original = source.pixel(16, 16).unwrap();
-    let area = source.area();
-    let field = FlatField::from_nodes(
-        [area.x, area.y, area.width, area.height],
-        [2, 2],
-        vec![DVec3::splat(2.0); 4],
-    )
-    .unwrap();
+    let (device, queue) = test_device();
+    let context = Context::new(&device, Default::default());
+    let image = CameraReference::new(&source, &context, &queue).unwrap();
     let point = [16, 16];
-    let baseline_proxy = source.preview_source(8).unwrap();
-    assert_eq!(
-        sample_camera_light(&corrected_lease, Some(&field), point).unwrap(),
-        original * 2.0
-    );
-    assert_eq!(source.pixel(16, 16).unwrap(), original);
-    let mean = reference(&source, None, region()).unwrap();
-    let corrected_mean = reference(&corrected_lease, Some(&field), region()).unwrap();
-    // Plain and corrected references group their ordinary sums differently.
-    assert!((corrected_mean - mean * 2.0).abs().max_element() < 1e-12);
+    let original = image.sample(point).unwrap();
+    let field =
+        FlatField::from_nodes(source.info().area, [2, 2], vec![DVec3::splat(2.); 4]).unwrap();
+    let baseline_proxy = camera::proxy(&context, &queue, &source).unwrap();
+    assert_eq!(image.corrected(Some(&field), point).unwrap(), original * 2.);
+    assert_eq!(image.sample(point).unwrap(), original);
+    let mean = reference(&source, None, region(), &context, &queue).unwrap();
+    let corrected_mean =
+        reference(&corrected_lease, Some(&field), region(), &context, &queue).unwrap();
+    assert!((corrected_mean - mean * 2.).abs().max_element() < 1e-12);
+    let area = source.area();
     let outside = FlatField::from_nodes(
-        [area.width, area.height, 1, 1],
+        [area.right(), area.bottom(), 1, 1],
         [2, 2],
         vec![DVec3::splat(4.); 4],
     )
     .unwrap();
     assert_eq!(
-        sample_camera_light(&corrected_lease, Some(&outside), point).unwrap(),
+        image.corrected(Some(&outside), point).unwrap(),
         original * 4.
     );
-    assert_eq!(source.preview_source(8).unwrap(), baseline_proxy);
+    assert_eq!(
+        camera::proxy(&context, &queue, &source).unwrap().expand(),
+        baseline_proxy.expand()
+    );
     drop(source);
     assert!(weak.upgrade().is_some());
-    assert_eq!(
-        sample_camera_light(&corrected_lease, Some(&field), point).unwrap(),
-        original * 2.0
-    );
+    let leased = CameraReference::new(&corrected_lease, &context, &queue).unwrap();
     drop(corrected_lease);
     assert!(weak.upgrade().is_none());
+    // Evaluation owns the decoded data it needs, not the source wrapper.
+    assert_eq!(
+        leased.corrected(Some(&field), point).unwrap(),
+        original * 2.
+    );
 }
 
 #[test]
 fn synchronized_handoff_concurrent_readers_and_receiver_final_release() {
     fn send_sync<T: Send + Sync>() {}
-    send_sync::<DevelopedSource>();
+    send_sync::<CapturedSource>();
     let file = fixture::bayer_dng();
-    let source = DevelopedSource::open_fixture(file.path(), Some(WB)).unwrap();
-    let expected = codes(&source);
+    let source = CapturedSource::open(file.path()).unwrap();
+    let (device, queue) = test_device();
+    let context = Context::new(&device, Default::default());
+    let read = |source: &CapturedSource| {
+        for _ in 0..8 {
+            let actual = reference(source, None, region(), &context, &queue).unwrap();
+            let expected = DVec3::new(8000., 16000., 24000.) / 65535.;
+            assert!((actual - expected).abs().max_element() < 2e-6);
+        }
+        light(source, &context, &queue)
+    };
+    let expected = light(&source, &context, &queue);
     let weak = Arc::downgrade(&source);
-    let barrier = Arc::new(Barrier::new(3));
-    let (send, receive) = std::sync::mpsc::channel::<Arc<DevelopedSource>>();
+    let barrier = Barrier::new(3);
+    let (send, receive) = std::sync::mpsc::channel::<Arc<CapturedSource>>();
     let (finished, wait) = std::sync::mpsc::channel();
-    let reader = source.clone();
-    let reader_barrier = barrier.clone();
-    let a = std::thread::spawn(move || {
-        reader_barrier.wait();
-        for _ in 0..8 {
-            assert!(
-                antitone::sampling::camera::sample_mean(
-                    &reader.camera_image().unwrap(),
-                    region(),
-                    DMat3::IDENTITY,
-                )
-                .is_ok()
-            );
-        }
-        let actual = codes(&reader);
-        drop(reader);
-        finished.send(()).unwrap();
-        actual
+    std::thread::scope(|scope| {
+        let reader = source.clone();
+        let start = &barrier;
+        let a = scope.spawn(move || {
+            start.wait();
+            let actual = read(&reader);
+            drop(reader);
+            finished.send(()).unwrap();
+            actual
+        });
+        let b = scope.spawn(move || {
+            let source = receive.recv().unwrap();
+            start.wait();
+            let actual = read(&source);
+            wait.recv().unwrap();
+            drop(source);
+            actual
+        });
+        send.send(source).unwrap();
+        drop(send);
+        barrier.wait();
+        assert_eq!(a.join().unwrap(), expected);
+        assert_eq!(b.join().unwrap(), expected);
     });
-    let final_barrier = barrier.clone();
-    let b = std::thread::spawn(move || {
-        let source = receive.recv().unwrap();
-        final_barrier.wait();
-        for _ in 0..8 {
-            assert!(reference(&source, None, region()).is_ok());
-        }
-        let actual = codes(&source);
-        wait.recv().unwrap();
-
-        drop(source);
-        actual
-    });
-
-    send.send(source).unwrap();
-    drop(send);
-    barrier.wait();
-    assert_eq!(a.join().unwrap(), expected);
-    assert_eq!(b.join().unwrap(), expected);
     assert!(weak.upgrade().is_none());
 }

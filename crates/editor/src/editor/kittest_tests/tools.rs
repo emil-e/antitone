@@ -181,8 +181,8 @@ fn pickers_paint_the_normal_source_and_positive_in_straightened_frames() {
                 let ready = e.document.view().loaded().unwrap();
                 let pixels = crate::scan::SourceProxy::from_cached(
                     [2, 2],
-                    vec![[8192., 8192., 8192., 0.]; 4],
-                    ready.developed.camera_to_ap1(),
+                    vec![[0.125, 0.125, 0.125, 0.]; 4],
+                    ready.key.info().transforms.unity,
                 )
                 .unwrap();
                 let proxy =
@@ -218,8 +218,10 @@ fn pickers_paint_the_normal_source_and_positive_in_straightened_frames() {
                     .view()
                     .loaded()
                     .unwrap()
-                    .developed
-                    .camera_to_ap1();
+                    .key
+                    .info()
+                    .transforms
+                    .unity;
                 (
                     e.canvas_layout().unwrap().0,
                     e.document.target(),

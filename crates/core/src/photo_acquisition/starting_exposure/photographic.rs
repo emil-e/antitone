@@ -3,8 +3,7 @@ use super::*;
 use crate::{
     embedded_preview,
     processing::InputInterpretation,
-    scan::SourceProxy,
-    source::{Development, PixelCache},
+    source::{FileKey, PixelCache, SourceInfo},
 };
 use crate::{ocio::CpuRenderer, rendering::OutputTarget};
 use std::time::Instant;
@@ -18,19 +17,16 @@ fn photographic_reference_initialization() {
     if let Some(output) = &output {
         std::fs::create_dir_all(output).unwrap();
     }
+    let (device, queue) = crate::gpu::test_device();
+    let context = Context::new(&device, Default::default());
     for path in std::env::split_paths(&paths) {
         let start = Instant::now();
-        let (raw, development) = Development::read_header(
-            &path,
-            crate::source::DevelopmentRequest::new(crate::source::DevelopmentWhiteBalance::AsShot),
-        )
-        .unwrap();
-        let file = raw.file_key().clone();
-        let wb = development.white_balance;
+        let info = SourceInfo::from(&antitone_raw::capture::inspect(&path).unwrap());
+        let file = FileKey::new(&path);
         let header_ms = start.elapsed().as_secs_f64() * 1000.;
         let store = Arc::new(PixelCache::new(128 << 20));
         let tick = Instant::now();
-        let preview = embedded_preview::read(&path, &development).unwrap();
+        let preview = embedded_preview::read(&path, &info).unwrap();
         if let Some(preview) = &preview {
             store
                 .publish_preview(file.clone(), preview.clone())
@@ -38,36 +34,37 @@ fn photographic_reference_initialization() {
         }
         let preview_ms = tick.elapsed().as_secs_f64() * 1000.;
         let tick = Instant::now();
-        let source = Arc::new(DevelopedSource::from_fixture(raw, Some(wb)).unwrap());
-        let develop_ms = tick.elapsed().as_secs_f64() * 1000.;
+        let source = CapturedSource::open(&path).unwrap();
+        let decode_ms = tick.elapsed().as_secs_f64() * 1000.;
         let tick = Instant::now();
         let memo = OnceLock::new();
         let reference = meter(&memo, Ok(preview.clone()), |preview| {
-            measure(&source, preview)
-        });
+            measure(&source, preview, &context, &queue, || false)
+        })
+        .unwrap();
         let prepare_ms = tick.elapsed().as_secs_f64() * 1000.;
         let tick = Instant::now();
         for _ in 0..10 {
             assert_eq!(
-                meter(&memo, Ok(None), |_| panic!("already metered")),
+                meter(&memo, Ok(None), |_| panic!("already metered")).unwrap(),
                 reference
             );
         }
         let cached_us = tick.elapsed().as_secs_f64() * 100_000.;
         println!(
-            "REFERENCE {} header_ms={header_ms:.3} preview_ms={preview_ms:.3} develop_ms={develop_ms:.3} prepare_ms={prepare_ms:.3} cached_us={cached_us:.3} preview={:?} outcome={reference:?}",
+            "REFERENCE {} header_ms={header_ms:.3} preview_ms={preview_ms:.3} decode_ms={decode_ms:.3} prepare_ms={prepare_ms:.3} cached_us={cached_us:.3} preview={:?} outcome={reference:?}",
             path.display(),
             preview.as_ref().map(|p| p.rgb.dimensions())
         );
         let (Some(output), Some(preview)) = (&output, preview) else {
             continue;
         };
-        let proxy = SourceProxy::from_source(&source).unwrap();
+        let proxy = crate::photographic::camera::proxy(&context, &queue, &source).unwrap();
         let renderer = CpuRenderer::new(OutputTarget::Srgb).unwrap();
         let camera = proxy
             .expand()
             .iter()
-            .map(|p| glam::DVec3::new(f64::from(p[0]), f64::from(p[1]), f64::from(p[2])) / 65535.)
+            .map(|p| glam::DVec3::new(f64::from(p[0]), f64::from(p[1]), f64::from(p[2])))
             .collect::<Vec<_>>();
         let render = |matrix: glam::DMat3| {
             let pixels = renderer
@@ -92,10 +89,10 @@ fn photographic_reference_initialization() {
                 _ => image,
             }
         };
-        let zero = render(proxy.camera_to_ap1());
+        let zero = render(info.transforms.as_shot.unwrap());
         let initialized = render(
             InputInterpretation::Digital
-                .positive_matrix(proxy.camera_to_ap1(), Some(reference.ev()))
+                .positive_matrix(info.transforms.as_shot.unwrap(), Some(reference.ev()))
                 .unwrap(),
         );
         let camera_preview = preview.srgb().unwrap();

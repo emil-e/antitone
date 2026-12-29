@@ -20,6 +20,7 @@ impl Sampled {
         Ok(Self {
             code,
             symbol: format!("{prefix}{}", self.symbol),
+            sampling_work: self.sampling_work,
             bindings,
         })
     }

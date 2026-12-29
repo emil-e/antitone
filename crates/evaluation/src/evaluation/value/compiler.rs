@@ -532,6 +532,13 @@ impl GpuBody {
             ))?;
         let mut code = String::new();
         let mut pixel_arguments = String::new();
+        // Nested callable sampling repeats its inputs' work. A raster read starts
+        // at one again: its producer was costed at the materialization boundary.
+        let input_work = inputs
+            .iter()
+            .map(|input| input.sampling_work)
+            .fold(0, u64::saturating_add);
+        let sampling_work = self.sampling_work.max(1).saturating_mul(input_work.max(1));
         for (i, input) in inputs.into_iter().enumerate() {
             let input = input.namespaced(fragment, &format!("value_input_{i}_"), &mut slot)?;
             code.push_str(&input.code);
@@ -599,6 +606,7 @@ fn value_sample(p: vec2i) -> {result_type} {{
         let sample = Sampled {
             code: code.into(),
             symbol: "value_sample".into(),
+            sampling_work,
             bindings,
         };
         sample.namespaced(fragment, "pixel_", &mut slot)

@@ -1,11 +1,13 @@
-//! Reduce a developed scan to grouped source-space suggestions ready for review.
+//! Reduce uncorrected camera light to grouped source-space suggestions ready for review.
 
 use crate::strand::{self, BATCH, CONTEXT_SIDE, LOCAL_FEATURES, LOCAL_SIDE, Predictor};
-use crate::{CALIBRATED_SCORE, Candidate, Suggestion, candidates, rank};
+use crate::{CALIBRATED_SCORE, Suggestion, photo::Photo, rank};
 use antitone::{
+    evaluation::Context,
     geometry::{Composition, SourceRegion},
+    gpu::submission::Queue,
     repair::{RepairMask, fit_defect_mask},
-    scan::DevelopedSource,
+    scan::CapturedSource,
 };
 use antitone_dinov2::Encoder;
 use rayon::prelude::*;
@@ -69,33 +71,29 @@ impl FindDust {
     /// Fitted masks are unpadded; display outlines are derived separately.
     pub fn find(
         &self,
-        source: &DevelopedSource,
+        source: &CapturedSource,
+        context: &Context,
+        queue: &Queue,
         composition: Composition,
         repaired: &[RepairMask],
         cancelled: impl Fn() -> bool + Sync,
     ) -> Result<Vec<SuggestionGroup>, String> {
-        let (candidates, crop) = nominate(source, composition, &cancelled)?;
-        if candidates.is_empty() {
+        let area = source.area();
+        if composition.area() != area {
+            return Err("Dust search and captured source have different frames".into());
+        }
+        let photo = Photo::new(source, context, queue, &cancelled)?;
+        let nomination = photo.nominate(corners(composition)?)?;
+        if nomination.candidates.is_empty() {
             return Ok(vec![]);
         }
-
-        let area = source.area();
         let margins = strand::scores(
             self.models(),
-            [area.width, area.height],
-            crop,
-            &candidates,
-            || {
-                let camera = source.camera_image().map_err(|error| error.to_string())?;
-                Ok(move |[x, y]: [u32; 2]| {
-                    camera
-                        .pixel(area.x + x, area.y + y)
-                        .map(|rgb| rgb.to_array())
-                        .map_err(|error| error.to_string())
-                })
-            },
+            &nomination,
+            |origin, size| photo.relative(origin, size),
             &cancelled,
         )?;
+        let candidates = nomination.candidates;
         let spots = rank(&candidates, MIN_SCORE);
         let strands = candidates
             .iter()
@@ -104,17 +102,18 @@ impl FindDust {
             .map(|(candidate, margin)| (candidate.point, margin))
             .collect();
         let order = ranked_locations(&spots, strands);
-        group(&order, area, repaired, cancelled, |seed| {
-            let camera = source.camera_image().map_err(|error| error.to_string())?;
-            Ok(fit_defect_mask(area, seed, |[x, y]| {
-                camera.pixel(x, y).map_or(f32::NAN, |rgb| {
-                    rgb.to_array()
+        group(&order, area, repaired, &cancelled, |seed| {
+            fit_defect_mask(area, seed, |region, values| {
+                let pixels = photo.read(region)?;
+                for (value, rgb) in values.iter_mut().zip(pixels) {
+                    *value = rgb[..3]
                         .iter()
-                        .map(|v| v.max(1e-8).ln() as f32)
+                        .map(|&v| f64::from(v).max(1e-8).ln() as f32)
                         .sum::<f32>()
-                        / 3.
-                })
-            }))
+                        / 3.;
+                }
+                Ok(())
+            })
         })
     }
 
@@ -129,34 +128,13 @@ impl FindDust {
     }
 }
 
-type Nominees = (Vec<Candidate>, [[f64; 2]; 4]);
-
-fn nominate(
-    source: &DevelopedSource,
-    composition: Composition,
-    cancelled: impl Fn() -> bool + Sync,
-) -> Result<Nominees, String> {
-    let area = source.area();
-    if composition.area() != area {
-        return Err("Dust search and developed source have different frames".into());
-    }
-    let crop = composition
+fn corners(composition: Composition) -> Result<[[f64; 2]; 4], String> {
+    Ok(composition
         .crop()
         .coverage()
         .map_err(|error| error.to_string())?
         .corners()
-        .map(|p| [p.0[0] - f64::from(area.x), p.0[1] - f64::from(area.y)]);
-    let candidates = candidates(
-        [area.width, area.height],
-        crop,
-        |start, row| {
-            source
-                .read_transmission_row(start, row)
-                .map_err(|error| error.to_string())
-        },
-        cancelled,
-    )?;
-    Ok((candidates, crop))
+        .map(|point| point.0))
 }
 
 type RankedLocation = ([u32; 2], Option<f64>);

@@ -30,7 +30,7 @@ fn repair_dag_provenance_is_described_without_pixels_and_rejects_mixed_interpret
     let source = e::source(Arc::new(Unread));
     let program = InputTransform::new(InputInterpretation::Digital, DMat3::IDENTITY).unwrap();
     let neutral = |program: &InputTransform| {
-        let camera = camera_image(source.clone(), None, Mapping::Originals);
+        let camera = camera_image(source.clone(), None, Mapping::Originals).unwrap();
         program.positive(camera).unwrap()
     };
     let base = neutral(&program);
@@ -257,7 +257,7 @@ fn original_endpoints_preserve_interpretation_and_order_post_grade_operations() 
         domain,
         values: camera
             .iter()
-            .map(|p| (*p * 65535.).as_vec3().extend(0.).to_array())
+            .map(|p| p.as_vec3().extend(0.).to_array())
             .collect(),
     }));
     let negative = NegativeInput {

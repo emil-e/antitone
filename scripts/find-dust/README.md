@@ -1,18 +1,18 @@
 # Training the dust detector
 
-The [detector](../../crates/dust-detection/src/lib.rs) ranks possible defects in unhealed, scene-linear AP1 transmission before inversion or grading. [Find dust](../../crates/dust-detection/src/search.rs) supplies native rows and the crop from the developed source, then returns grouped suggestions for the editor's [review and approval](../../docs/editor.md#repair-and-find-dust). A suggestion does not choose a donor or commit a repair.
+[Find dust](../../crates/dust-detection/src/search.rs) and the [measurement tool](measure.rs) share a [GPU reader](../../crates/dust-detection/src/photo.rs). It evaluates the immutable RAW capture in bounded regions at native resolution, before flat-field correction, repair, inversion or grading. Camera RGB is signed and unbalanced, with nominal white at 1. Spot measurements use the camera-to-AP1 matrix for unity white balance. Strand contrast and mask fitting use camera RGB directly.
 
-Find dust combines this spot classifier with a separate [strand classifier](#learning-to-recognize-strands). The refit commands below are for spots only.
+Find dust groups spot and [strand](#learning-to-recognize-strands) suggestions for [review and approval](../../docs/editor.md#repair-and-find-dust). A suggestion does not choose a donor or commit a repair. The refit commands below are for spots only.
 
 ## What the spot classifier sees
 
-1. **Find possible locations.** Within the crop's bounding rectangle, subtract a fine Gaussian blur of log green (σ 1.6 original pixels) from a broader blur (σ 8). Normalize by local RMS response (σ 20) plus 0.012. Keep up to 1,200 strongest local maxima above 1, excluding the frame and crop edges. There is no input downsampling.
+1. **Find possible locations.** Within the crop's bounding rectangle, [compute log green](../../crates/dust-detection/src/nomination.rs) as `ln(clamp(65535 × G, 1, 65535))` from scene-linear AP1 green. Subtract a fine Gaussian blur (σ 1.6 original pixels) from a broader blur (σ 8). Normalize by local RMS response (σ 20) plus 0.012. Keep up to 1,200 strongest local maxima above 1, excluding the frame and crop edges. There is no input downsampling.
 2. **Measure each location.** The [local measurements](../../crates/dust-detection/src/features.rs) compare the dark core to its surroundings at three radii and trace the connected dark shape at two contrast levels. The [wider measurements](../../crates/dust-detection/src/surround.rs) look for similar shapes and contrasts 52–96 original pixels away. This helps distinguish a speck from repeated scene detail. The model learns how strongly to use these measurements; a nearby repetition does not automatically disqualify a candidate.
 3. **Rank for review.** Standardize the 42 measurements, clip each to ±5, then apply the [logistic coefficients](../../crates/dust-detection/model/classifier.json). The score is a decision value, not a calibrated probability. Keep the highest-scoring candidate within a 32-pixel suppression radius. Sensitivity filters this ordering by score rather than imposing a per-photo quota.
 
 ## Refit or check the spot model
 
-Use the same [measurement implementation](measure.rs) for fitting and inference. For a private scan, supply a JSON array of four crop corners in **original developed pixel coordinates**, including the active-area origin, before canvas orientation. The executable uses unity white balance for negative development. Its `features` output holds the original point and ordered feature vector before suppression; `rank` outputs points and scores after suppression with the bundled weights.
+Run [native setup](../../docs/build-and-run.md#build-and-run) before building. Both `dust-measure` modes require a GPU; the Python scripts work from saved tables. Supply a JSON array of four crop corners in **original source pixel coordinates**, including the active-area origin, before canvas orientation. Output points use the same coordinates. `features` reports ordered feature vectors before suppression; `rank` reports scores after suppression with the bundled weights.
 
 ```sh
 cargo build --release -p antitone-dust-detection --example dust-measure --features measure

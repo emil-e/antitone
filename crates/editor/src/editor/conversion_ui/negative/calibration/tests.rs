@@ -60,15 +60,18 @@ fn patch(editor: &Editor) -> crate::coverage::Coverage {
 
 fn measured_reference(editor: &Editor, region: crate::coverage::Coverage) -> DVec3 {
     let context = editor.source_context().unwrap();
+    let gpu = measurement::query_gpu(editor.gpu.as_ref()).unwrap();
     let reference = crate::sampling::camera::reference_coverage(
         &context.source,
         context.correction.map().map(std::sync::Arc::as_ref),
         region,
+        &gpu.evaluation,
+        &gpu.queue,
     )
     .unwrap();
     let actual = query::reference(
-        measurement::query_gpu(editor.gpu.as_ref()).unwrap(),
-        &editor.document.view().loaded().unwrap().developed,
+        gpu,
+        &editor.document.view().loaded().unwrap().capture,
         None,
         region,
         &|| false,
@@ -95,7 +98,7 @@ fn reference_accepts_positive_camera_light_below_one_code_but_not_zero() {
         let file = crate::raw_fixture::bayer_dng_with_rgb([code; 3]);
         let editor = setup(file.path().to_str().unwrap());
         let gpu = editor.gpu.as_ref().unwrap();
-        let source = &editor.document.view().loaded().unwrap().developed;
+        let source = &editor.document.view().loaded().unwrap().capture;
         let area = source.area();
         let map = crate::flat_field::FlatField::from_nodes(
             [area.x, area.y, area.width, area.height],
@@ -206,7 +209,13 @@ fn gamma_picker_uses_film_base_at_submit_and_edits_only_gamma_balance() {
         .scan_mut()
         .unwrap()
         .illumination = light;
-    let matrix = editor.source_context().unwrap().source.camera_to_ap1();
+    let matrix = editor
+        .source_context()
+        .unwrap()
+        .source
+        .info()
+        .transforms
+        .unity;
     let spans = crate::processing::corrected_densities(camera, Calibration { dmin }, light, matrix)
         .unwrap();
     let expected = spans / (spans.x * spans.y * spans.z).cbrt();
@@ -288,7 +297,13 @@ fn another_edit_supersedes_submitted_calibration_before_resume_or_after_measurem
                 let dmin = camera * DVec3::new(0.8, 1., 1.25).exp();
                 editor.set_dmin(Some(dmin));
                 let negative = editor.input().negative_input().unwrap();
-                let matrix = editor.source_context().unwrap().source.camera_to_ap1();
+                let matrix = editor
+                    .source_context()
+                    .unwrap()
+                    .source
+                    .info()
+                    .transforms
+                    .unity;
                 let balance = query::span_balance(
                     camera,
                     negative.calibration,

@@ -58,7 +58,7 @@ fn source_and_visit_replacement_retire_old_publication_without_pinning_the_sourc
             ..Default::default()
         }
         .write();
-        let scan = DevelopedSource::open(authored.path(), None).unwrap();
+        let scan = CapturedSource::open(authored.path()).unwrap();
         let composition =
             Composition::new(scan.area(), Default::default(), Default::default()).unwrap();
         let frame = FrameRaster::new(

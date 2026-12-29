@@ -304,7 +304,7 @@ fn manual_repair_keeps_healing_and_source_routing_coherent_through_edits() {
         wait_for(&mut h, |editor| {
             editor.document.view().preview().working.idle()
         });
-        let developed = h.read(|e| e.document.view().loaded().unwrap().developed);
+        let capture = h.read(|e| e.document.view().loaded().unwrap().capture);
         click_photo_at(&mut h, egui::pos2(96., 32.), egui::Modifiers::NONE);
         wait_for_repairs(&mut h, 1);
         let sig = h.read(|editor| editor.repair_signature().unwrap());
@@ -319,7 +319,7 @@ fn manual_repair_keeps_healing_and_source_routing_coherent_through_edits() {
                 .unwrap()
                 .clone()
         });
-        assert!(initial.matches_camera(&developed));
+        assert!(initial.matches_camera(&capture));
         let layout = h.read(|editor| editor.canvas_layout().unwrap().0);
         let target = layout.screen_point(egui::pos2(96., 32.));
         h.hover_at(target);
@@ -509,14 +509,14 @@ fn manual_repair_keeps_healing_and_source_routing_coherent_through_edits() {
         h.read(|editor| assert!(same.same_definition(&editor.repair_images()[0])));
         h.read(|e| {
             assert!(Arc::ptr_eq(
-                &e.document.view().loaded().unwrap().developed,
-                &developed
+                &e.document.view().loaded().unwrap().capture,
+                &capture
             ))
         });
         h.read(|editor| {
             let working = &editor.document.view().preview().working;
             let shown = working.regional().unwrap();
-            assert!(shown.matches_camera(&developed));
+            assert!(shown.matches_camera(&capture));
             assert_eq!(shown.capture().recipe().unwrap().repairs.len(), 2);
             assert_eq!(initial.capture().recipe().unwrap().repairs.len(), 1);
         });
@@ -617,7 +617,7 @@ fn accepted_repairs_remain_in_the_painted_image_after_crop_replaces_repair() {
                 let repairs = &view.capture().recipe().unwrap().repairs;
                 assert_eq!(repairs.len(), 1);
                 assert_eq!(&repairs[0].mask, evaluated.mask());
-                assert!(view.matches_camera(&e.document.view().loaded().unwrap().developed));
+                assert!(view.matches_camera(&e.document.view().loaded().unwrap().capture));
                 assert!(Arc::ptr_eq(e.displayed_frame().unwrap().view(), view));
                 assert!(preview.fallback.demand().is_none());
                 assert!(

@@ -8,7 +8,11 @@ fn pixels(path: &Path) -> Vec<[f32; 3]> {
         .as_chunks::<6>()
         .0
         .iter()
-        .map(|v| std::array::from_fn(|c| f32::from(u16::from_le_bytes([v[2 * c], v[2 * c + 1]]))))
+        .map(|v| {
+            std::array::from_fn(|c| {
+                f32::from(u16::from_le_bytes([v[2 * c], v[2 * c + 1]])) / 65535.
+            })
+        })
         .collect()
 }
 
@@ -211,8 +215,7 @@ fn compare_shared_holder_with_frozen_local_baseline() {
 fn image(c: &Capture, old: &Areas, new: &Areas, path: &Path) {
     let mut image = image::RgbImage::new(c.size[0], c.size[1]);
     for (pixel, rgb) in image.pixels_mut().zip(&c.rgb) {
-        *pixel =
-            image::Rgb(rgb.map(|v| (255. * (f64::from(v) / 65535.).powf(1. / 2.2)).round() as u8));
+        *pixel = image::Rgb(rgb.map(|v| (255. * f64::from(v).powf(1. / 2.2)).round() as u8));
     }
     for (quad, color) in [
         (old.opening, [240, 80, 80]),

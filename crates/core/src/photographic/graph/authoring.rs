@@ -55,7 +55,7 @@ impl SourceImages {
         program: &InputTransform,
     ) -> Result<Self, Error> {
         program.validate_range(field.as_deref(), continuous)?;
-        let camera = camera_image(codes.clone(), field, mapping);
+        let camera = camera_image(codes.clone(), field, mapping)?;
         let unrepaired = program.positive(camera)?;
         Ok(Self { codes, unrepaired })
     }
@@ -131,7 +131,7 @@ impl Assembly {
 
 #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 pub(crate) fn original_chain(
-    developed: &Arc<crate::scan::DevelopedSource>,
+    developed: &Arc<crate::scan::CapturedSource>,
     reference_ev: Option<f64>,
     field: Option<Arc<GpuFlatField>>,
     input: &crate::photographic::test_inputs::AuthoredPhotograph,
@@ -139,14 +139,14 @@ pub(crate) fn original_chain(
     target: &crate::photographic::stages::display_rendering::Target,
 ) -> Result<Value, Error> {
     let matrix = if let Some(program) = input.source_transform() {
-        if !program.matches_developed(developed, reference_ev)? {
+        if !program.matches_capture(developed, reference_ev)? {
             return Err(Error::Gpu(
                 "original input differs from captured camera source".into(),
             ));
         }
         program.matrix()
     } else {
-        developed.camera_to_ap1()
+        developed.info().transforms.unity
     };
     let node = crate::photographic::camera::camera_source(developed)?;
     let photograph = PhotographTaps::authored(node, field, input, matrix, &input.definition())?;
@@ -489,13 +489,13 @@ pub(crate) fn has_correction(image: &Value, field: Option<&Arc<GpuFlatField>>) -
     let mut found = false;
     for node in image.ancestors() {
         if let Some(camera) = node.parameters::<CorrectionIdentity>() {
-            if camera.field.as_ref() != field.map(|field| field.field()) {
+            if Some(&camera.field) != field.map(|field| field.field()) {
                 return false;
             }
             found = true;
         }
     }
-    found
+    found || field.is_none()
 }
 
 #[cfg(all(feature = "render", feature = "raw", feature = "project"))]

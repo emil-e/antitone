@@ -1,14 +1,14 @@
 use super::{DisplayFrame, FrameRaster, OutputTarget, PhotographRequest, rendering};
+use crate::photographic::camera;
 use crate::processing::InputSettings;
 use crate::project::{Project, Source, SourceId};
 use crate::rendering::preview::{GpuSourceProxy, PreviewRenderer, readback::image_pixels};
-use crate::scan::{DevelopedSource, SourceProxy};
-use crate::source::Development;
+use crate::scan::{CapturedSource, SourceProxy};
 use std::sync::{Arc, atomic::Ordering, mpsc};
 use std::time::Duration;
 
 #[test]
-fn preview_paths_reject_a_different_file_with_the_same_development() {
+fn preview_paths_reject_a_different_file_with_the_same_camera_facts() {
     use crate::{
         Error,
         evaluation::Context,
@@ -18,8 +18,8 @@ fn preview_paths_reject_a_different_file_with_the_same_development() {
 
     let original = crate::raw::fixture::bayer_dng_with_rgb([2949, 11796, 5898]);
     let other = crate::raw::fixture::bayer_dng_with_rgb([4000, 10000, 20000]);
-    let source = DevelopedSource::open_fixture(original.path(), None).unwrap();
-    let different = DevelopedSource::open_fixture(other.path(), None).unwrap();
+    let source = CapturedSource::open(original.path()).unwrap();
+    let different = CapturedSource::open(other.path()).unwrap();
     let mut project = Project {
         input: InputSettings::Digital {},
         ..Default::default()
@@ -38,13 +38,8 @@ fn preview_paths_reject_a_different_file_with_the_same_development() {
             adjustment_layers: None,
         })
         .unwrap();
-    let recipe = Arc::new(project.image_recipe_for_native(id, &source, None).unwrap());
-    assert_eq!(
-        Development::from_developed(&source, crate::source::DevelopmentWhiteBalance::AsShot)
-            .unwrap(),
-        Development::from_developed(&different, crate::source::DevelopmentWhiteBalance::AsShot)
-            .unwrap()
-    );
+    let recipe = Arc::new(project.image_recipe_for_capture(id, &source, None).unwrap());
+    assert_eq!(source.info(), different.info());
     let frame = FrameRaster::full(recipe.composition).unwrap();
     let capture = PhotographRequest::Recipe(recipe.clone());
     let (device, queue) = crate::gpu::test_device();
@@ -65,11 +60,11 @@ fn preview_paths_reject_a_different_file_with_the_same_development() {
         matches!(result, Err(Error::Raw(message)) if message.contains("different source file"))
     );
 
-    let area = source.layout().unwrap().active_area;
+    let area = source.info().area;
     let upload = |samples: &SourceProxy| {
         GpuSourceProxy::fixture(&device, renderer.queue(), samples, area).unwrap()
     };
-    let samples = SourceProxy::from_source(&source).unwrap();
+    let samples = camera::proxy(renderer.evaluation(), renderer.queue(), &source).unwrap();
     let card = renderer.resident_proxy(upload(&samples), target).unwrap();
     let inspection = PhotographRequest::inspection(ProcessingParameters::source()).unwrap();
     for request in [&capture, &inspection] {
@@ -77,7 +72,7 @@ fn preview_paths_reject_a_different_file_with_the_same_development() {
         card.require_calculation(&root).unwrap();
     }
 
-    let sampled = SourceProxy::from_source(&different).unwrap();
+    let sampled = camera::proxy(renderer.evaluation(), renderer.queue(), &different).unwrap();
     let wrong = renderer.resident_proxy(upload(&sampled), target).unwrap();
     let result = pollster::block_on(wrong.capture_calculation(&capture));
     assert!(
@@ -86,9 +81,8 @@ fn preview_paths_reject_a_different_file_with_the_same_development() {
 
     let restored = SourceProxy::from_verified_cache(
         FileKey::new(other.path()),
-        sampled.dimensions(),
+        different.info(),
         sampled.encoded().to_vec(),
-        different.camera_to_ap1(),
     )
     .unwrap();
     let result = pollster::block_on(renderer.thumbnail(upload(&restored), recipe, target));
@@ -98,10 +92,10 @@ fn preview_paths_reject_a_different_file_with_the_same_development() {
 }
 
 #[test]
-fn developed_preview_submits_completes_and_reads_back_without_a_painter() {
+fn captured_preview_submits_completes_and_reads_back_without_a_painter() {
     let (device, queue) = crate::gpu::test_device();
     let file = crate::raw::fixture::bayer_dng_with_rgb([2949, 11796, 5898]);
-    let developed = crate::scan::DevelopedSource::open_fixture(file.path(), None).unwrap();
+    let raw = crate::scan::CapturedSource::open(file.path()).unwrap();
     let mut project = Project {
         input: InputSettings::Digital {},
         ..Default::default()
@@ -138,11 +132,7 @@ fn developed_preview_submits_completes_and_reads_back_without_a_painter() {
                 })
                 .unwrap(),
             );
-            let recipe = Arc::new(
-                project
-                    .image_recipe_for_native(id, &developed, None)
-                    .unwrap(),
-            );
+            let recipe = Arc::new(project.image_recipe_for_capture(id, &raw, None).unwrap());
             let frame = FrameRaster {
                 output: [16, 12],
                 ..FrameRaster::full(recipe.composition).unwrap()
@@ -150,7 +140,7 @@ fn developed_preview_submits_completes_and_reads_back_without_a_painter() {
             let capture = PhotographRequest::Recipe(recipe);
             let request = pollster::block_on(rendering::Request::photograph(
                 context.clone(),
-                &developed,
+                &raw,
                 crate::photographic::graph::composition::preview::Preview {
                     limits: &device.limits(),
                     corrections: &Arc::new(
@@ -168,7 +158,7 @@ fn developed_preview_submits_completes_and_reads_back_without_a_painter() {
                 .unwrap()
                 .into_iter()
                 .next()
-                .expect("a developed-source request must produce detail");
+                .expect("a raw-source request must produce detail");
             let display = DisplayFrame::from_image(&device, detail, capture, target).unwrap();
             assert_eq!(display.spec.frame(), frame);
             assert_eq!(display.image.target(), target);
@@ -217,9 +207,9 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
     let looks = Arc::new(crate::photographic::stages::look::Looks::new(&device));
     let renderer = PreviewRenderer::new(evaluation.clone(), queue.clone(), looks.clone());
     let file = crate::raw::fixture::bayer_dng_with_rgb([2949, 11796, 5898]);
-    let developed = DevelopedSource::open_fixture(file.path(), None).unwrap();
-    let samples = SourceProxy::from_source(&developed).unwrap();
-    let area = developed.layout().unwrap().active_area;
+    let raw = CapturedSource::open(file.path()).unwrap();
+    let samples = camera::proxy(renderer.evaluation(), renderer.queue(), &raw).unwrap();
+    let area = raw.info().area;
     let upload = || GpuSourceProxy::fixture(&device, &queue, &samples, area).unwrap();
     let mut project = Project {
         input: InputSettings::Digital {},
@@ -253,13 +243,17 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
     let centre = camera.len() / 2;
     assert!(camera[centre][1] > 0. && camera[centre][3] == 1.);
 
-    let exposure = Some(crate::photo_acquisition::digital_reference(&developed));
+    let exposure = Some(crate::photo_acquisition::digital_reference(
+        &raw,
+        &evaluation,
+        &queue,
+    ));
     let recipe = Arc::new(
         project
-            .image_recipe_for_native(id, &developed, exposure.clone())
+            .image_recipe_for_capture(id, &raw, exposure.clone())
             .unwrap(),
     );
-    recipe.neutral.require_source(&developed).unwrap();
+    recipe.neutral.require_source(&raw).unwrap();
     let baseline = renderer
         .render_thumbnail(
             pollster::block_on(renderer.thumbnail(proxy.clone(), recipe, target)).unwrap(),
@@ -281,10 +275,10 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
     );
     let recipe = Arc::new(
         project
-            .image_recipe_for_native(id, &developed, exposure.clone())
+            .image_recipe_for_capture(id, &raw, exposure.clone())
             .unwrap(),
     );
-    recipe.neutral.require_source(&developed).unwrap();
+    recipe.neutral.require_source(&raw).unwrap();
     evaluation.set_retention_limit(0);
     let changed = renderer
         .render_thumbnail(
@@ -356,7 +350,7 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
     .with_target_failure(crate::Error::Gpu("display unavailable".into()));
     let recipe = Arc::new(
         project
-            .image_recipe_for_native(id, &developed, exposure)
+            .image_recipe_for_capture(id, &raw, exposure)
             .unwrap(),
     );
     assert!(matches!(

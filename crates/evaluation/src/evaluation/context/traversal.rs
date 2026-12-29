@@ -18,17 +18,18 @@ pub struct Traversal<'a, C> {
 #[derive(Default)]
 pub struct BlockProbe<'a> {
     pub timestamps: Option<ComputeTimestamps<'a>>,
-    pub source_layouts: Option<&'a mut SourceLayoutChanges>,
+    pub input_layouts: Option<&'a mut InputLayoutChanges>,
 }
 
-/// Count transitions between planned source rectangle sizes across a traversal.
+/// Count runs of equal-sized input rectangles in traversal order. Inputs may
+/// be direct uploads or deferred calculations supplied to the planned fragment.
 #[derive(Default)]
-pub struct SourceLayoutChanges {
+pub struct InputLayoutChanges {
     previous: Option<[u32; 2]>,
     changes: u64,
 }
 
-impl SourceLayoutChanges {
+impl InputLayoutChanges {
     pub fn count(&self) -> u64 {
         self.changes
     }
@@ -36,8 +37,7 @@ impl SourceLayoutChanges {
     fn observe(&mut self, plan: &Plan) {
         for work in plan.tiles.iter().flat_map(|tile| &tile.fragment.work) {
             let output = match work {
-                Work::Upload { output, .. } => output,
-                Work::Produce { image, output } if image.source().is_some() => output,
+                Work::Upload { output, .. } | Work::Produce { output, .. } => output,
                 _ => continue,
             };
             let size = output.size();
@@ -98,7 +98,7 @@ impl<C: Fn() -> Result<(), Error>> Traversal<'_, C> {
         let Some(counts) = counts else {
             return Err(self.stop.failure().unwrap_or(Error::Cancelled));
         };
-        if let Some(layouts) = probe.source_layouts {
+        if let Some(layouts) = probe.input_layouts {
             layouts.observe(&plan);
         }
         Ok(counts)

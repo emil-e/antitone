@@ -109,8 +109,8 @@ pub(super) struct SelectedPhoto {
 impl SelectedPhoto {
     pub(super) fn area(&self, document: &Document) -> Option<Rect> {
         let area = match &self.loaded {
-            Some(key) => key.development().layout.active_area,
-            None => document.known_development(self.id).ok()?.layout.active_area,
+            Some(key) => key.info().area,
+            None => document.known_info(self.id).ok()?.area,
         }
         .into();
         Composition::with_crop(
@@ -191,8 +191,9 @@ impl Viewer {
         executor: &Executor<'scope>,
         arrived: impl FnOnce(Result<&NativePhoto, String>) + 'scope,
     ) -> (PhotoView, Result<(), Error>) {
+        let previous = self.current.borrow().0.upgrade();
         let mut view = self.visit(Some(id), preview);
-        let result = view.start(id, executor, arrived);
+        let result = view.start(id, previous.as_deref(), executor, arrived);
         (view, result)
     }
 
@@ -223,6 +224,7 @@ impl PhotoView {
     fn start<'scope>(
         &mut self,
         id: SourceId,
+        previous: Option<&State>,
         executor: &Executor<'scope>,
         arrived: impl FnOnce(Result<&NativePhoto, String>) + 'scope,
     ) -> Result<(), Error> {
@@ -231,33 +233,30 @@ impl PhotoView {
         let worker = executor.clone();
         let acquisition = self.0.shared.acquisition.borrow().clone();
         let provider = acquisition.as_ref().map(|p| p.photos.sources.clone());
-        let proxies = acquisition.as_ref().map(|a| a.proxies.clone());
-        let source = source::State::start(&document, id, provider, executor, move |result| {
-            let Some(state) = handle.0.upgrade() else {
-                return;
-            };
-            let ready = result.as_ref().ok().copied();
-            state.visit.borrow_mut().native_arrived(ready);
-            drop(state);
-            let photo = match result {
-                Ok(photo) => photo,
-                Err(error) => {
-                    arrived(Err(error));
+        let previous = previous.map(|state| state.visit.borrow());
+        let prior = previous
+            .as_deref()
+            .filter(|visit| visit.id() == Some(id))
+            .map(|visit| &visit.source);
+        let source = source::State::start(
+            prior,
+            &document,
+            id,
+            provider,
+            handle.gpu(),
+            executor,
+            move |result| {
+                let Some(state) = handle.0.upgrade() else {
                     return;
-                }
-            };
-            arrived(Ok(photo));
-
-            // The arrival callback may itself replace the visit or close the viewer.
-            if let Some(state) = handle.0.upgrade()
-                && let Some(proxies) = proxies
-            {
+                };
                 state
                     .visit
                     .borrow_mut()
-                    .prepare_camera(photo, proxies, &worker);
-            }
-        })?;
+                    .native_arrived(result.as_ref().ok().copied(), &worker);
+                drop(state);
+                arrived(result);
+            },
+        )?;
         self.0.visit.borrow_mut().source = source;
         if let Some(acquisition) = acquisition {
             let renderer = self.0.visit.borrow().preview.renderer();
@@ -297,8 +296,7 @@ impl PhotoView {
     pub(super) fn composition(&self) -> Option<Composition> {
         let area = self.native_area().or_else(|| {
             let document = self.0.shared.reader.accepted().ok()?;
-            let development = document.known_development(self.id()?).ok()?;
-            Some(development.layout.active_area.into())
+            Some(document.known_info(self.id()?).ok()?.area.into())
         })?;
         self.framing(area).ok()
     }
@@ -371,7 +369,7 @@ impl PhotoView {
             ..
         } = &mut *visit;
         let pixels = Pixels {
-            native: source.loaded().map(|photo| &photo.developed),
+            native: source.loaded().map(|photo| &photo.capture),
             cached: camera.current(&self.0.shared.reader, id).map(|p| &p.proxy),
         };
         let drawable = preview.image(canvas, view, pixels, capture, executor)?;
@@ -410,6 +408,14 @@ impl PhotoView {
 }
 
 impl PhotoHandle {
+    pub(super) fn gpu(&self) -> Option<super::GpuHandles> {
+        let renderer = self.0.upgrade()?.visit.borrow().preview.renderer()?;
+        Some(super::GpuHandles {
+            evaluation: renderer.evaluation().clone(),
+            queue: renderer.queue().clone(),
+        })
+    }
+
     pub(super) fn same_view(&self, other: &Self) -> bool {
         self.0.ptr_eq(&other.0)
     }
@@ -487,21 +493,16 @@ impl PhotoHandle {
         let input = state.shared.reader.effective()?.input.clone();
         let visit = state.visit.borrow();
         let preview = if let Some(photo) = visit.source.loaded() {
-            photo
-                .developed
-                .metadata()
-                .source_preview(photo.developed.white_balance())
-        } else if let Some(acquisition) = state.shared.acquisition.borrow().as_ref() {
+            photo.key.info().viewing()
+        } else {
             let document = state.shared.reader.accepted()?;
             visit
                 .id()
                 .and_then(|id| document.project.source(id).ok())
                 .or_else(|| document.project.sources.first())
-                .and_then(|source| document.source_key(source.id).ok())
-                .and_then(|key| acquisition.photos.sources.known_viewing(&key))
+                .and_then(|source| document.known_info(source.id).ok())
+                .map(|info| info.viewing())
                 .unwrap_or_default()
-        } else {
-            Default::default()
         };
         Ok((input, preview))
     }
@@ -550,8 +551,24 @@ impl PhotoView {
     }
 
     pub(super) fn set_loaded(&self, ready: Option<NativePhoto>) {
-        self.0.visit.borrow_mut().native_arrived(ready.as_ref());
+        if ready.is_none() {
+            self.0.visit.borrow_mut().camera.release_upload();
+        }
         self.acquisition_mut().install(ready);
+    }
+
+    pub(super) fn supply_camera_proxy(&self) {
+        if self.preview().developed_proxy().is_some() {
+            return;
+        }
+        let photo = self.loaded().expect("acquired photo");
+        let renderer = self.preview().renderer().unwrap();
+        let proxy = super::tests::fixture_proxy(
+            &renderer,
+            Arc::new(super::tests::camera_proxy(&photo.capture)),
+            &photo.key,
+        );
+        self.preview_mut().set_proxy(proxy);
     }
 
     pub(super) fn loaded_mut(&self) -> Option<std::cell::RefMut<'_, NativePhoto>> {

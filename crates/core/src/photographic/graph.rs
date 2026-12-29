@@ -170,7 +170,7 @@ pub fn camera_light(source: Value, field: Option<Arc<GpuFlatField>>) -> Result<V
     }
 
     validate_camera_range(glam::DMat3::IDENTITY, field.as_deref(), true)?;
-    Ok(camera_image(source, field, Mapping::Originals))
+    camera_image(source, field, Mapping::Originals)
 }
 
 #[cfg(all(feature = "render", feature = "raw", feature = "project"))]

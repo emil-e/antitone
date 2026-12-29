@@ -1,6 +1,4 @@
 //! Decode and render work with visible-before-eager GPU submission.
-#[cfg(test)]
-use super::Proxy;
 use super::{ImageKey, Product, Version};
 use crate::rendering::preview::GpuSourceProxy;
 use crate::{
@@ -33,23 +31,6 @@ pub(crate) struct ThumbnailMetrics {
     pub(crate) disk_seconds: f64,
     pub(crate) development_seconds: f64,
     pub(crate) image_seconds: f64,
-}
-
-#[cfg(test)]
-pub(crate) async fn prepare_proxy(
-    key: &super::ThumbnailSourceKey,
-    locator: &std::path::Path,
-    acquisition: &Acquisition,
-    priority: source_loading::Priority,
-    recipe: Option<&mut Arc<crate::image_recipe::ImageRecipe>>,
-) -> Result<Arc<Proxy>, Error> {
-    let (pixels, _) = acquisition
-        .photos
-        .proxy(locator, key.facts.clone(), key.mode, priority)
-        .await?
-        .acquire(acquisition.proxies.samples(), recipe)
-        .await?;
-    Ok(pixels)
 }
 
 #[cfg(test)]
@@ -123,12 +104,7 @@ impl Worker {
         let source = &job.key.source;
         let request = acquisition
             .photos
-            .proxy(
-                &job.locator,
-                source.facts.clone(),
-                source.mode,
-                job.priority,
-            )
+            .proxy(&job.locator, source.facts.clone(), job.priority)
             .await?;
         let (input, lookup) = if job.render && self.active(job) {
             let recipe = match &mut job.key.version {
@@ -150,7 +126,14 @@ impl Worker {
             .await?;
             (input, lookup)
         } else {
-            let (_, lookup) = request.acquire(acquisition.proxies.samples(), None).await?;
+            let (_, lookup) = request
+                .acquire(
+                    acquisition.proxies.samples(),
+                    None,
+                    self.gpu.evaluation(),
+                    self.gpu.queue(),
+                )
+                .await?;
             (Input::SamplesOnly, Some(lookup))
         };
         if let Some(lookup) = lookup {

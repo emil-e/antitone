@@ -8,19 +8,16 @@ pub(super) fn inspection(ev: f64) -> PhotographRequest {
 }
 
 pub(super) fn recipe(
-    pixels: &Arc<DevelopedSource>,
+    pixels: &Arc<CapturedSource>,
     composition: Composition,
     input: impl Into<InputSettings>,
     roll: FilmBaseline,
 ) -> crate::image_recipe::ImageRecipe {
     let input = input.into();
 
-    let mode = crate::photo_acquisition::development_request(&input).mode;
-    let development = crate::source::Development::from_developed(pixels, mode).unwrap();
-
     crate::image_recipe::ImageRecipe {
         neutral: crate::image_recipe::SourceRecipe::new(
-            development.into(),
+            pixels.info().clone().into(),
             input.interpretation(),
             None,
             None,
@@ -39,7 +36,7 @@ pub(super) fn recipe(
 
 pub(super) fn demand(
     frame: FrameRaster,
-    pixels: Arc<DevelopedSource>,
+    pixels: Arc<CapturedSource>,
     capture: PhotographRequest,
 ) -> Demand {
     Demand {
@@ -105,10 +102,9 @@ fn completed_frames_keep_their_own_processing_until_scope_retirement() {
             renderer.looks().clone(),
         );
 
-        let scan = DevelopedSource::open(
+        let scan = CapturedSource::open(
             &std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
                 .join("tests/fixtures/raw/patches.dng"),
-            Some([1.; 4]),
         )
         .unwrap();
         let input = scan.clone();
@@ -227,7 +223,7 @@ fn spec(offset: f64) -> FrameRaster {
 fn demand_coalesces_navigation_and_rejects_stale_products() {
     let mut working = WorkingView::default();
     // These requests exercise mailbox coalescing, not acquisition of the synthetic view geometry.
-    let input = crate::editor::tests::developed_fixture();
+    let input = crate::editor::tests::captured_fixture();
     let at = |offset| demand(spec(offset), input.clone(), inspection(0.));
     let first = at(0.);
     working.request(first.clone());
@@ -267,7 +263,7 @@ fn demand_coalesces_navigation_and_rejects_stale_products() {
 
 #[test]
 fn the_same_captured_demand_does_not_give_a_departed_owner_continuation_rights() {
-    let pixels = crate::editor::tests::developed_fixture();
+    let pixels = crate::editor::tests::captured_fixture();
     let captured = demand(spec(0.), pixels, inspection(0.));
     let mut former = WorkingView::default();
     former.request(captured.clone());
@@ -284,7 +280,7 @@ fn the_same_captured_demand_does_not_give_a_departed_owner_continuation_rights()
 
 #[test]
 fn a_departed_downstream_capture_cannot_latch_failure_for_the_same_native_request() {
-    let source = crate::editor::tests::developed_fixture();
+    let source = crate::editor::tests::captured_fixture();
     let area = source.area();
     let composition = Composition::new(area, Default::default(), Default::default()).unwrap();
     let frame = FrameRaster::full(composition).unwrap();
@@ -328,7 +324,7 @@ fn a_departed_downstream_capture_cannot_latch_failure_for_the_same_native_reques
 
 #[test]
 fn repeated_view_capture_does_not_wake_a_blocked_acquisition_or_repaint_loop() {
-    let input = crate::editor::tests::developed_fixture();
+    let input = crate::editor::tests::captured_fixture();
     let mut working = WorkingView::default();
     let demand = demand(spec(0.), input, inspection(0.));
     working.request(demand.clone());
@@ -350,7 +346,7 @@ fn repeated_view_capture_does_not_wake_a_blocked_acquisition_or_repaint_loop() {
 
 #[test]
 fn changed_demand_retires_failure_but_repaints_do_not_restart_it() {
-    let pixels = crate::editor::tests::developed_fixture();
+    let pixels = crate::editor::tests::captured_fixture();
     let mut working = WorkingView::default();
     working.request(demand(spec(0.), pixels.clone(), inspection(0.)));
     let wanted = working.wanted.clone().unwrap();

@@ -9,21 +9,14 @@ links = "antitone_raw"
 
 [features]
 default = ["native"]
-test-fixtures = []
-native = ["dep:antitone-native-logging", "dep:blake3", "dep:cc", "dep:dunce", "dep:log"]
+native = ["dep:antitone-native-logging", "dep:cc", "dep:dunce", "dep:log"]
 dng-sdk = ["dep:antitone-dng-sdk"]
-gpu = ["dep:antitone-gpu", "dep:bytemuck", "dep:pollster", "dep:wgpu"]
 
 [dependencies]
 antitone-dng-sdk = { path = "../dng-sdk", optional = true }
-antitone-gpu = { path = "../gpu", optional = true }
 antitone-native-logging = { workspace = true, optional = true }
-blake3 = { workspace = true, optional = true }
 glam.workspace = true
 log = { workspace = true, optional = true }
-bytemuck = { version = "=1.25.2", optional = true }
-pollster = { version = "=1.0.1", optional = true }
-wgpu = { version = "=30.0.1", default-features = false, features = ["std", "wgsl"], optional = true }
 
 [build-dependencies]
 cc = { workspace = true, optional = true }

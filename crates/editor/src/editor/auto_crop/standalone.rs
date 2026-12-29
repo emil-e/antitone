@@ -104,9 +104,9 @@ fn surface() -> impl FnMut(&mut TestApplication<'_, Album>, Vec<egui::Event>) ->
         }
         assert!(initial, "a gesture must keep the photograph visible");
         app.run_until(Duration::from_secs(30), |album| {
-            !album.viewer.preview().fallback.pending()
+            album.viewer.preview().working.support_ready()
         });
-        paint(app, vec![]).expect("review frame after preview delivery")
+        paint(app, vec![]).expect("review frame after working image delivery")
     }
 }
 
@@ -131,7 +131,7 @@ fn with_album(test: impl FnOnce(&mut TestApplication<'_, Album>, AutoCrop, &spat
     let backend = loader.provider(None);
     let cache = Arc::new(PixelCache::new(0));
     let previews = crate::acquisition::Acquisition::new(backend, cache, None);
-    let samples = SamplingInputs::for_document(&document);
+    let samples = SamplingInputs::fixture(&document);
     let editing = Editing::new(document).unwrap();
     let regions = spatial::Service::new(
         &editing,

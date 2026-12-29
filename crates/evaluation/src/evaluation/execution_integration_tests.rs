@@ -188,6 +188,60 @@ fn composed_reads_reuse_an_assembled_rectangle_until_eviction() {
 }
 
 #[test]
+fn a_worker_assembly_does_not_displace_its_independently_reusable_units() {
+    let (device, queue) = crate::evaluation::test_device();
+    let extent = [64, 2];
+    let (source, reads) = fixture(extent, vec![[2.; 4]; 128]);
+    let domain = source.domain();
+    let input = Value::from_operation(domain, [source], TiledSquare);
+    let bounds = domain.finite().unwrap();
+    // Room for the source uploads and both 32×2 results, but not another
+    // assembled copy of the results. The consumer reads back without retention.
+    let context = Context::new(
+        &device,
+        CachePolicy {
+            generated_bytes: 4 * 1024,
+        },
+    );
+    let root = Value::from_operation(domain, [input.clone()], Square);
+    let query = context
+        .request(
+            root,
+            Region {
+                bounds,
+                grid: domain.grid,
+            },
+            Tiling { tile: extent },
+        )
+        .unwrap();
+    context
+        .read(
+            &queue,
+            &query,
+            || false,
+            |_, pixels| {
+                assert_eq!(pixels, [[16., 16., 16., 2.]; 128]);
+                Ok(())
+            },
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(reads.lock().unwrap().len(), 2);
+
+    let output = input.output(bounds).unwrap();
+    let ready = context
+        .materializations()
+        .ready::<ImageLayout>(output.identity().unwrap());
+    for x in [0, 32] {
+        assert!(
+            ready
+                .iter()
+                .any(|image| image.descriptor.region == CellRegion::new([x, 0], [32, 2]))
+        );
+    }
+}
+
+#[test]
 fn nested_production_counts_source_work_submissions_and_allocations() {
     let (input, reads) = fixture([512, 2560], vec![[2., -3., 4., 1.]; 512 * 2560]);
     let inner = striped_mean(cpu_boundary(input), 128);

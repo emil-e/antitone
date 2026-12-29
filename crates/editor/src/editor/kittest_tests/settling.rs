@@ -106,15 +106,7 @@ fn saved_roll(directory: &std::path::Path) -> (PathBuf, crate::project::Project)
     let mut project = crate::project::Project::default();
     for name in ["roll-0.dng", "roll-1.dng"] {
         project
-            .add_source(
-                document::read_source(
-                    &fixture(name),
-                    crate::source::DevelopmentRequest::new(
-                        crate::source::DevelopmentWhiteBalance::Unity,
-                    ),
-                )
-                .unwrap(),
-            )
+            .add_source(document::read_source(&fixture(name)).unwrap())
             .unwrap();
     }
     let path = directory.join("pending-photos.antitone");

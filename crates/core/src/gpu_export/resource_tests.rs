@@ -47,24 +47,25 @@ fn exercise(
         return Err("sample path must be absolute".into());
     }
     for name in ["DSC04378.ARW", "DSC04397.ARW", "DSC04524.ARW"] {
-        let raw = crate::raw::RawFile::open(&root.join(name)).map_err(|e| e.to_string())?;
-        observation::source_bound(&raw.metadata())?;
+        let header = crate::raw::capture::inspect(&root.join(name)).map_err(|e| e.to_string())?;
+        observation::source_bound(&header)?;
     }
-    let (scan, calibration) = monitor.phase("load-read-only-native-source", || {
-        Ok::<_, Error>(crate::raw_test_support::train_raw::load())
-    })?;
-    let native = scan
-        .retained_bytes()
-        .ok_or("native accounting unavailable")?;
-    println!(
-        "export_resources original={}x{} native_source_bytes={native} source_leases={}",
-        scan.area().width,
-        scan.area().height,
-        Arc::strong_count(&scan)
-    );
     let renderer = monitor.phase("renderer-infrastructure", || {
         pollster::block_on(RenderFixture::new(device, queue))
     })?;
+    let (scan, calibration) = monitor.phase("load-read-only-native-source", || {
+        Ok::<_, Error>(crate::raw_test_support::train_raw::load(
+            renderer.evaluation(),
+            queue,
+        ))
+    })?;
+    let native = scan.retained_bytes();
+    println!(
+        "export_resources original={}x{} native_source_bytes={native} capture_leases={}",
+        scan.area().width,
+        scan.area().height,
+        Arc::strong_count(scan.capture())
+    );
     #[cfg(feature = "ocio-reference")]
     if backends.iter().any(|b| matches!(b, Backend::Reference)) {
         monitor.phase("reference-infrastructure", || {
@@ -152,7 +153,7 @@ fn exercise(
                 adjusted,
                 roll,
                 snapshot.clone(),
-                scan.camera_to_ap1(),
+                scan.info().transforms.unity,
                 area,
             )
             .map_err(|e| e.to_string())?,
@@ -184,7 +185,7 @@ fn exercise(
         frame.output = frame
             .output
             .map(|n| (n as f64 * 3072. / max_side).ceil() as u32);
-        let spec = SourceRequest::new(frame, adjusted, scan.camera_to_ap1(), field)
+        let spec = SourceRequest::new(frame, adjusted, scan.info().transforms.unity, field)
             .map_err(|e| e.to_string())?;
         let underlay_spec = spec.underlay().map_err(|e| e.to_string())?;
         let underlay_size = underlay_spec.frame().output;
@@ -240,7 +241,7 @@ fn exercise(
                 let reference_samples = 0;
                 let [width, height] = composition.size();
                 println!(
-                    "export_resources begin corrected={corrected} format={format:?} output={width}x{height} encoded_frame_bytes={} source_leases={}",
+                    "export_resources begin corrected={corrected} format={format:?} output={width}x{height} encoded_frame_bytes={} capture_leases={}",
                     u64::from(width)
                         * u64::from(height)
                         * if matches!(format, Format::Tiff(_)) {
@@ -248,7 +249,7 @@ fn exercise(
                         } else {
                             12
                         },
-                    Arc::strong_count(&scan)
+                    Arc::strong_count(scan.capture())
                 );
                 let label = format!("export-{backend:?}-corrected-{corrected}-{format:?}");
                 monitor.phase(&label, || {
@@ -305,7 +306,13 @@ fn exercise(
                         }
                         #[cfg(feature = "ocio-reference")]
                         Backend::Reference => {
-                            reference_samples = write_reference(request, &path, stop)?;
+                            reference_samples = write_reference(
+                                renderer.evaluation(),
+                                queue,
+                                request,
+                                &path,
+                                stop,
+                            )?;
                             Ok(())
                         }
                     }
@@ -397,7 +404,7 @@ fn exercise(
                             adjusted,
                             roll,
                             edited.clone(),
-                            scan.camera_to_ap1(),
+                            scan.info().transforms.unity,
                             area,
                         )?)
                         .into();
@@ -483,10 +490,9 @@ pub(super) fn resource_locals(
 #[cfg(feature = "ocio-reference")]
 #[test]
 fn reference_benchmark_counts_samples_and_preserves_bounded_stop_checks() {
-    let scan = DevelopedSource::open_fixture(
+    let scan = CapturedSource::open(
         &std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("tests/fixtures/raw/patches.dng"),
-        None,
     )
     .unwrap();
     let calibration = crate::processing::Calibration {
@@ -512,7 +518,9 @@ fn reference_benchmark_counts_samples_and_preserves_bounded_stop_checks() {
     };
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("reference.tif");
-    let samples = write_reference(request(), &path, || Ok(())).unwrap();
+    let (_, queue, renderer) = super::tests::context();
+    let samples =
+        write_reference(renderer.evaluation(), &queue, request(), &path, || Ok(())).unwrap();
     assert_eq!(
         samples,
         u64::from(scan.area().width) * u64::from(scan.area().height)
@@ -520,7 +528,7 @@ fn reference_benchmark_counts_samples_and_preserves_bounded_stop_checks() {
     assert!(std::fs::metadata(&path).unwrap().len() > 0);
     std::fs::remove_file(&path).unwrap();
     let mut checks = 0;
-    let result = write_reference(request(), &path, || {
+    let result = write_reference(renderer.evaluation(), &queue, request(), &path, || {
         checks += 1;
         if checks == 3 {
             Err(Error::Export("diagnostic stop".into()))
@@ -535,6 +543,8 @@ fn reference_benchmark_counts_samples_and_preserves_bounded_stop_checks() {
 
 #[cfg(feature = "ocio-reference")]
 fn write_reference(
+    context: &evaluation::Context,
+    queue: &crate::gpu::submission::Queue,
     request: Request<'_>,
     path: &std::path::Path,
     mut check: impl FnMut() -> Result<(), Error>,
@@ -552,9 +562,12 @@ fn write_reference(
         luts,
         ..
     } = request;
-    let matrix = input.positive_matrix(source.camera_to_ap1(), reference_ev)?;
+    let matrix = input
+        .interpretation()
+        .camera_matrix(&source.info().transforms, reference_ev)?;
     let correction = field.as_ref().map(|field| field.field().as_ref());
-    let camera = |point| crate::flat_field::sample_camera_light(source, correction, point);
+    let light = crate::scan::CameraReference::new(source, context, queue)?;
+    let camera = |point| light.corrected(correction, point);
     let pipeline =
         crate::adjustment_layers::AdjustmentLayerPipeline::new(&input, roll, grade, matrix)?;
     let neutral = crate::processing::InputPipeline::new(&input, matrix)?;

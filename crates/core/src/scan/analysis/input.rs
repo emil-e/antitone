@@ -12,21 +12,49 @@ pub(crate) const ANALYSIS_LONG_EDGE: u32 = 1024;
 const PHOTO_ANALYSIS_LONG_EDGE: u32 = 384;
 
 impl AnalysisInput {
-    /// Copy bounded original sites from an already acquired native raster.
+    /// Evaluate bounded original sites without averaging across film and holder boundaries.
     pub fn capture(
-        source: &DevelopedSource,
-        cancelled: impl FnMut() -> bool,
+        source: &CapturedSource,
+        context: &Context,
+        queue: &Queue,
+        cancelled: impl Fn() -> bool,
     ) -> Result<Option<Self>> {
-        Self::capture_at(source, ANALYSIS_LONG_EDGE, cancelled)
+        if cancelled() {
+            return Ok(None);
+        }
+        let light = crate::photographic::camera::camera_source(source)?;
+        Self::capture_at(
+            light,
+            source.area(),
+            context,
+            queue,
+            ANALYSIS_LONG_EDGE,
+            cancelled,
+        )
     }
 
-    /// Capture the region-analysis and photo-analysis grids from the same development.
-    /// Each grid selects its own original camera sites; neither is derived from the other.
+    /// The two grids independently select original camera sites, never each other's samples.
     pub fn capture_with_photo_grid(
-        source: &DevelopedSource,
-        mut cancelled: impl FnMut() -> bool,
+        source: &CapturedSource,
+        context: &Context,
+        queue: &Queue,
+        cancelled: impl Fn() -> bool,
     ) -> Result<Option<(Arc<Self>, Arc<Self>)>> {
-        let Some(grid) = Self::capture(source, &mut cancelled)? else {
+        if cancelled() {
+            return Ok(None);
+        }
+        let light = crate::photographic::camera::camera_source(source)?;
+        let capture = |maximum| {
+            Self::capture_at(
+                light.clone(),
+                source.area(),
+                context,
+                queue,
+                maximum,
+                &cancelled,
+            )
+        };
+        let Some(grid) = capture(ANALYSIS_LONG_EDGE)? else {
             return Ok(None);
         };
         let grid = Arc::new(grid);
@@ -37,8 +65,7 @@ impl AnalysisInput {
         {
             grid.clone()
         } else {
-            let Some(photo_grid) = Self::capture_at(source, PHOTO_ANALYSIS_LONG_EDGE, cancelled)?
-            else {
+            let Some(photo_grid) = capture(PHOTO_ANALYSIS_LONG_EDGE)? else {
                 return Ok(None);
             };
             Arc::new(photo_grid)
@@ -47,30 +74,17 @@ impl AnalysisInput {
     }
 
     fn capture_at(
-        source: &DevelopedSource,
+        light: crate::evaluation::Value,
+        area: Rect,
+        context: &Context,
+        queue: &Queue,
         maximum: u32,
-        mut cancelled: impl FnMut() -> bool,
+        cancelled: impl Fn() -> bool,
     ) -> Result<Option<Self>> {
-        let area = source.area();
-        let (width, height) = source.preview_dimensions(maximum)?;
-        let size = [width, height];
+        let scale = (f64::from(maximum) / f64::from(area.width.max(area.height))).min(1.);
+        let size = [area.width, area.height].map(|n| (f64::from(n) * scale).round().max(1.) as u32);
         let grid = SourceRaster::new(area, size)?;
-        let image = source.camera_image()?;
-        let mut rgb = Vec::with_capacity((size[0] * size[1]) as usize);
-        for y in 0..size[1] {
-            if cancelled() {
-                return Ok(None);
-            }
-            for x in 0..size[0] {
-                let [sx, sy] = grid.source_pixel([x, y])?;
-                let p = image.pixel_samples(sx, sy)?;
-                rgb.push([p[0], p[1], p[2]]);
-            }
-        }
-        Ok((!cancelled()).then(|| Self {
-            grid,
-            rgb: rgb.into_boxed_slice(),
-        }))
+        Ok(sites::read(context, queue, light, grid, cancelled)?.map(|rgb| Self { grid, rgb }))
     }
 
     pub fn area(&self) -> Rect {
@@ -101,7 +115,7 @@ impl AnalysisInput {
     /// Original source light in units of nominal white, before correction.
     pub fn source_light(&self, index: usize) -> Result<DVec3> {
         let [r, g, b, _] = self.pixel(index)?.map(f64::from);
-        Ok(DVec3::new(r, g, b) / 65535.)
+        Ok(DVec3::new(r, g, b))
     }
 
     /// Explicit owned payload; excludes Arc/allocator bookkeeping and process/driver memory.

@@ -18,7 +18,7 @@ fn field_gains_at(source: vec2u) -> vec3f {
     let after = uv > vec2f(1.0);
     if any(before) || any(after) {
         let distance = max(-uv, uv - vec2f(1.0));
-        let weight = vec2f(1.0) / (vec2f(1.0) + max(distance, vec2f(0.0)) * f32(field.grid.w));
+        let weight = vec2f(1.0) / (vec2f(1.0) + max(distance, vec2f(0.0)) * f32(field.grid.z));
         padded = select(padded, vec2u(0u), before);
         padded = select(padded, field.grid.xy, after);
         fraction = select(fraction, weight, before);
@@ -29,12 +29,4 @@ fn field_gains_at(source: vec2u) -> vec3f {
     let a = mix(field_node(start), field_node(start + 1u), fraction.x);
     let b = mix(field_node(start + stride), field_node(start + stride + 1u), fraction.x);
     return mix(a, b, fraction.y);
-}
-
-fn camera_light_at(codes: vec3f, source: vec2u) -> vec3f {
-    let normalized = codes / 65535.0;
-    if field.grid.z == 0u {
-        return normalized;
-    }
-    return normalized * field_gains_at(source);
 }

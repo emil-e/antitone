@@ -15,7 +15,7 @@ fn pixels(
     device: &wgpu::Device,
     queue: &crate::gpu::submission::Queue,
     context: &evaluation::Context,
-    scan: &Arc<DevelopedSource>,
+    scan: &Arc<CapturedSource>,
     recipe: &ImageRecipe,
     repair: &Repair,
 ) -> Vec<([u32; 2], [f32; 3])> {
@@ -58,7 +58,7 @@ fn pixels(
 
 #[test]
 fn corrected_repair_evaluation_uses_the_ungraded_positive_with_black_and_hdr() {
-    let scan = DevelopedSource::open_fixture(&fixture(), None).unwrap();
+    let scan = CapturedSource::open(&fixture()).unwrap();
     let area = scan.area();
     let field = Arc::new(
         crate::flat_field::FlatField::from_nodes(
@@ -135,14 +135,11 @@ fn corrected_repair_evaluation_uses_the_ungraded_positive_with_black_and_hdr() {
             .zip(changed.iter())
             .any(|((_, a), (_, b))| (0..3).any(|c| (a[c] - b[c]).abs() > 1e-4))
     );
-    let pipeline = InputPipeline::new(negative, scan.camera_to_ap1()).unwrap();
+    let camera = crate::scan::CameraReference::new(&scan, renderer.evaluation(), &queue).unwrap();
+    let pipeline = InputPipeline::new(negative, scan.info().transforms.unity).unwrap();
     let expected = crate::repair::evaluate(&repair, scan.area(), |p| {
         Ok(pipeline
-            .apply(crate::flat_field::sample_camera_light(
-                &scan,
-                scan_field.as_deref(),
-                [p[0], p[1]],
-            )?)?
+            .apply(camera.corrected(scan_field.as_deref(), p)?)?
             .rgb
             .as_vec3()
             .to_array())
@@ -165,14 +162,7 @@ fn corrected_repair_evaluation_uses_the_ungraded_positive_with_black_and_hdr() {
         .selected_points()
         .map(|p| {
             pipeline
-                .apply(
-                    crate::flat_field::sample_camera_light(
-                        &scan,
-                        scan_field.as_deref(),
-                        [p[0], p[1]],
-                    )
-                    .unwrap(),
-                )
+                .apply(camera.corrected(scan_field.as_deref(), p).unwrap())
                 .unwrap()
                 .rgb
                 .as_vec3()
@@ -190,7 +180,7 @@ fn corrected_repair_evaluation_uses_the_ungraded_positive_with_black_and_hdr() {
 fn failed_graph_region_does_not_poison_an_independent_repair_demand() {
     use crate::repair::BaseImage;
     let (_device, queue, renderer) = crate::photographic::test_support::render_context();
-    let scan = DevelopedSource::open_fixture(&fixture(), None).unwrap();
+    let scan = CapturedSource::open(&fixture()).unwrap();
     let a = scan.area();
     let mut recipe = super::recipe(
         &scan,
@@ -238,7 +228,13 @@ fn failed_graph_region_does_not_poison_an_independent_repair_demand() {
         )
         .unwrap()
         .unwrap();
-    let input = crate::scan::ImageSource::from_recipe(&scan, &recipe.neutral).unwrap();
+    let input = crate::scan::ImageSource::from_recipe(
+        &scan,
+        &recipe.neutral,
+        renderer.evaluation(),
+        &queue,
+    )
+    .unwrap();
     for (index, actual) in failed.iter().enumerate() {
         let expected = input
             .sample([a.x + index as u32 % 3, a.y + index as u32 / 3])
@@ -260,7 +256,13 @@ fn failed_graph_region_does_not_poison_an_independent_repair_demand() {
         )
         .unwrap()
         .unwrap();
-    let input = crate::scan::ImageSource::from_recipe(&scan, &recipe.neutral).unwrap();
+    let input = crate::scan::ImageSource::from_recipe(
+        &scan,
+        &recipe.neutral,
+        renderer.evaluation(),
+        &queue,
+    )
+    .unwrap();
     let expected = crate::repair_source::evaluate(&input, &recipe.repairs[1])
         .unwrap()
         .pixels()
@@ -277,7 +279,7 @@ fn failed_graph_region_does_not_poison_an_independent_repair_demand() {
 fn healing_feedback_distinguishes_success_failure_and_cancellation_without_poisoning_composition() {
     let (device, queue, _) = crate::photographic::test_support::render_context();
     let context = evaluation::Context::new(&device, evaluation::CachePolicy { generated_bytes: 0 });
-    let scan = DevelopedSource::open_fixture(&fixture(), Some([1.; 4])).unwrap();
+    let scan = CapturedSource::open(&fixture()).unwrap();
     let recipe = recipe(&scan, InputSettings::Digital {});
     let mut original = Source::from_recipe(None, &context, &queue, &scan, &recipe).unwrap();
     let repair = |id, origin| Repair {

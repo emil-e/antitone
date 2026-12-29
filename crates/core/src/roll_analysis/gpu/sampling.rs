@@ -3,7 +3,7 @@ use super::*;
 use crate::{photographic::stages::flat_field::GpuFlatField, scan::AnalysisInput};
 
 #[cfg(test)]
-use crate::scan::DevelopedSource;
+use crate::scan::CapturedSource;
 
 #[cfg(test)]
 mod tests;
@@ -42,10 +42,10 @@ impl<'a> CameraSampler<'a> {
     pub(crate) fn new(
         context: &'a evaluation::Context,
         gpu: &'a crate::gpu::submission::Queue,
-        source: &DevelopedSource,
+        source: &CapturedSource,
         field: Option<Arc<crate::flat_field::FlatField>>,
     ) -> Result<Self, Error> {
-        let input = AnalysisInput::capture(source, || false)?
+        let input = AnalysisInput::capture(source, context, gpu, || false)?
             .ok_or(Error::UnusableSample("camera capture cancelled"))?;
         Self::retained(context, gpu, Arc::new(input), field)
     }
@@ -85,12 +85,12 @@ impl<'a> CameraSampler<'a> {
             .iter()
             .map(|&i| self.input.position(i))
             .collect::<Result<Vec<_>, _>>()?;
-        let codes = evaluation::source(Arc::new(CameraSites {
+        let sites = evaluation::source(Arc::new(CameraSites {
             input: self.input.clone(),
             indices: indices.into(),
             domain,
         }));
-        crate::photographic::graph::camera_samples(codes, self.field.clone(), &positions)
+        crate::photographic::graph::camera_samples(sites, self.field.clone(), &positions)
     }
 
     pub fn sample(

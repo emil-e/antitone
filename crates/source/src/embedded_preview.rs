@@ -108,26 +108,19 @@ impl Preview {
 
 pub fn read(
     path: &std::path::Path,
-    expected: &crate::Development,
+    expected: &crate::SourceInfo,
 ) -> Result<Option<std::sync::Arc<Preview>>, String> {
-    let wb = Some(expected.white_balance);
-    let (mut raw, actual) = crate::Development::read_header(
-        path,
-        crate::DevelopmentRequest::new(expected.mode).with_white_balance(wb),
-    )
-    .map_err(|e| e.to_string())?;
-    if &actual != expected {
-        return Err("embedded preview source differs from the requested development".into());
+    let (header, thumbnail) = antitone_raw::capture::embedded_thumbnail(path, MAX_EDGE)
+        .map_err(|error| error.to_string())?;
+    if &crate::SourceInfo::from(&header) != expected {
+        return Err("embedded preview differs from the requested source".into());
     }
-    let Some(thumbnail) = raw.embedded_thumbnail().map_err(|e| e.to_string())? else {
+    let Some(thumbnail) = thumbnail else {
         return Ok(None);
     };
     let mut preview = decode(thumbnail)?;
     if let Some(preview) = &mut preview {
-        preview.capture_flip = raw
-            .metadata()
-            .capture_flip()
-            .map_err(|error| error.to_string())?;
+        preview.capture_flip = header.capture_flip().map_err(|error| error.to_string())?;
     }
     Ok(preview.map(std::sync::Arc::new))
 }

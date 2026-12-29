@@ -131,10 +131,9 @@ pub(super) fn wait_settled(harness: &mut Harness<'_, Editor>) {
 }
 
 #[test]
-fn uncalibrated_source_working_view_uses_saved_roll_wb_in_both_targets_without_idle_refinement() {
+fn reopened_source_uses_daylight_in_both_targets_without_idle_refinement() {
     let directory = tempfile::tempdir().unwrap();
     editor_harness_with_thumbnails(true, |mut harness, capture| {
-        let wb = crate::source::UNITY_WB;
         harness.enter(|editor, cx| editor.add_raws(vec![fixture("patches.dng")], cx));
         wait_opened_photo(&mut harness);
         harness.read(|editor| {
@@ -143,16 +142,8 @@ fn uncalibrated_source_working_view_uses_saved_roll_wb_in_both_targets_without_i
                 "{}",
                 editor.status
             );
-            assert_eq!(
-                editor
-                    .document
-                    .view()
-                    .loaded()
-                    .unwrap()
-                    .developed
-                    .white_balance(),
-                wb
-            );
+            assert!(editor.document.accepted().project.input.is_negative());
+            assert!(editor.document.view().loaded().unwrap().reference.is_none());
         });
         let path = directory.path().join("source.antitone.json");
         let saved = harness.read(|editor| {
@@ -170,7 +161,9 @@ fn uncalibrated_source_working_view_uses_saved_roll_wb_in_both_targets_without_i
         harness.read(|editor| assert_eq!(editor.document.accepted().project, project));
         harness.read(|editor| assert!(editor.document.view().showing_source()));
         harness.read(|editor| assert!(editor.calibration().is_none()));
-        let scan = DevelopedSource::open(&fixture("patches.dng"), Some(wb)).unwrap();
+        let scan = CapturedSource::open(&fixture("patches.dng")).unwrap();
+        let camera = CameraReference::new(&scan, fixture_evaluation(), &fixture_gpu().1).unwrap();
+        let daylight = scan.info().transforms.daylight.unwrap();
         stage(&mut harness, "Rendering");
         for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
             select_target(&mut harness, target);
@@ -200,10 +193,8 @@ fn uncalibrated_source_working_view_uses_saved_roll_wb_in_both_targets_without_i
                         let pixel = output.pixels[point.y.floor() as usize
                             * output.size[0] as usize
                             + point.x.floor() as usize];
-                        // SDK's matching camera matrix already defines balanced white;
-                        // source inspection adds the shared one-stop display convention and EV.
-                        let working =
-                            scan.camera_to_ap1() * scan.pixel(x, y).unwrap() * (2. * ev.exp2());
+                        // Inspection applies the viewing white and one-stop display convention once.
+                        let working = daylight * camera.sample([x, y]).unwrap() * (2. * ev.exp2());
                         let linear = target.linear_to_srgb() * target_output(working);
                         for c in 0..3 {
                             let value = linear[c].abs();
@@ -390,10 +381,9 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
             .get_by_role_and_label(egui::accesskit::Role::Button, "Source inspection")
             .click();
         harness.step();
-        let metadata = crate::raw::RawFile::open(&fixture("roll-0.dng"))
-            .unwrap()
-            .metadata();
-        let working = metadata.camera_to_ap1().unwrap() * DVec3::splat(8. * 3000. / 4031.);
+        let header = crate::raw::capture::inspect(&fixture("roll-0.dng")).unwrap();
+        let info = crate::source::SourceInfo::from(&header);
+        let working = info.transforms.daylight.unwrap() * DVec3::splat(8. * 3000. / 4031.);
         for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
             select_target(&mut harness, target);
             wait_settled(&mut harness);
@@ -597,7 +587,7 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
         });
         let source_id = harness.read(|editor| editor.document.view().id().unwrap());
         let original_pixels =
-            harness.read(|editor| editor.document.view().loaded().unwrap().developed);
+            harness.read(|editor| editor.document.view().loaded().unwrap().capture);
         let area = harness.read(|editor| editor.document.view().loaded().unwrap().area());
         let mut layers = AdjustmentLayers::default();
         for exposure in [0.5, -0.25] {
@@ -658,7 +648,7 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
                 assert!(!working.preparing());
                 let ready = editor.document.view().loaded().unwrap();
                 assert!(
-                    std::sync::Arc::ptr_eq(&original_pixels, &ready.developed),
+                    std::sync::Arc::ptr_eq(&original_pixels, &ready.capture),
                     "layer edits must keep the original native pixels"
                 );
             });
@@ -666,8 +656,8 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
         harness.enter(|editor, cx| {
             let mut bad = editor.document.view().photograph().unwrap();
             // A capture for a different camera basis must never publish over live detail.
-            let mut incompatible = bad.neutral.binding.development().clone();
-            incompatible.camera_to_ap1[0][0] *= 1.01;
+            let mut incompatible = bad.neutral.binding.info().clone();
+            incompatible.transforms.unity.x_axis.x *= 1.01;
             bad.neutral.binding = incompatible.into();
             let bad = PhotographRequest::Recipe(Arc::new(bad));
             let (layout, _) = editor.canvas_layout().unwrap();

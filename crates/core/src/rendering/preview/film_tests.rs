@@ -154,7 +154,7 @@ fn cropped_frame_not_grade_source_or_tile_dimensions_controls_film_scale() {
             renderer.looks().clone(),
             renderer.drt(OutputTarget::Srgb),
             [64, 64],
-            &vec![[6000., 10000., 14000., 0.]; 64 * 64],
+            &vec![[0.09, 0.15, 0.21, 0.]; 64 * 64],
             DMat3::IDENTITY,
             Some(SourceGeometry::new([0, 0, 64, 64], [64, 64]).unwrap()),
         )

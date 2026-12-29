@@ -5,7 +5,7 @@ use crate::{
     gpu::submission::{DeviceId, Queue},
     photographic::camera::{ProcessingSource, SourceGeometry, identity::Identity},
     source::{
-        DevelopedSource, Priority, SourceKey, SourceProxies, SourceProxy, source_proxies::Lookup,
+        CapturedSource, Priority, SourceKey, SourceProxies, SourceProxy, source_proxies::Lookup,
     },
 };
 use futures_util::{
@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex, Weak};
 
 pub(crate) struct GpuProxyLoad {
     pub upload: Shared<Upload>,
-    pub developed: Option<Arc<DevelopedSource>>,
+    pub capture: Option<Arc<CapturedSource>>,
     pub lookup: Option<Lookup>,
 }
 
@@ -150,7 +150,7 @@ impl GpuSourceProxies {
         Entry::find(&self.entries.lock().unwrap(), renderer.queue(), key)
     }
 
-    /// Check live uploads, memory and disk without requesting development.
+    /// Check live uploads, memory and disk without requesting info.
     /// A memory hit can be displayed in the selecting pass.
     pub async fn cached(
         &self,
@@ -174,12 +174,19 @@ impl GpuSourceProxies {
         &self,
         renderer: &PreviewRenderer,
         key: &SourceKey,
-        source: Arc<DevelopedSource>,
+        source: Arc<CapturedSource>,
     ) -> Result<Arc<GpuSourceProxy>, Error> {
         if let Some(upload) = self.current(renderer, key) {
             return upload.await;
         }
-        let pixels = self.cpu.sample(key, source).await?;
+        let pixels = self
+            .cpu
+            .sample(
+                key,
+                source,
+                crate::photo_acquisition::sample_proxy(renderer.evaluation(), renderer.queue()),
+            )
+            .await?;
         self.upload(renderer, key, pixels, false).await
     }
 
@@ -192,14 +199,21 @@ impl GpuSourceProxies {
         if let Some(upload) = self.current(renderer, key) {
             return Ok(GpuProxyLoad {
                 upload,
-                developed: None,
+                capture: None,
                 lookup: None,
             });
         }
-        let load = self.cpu.acquire(key.clone(), priority).await?;
+        let load = self
+            .cpu
+            .acquire(
+                key.clone(),
+                priority,
+                crate::photo_acquisition::sample_proxy(renderer.evaluation(), renderer.queue()),
+            )
+            .await?;
         Ok(GpuProxyLoad {
             upload: self.upload(renderer, key, load.pixels, false),
-            developed: load.developed,
+            capture: load.capture,
             lookup: Some(load.lookup),
         })
     }
@@ -224,14 +238,14 @@ impl GpuSourceProxies {
             e.upload.upgrade().is_some() || e.proxy.get().is_some_and(|p| p.strong_count() > 0)
         });
         let device = renderer.evaluation().device().clone();
-        if !pixels.matches_provenance(key.file(), key.development()) {
+        if !pixels.matches_provenance(key.file(), key.info()) {
             return std::future::ready(Err(Error::Raw(
                 "proxy differs from requested source".into(),
             )))
             .boxed()
             .shared();
         }
-        let area = key.development().layout.active_area;
+        let area = key.info().area;
         let live = Arc::new(std::sync::OnceLock::new());
         let published = live.clone();
         let id = queue.device_id();
@@ -269,7 +283,7 @@ impl GpuSourceProxies {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::source::{Development, DevelopmentWhiteBalance, PixelCache, SourceLoader};
+    use crate::source::{PixelCache, SourceInfo, SourceLoader};
 
     fn renderer() -> Arc<PreviewRenderer> {
         let (device, queue) = crate::gpu::test_device();
@@ -292,18 +306,10 @@ mod tests {
             None,
         ));
         let matrix = glam::DMat3::IDENTITY;
-        let development = Development::synthetic(
-            DevelopmentWhiteBalance::Unity,
-            [1.; 4],
-            [0, 0, 8, 8],
-            matrix.to_cols_array_2d(),
-        );
-        let key = SourceKey::new(std::path::Path::new("source.dng"), &development);
-        let alias = SourceKey::for_load(
-            std::path::Path::new("alias.dng"),
-            key.file().clone(),
-            &development,
-        );
+        let info = SourceInfo::synthetic([0, 0, 8, 8], matrix.to_cols_array_2d());
+        let key = SourceKey::new(std::path::Path::new("source.dng"), &info);
+        let alias =
+            SourceKey::for_load(std::path::Path::new("alias.dng"), key.file().clone(), &info);
         let pixels = Arc::new(SourceProxy::from_cached([8, 8], vec![[1.; 4]; 64], matrix).unwrap());
         cache.publish_proxy(key.clone(), pixels.clone()).unwrap();
         let pause = crate::background::testing::pause();
@@ -333,8 +339,8 @@ mod tests {
                 .unwrap()
         };
         assert!(cached(&other, &key).is_none());
-        let mut changed = development;
-        changed.white_balance[0] = 2.;
+        let mut changed = info;
+        changed.area[0] += 1;
         let different = SourceKey::new(key.path(), &changed);
         assert!(cached(&display, &different).is_none());
         drop(one);
@@ -355,13 +361,8 @@ mod tests {
             None,
         ));
         let matrix = glam::DMat3::IDENTITY;
-        let development = Development::synthetic(
-            DevelopmentWhiteBalance::Unity,
-            [1.; 4],
-            [0, 0, 8, 8],
-            matrix.to_cols_array_2d(),
-        );
-        let key = SourceKey::new(std::path::Path::new("source.dng"), &development);
+        let info = SourceInfo::synthetic([0, 0, 8, 8], matrix.to_cols_array_2d());
+        let key = SourceKey::new(std::path::Path::new("source.dng"), &info);
         let seed = || {
             let pixels =
                 Arc::new(SourceProxy::from_cached([8, 8], vec![[1.; 4]; 64], matrix).unwrap());

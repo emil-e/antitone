@@ -1,4 +1,4 @@
-//! Decide which developer owns the file before either parses camera metadata.
+//! Decide which decoder owns the file before either parses camera metadata.
 use std::{
     fs::File,
     io::{self, BufReader, Read, Seek},
@@ -6,7 +6,7 @@ use std::{
 };
 
 /// DNG declares DNGVersion in TIFF IFD0. Its presence selects SDK validation;
-/// malformed values must not redirect a rejected DNG to another developer.
+/// malformed values must not redirect a rejected DNG to another decoder.
 pub fn declares_dng(path: &Path) -> io::Result<bool> {
     match probe(File::open(path)?) {
         Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => Ok(false),

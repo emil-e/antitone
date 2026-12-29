@@ -71,7 +71,7 @@ impl PreviewRenderer {
     /// Compose the captured tool view and return its blocking reconstruction job.
     pub async fn original_view(
         self: &Arc<Self>,
-        source: &Arc<crate::scan::DevelopedSource>,
+        source: &Arc<crate::scan::CapturedSource>,
         capture: &super::PhotographRequest,
         target: crate::rendering::OutputTarget,
         view: super::OriginalViewRequest,
@@ -119,7 +119,7 @@ impl PreviewRenderer {
     /// The processed native raster before display, for original-sample inspection.
     pub fn processed_originals(
         &self,
-        source: &Arc<crate::scan::DevelopedSource>,
+        source: &Arc<crate::scan::CapturedSource>,
         recipe: &crate::image_recipe::ImageRecipe,
     ) -> Result<crate::evaluation::Value, Error> {
         crate::photographic::graph::composition::native_originals(
@@ -217,11 +217,10 @@ mod tests {
             Arc::new(Looks::new(&device)),
         );
         let file = crate::raw::fixture::bayer_dng();
-        let developed =
-            Arc::new(crate::scan::DevelopedSource::open_fixture(file.path(), None).unwrap());
+        let raw = crate::scan::CapturedSource::open(file.path()).unwrap();
         let capture = PhotographRequest::inspection(ProcessingParameters::source()).unwrap();
         let view = OriginalViewRequest {
-            area: developed.area(),
+            area: raw.area(),
             output: [16, 16],
             frame: None,
         };
@@ -234,7 +233,7 @@ mod tests {
             scope.spawn(move || {
                 completed
                     .send(pollster::block_on(renderer.original_view(
-                        &developed,
+                        &raw,
                         &capture,
                         OutputTarget::Srgb,
                         view,

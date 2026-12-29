@@ -1,6 +1,6 @@
 use super::*;
 use crate::repair::{RepairMask, RepairOrigin};
-use crate::working_precision;
+use crate::{scan::CapturedSource, working_precision};
 
 fn exr_pixels(path: &std::path::Path, precision: ExrPrecision) -> Vec<[f64; 3]> {
     use exr::prelude::{FlatSamples, read_first_flat_layer_from_file};
@@ -67,12 +67,15 @@ fn film_mtf_with_a_failed_repair_outside_the_crop_exports_unrepaired_pixels() {
         angle: 0.,
     });
     let clean = editor.document.accepted().image_recipe(id).unwrap();
-    let scan = DevelopedSource::open(
-        &editor.document.accepted().source_path(id).unwrap(),
-        editor.document.accepted().project.acquisition_wb(),
+    let scan = CapturedSource::open(&editor.document.accepted().source_path(id).unwrap()).unwrap();
+    let renderer = editor.display.renderer.as_ref().unwrap();
+    let source = crate::scan::ImageSource::from_recipe(
+        &scan,
+        &clean.neutral,
+        renderer.evaluation(),
+        renderer.queue(),
     )
     .unwrap();
-    let source = crate::scan::ImageSource::from_recipe(&scan, &clean.neutral).unwrap();
     assert!(
         crate::repair_source::evaluate(&source, &clean.repairs[0]).is_err(),
         "the source-edge repair cannot actually solve"
@@ -203,20 +206,24 @@ fn cold_reopened_exports_apply_successful_heals_and_leave_failed_targets_unchang
         let id = editor.document.view().id().unwrap();
         let dirty = editor.document.dirty();
         let recipe = editor.document.accepted().image_recipe(id).unwrap();
-        let scan = DevelopedSource::open(
-            &editor.document.accepted().source_path(id).unwrap(),
-            editor.document.accepted().project.acquisition_wb(),
-        )
-        .unwrap();
+        let scan =
+            CapturedSource::open(&editor.document.accepted().source_path(id).unwrap()).unwrap();
         let pipeline = crate::adjustment_layers::AdjustmentLayerPipeline::new(
             recipe.neutral.input(),
             recipe.baseline,
             recipe.grade.clone(),
-            scan.camera_to_ap1(),
+            scan.info().transforms.unity,
         )
         .unwrap();
         assert_eq!(recipe.repairs.len(), 1);
-        let input = crate::scan::ImageSource::from_recipe(&scan, &recipe.neutral).unwrap();
+        let renderer = editor.display.renderer.as_ref().unwrap();
+        let input = crate::scan::ImageSource::from_recipe(
+            &scan,
+            &recipe.neutral,
+            renderer.evaluation(),
+            renderer.queue(),
+        )
+        .unwrap();
         let repaired = crate::repair_source::evaluate(&input, &recipe.repairs[0]).unwrap();
         let expected_exr: Vec<_> = repaired
             .pixels()
@@ -310,12 +317,16 @@ fn cold_reopened_exports_apply_successful_heals_and_leave_failed_targets_unchang
             angle: 0.2,
         });
         let recipe = editor.document.accepted().image_recipe(id).unwrap();
-        let scan = DevelopedSource::open(
-            &editor.document.accepted().source_path(id).unwrap(),
-            editor.document.accepted().project.acquisition_wb(),
+        let scan =
+            CapturedSource::open(&editor.document.accepted().source_path(id).unwrap()).unwrap();
+        let renderer = editor.display.renderer.as_ref().unwrap();
+        let input = crate::scan::ImageSource::from_recipe(
+            &scan,
+            &recipe.neutral,
+            renderer.evaluation(),
+            renderer.queue(),
         )
         .unwrap();
-        let input = crate::scan::ImageSource::from_recipe(&scan, &recipe.neutral).unwrap();
         let edge = recipe
             .repairs
             .iter()

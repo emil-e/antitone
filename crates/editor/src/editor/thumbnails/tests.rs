@@ -85,13 +85,11 @@ pub(super) fn fixture() -> Document {
         let path = directory.path().join(format!("photo-{index}.ARW"));
         std::fs::write(&path, b"locator-only CPU/GPU fixture").unwrap();
         document
-            .register_with_development(
+            .register_fixture(
                 Source {
                     starting_ev: None,
-
                     id: SourceId(0),
                     path,
-
                     adjustment_layers: Some(
                         crate::project::AdjustmentLayers::with_default_global(),
                     ),
@@ -100,7 +98,6 @@ pub(super) fn fixture() -> Document {
                     crop: None,
                 },
                 [0, 0, 900, 600],
-                [1.; 4],
             )
             .unwrap();
     }
@@ -141,12 +138,12 @@ fn captured_locators_distinguish_sources_and_share_aliases() {
 }
 
 #[test]
-fn queued_thumbnail_results_do_not_install_after_source_development_changes() {
+fn queued_thumbnail_results_do_not_install_after_the_source_file_changes() {
     let mut document = fixture();
     let id = document.project.sources[0].id;
     let (mut thumbnails, _requests) = controlled();
     let (ticket, key) = typed_ticket(&mut thumbnails, key(&document, id));
-    document.project.input = InputSettings::Digital {};
+    document.project.source_mut(id).unwrap().path = "replacement.ARW".into();
     thumbnails.complete(
         Outcome {
             ticket,
@@ -178,7 +175,7 @@ fn cache_is_bounded_lru_and_replacement_does_not_grow_it() {
 }
 
 #[test]
-fn thumbnail_source_key_excludes_grading_but_includes_locator_development_and_id() {
+fn thumbnail_source_key_excludes_grading_but_checks_source_facts_for_pixel_reuse() {
     let mut document = fixture();
     let id = document.project.sources[0].id;
     let original = key(&document, id);
@@ -225,14 +222,14 @@ fn thumbnail_source_key_excludes_grading_but_includes_locator_development_and_id
     document.project.source_mut(id).unwrap().path = "moved.ARW".into();
     assert_ne!(key(&document, id), original);
     let mut candidate = original.clone();
-    let mut development = original.source.development().unwrap().clone();
-    development.camera_to_ap1[0][0] += 0.1;
-    candidate.source.set_test_development(development);
+    let mut info = original.source.facts.info().unwrap().clone();
+    info.transforms.unity.x_axis.x += 0.1;
+    candidate.source.set_test_info(info);
     assert_ne!(candidate.source.store_key(), original.source.store_key());
     candidate = original.clone();
-    let mut development = original.source.development().unwrap().clone();
-    development.white_balance = [2., 1., 1., 1.];
-    candidate.source.set_test_development(development);
+    let mut info = original.source.facts.info().unwrap().clone();
+    info.transforms.as_shot = None;
+    candidate.source.set_test_info(info);
     assert_ne!(candidate.source.store_key(), original.source.store_key());
     candidate = original.clone();
     candidate.source.id = SourceId(42);
@@ -348,24 +345,31 @@ fn cancelled_gpu_ticket_retires_logical_authority_and_stale_results_do_not_insta
 }
 
 #[test]
-fn changed_document_identity_rejects_result_and_typed_worker_stop_clears_pending() {
+fn interpretation_edits_retire_only_the_grade_and_worker_stop_clears_pending() {
     let mut document = fixture();
+    document.project.set_dmin(Some([0.8; 3]));
     let id = document.project.sources[0].id;
     let (mut thumbnails, _requests) = controlled();
     let (ticket, old_key) = typed_ticket(&mut thumbnails, key(&document, id));
+    assert!(matches!(old_key.version, Version::Graded(_)));
     document.project.input = InputSettings::Digital {};
+    assert_eq!(key(&document, id).source, old_key.source);
     thumbnails.complete(
         Outcome {
             ticket,
             key: old_key,
-            image: Err("old development".into()),
-            proper: false,
+            image: Err("old grade".into()),
+            proper: true,
         },
         &document,
         OutputTarget::DisplayP3,
     );
     assert!(thumbnails.processed.cache.entries.is_empty());
     let (ticket, current) = typed_ticket(&mut thumbnails, key(&document, id));
+    assert_eq!(
+        thumbnails.processed.attempted_sources,
+        std::slice::from_ref(&current.source)
+    );
     thumbnails.processed.stopped(ticket, current);
     assert!(thumbnails.processed.pending.is_none());
     assert!(thumbnails.processed.services.is_none());
@@ -685,7 +689,7 @@ fn thumbnail_grades_follow_roll_and_layers_without_inspection_gain_or_redecode()
     editor
         .document
         .view()
-        .set_source_white_balance(crate::raw::SourceWhiteBalance::AsShot);
+        .set_source_white_balance(crate::source::SourceWhiteBalance::AsShot);
     editor.document.view().set_source_exposure(-2.);
     assert_eq!(recipe(&editor, id), first);
     assert_eq!(key(&editor.document.accepted(), id), unchanged_key);
@@ -820,7 +824,7 @@ fn uncalibrated_thumbnails_share_inspection_ev_without_changing_grade_or_cache_i
 
 #[test]
 fn source_thumbnails_use_each_photos_viewing_white_and_share_canvas_exposure() {
-    use crate::raw::SourceWhiteBalance;
+    use crate::source::SourceWhiteBalance;
     let directory = tempfile::tempdir().unwrap();
     let original = std::fs::read(
         std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
@@ -843,7 +847,7 @@ fn source_thumbnails_use_each_photos_viewing_white_and_share_canvas_exposure() {
         .source_ids()
         .collect::<Vec<_>>();
     editor.set_source_backend(
-        Some(crate::source::SourceLoader::for_tests().provider(None)),
+        Some(crate::source::SourceLoader::new().provider(None)),
         None,
     );
     let sources = editor.source_provider().unwrap();
@@ -897,7 +901,7 @@ fn source_thumbnails_use_each_photos_viewing_white_and_share_canvas_exposure() {
 
 #[test]
 fn negative_source_preview_routes_libraw_and_sdk_viewing_white_to_canvas_and_cards() {
-    use crate::{raw::SourceWhiteBalance, raw_fixture, sony_fixture};
+    use crate::{raw_fixture, sony_fixture, source::SourceWhiteBalance};
 
     let sdk = raw_fixture::bayer_dng_with_as_shot([1800, 2200, 2800], [2, 1, 3]);
     let native = sony_fixture::source_with_as_shot(sony_fixture::Order::Little, vec![], [4, 1, 2]);
@@ -917,30 +921,29 @@ fn negative_source_preview_routes_libraw_and_sdk_viewing_white_to_canvas_and_car
             .set_source_white_balance(SourceWhiteBalance::AsShot);
         let ready = editor.document.view().loaded().unwrap();
         assert!(editor.input().is_negative() && !editor.input().ready());
-        assert_eq!(ready.developed.metadata().uses_sdk(), uses_sdk);
-        assert_eq!(ready.developed.white_balance(), crate::source::UNITY_WB);
-
-        // Use a separate as-shot development as the reference, not SourcePreview.
-        let balanced = DevelopedSource::open_fixture(path, None).unwrap();
-        assert_ne!(balanced.white_balance(), crate::source::UNITY_WB);
-        let source_ap1 = ready.developed.camera_to_ap1() * ready.developed.pixel(32, 32).unwrap();
-        let balanced_ap1 = balanced.camera_to_ap1() * balanced.pixel(32, 32).unwrap();
-        assert!((balanced_ap1 - source_ap1).abs().max_element() > 0.01);
+        let header = ready.capture.capture().header();
+        assert_eq!(
+            matches!(header.colour, crate::raw::capture::Colour::Profile(_)),
+            uses_sdk
+        );
+        let info = ready.capture.info();
+        let transforms = info.transforms;
+        let balanced = transforms.as_shot.unwrap();
+        // Both views start with the same camera light. Apply the display white
+        // in AP1 and compare to the direct as-shot camera transform.
+        let camera = DVec3::new(0.13, 0.2, 0.1);
+        let unbalanced = transforms.unity * camera;
+        let expected = balanced * camera * display_gain;
+        assert!((expected - unbalanced * display_gain).abs().max_element() > 0.01);
         let document = editor.document.accepted();
         let source = document
             .project
             .source(editor.document.view().id().unwrap())
             .unwrap();
-        let view = ready
-            .developed
-            .metadata()
-            .source_preview(ready.developed.white_balance());
-        let as_shot = view.transform(SourceWhiteBalance::AsShot);
-        let actual = as_shot * source_ap1 * display_gain;
-        let expected = balanced_ap1 * display_gain;
-        // Separate development can quantize at different WB scales.
+        let as_shot = info.viewing().transform(SourceWhiteBalance::AsShot);
+        let actual = as_shot * unbalanced * display_gain;
         assert!(
-            (actual - expected).abs().max_element() <= 8. * display_gain / 65535.,
+            (actual - expected).abs().max_element() < 1e-12,
             "{path:?}: {actual:?} != {expected:?}"
         );
         let expected = PhotographRequest::inspection(
@@ -957,8 +960,8 @@ fn negative_source_preview_routes_libraw_and_sdk_viewing_white_to_canvas_and_car
 }
 
 #[test]
-fn digital_source_inspection_does_not_balance_as_shot_development_twice() {
-    use crate::raw::SourceWhiteBalance;
+fn digital_source_inspection_and_positive_apply_as_shot_exactly_once() {
+    use crate::source::SourceWhiteBalance;
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("digital.dng");
     let original = std::fs::read(
@@ -1001,32 +1004,22 @@ fn digital_source_inspection_does_not_balance_as_shot_development_twice() {
             .set(crate::exposure_reference::ReferenceExposure::Recorded(0.))
             .unwrap();
         let source = document.project.source(id).unwrap().clone();
+        let header = crate::raw::capture::inspect(&source.path).unwrap();
         assert_eq!(
-            crate::raw::RawFile::open(&source.path)
-                .unwrap()
-                .metadata()
-                .uses_sdk(),
+            matches!(header.colour, crate::raw::capture::Colour::Profile(_)),
             uses_sdk
         );
-        assert_ne!(
-            DevelopedSource::open_fixture(&source.path, None)
-                .unwrap()
-                .white_balance(),
-            crate::source::UNITY_WB
-        );
-        let expected = ProcessingParameters::source_inspection(1.37).unwrap();
+        let transforms = crate::source::SourceInfo::from(&header).transforms;
+        let as_shot = transforms.as_shot.unwrap();
+        assert_ne!(as_shot, transforms.unity);
+        let expected =
+            ProcessingParameters::source_preview(0.37, as_shot * transforms.unity.inverse())
+                .unwrap();
         let positive = editor.thumbnail_recipe(id).unwrap().unwrap();
         assert_eq!(
             positive.neutral.processing_transform().unwrap(),
-            (
-                crate::processing::InputInterpretation::Digital,
-                crate::raw::RawFile::open(&source.path)
-                    .unwrap()
-                    .metadata()
-                    .camera_to_ap1()
-                    .unwrap(),
-            ),
-            "the graded card must use the acquired as-shot development without a second white balance"
+            (crate::processing::InputInterpretation::Digital, as_shot),
+            "the graded card must apply the camera's as-shot white once"
         );
         for white in [SourceWhiteBalance::Daylight, SourceWhiteBalance::AsShot] {
             editor.document.view().set_source_white_balance(white);
@@ -1148,13 +1141,13 @@ fn eager_zero_budget_pass_completes_unvisited_work_without_idle_or_eviction_loop
             )
         });
         let mut finished = Vec::new();
-        let mut cpu_only = 0;
+        let mut samples_only = 0;
         for _ in 0..count {
             let submitted = take_submission(app, &requests);
             let job = &submitted.job;
             assert!(!finished.contains(&job.key.source.id));
             finished.push(job.key.source.id);
-            cpu_only += usize::from(!job.render);
+            samples_only += usize::from(!job.render);
             let image = if job.render {
                 Err("fixture processed".into())
             } else {
@@ -1163,7 +1156,7 @@ fn eager_zero_budget_pass_completes_unvisited_work_without_idle_or_eviction_loop
             finish_submission(submitted, image, true);
         }
         app.pump();
-        assert!(cpu_only > 0);
+        assert!(samples_only > 0);
         assert_eq!(finished.len(), count);
         app.read(|e| {
             assert_eq!(e.document.thumbnails.sources.charges().retained, 0);
@@ -1427,7 +1420,7 @@ fn card_completion_follows_the_working_grade_and_display_target_before_the_next_
 }
 
 #[test]
-fn offscreen_positive_demand_stays_cpu_only_without_space_for_its_complete_product() {
+fn offscreen_positive_demand_stays_samples_only_without_space_for_its_complete_product() {
     let (mut editor, requests) = eager_prefetch_fixture();
     editor.document.fixture().project.set_dmin(Some([0.8; 3]));
     editor
@@ -1466,7 +1459,7 @@ fn offscreen_positive_demand_stays_cpu_only_without_space_for_its_complete_produ
 }
 
 #[test]
-fn offscreen_card_renders_after_its_cpu_pass_when_retention_space_returns() {
+fn offscreen_card_renders_after_sampling_when_retention_space_returns() {
     let (mut editor, requests) = eager_prefetch_fixture();
     editor.document.fixture().project.set_dmin(Some([0.8; 3]));
     editor
@@ -1495,10 +1488,10 @@ fn offscreen_card_renders_after_its_cpu_pass_when_retention_space_returns() {
     editor.apply_cache_budgets();
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|e, cx| filmstrip_frame(e, &context, e.cache_budgets(), cx));
-        let cpu = take_submission(app, &requests);
-        assert_eq!(cpu.job.key.source.id, last);
-        assert!(!cpu.job.render);
-        finish_submission(cpu, Ok(None), true);
+        let samples = take_submission(app, &requests);
+        assert_eq!(samples.job.key.source.id, last);
+        assert!(!samples.job.render);
+        finish_submission(samples, Ok(None), true);
         app.run_until(Duration::from_secs(5), |e| {
             !e.document.thumbnails.work.pending()
         });
@@ -1510,7 +1503,7 @@ fn offscreen_card_renders_after_its_cpu_pass_when_retention_space_returns() {
         assert_eq!(image.job.key.source.id, last);
         assert!(
             image.job.render,
-            "CPU completion must not suppress a later GPU card"
+            "sampling must not suppress a later rendered card"
         );
     });
 }
@@ -1932,15 +1925,15 @@ fn camera_product_forecast_bounds_a_square_continuous_source() {
             .unwrap();
         let mut document = fixture();
         let id = document.project.sources[0].id;
-        let mut development = document.source_key(id).unwrap().development().clone();
-        development.layout.active_area = [0, 0, 256, 256];
-        document.record_development(id, development);
+        let mut info = document.known_info(id).unwrap();
+        info.area = [0, 0, 256, 256];
+        document.record_info(id, info);
         let image = CameraCalculation::new_continuous_shared(
             renderer.evaluation().clone(),
             renderer.looks().clone(),
             renderer.drt(OutputTarget::DisplayP3),
             [256, 256],
-            &vec![[1000.25, 2000.5, 3000.75, 0.]; 256 * 256],
+            &vec![[0.015, 0.03, 0.045, 0.]; 256 * 256],
             glam::DMat3::IDENTITY,
             None,
         )
@@ -2070,7 +2063,7 @@ fn critical_pressure_releases_the_seed_when_the_working_source_is_gone() {
     let mut thumbnails = Thumbnails::default();
     thumbnails.sources.set_budget(0);
     thumbnails.seed(
-        document.source_key(source.id).unwrap().development(),
+        document.source_key(source.id).unwrap().info(),
         FileKey::new(&document.source_path(source.id).unwrap()),
         Arc::new(Proxy::from_cached([1, 1], vec![[0.; 4]], glam::DMat3::IDENTITY).unwrap()),
     );
@@ -2090,12 +2083,7 @@ fn obsolete_scroll_work_is_replaced_once_without_dropping_valid_source_seeds() {
     let (thumbnails, requests) = controlled();
     editor.document.thumbnails = thumbnails.with_sources(editor.document.cache.clone());
     editor.document.thumbnails.seed(
-        editor
-            .document
-            .accepted()
-            .source_key(id)
-            .unwrap()
-            .development(),
+        editor.document.accepted().source_key(id).unwrap().info(),
         FileKey::new(&editor.document.accepted().source_path(id).unwrap()),
         Arc::new(Proxy::from_cached([1, 1], vec![[1.; 4]], glam::DMat3::IDENTITY).unwrap()),
     );
@@ -2144,15 +2132,12 @@ fn disk_worker_reuses_camera_pixels_for_resident_and_graded_cards() {
             .unwrap();
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("not-a-raw.ARW");
-        std::fs::write(&path, b"These bytes cannot be developed by LibRaw").unwrap();
+        std::fs::write(&path, b"These bytes cannot be decoded by LibRaw").unwrap();
         let mut document = Document::default();
         let mut source = fixture().project.sources.remove(0);
         source.path = path.clone();
 
-        let development = [1.; 4];
-        let id = document
-            .register_with_development(source, [0, 0, 2, 1], development)
-            .unwrap();
+        let id = document.register_fixture(source, [0, 0, 2, 1]).unwrap();
         document.project.input = crate::processing::InputSettings::default();
         let disk = disk::DiskCache::at(directory.path().join("cache"));
         disk.store(

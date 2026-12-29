@@ -10,10 +10,14 @@ use crate::{
     repair::{Repair, RepairId, RepairMask, RepairOrigin},
 };
 
-fn repaired(scan: &DevelopedSource) -> (Vec<Replacement>, Arc<crate::repair::EvaluatedRepair>) {
+fn repaired(
+    scan: &CapturedSource,
+    camera: &crate::scan::CameraReference<'_>,
+) -> (Vec<Replacement>, Arc<crate::repair::EvaluatedRepair>) {
     let roll = FilmBaseline::default();
     let scalar =
-        crate::processing::Pipeline::new(calibration(), roll, scan.camera_to_ap1()).unwrap();
+        crate::processing::Pipeline::new(calibration(), roll, scan.info().transforms.unity)
+            .unwrap();
     let support =
         RepairMask::new([124, 40], [9, 9], (0..81).map(|i| i % 3 != 0).collect()).unwrap();
     let repair = Repair {
@@ -24,11 +28,7 @@ fn repaired(scan: &DevelopedSource) -> (Vec<Replacement>, Arc<crate::repair::Eva
     };
     let evaluated = Arc::new(
         crate::repair::evaluate(&repair, scan.area(), |p| {
-            Ok(scalar
-                .apply(scan.pixel(p[0], p[1])?)?
-                .rgb
-                .as_vec3()
-                .to_array())
+            Ok(scalar.apply(camera.sample(p)?)?.rgb.as_vec3().to_array())
         })
         .unwrap(),
     );
@@ -43,9 +43,16 @@ fn batched_fixture_demands_keep_their_own_captured_neutral_arguments() {
     pollster::block_on(async {
         let (device, queue, renderer) = context().await;
         let scan = scan();
-        let (replacements, _) = repaired(&scan);
-        let plain =
-            SourceRequest::new(frame(&scan), calibration(), scan.camera_to_ap1(), None).unwrap();
+        let camera =
+            crate::scan::CameraReference::new(&scan, renderer.evaluation(), &queue).unwrap();
+        let (replacements, _) = repaired(&scan, &camera);
+        let plain = SourceRequest::new(
+            frame(&scan),
+            calibration(),
+            scan.info().transforms.unity,
+            None,
+        )
+        .unwrap();
         let mut input = plain.processing_fixture();
         input.replacements = replacements;
         let changed = SourceRequest::for_processing(plain.frame(), &input).unwrap();
@@ -82,9 +89,16 @@ fn repaired_materialization_joins_live_consumers_after_one_waiter_retires() {
         };
         let (device, queue, renderer) = context().await;
         let scan = scan();
-        let (repairs, _) = repaired(&scan);
-        let spec =
-            SourceRequest::new(frame(&scan), calibration(), scan.camera_to_ap1(), None).unwrap();
+        let camera =
+            crate::scan::CameraReference::new(&scan, renderer.evaluation(), &queue).unwrap();
+        let (repairs, _) = repaired(&scan, &camera);
+        let spec = SourceRequest::new(
+            frame(&scan),
+            calibration(),
+            scan.info().transforms.unity,
+            None,
+        )
+        .unwrap();
         renderer.evaluation().set_retention_limit(0);
         let gate = queue.clone();
         let base = PreparedRaster::original_prefixes(
@@ -185,7 +199,7 @@ fn repaired_materialization_joins_live_consumers_after_one_waiter_retires() {
 fn render_repaired(
     device: &wgpu::Device,
     queue: &crate::gpu::submission::Queue,
-    scan: &Arc<DevelopedSource>,
+    scan: &Arc<CapturedSource>,
     renderer: &Arc<crate::render_fixture::RenderFixture>,
     base: Arc<PreparedRaster>,
     replacements: &[Replacement],
@@ -425,11 +439,13 @@ fn neutral_repairs_filter_before_grading_preserve_known_pixels_and_reuse_gpu_con
         let (device, queue, renderer) =
             context_with_cache_policy(crate::evaluation::CachePolicy { generated_bytes: 0 }).await;
         let scan = scan();
-        let (patches, evaluated) = repaired(&scan);
+        let camera =
+            crate::scan::CameraReference::new(&scan, renderer.evaluation(), &queue).unwrap();
+        let (patches, evaluated) = repaired(&scan, &camera);
         let scalar = crate::processing::Pipeline::new(
             calibration(),
             FilmBaseline::default(),
-            scan.camera_to_ap1(),
+            scan.info().transforms.unity,
         )
         .unwrap();
         let native = frame(&scan);
@@ -448,8 +464,8 @@ fn neutral_repairs_filter_before_grading_preserve_known_pixels_and_reuse_gpu_con
         rotated = FrameRaster::full(rotated.composition).unwrap();
         rotated.output = [31, 23];
         for frame in [native, rotated] {
-            let spec =
-                SourceRequest::new(frame, calibration(), scan.camera_to_ap1(), None).unwrap();
+            let spec = SourceRequest::new(frame, calibration(), scan.info().transforms.unity, None)
+                .unwrap();
             let source = PreparedRaster::original_prefixes(
                 &device,
                 &queue,
@@ -499,7 +515,7 @@ fn neutral_repairs_filter_before_grading_preserve_known_pixels_and_reuse_gpu_con
                 let mut expected = DVec3::ZERO;
                 let mut repaired = false;
                 for (p, w) in footprint.pixels(scan.area()).unwrap() {
-                    let base = scalar.apply(scan.pixel(p[0], p[1]).unwrap()).unwrap().rgb;
+                    let base = scalar.apply(camera.sample(p).unwrap()).unwrap().rgb;
                     if evaluated.mask().contains(p) {
                         expected +=
                             DVec3::from_array(evaluated.pixel(p, [0.; 3]).map(f64::from)) * w;
@@ -626,7 +642,9 @@ fn repair_instruction_changes_restore_removed_support_and_leave_published_inputs
     pollster::block_on(async {
         let (device, queue, renderer) = context().await;
         let scan = scan();
-        let (first, _) = repaired(&scan);
+        let camera =
+            crate::scan::CameraReference::new(&scan, renderer.evaluation(), &queue).unwrap();
+        let (first, _) = repaired(&scan, &camera);
         let first = Repair {
             id: RepairId(1),
             origin: RepairOrigin::Manual,
@@ -642,7 +660,8 @@ fn repair_instruction_changes_restore_removed_support_and_leave_published_inputs
         };
         let mut frame = frame(&scan);
         frame.output = [31, 23];
-        let clean = SourceRequest::new(frame, calibration(), scan.camera_to_ap1(), None).unwrap();
+        let clean =
+            SourceRequest::new(frame, calibration(), scan.info().transforms.unity, None).unwrap();
         renderer.evaluation().set_retention_limit(0);
         let build = |repairs: Vec<Repair>, cancelled: bool| {
             let mut input = clean.processing_fixture();
@@ -682,10 +701,11 @@ fn repair_instruction_changes_restore_removed_support_and_leave_published_inputs
         );
         let without_first = build(vec![second.clone()], false).unwrap().unwrap();
         let scalar =
-            crate::processing::InputPipeline::new(calibration(), scan.camera_to_ap1()).unwrap();
+            crate::processing::InputPipeline::new(calibration(), scan.info().transforms.unity)
+                .unwrap();
         let second_values = crate::repair::evaluate(&second, scan.area(), |point| {
             Ok(scalar
-                .apply(scan.pixel(point[0], point[1])?)?
+                .apply(camera.sample(point)?)?
                 .rgb
                 .as_vec3()
                 .to_array())
@@ -711,7 +731,7 @@ fn repair_instruction_changes_restore_removed_support_and_leave_published_inputs
                         .pixels(scan.area())
                         .unwrap()
                         .fold(DVec3::ZERO, |sum, (p, w)| {
-                            let base = scalar.apply(scan.pixel(p[0], p[1]).unwrap()).unwrap().rgb;
+                            let base = scalar.apply(camera.sample(p).unwrap()).unwrap().rgb;
                             sum + DVec3::from_array(
                                 second_values
                                     .pixel(p, base.as_vec3().to_array())
@@ -745,7 +765,7 @@ fn repair_instruction_changes_restore_removed_support_and_leave_published_inputs
         let actual = read(&device, &queue, updated.pixels());
         let evaluated = crate::repair::evaluate(&shrunk, scan.area(), |point| {
             Ok(scalar
-                .apply(scan.pixel(point[0], point[1])?)?
+                .apply(camera.sample(point)?)?
                 .rgb
                 .as_vec3()
                 .to_array())
@@ -767,7 +787,7 @@ fn repair_instruction_changes_restore_removed_support_and_leave_published_inputs
                         .pixels(scan.area())
                         .unwrap()
                         .fold(DVec3::ZERO, |sum, (p, w)| {
-                            let base = scalar.apply(scan.pixel(p[0], p[1]).unwrap()).unwrap().rgb;
+                            let base = scalar.apply(camera.sample(p).unwrap()).unwrap().rgb;
                             sum + DVec3::from_array(
                                 evaluated.pixel(p, base.as_vec3().to_array()).map(f64::from),
                             ) * w
@@ -799,7 +819,9 @@ fn original_reference_repairs_are_pre_grade_and_leave_other_rendered_pixels_bit_
     pollster::block_on(async {
         let (device, queue, renderer) = context().await;
         let scan = scan();
-        let (patches, evaluated) = repaired(&scan);
+        let camera =
+            crate::scan::CameraReference::new(&scan, renderer.evaluation(), &queue).unwrap();
+        let (patches, evaluated) = repaired(&scan, &camera);
         let roll = FilmBaseline {
             exposure: 0.8,
             wb: Balance {

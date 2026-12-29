@@ -356,17 +356,8 @@ fn acquisition_validates_physical_inputs_without_editor_and_keeps_the_parent_cac
     let accepted = document.project.clone();
     let source = document.project.sources[0].id;
     let path = document.source_path(source).unwrap();
-    let scan =
-        crate::scan::DevelopedSource::open(&path, document.project.acquisition_wb()).unwrap();
-    let key = crate::source::SourceKey::capture(
-        &path,
-        &crate::source::Development::from_developed(
-            &scan,
-            crate::source::DevelopmentWhiteBalance::AsShot,
-        )
-        .unwrap(),
-    )
-    .unwrap();
+    let scan = crate::scan::CapturedSource::open(&path).unwrap();
+    let key = document.source_key(source).unwrap();
     parent.publish_source(key.clone(), scan.clone()).unwrap();
     let loader = crate::source::SourceLoader::new();
     let provider = loader.provider(Some(parent.clone()));
@@ -374,7 +365,7 @@ fn acquisition_validates_physical_inputs_without_editor_and_keeps_the_parent_cac
         crate::editor::source::acquire(&document, source, provider.clone()).unwrap(),
     )
     .unwrap();
-    assert!(Arc::ptr_eq(&acquired.developed, &scan));
+    assert!(Arc::ptr_eq(&acquired.capture, &scan));
     let mut candidate = document.clone();
     candidate.project.source_mut(source).unwrap().path = "missing-source.dng".into();
     let load = crate::editor::source::acquire(&candidate, source, provider).unwrap();

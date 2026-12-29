@@ -10,24 +10,32 @@ use crate::{
     processing::{Calibration, Characteristic, FilmBaseline, NegativeInput},
     render_fixture::RenderFixture,
     rendering::execution::test_support::OutputReference,
-    scan::DevelopedSource,
+    scan::{CameraReference, CapturedSource},
     working_precision,
 };
 use glam::DVec3;
 use std::sync::Arc;
 
-fn source() -> (Arc<DevelopedSource>, Calibration, GradingSnapshot) {
-    let scan = DevelopedSource::open_fixture(
+fn source<'a>(
+    renderer: &'a RenderFixture,
+    queue: &'a crate::gpu::submission::Queue,
+) -> (
+    Arc<CapturedSource>,
+    CameraReference<'a>,
+    Calibration,
+    GradingSnapshot,
+) {
+    let scan = CapturedSource::open(
         &std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("tests/fixtures/raw/patches.dng"),
-        None,
     )
     .unwrap();
+    let camera = CameraReference::new(&scan, renderer.evaluation(), queue).unwrap();
     // The authored fixture declares a uniform film-base core. Calibrate the
     // developed camera samples, not nominal sensor ratios: a tiny base mismatch
     // can disappear in f32 and is amplified by the film response and contrast.
     let calibration = Calibration {
-        dmin: scan.pixel(24, 24).unwrap(),
+        dmin: camera.sample([24, 24]).unwrap(),
     };
     calibration.validate().unwrap();
     let grade = GradingSnapshot::new(vec![AdjustmentLayer::global(GradeSettings {
@@ -42,7 +50,7 @@ fn source() -> (Arc<DevelopedSource>, Calibration, GradingSnapshot) {
         ..Default::default()
     })])
     .unwrap();
-    (scan, calibration, grade)
+    (scan, camera, calibration, grade)
 }
 
 fn local_grade(base: &GradingSnapshot) -> GradingSnapshot {
@@ -87,7 +95,7 @@ fn local_grade(base: &GradingSnapshot) -> GradingSnapshot {
     .unwrap()
 }
 
-fn correction(scan: &DevelopedSource, enabled: bool) -> Option<Arc<crate::flat_field::FlatField>> {
+fn correction(scan: &CapturedSource, enabled: bool) -> Option<Arc<crate::flat_field::FlatField>> {
     enabled.then(|| {
         Arc::new(
             crate::flat_field::FlatField::from_nodes(
@@ -110,7 +118,7 @@ fn correction(scan: &DevelopedSource, enabled: bool) -> Option<Arc<crate::flat_f
     })
 }
 
-fn oriented_crop(scan: &Arc<DevelopedSource>, angle: f64) -> Composition {
+fn oriented_crop(scan: &Arc<CapturedSource>, angle: f64) -> Composition {
     Composition::with_crop(
         scan.area(),
         Orientation {
@@ -170,7 +178,7 @@ fn capture(
 }
 
 fn controls(
-    scan: &Arc<DevelopedSource>,
+    scan: &Arc<CapturedSource>,
     calibration: Calibration,
     grade: GradingSnapshot,
     field: Option<Arc<GpuFlatField>>,
@@ -194,7 +202,7 @@ fn controls(
 }
 
 fn compare_scene(
-    scan: &Arc<DevelopedSource>,
+    (scan, camera): (&CapturedSource, &CameraReference<'_>),
     correction: Option<&crate::flat_field::FlatField>,
     calibration: Calibration,
     grade: GradingSnapshot,
@@ -205,7 +213,7 @@ fn compare_scene(
         calibration,
         FilmBaseline::default(),
         grade,
-        scan.camera_to_ap1(),
+        scan.info().transforms.unity,
     )
     .unwrap();
     let raster = FrameRaster::full(composition).unwrap();
@@ -223,10 +231,7 @@ fn compare_scene(
                     .unwrap()
                     .map(|([sx, sy], weight)| {
                         scalar
-                            .apply(
-                                crate::flat_field::sample_camera_light(scan, correction, [sx, sy])?,
-                                [sx, sy],
-                            )
+                            .apply(camera.corrected(correction, [sx, sy])?, [sx, sy])
                             .map(|p| (p.rgb, weight))
                     }),
             )
@@ -255,7 +260,7 @@ fn compare_scene(
 #[test]
 fn scene_processing_matches_scalar_model_before_storage_on_exact_and_rotated_patches() {
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
-    let (scan, calibration, grade) = source();
+    let (scan, camera, calibration, grade) = source(&renderer, &queue);
     let exact = Composition::new(scan.area(), Default::default(), Default::default()).unwrap();
     let rotated = Composition::with_crop(
         scan.area(),
@@ -283,7 +288,7 @@ fn scene_processing_matches_scalar_model_before_storage_on_exact_and_rotated_pat
             ),
         );
         compare_scene(
-            &scan,
+            (&scan, &camera),
             None,
             calibration,
             grade.clone(),
@@ -296,7 +301,7 @@ fn scene_processing_matches_scalar_model_before_storage_on_exact_and_rotated_pat
 #[test]
 fn monochrome_originals_measure_total_transmitted_light_before_grading() {
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
-    let (scan, calibration, _) = source();
+    let (scan, camera, calibration, _) = source(&renderer, &queue);
     let area = scan.area();
     let composition = Composition::new(area, Default::default(), Default::default()).unwrap();
     let mut request = controls(
@@ -324,7 +329,7 @@ fn monochrome_originals_measure_total_transmitted_light_before_grading() {
     // before inversion from averaging three positive records afterwards.
     let divisor = crate::photographic::test_inputs::silver_divisor(1.);
     for [x, y] in [[24, 24], [88, 24], [224, 32], [96, 96], [160, 96]] {
-        let t = scan.pixel(x, y).unwrap().element_sum() / calibration.dmin.element_sum();
+        let t = camera.sample([x, y]).unwrap().element_sum() / calibration.dmin.element_sum();
         let expected = 2. * (1. / t - 1.).max(0.) / divisor;
         let actual = pixels[((y - area.y) * area.width + x - area.x) as usize];
         for channel in &actual[..3] {
@@ -339,7 +344,7 @@ fn monochrome_originals_measure_total_transmitted_light_before_grading() {
 #[test]
 fn scene_locals_match_scalar_model_through_correction_permutations_and_rotated_coverage() {
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
-    let (scan, calibration, base) = source();
+    let (scan, camera, calibration, base) = source(&renderer, &queue);
     let grade = local_grade(&base);
     for corrected in [false, true] {
         let correction = correction(&scan, corrected);
@@ -362,7 +367,7 @@ fn scene_locals_match_scalar_model_through_correction_permutations_and_rotated_c
                 ),
             );
             compare_scene(
-                &scan,
+                (&scan, &camera),
                 correction.as_deref(),
                 calibration,
                 grade.clone(),
@@ -375,7 +380,7 @@ fn scene_locals_match_scalar_model_through_correction_permutations_and_rotated_c
 
 #[cfg(feature = "ocio-reference")]
 fn compare_display(
-    scan: &Arc<DevelopedSource>,
+    (scan, camera): (&CapturedSource, &CameraReference<'_>),
     correction: Option<&crate::flat_field::FlatField>,
     calibration: Calibration,
     grade: GradingSnapshot,
@@ -387,7 +392,7 @@ fn compare_display(
         calibration,
         FilmBaseline::default(),
         grade,
-        scan.camera_to_ap1(),
+        scan.info().transforms.unity,
     )
     .unwrap();
     let reference = crate::ocio::CpuRenderer::new(target).unwrap();
@@ -403,10 +408,7 @@ fn compare_display(
                     .unwrap()
                     .map(|([sx, sy], weight)| {
                         let working = scalar
-                            .apply(
-                                crate::flat_field::sample_camera_light(scan, correction, [sx, sy])?,
-                                [sx, sy],
-                            )?
+                            .apply(camera.corrected(correction, [sx, sy])?, [sx, sy])?
                             .rgb;
                         reference
                             .render(&[working])
@@ -436,7 +438,7 @@ fn compare_display(
 #[test]
 fn display_processing_matches_ocio_before_storage_within_one_rgb16_code() {
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
-    let (scan, calibration, grade) = source();
+    let (scan, camera, calibration, grade) = source(&renderer, &queue);
     let composition =
         Composition::new(scan.area(), Default::default(), Default::default()).unwrap();
     for target in [
@@ -457,7 +459,7 @@ fn display_processing_matches_ocio_before_storage_within_one_rgb16_code() {
             ),
         );
         compare_display(
-            &scan,
+            (&scan, &camera),
             None,
             calibration,
             grade.clone(),
@@ -472,7 +474,7 @@ fn display_processing_matches_ocio_before_storage_within_one_rgb16_code() {
 #[test]
 fn display_locals_match_ocio_through_correction_permutations_and_rotated_coverage() {
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
-    let (scan, calibration, base) = source();
+    let (scan, camera, calibration, base) = source(&renderer, &queue);
     let grade = local_grade(&base);
     for corrected in [false, true] {
         let correction = correction(&scan, corrected);
@@ -501,7 +503,7 @@ fn display_locals_match_ocio_through_correction_permutations_and_rotated_coverag
                 // Composed FP32/OCIO differences allow four RGB16 codes here;
                 // exact file storage is checked with supplied samples separately.
                 compare_display(
-                    &scan,
+                    (&scan, &camera),
                     correction.as_deref(),
                     calibration,
                     grade.clone(),

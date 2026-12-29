@@ -132,9 +132,7 @@ fn the_layer_list_hosts_a_gradient_and_refinement_preserves_an_intervening_grade
                 result.unwrap();
             })
             .unwrap();
-        app.run_until(Duration::from_secs(30), |_| {
-            !viewer.loading() && !viewer.preview().preparing_proxy()
-        });
+        app.run_until(Duration::from_secs(30), |_| !viewer.loading());
 
         let surface = Surface {
             layers: Layers::new(viewer.handle(), editing.writer(), tools.clone()),
@@ -213,7 +211,7 @@ fn the_layer_list_hosts_a_gradient_and_refinement_preserves_an_intervening_grade
         assert_eq!(adjustment(), original);
 
         app.run_until(Duration::from_secs(30), |_| {
-            !viewer.preview().fallback.pending()
+            viewer.preview().working.support_ready()
         });
         h.step();
         h.render().unwrap();
@@ -253,7 +251,7 @@ fn the_layer_list_hosts_a_gradient_and_refinement_preserves_an_intervening_grade
         };
         h.step();
         app.run_until(Duration::from_secs(30), |_| {
-            !viewer.preview().fallback.pending()
+            viewer.preview().working.support_ready()
         });
         h.step();
         h.render().unwrap();

@@ -2,11 +2,11 @@ use super::*;
 use futures_channel::oneshot;
 
 // Controller fixtures that install a selected source without running acquisition
-// still need the visit's captured demand.
+// still need the visit's file identity.
 pub(in crate::editor) fn capture_selected_demand(editor: &mut Editor) {
     let id = editor.document.view().id().expect("selected fixture photo");
-    editor.document.view().acquisition_mut().demand =
-        Some(demand(&editor.document.accepted(), id).expect("registered fixture photo"));
+    editor.document.view().acquisition_mut().file =
+        Some(registered_file(&editor.document.accepted(), id).expect("registered fixture photo"));
 }
 
 pub(in crate::editor) fn complete(editor: &mut Editor, result: Result<NativePhoto, String>) {

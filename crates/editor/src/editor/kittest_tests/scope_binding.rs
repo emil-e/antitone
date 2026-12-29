@@ -93,6 +93,7 @@ fn scopes_reduce_the_painted_image_in_source_crop_and_navigation_views() {
         harness.enter(|editor, cx| {
             editor.set_dmin(Some(DVec3::splat(0.8)));
             editor.document.view().set_source(false);
+            editor.document.view().supply_camera_proxy();
             let working = &mut editor.document.view().preview_mut().working;
             working.clear();
             // Keep the real reduced camera view stable across pans; isolate mapping

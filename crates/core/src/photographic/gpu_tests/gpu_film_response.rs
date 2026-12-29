@@ -111,7 +111,7 @@ fn shaped_responses_recover_declared_record_exposures_before_ap1_wb_and_exposure
             let matrix = DMat3::from_diagonal(gains);
             for case in 0..120 {
                 let calibration = Calibration {
-                    // Binary fractions keep the anchor exact through f32 code transport.
+                    // Binary fractions keep the anchor exact through f32 transport.
                     dmin: DVec3::new(0.25, 0.1875, 0.125),
                 };
                 let interpretation = NegativeInput {
@@ -152,7 +152,7 @@ fn shaped_responses_recover_declared_record_exposures_before_ap1_wb_and_exposure
                 sensors.extend([calibration.dmin * 1.1, DVec3::ZERO]);
                 let values: Vec<_> = sensors
                     .iter()
-                    .map(|p| (*p * 65535.).as_vec3().extend(0.).to_array())
+                    .map(|p| p.as_vec3().extend(0.).to_array())
                     .collect();
                 let source =
                     ProcessingSource::new_continuous(&device, &values, matrix, None).unwrap();
@@ -283,12 +283,12 @@ fn captured_light_and_camera_characterize_density_before_balance_and_signed_ap1(
                     gamma_balance,
                 },
             };
-            let codes = density
-                .map(|d| 65535. * 10_f64.powf(-d))
+            let light = density
+                .map(|d| 10_f64.powf(-d))
                 .as_vec3()
                 .extend(0.)
                 .to_array();
-            let source = ProcessingSource::new_continuous(&device, &[codes], matrix, None).unwrap();
+            let source = ProcessingSource::new_continuous(&device, &[light], matrix, None).unwrap();
             let input = AuthoredPhotograph::new(
                 &device.limits(),
                 interpretation,
@@ -311,7 +311,7 @@ fn captured_light_and_camera_characterize_density_before_balance_and_signed_ap1(
 }
 
 #[test]
-fn iso_speed_point_has_fixed_working_light_and_zero_light_stays_finite_on_gpu() {
+fn silver_response_preserves_the_base_step_and_speed_point_and_stays_finite_at_zero_light() {
     let interpretation = NegativeInput {
         calibration: Calibration { dmin: DVec3::ONE },
         characteristic: Characteristic {
@@ -328,27 +328,34 @@ fn iso_speed_point_has_fixed_working_light_and_zero_light_stays_finite_on_gpu() 
             .await
             .unwrap();
         let kernel = CameraFixture::new(&device).await.unwrap();
-        let speed_point_code = (10_f32.powf(-0.10)) * 65535.;
-        let source = ProcessingSource::new_continuous(
-            &device,
-            &[
-                [0.; 4],
-                [speed_point_code, speed_point_code, speed_point_code, 0.],
-            ],
-            DMat3::IDENTITY,
-            None,
-        )
-        .unwrap();
+        let speed_point = 10_f32.powf(-0.10);
+        // One ULP below the summed reference, before taking the transmission ratio.
+        let just_below = 3_f32.next_down();
+        let pixels = [
+            [0.; 4],
+            [speed_point, speed_point, speed_point, 0.],
+            [1., 1., 1., 0.],
+            [1., 1., just_below - 2., 0.],
+        ];
+        let source =
+            ProcessingSource::new_continuous(&device, &pixels, DMat3::IDENTITY, None).unwrap();
         let grade = AuthoredPhotograph::new(
             &device.limits(),
             interpretation,
             FilmBaseline::default(),
             GradingSnapshot::new(vec![]).unwrap(),
             DMat3::IDENTITY,
-            [0, 0, 2, 1].into(),
+            [0, 0, pixels.len() as u32, 1].into(),
         )
         .unwrap();
-        let samples = read(&device, &queue, &kernel, &source, &grade, 2);
+        let samples = read(&device, &queue, &kernel, &source, &grade, pixels.len());
+        assert_eq!(samples[2], [0.; 4]);
+        let density = (3. / f64::from(just_below)).log10();
+        let q = 2.5 * std::f64::consts::LN_10 * density / (0.65 - 0.02 * density);
+        let expected = q.exp_m1().powf(1. / 2.5) / divisor(0.65, 2.5, 0.02);
+        for value in &samples[3][..3] {
+            assert!((f64::from(*value) / expected - 1.).abs() < 2e-5);
+        }
         assert_eq!(samples[1][3], 0.);
         for value in &samples[1][..3] {
             assert!((f64::from(*value) - SILVER_SPEED_LIGHT).abs() < 1e-7);
@@ -391,8 +398,8 @@ fn gpu_strong_shoulder_reaches_the_transmission_tangent_before_its_pole() {
             kind: NegativeKind::BlackAndWhite,
         };
         let pixels = samples.map(|sample| {
-            let code = (sample * 65535.) as f32;
-            [code, code, code, 0.]
+            let light = sample as f32;
+            [light, light, light, 0.]
         });
         let source =
             ProcessingSource::new_continuous(&device, &pixels, DMat3::IDENTITY, None).unwrap();
@@ -456,7 +463,7 @@ fn analytic_highlight_tail_and_camera_unit_scaling_reach_the_gpu_unchanged() {
             let pixels: Vec<_> = samples
                 .iter()
                 .map(|sample| {
-                    let value = (sample * scale * 65535.) as f32;
+                    let value = (sample * scale) as f32;
                     [value, value, value, 0.]
                 })
                 .collect();

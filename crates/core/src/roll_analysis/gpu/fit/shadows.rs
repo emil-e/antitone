@@ -170,7 +170,7 @@ mod tests {
     #[test]
     fn matched_flat_field_keeps_a_brightly_scanned_shadow_from_moving_black() {
         use super::super::{FrameMeasurements, InversionFrame, guard_shadows};
-        use crate::{coverage::Coverage, scan::DevelopedSource, scan_regions::Areas};
+        use crate::{coverage::Coverage, scan::CapturedSource, scan_regions::Areas};
 
         let fixture = |name| {
             std::path::Path::new(concat!(
@@ -179,16 +179,21 @@ mod tests {
             ))
             .join(name)
         };
-        let light = DevelopedSource::open_fixture(&fixture("bare-light.dng"), None).unwrap();
-        let field =
-            crate::flat_field::reference::estimate(&light, [16, 16, 352, 288].into()).unwrap();
-        let scan = DevelopedSource::open_fixture(
-            &fixture("illuminated-patches.dng"),
-            Some(crate::source::UNITY_WB),
+        let (_device, queue, renderer) = crate::photographic::test_support::render_context();
+        let light = CapturedSource::open(&fixture("bare-light.dng")).unwrap();
+        let field = crate::flat_field::reference::estimate_from_light(
+            renderer.evaluation(),
+            &queue,
+            crate::photographic::camera::camera_source(&light).unwrap(),
+            [16, 16, 352, 288].into(),
+            || false,
         )
         .unwrap();
-        let input = AnalysisInput::capture(&scan, || false).unwrap().unwrap();
-        let matrix = scan.camera_to_ap1();
+        let scan = CapturedSource::open(&fixture("illuminated-patches.dng")).unwrap();
+        let input = AnalysisInput::capture(&scan, renderer.evaluation(), &queue, || false)
+            .unwrap()
+            .unwrap();
+        let matrix = scan.info().transforms.unity;
 
         // Uncorrected, the lower-left neutral patch transmits more light than base.
         // Put the reference just beyond its nominal transmission (3000 sensor codes).

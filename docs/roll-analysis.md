@@ -15,7 +15,9 @@ eligible original camera samples with accepted flat-field correction
 
 ## 1. Choose what to sample
 
-Analysis retains two regular grids of uncorrected original camera samples: up to 1024 pixels on the long edge for regions and statistics, and up to 384 for photo inference. Both capture camera RGB f32 directly at original sites from the same development lease. A small source can share one grid. Accepted scan correction is evaluated at the original coordinates when measurements are requested.
+The [GPU sampler](../crates/core/src/scan/analysis/sites.rs) gathers two grids from one capture: up to 1024 pixels on the long edge for regions and statistics, 384 for photo inference. Each independently selects the original site nearest each cell centre, preserving the frame offset without averaging film and holder together. Frames up to 384 pixels on the long edge share one grid.
+
+Both hold signed, unbalanced f32 camera RGB with nominal white 1. Development includes embedded optical corrections. Analyze applies the roll flat field at the original site centres when measuring.
 
 Picture statistics use a fixed two-dimensional pattern of up to 8,192 sites per frame, filtered by eligibility. A narrow rebate can fall between those rows. For rebate statistics the [sampler](../crates/core/src/scan/analysis/input.rs) instead marks eligible sites across the grid in a bitmap. It takes all of them up to 8,192 per frame; above that it divides the eligible population in raster order into equal-count bins and varies the offset deterministically within each bin. This limits the influence of a wide border without missing a thin one. Neither selection needs a new capture when the picture window changes.
 
@@ -25,7 +27,7 @@ Spatial support excludes the holder and unsuitable material. Pooled density and 
 
 The [roll search](spatial-metadata.md#preparation-and-common-dimensions) shares film colour and nominal dimensions but fits picture and holder position and rotation separately for each scan. A measured frame can supply a sampling window, as can picture content without a visible border. Neither a statistical window nor a holder edge establishes a crop.
 
-The selection maps proportionally between active source rectangles, independently of display orientation and project crops. It replaces inferred picture bounds for this run. Measured picture edges still keep known rebate out of the picture, and film, material and holder restrictions still apply. The selection supplies no evidence of clear film and does not change Auto-crop.
+The selection maps proportionally between developed frames, independently of display orientation and project crops. It replaces inferred picture bounds for this run. Measured picture edges still keep known rebate out of the picture, and film, material and holder restrictions still apply. The selection supplies no evidence of clear film and does not change Auto-crop.
 
 When framing supports a film-base colour, Analyze uses it to distinguish likely clear film, attenuated film and excluded cells in the spatial preview. The full sample footprint and a source-scaled safety band must fit the mask. A bright opening can be excluded without identifying a sprocket pattern. The preview supplies eligibility, never the numerical samples. A photo can supply rebate samples, picture samples, both or neither; any installed grade applies to every ordered photo.
 
@@ -33,7 +35,7 @@ When framing supports a film-base colour, Analyze uses it to distinguish likely 
 
 **Measured film base** is the per-channel median of at least 64 clear-film samples on the rebate side of measured picture boundaries, pooled across the roll.
 
-When too little rebate qualifies, Analyze estimates the reference from [picture shadows](../crates/core/src/roll_analysis/gpu/fit/picture_base.rs). Each frame contributes the eighth-highest median per channel from eligible disjoint 3×3 patches of corrected original samples. This discounts isolated bright defects. To reject flat pictures, each channel also needs eight patches below 80% of its estimated reference. The frame with the largest product of the three channel estimates supplies the whole reference. If neither method yields a usable reference, the grade stays unchanged.
+When too little rebate qualifies, Analyze estimates the reference from [picture shadows](../crates/core/src/roll_analysis/gpu/fit/picture_base.rs). Each frame contributes the eighth-highest median per channel from eligible disjoint 3×3 patches on the statistical grid. These medians discount isolated bright defects. The corrected sites need not be adjacent source pixels. To reject flat pictures, each channel also needs eight patches below 80% of its estimated reference. The frame with the largest product of the three channel estimates supplies the whole reference. If neither method yields a usable reference, the grade stays unchanged.
 
 Analyze reports when it uses shadows. Even a consistent shadow can retain dye: the picture alone cannot establish absolute film density. Prefer a manual Dmin pick on clear film when available.
 
@@ -41,13 +43,13 @@ Analyze reports when it uses shadows. Even a consistent shadow can retain dye: t
 
 Residual illumination or lens shading can make picture shadows transmit more light than the reference. The [guard](../crates/core/src/roll_analysis/gpu/fit/shadows.rs) works in scan space before inversion. At each original site, colour uses the largest channel ratio `scan / base`; B&W uses `sum(scan) / sum(base)`, matching how it combines light.
 
-Analyze takes the median ratio in each overlapping 3×3 patch wholly inside eligible picture support. This admits narrow shadows but rejects isolated specks. The largest median above 1× and at most 2× across the roll sets a common multiplier for all three base channels. A small safety margin brings the multiplier no higher than 2×. With no qualifying patch the reference stays unchanged.
+Analyze takes the median ratio in each overlapping 3×3 grid patch whose full source footprint lies inside eligible picture support. This admits narrow shadows but rejects isolated specks. The largest median above 1× and at most 2× across the roll sets a common multiplier for all three base channels. A small safety margin brings the multiplier no higher than 2×. With no qualifying patch the reference stays unchanged.
 
 The one-stop limit excludes much brighter leaks. Raising the shared base can lift blacks elsewhere; use [flat-field correction](flat-field.md) to compensate for spatial variation.
 
 ## 3. Fit channel gamma from the measured spans
 
-For colour negatives, the [photographic graph](../crates/core/src/photographic/graph/camera_response.rs) converts each sampled site to corrected densities using guarded Dmin, the selected scan light and that photo’s camera matrix. Scanner correction mixes channels, so combining three independent camera-light quantiles before correction would describe a different colour.
+For colour negatives, the [photographic graph](../crates/core/src/photographic/graph/camera_response.rs) converts each sampled site to corrected densities using guarded Dmin, the selected scan light and that photo’s camera-to-AP1 matrix for unbalanced light. Scanner correction mixes channels, so combining three independent camera-light quantiles before correction would describe a different colour.
 
 Each channel’s span is its **99.5th percentile corrected density**, measured before Gamma Balance and record separation. Contributing photos supply equal sample counts. The fit uses the largest set with enough combined samples to resolve the tail, so a tiny window cannot reduce precision for the whole roll.
 
@@ -55,7 +57,7 @@ A channel that travelled farther gets a larger divisor. The divisors have a geom
 
 ## 4. Set shared photographic WB
 
-For colour negatives, the evaluator applies the fitted inversion to the corrected 384 grid, producing working AP1 before Film WB, EV and creative stages. The fixed capture pose uses the scan transform and captured photo orientation, not a crop or any accepted Photo turns. Analysis uses the supported picture window to prepare a luminance-normalized, chroma-centred RGB image for the 336-pixel DINOv2 input.
+For colour negatives, the GPU evaluator applies the fitted inversion to the corrected photo grid, producing working AP1 before Film WB, EV and creative stages. The fixed capture pose uses the scan transform and captured photo orientation, not a crop or any accepted Photo turns. Analysis uses the supported picture window to prepare a luminance-normalized, chroma-centred RGB image for the 336-pixel DINOv2 input.
 
 The WB head predicts patch chroma from the aligned photo tokens. Each photo supplies one vote: the mean difference between predicted and observed patch chroma. The coordinate-wise roll median normally sets Film WB, within its control range.
 
@@ -77,7 +79,9 @@ Automatic Analyze acquires a [project edit](editor.md#accepted-state-and-drafts)
 
 Manual review holds only a draft. Undo during review affects the fit. **Analyze roll** checks the source-keyed windows against the current roll and acquires the edit with the accepted settings and correction.
 
-The [source sampler](../crates/editor/src/editor/source_sampling.rs) joins compatible captures and retains both grids independently of the optional full-image LRU. The maximum RGB payload is 13.69 MiB per source. Reopening starts without retained camera grids or analysis. Physical-correction, interpretation, support and pose changes can require a new prediction without developing the RAW again.
+The document’s [source sampler](../crates/editor/src/editor/source_sampling.rs) joins requests for the same capture and publishes both grids together after tiled readback. They retain up to 13.69 MiB of RGB per source on the CPU without pinning decoded sensor data.
+
+Changing the flat field, interpretation, picture support or pose can require a new prediction while reusing the grids. Reopening starts without retained grids or analysis.
 
 The [photo analysis service](../crates/editor/src/editor/photo_analysis.rs) joins compatible fits and shares the photo-prediction cache across commands. Closing the document releases the cache. Each command validates its own result before editing the project.
 

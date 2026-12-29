@@ -29,6 +29,7 @@ fn mixed_import_preserves_negative_and_the_active_workspace() {
         app.run_until(Duration::from_secs(15), |editor| {
             !editor.document.view().loading()
         });
+        let capture = app.read(|editor| editor.document.view().loaded().unwrap().capture);
         let before = app.update(|editor| {
             editor.document.view().viewport_mut().zoom = Some(1.75);
             editor.document.visit.panel.layers.set_show_coverage(true);
@@ -44,15 +45,20 @@ fn mixed_import_preserves_negative_and_the_active_workspace() {
             assert_eq!(editor.document.view().id(), Some(selected));
             assert_eq!(editor.document.view().viewport().zoom, Some(1.75));
             assert!(editor.document.visit.panel.layers.show_coverage());
+            assert!(Arc::ptr_eq(
+                &capture,
+                &editor.document.view().loaded().unwrap().capture
+            ));
             assert_eq!(
                 editor
                     .document
-                    .view()
-                    .loaded()
+                    .photograph()
                     .unwrap()
-                    .developed
-                    .white_balance(),
-                crate::source::UNITY_WB
+                    .neutral
+                    .processing_transform()
+                    .unwrap()
+                    .1,
+                capture.info().transforms.unity
             );
             assert_eq!(
                 editor.history_label(history::Direction::Undo),
@@ -67,15 +73,20 @@ fn mixed_import_preserves_negative_and_the_active_workspace() {
             assert_eq!(editor.document.accepted().project, before.project);
             assert_eq!(editor.document.view().id(), Some(selected));
             assert!(editor.document.visit.panel.layers.show_coverage());
+            assert!(Arc::ptr_eq(
+                &capture,
+                &editor.document.view().loaded().unwrap().capture
+            ));
             assert_eq!(
                 editor
                     .document
-                    .view()
-                    .loaded()
+                    .photograph()
                     .unwrap()
-                    .developed
-                    .white_balance(),
-                crate::source::UNITY_WB
+                    .neutral
+                    .processing_transform()
+                    .unwrap()
+                    .1,
+                capture.info().transforms.unity
             );
         });
     });
@@ -103,15 +114,17 @@ fn undo_and_reopen_restore_calibration_while_every_camera_can_acquire() {
             .unwrap()
             .neutral
             .binding
-            .development()
-            .camera_to_ap1,
+            .info()
+            .transforms
+            .as_shot,
         document
             .image_recipe(second.id)
             .unwrap()
             .neutral
             .binding
-            .development()
-            .camera_to_ap1
+            .info()
+            .transforms
+            .as_shot
     );
     let loader = source_loading::SourceLoader::new();
     let mut editor = Editor::state();
@@ -125,8 +138,8 @@ fn undo_and_reopen_restore_calibration_while_every_camera_can_acquire() {
             .read(|editor| acquire(&editor.document, ids[0], &loader))
             .unwrap();
         assert_ne!(
-            digital_b.developed.camera_to_ap1(),
-            negative_a.developed.camera_to_ap1()
+            digital_b.capture.info().transforms.unity,
+            negative_a.capture.info().transforms.unity
         );
         app.update(|editor| {
             let mut edit = editor.edit_project("Calibration fixture").unwrap();
@@ -299,15 +312,9 @@ fn proxy_only_reinterpretation_retains_source_view_transforms_without_a_photo_vi
             );
             camera_thumbnail_proxy(&document.accepted(), id, &acquisition);
         });
-        let (header, development) = crate::source::Development::read_header(
-            raw.path(),
-            crate::source::DevelopmentRequest::new(crate::source::DevelopmentWhiteBalance::Unity),
-        )
-        .unwrap();
-        let expected = header
-            .metadata()
-            .source_preview(development.white_balance)
-            .transform(crate::raw::SourceWhiteBalance::AsShot);
+        let scan = CapturedSource::open(raw.path()).unwrap();
+        let transforms = &scan.info().transforms;
+        let expected = transforms.as_shot.unwrap() * transforms.unity.inverse();
         assert_ne!(
             expected,
             glam::DMat3::IDENTITY,
@@ -332,7 +339,7 @@ fn proxy_only_reinterpretation_retains_source_view_transforms_without_a_photo_vi
                 .save(&directory.path().join("known.antitone"), Save::New)
                 .unwrap();
             let cold: DocumentScope = Document::open(saved.path.as_ref().unwrap()).unwrap().into();
-            assert!(cold.accepted().known_development(id).is_err());
+            assert!(cold.accepted().known_info(id).is_err());
             let acquisition = crate::acquisition::Acquisition::new(
                 loader.provider(None),
                 cold.cache.clone(),

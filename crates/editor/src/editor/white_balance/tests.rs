@@ -10,10 +10,9 @@ fn film_balance_publishes_to_the_live_photograph_without_a_workspace() {
     use crate::editor::{document::Document, editing::session::Editing, history::Direction};
     let mut document = Document::default();
     let id = document
-        .register_with_development(
+        .register_fixture(
             crate::project::Source::new("negative.dng".into()),
             [0, 0, 900, 600],
-            [1.; 4],
         )
         .unwrap();
     let editing = Editing::new(document).unwrap();
@@ -96,11 +95,14 @@ fn film_wb_feature_measures_before_its_existing_balance_and_adjustment_layers() 
         height: 32,
     });
     let context = editor.source_context().unwrap();
+    let gpu = editor.gpu.as_ref().unwrap();
     let working = crate::scan::ImageSource::new(
         &context.source,
         editor.input(),
         context.reference.as_ref().map(|reference| reference.ev()),
         None,
+        &gpu.evaluation,
+        &gpu.queue,
     )
     .unwrap()
     .sample([area.x + 16, area.y + 16])
@@ -108,7 +110,7 @@ fn film_wb_feature_measures_before_its_existing_balance_and_adjustment_layers() 
     assert!((working - DVec3::splat(working.y)).abs().max_element() > 0.001);
     let expected = query::baseline(
         measurement::query_gpu(editor.gpu.as_ref()).unwrap(),
-        &editor.document.view().loaded().unwrap().developed,
+        &editor.document.view().loaded().unwrap().capture,
         editor.document.view().loaded().unwrap().reference.as_ref(),
         None,
         region,
@@ -211,8 +213,15 @@ fn layer_white_balance_pick_captures_only_preceding_layers_and_fits_a_replacemen
     });
     let captured = LayerInput::capture(&editor).unwrap();
     let captured_image = editor.source_context().unwrap();
-    let camera_mean =
-        crate::sampling::camera::reference_coverage(&ready.developed, None, region).unwrap();
+    let gpu = editor.gpu.as_ref().unwrap();
+    let camera_mean = crate::sampling::camera::reference_coverage(
+        &ready.capture,
+        None,
+        region,
+        &gpu.evaluation,
+        &gpu.queue,
+    )
+    .unwrap();
     let (input, camera_to_working) = captured.recipe.neutral.processing_transform().unwrap();
     assert_eq!(input, crate::processing::InputInterpretation::Digital);
     let working_mean = camera_to_working * camera_mean;
@@ -264,7 +273,9 @@ fn masked_and_partial_layer_wb_picks_neutralize_the_captured_patch_before_own_cr
     );
     let source = editor.document.view().id().unwrap();
     let ready = editor.document.view().loaded().unwrap();
-    let developed = ready.developed.clone();
+    let gpu = editor.gpu.clone().unwrap();
+    let camera =
+        crate::scan::CameraReference::new(&ready.capture, &gpu.evaluation, &gpu.queue).unwrap();
     let patch = Rect {
         x: ready.area().x + ready.area().width / 3,
         y: ready.area().y + ready.area().height / 3,
@@ -344,7 +355,7 @@ fn masked_and_partial_layer_wb_picks_neutralize_the_captured_patch_before_own_cr
         let balance = LayerInput::capture(&editor)
             .unwrap()
             .measure(
-                &editor.document.view().loaded().unwrap().developed,
+                &editor.document.view().loaded().unwrap().capture,
                 editor.document.view().loaded().unwrap().reference.as_ref(),
                 None,
                 Coverage::rectangle(patch),
@@ -360,15 +371,14 @@ fn masked_and_partial_layer_wb_picks_neutralize_the_captured_patch_before_own_cr
             InputSettings::Digital {},
             editor.document.accepted().project.input.film_baseline(),
             GradingSnapshot::new(vec![measured]).unwrap(),
-            developed.camera_to_ap1(),
+            ready.capture.info().transforms.as_shot.unwrap(),
         )
         .unwrap();
-        let scan = developed.clone();
         let mut rgb = DVec3::ZERO;
         for y in patch.y..patch.y + patch.height {
             for x in patch.x..patch.x + patch.width {
                 rgb += pipeline
-                    .apply(scan.pixel(x, y).unwrap(), [x, y])
+                    .apply(camera.sample([x, y]).unwrap(), [x, y])
                     .unwrap()
                     .rgb;
             }
@@ -459,7 +469,7 @@ fn wb_target_is_locked_while_open_and_cancel_allows_a_new_layer_pick_without_old
             LayerInput::capture(editor)
                 .unwrap()
                 .measure(
-                    &editor.document.view().loaded().unwrap().developed,
+                    &editor.document.view().loaded().unwrap().capture,
                     editor.document.view().loaded().unwrap().reference.as_ref(),
                     None,
                     region,
@@ -575,7 +585,7 @@ fn check_submitted_wb(next: NextTool) {
     let expected = LayerInput::capture(&editor)
         .unwrap()
         .measure(
-            &ready.developed,
+            &ready.capture,
             ready.reference.as_ref(),
             None,
             region,
@@ -702,7 +712,7 @@ fn the_modal_measurement_blocks_layer_list_input_until_completion() {
     let balance = LayerInput::capture(&editor)
         .unwrap()
         .measure(
-            &editor.document.view().loaded().unwrap().developed,
+            &editor.document.view().loaded().unwrap().capture,
             editor.document.view().loaded().unwrap().reference.as_ref(),
             None,
             region,
@@ -806,7 +816,7 @@ fn completed_wb_measurement_cannot_publish_after_cancellation_photo_or_document_
         let would_apply = LayerInput::capture(&editor)
             .unwrap()
             .measure(
-                &editor.document.view().loaded().unwrap().developed,
+                &editor.document.view().loaded().unwrap().capture,
                 editor.document.view().loaded().unwrap().reference.as_ref(),
                 None,
                 region,
@@ -897,7 +907,7 @@ fn photo_wb_pick_uses_its_captured_baseline_before_upstream_contrast() {
         .unwrap();
     editor = crate::editor::tests::accepted_input(editor, InputSettings::Digital {});
     let ready = editor.document.view().loaded().unwrap();
-    let scan = ready.developed.clone();
+    let scan = ready.capture.clone();
     let scan_reference = Some(baseline);
     let patch = Rect {
         x: scan.area().x + 8,
@@ -932,11 +942,15 @@ fn photo_wb_pick_uses_its_captured_baseline_before_upstream_contrast() {
         .adjustment_layers = Some(layers);
     editor.select_adjustment_layer(crate::editor::adjustment_layers::Target::Layer(selected));
 
+    let gpu = editor.gpu.as_ref().unwrap();
+    let camera = crate::scan::CameraReference::new(&scan, &gpu.evaluation, &gpu.queue).unwrap();
     let expected_signature = crate::scan::ImageSource::new(
         &scan,
         InputSettings::Digital {},
         scan_reference.as_ref().map(|reference| reference.ev()),
         None,
+        &gpu.evaluation,
+        &gpu.queue,
     )
     .unwrap()
     .gpu_program()
@@ -985,14 +999,14 @@ fn photo_wb_pick_uses_its_captured_baseline_before_upstream_contrast() {
             InputSettings::Digital {},
             FilmBaseline::default(),
             GradingSnapshot::new(vec![upstream, target]).unwrap(),
-            scan.camera_to_ap1() * 2.75_f64.exp2(),
+            scan.info().transforms.as_shot.unwrap() * 2.75_f64.exp2(),
         )
         .unwrap();
         let mut mean = DVec3::ZERO;
         for y in patch.y..patch.y + patch.height {
             for x in patch.x..patch.x + patch.width {
                 mean += pipeline
-                    .apply(scan.pixel(x, y).unwrap(), [x, y])
+                    .apply(camera.sample([x, y]).unwrap(), [x, y])
                     .unwrap()
                     .rgb;
             }

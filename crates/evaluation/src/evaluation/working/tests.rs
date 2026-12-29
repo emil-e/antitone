@@ -157,7 +157,7 @@ fn reused_storage_does_not_allow_unbounded_submission_descriptors() {
         copy(&working, &device, &queue, &source, &destination);
     }
     assert_eq!(working.gpu.counts().0, 96);
-    assert!(working.gpu.peak_queued() <= 32);
+    assert!(working.gpu.peak_queued() <= gpu::QUEUED_SUBMISSIONS);
     working.finish_gpu().unwrap();
     assert_eq!(read(&device, &destination), vec![23; 16]);
 }

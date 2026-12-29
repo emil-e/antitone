@@ -101,7 +101,7 @@ mod tests {
                 BaseSource, FrameMeasurements, MIN_PICTURE_SAMPLES, fit_inversion, sample_frame,
             },
         },
-        scan::{AnalysisInput, DevelopedSource},
+        scan::{AnalysisInput, CapturedSource},
         scan_regions::Areas,
     };
     use std::sync::Arc;
@@ -112,9 +112,13 @@ mod tests {
             let shadow = !(18..46).contains(&x) && !(18..46).contains(&y);
             [if shadow { 24000 } else { 6000 }; 3]
         });
-        let scan =
-            DevelopedSource::open_fixture(file.path(), Some(crate::source::UNITY_WB)).unwrap();
-        let grid = Arc::new(AnalysisInput::capture(&scan, || false).unwrap().unwrap());
+        let scan = CapturedSource::open(file.path()).unwrap();
+        let (_device, queue, renderer) = crate::photographic::test_support::render_context();
+        let grid = Arc::new(
+            AnalysisInput::capture(&scan, renderer.evaluation(), &queue, || false)
+                .unwrap()
+                .unwrap(),
+        );
         let area = grid.area();
         let gains = DVec3::new(1.25, 0.9, 0.7);
         let field = Arc::new(
@@ -125,7 +129,6 @@ mod tests {
             )
             .unwrap(),
         );
-        let (_device, queue, renderer) = crate::photographic::test_support::render_context();
         let sampler = CameraSampler::retained(
             renderer.evaluation(),
             &queue,
@@ -136,7 +139,7 @@ mod tests {
         let mut areas = Areas::default();
         areas.edit_picture(Coverage::rectangle(area));
         let measure = |areas: &Areas| {
-            let matrix = scan.camera_to_ap1();
+            let matrix = scan.info().transforms.unity;
             sample_frame(&sampler, area, matrix, areas, None, &|| false)
                 .unwrap()
                 .unwrap()

@@ -1,10 +1,10 @@
 # Shared film and picture metadata
 
-Spatial metadata describes the developed source rather than a tool's preferred crop or sampling inset. Analyze, Auto-crop and Auto Orient request the same document-owned preparation through normal source/CPU services. Ready regions are reused within the open document independently of their accepted choices.
+Analyze, Auto-crop and Auto Orient share one document-owned description of the developed frame. GPU sampling supplies the evidence; CPU workers detect and fit regions. Choosing a crop or sampling inset leaves those observations unchanged.
 
 ## One description, independent consumers
 
-The document owns reusable source-keyed data: picture regions, available film limits, holder-opening estimates, coarse film/holder/light/unknown classification and finished automatic sampling windows. Some components can be unavailable. Native observations remain distinct from fitted picture bounds; each boundary is measured, inferred, camera-limited or unresolved. Coordinates are developed source pixels, before user orientation/crop; planes use inward unit normals. Source pose and axis skew retain both transformed raster directions even when companion boundaries are absent; unequal scale and active-area origin are not discarded.
+The document owns reusable source-keyed data: picture regions, available film limits, holder-opening estimates, coarse film/holder/light/unknown classification and finished automatic sampling windows. Some components can be unavailable. Observed lines remain distinct from fitted picture bounds; each boundary is measured, inferred, camera-limited or unresolved. Coordinates are original source pixels, including the developed frame’s offset from the active origin, before user orientation or cropping. Planes use inward unit normals. Source pose and axis skew retain both transformed raster directions at unequal raster scales, even when companion boundaries are absent.
 
 A camera-limited side records unavailable physical extent, not a measured line at the sensor edge. Missing film or holder coverage describes availability separately from where the original picture frame would be. Unknown data cannot certify a full frame. Material labels and holder limits are estimates, not exact contours.
 
@@ -14,9 +14,11 @@ Each feature can prepare regions on demand, leaving reusable data even if the fe
 
 ## Preparation and common dimensions
 
-Captured acquisition supplies verified original sample sites, their captured locator and resolved development. Region detection consumes these source resources independently of grading and rendering resources. Preparation overlaps at most two acquisition/capture jobs, retaining shared [sample grids](roll-analysis.md#preparation-and-fitting) rather than full-image leases. Geometry bilinearly resamples the whole uncorrected raster to at most 768 pixels on its longest side, retaining the same active extent. Detection and fitting keep native f32 RGB in source units, including fractional and above-white light; 65535 denotes nominal white, not a clipping sentinel. Geometric calculations remain f64. Statistics and GI retain their original sample sites. Geometry includes dark holder/film sites rather than using GI's eligibility mask; log-colour evidence needs positive light. Gradient comparisons are relative, and directional fitting estimates noise from the observed profile rather than an integer code step. A separate bound from the samples' f32 rounding intervals prevents coherent numerical residuals from becoming measured edges through pooling.
+[Preparation](../crates/editor/src/editor/spatial/preparation.rs) overlaps up to two source acquisitions, including GPU evaluation of the [sample grids](roll-analysis.md#1-choose-what-to-sample). It needs neither a grade nor a display transform. The detector bilinearly resamples the statistical grid to at most 768 pixels on the long edge over the same frame. This image guides geometry and material classification; Analyze measures the original sites.
 
-Measurement excludes the optional roll flat-field: embedded Sony/DNG development correction remains part of the source interpretation. One search covers the whole roll. It assumes one camera, format and film stock, consistent capture exposure and channel gains, and the same scanning resolution or copy magnification. This makes source-pixel spans comparable across different scan sizes and origins. Each photo keeps its own raster pitch and development matrix.
+Detection uses signed f32 camera RGB with nominal white 1, including dark holder sites and above-white light. Log-colour evidence needs positive light. Geometry uses f64. Gradient comparisons are relative, and directional fitting estimates noise from the observed profile rather than an integer code step. A separate bound from the samples' f32 rounding intervals prevents coherent numerical residuals from becoming measured edges through pooling.
+
+The sampled light includes embedded optical corrections but excludes the optional roll flat field and viewing white balance. One search covers the whole roll. It assumes one camera, format and film stock, consistent capture exposure and channel gains, and the same scanning resolution or copy magnification. This makes source-pixel spans comparable across different scan sizes and origins. Each photo keeps its own raster pitch and frame origin.
 
 [Holder fitting](../crates/core/src/scan_regions/material/framing/scene/fit/aperture.rs) starts with dark runs from each scan edge. Distributed straight sections give local rotation and rails. Opposing rails on multiple photos supply a median opening width or height. An observed side can then locate its missing partner. When two placements disagree, prefer the one leaving less transmitted material outside. Keep dark contours near rounded corners but trim darkness extending through a rail into the picture.
 
@@ -36,11 +38,11 @@ Runtime estimates use measurements from the same roll they describe. The legacy 
 
 ## Reuse and publication
 
-Runtime metadata records source IDs, captured locators, development, measurement correction and a preparation version. Changing any input or adding or removing a source invalidates the whole fit: any picture can affect the colour, dimensions or placement guidance. A reused ID cannot substitute for the original locator. Selecting, hiding, reordering, grading and changing consumer insets do not change the observations.
+The [metadata](../crates/core/src/spatial_metadata.rs) records a preparation version and each source’s ID, registered file identity, frame rectangle and any correction used for measurement. Registered files are treated as immutable. Changing a binding or roll membership invalidates the whole fit: any picture can affect colour, dimensions or placement guidance. Selection, hiding, reordering, grading, roll flat-field edits and consumer insets leave the observations intact.
 
-The document's [source-sampling owner](../crates/editor/src/editor/source_sampling.rs) loads native pixels on a grid miss and retains both compatible original-site grids independently of region detection and the full-image cache. A failed region calculation leaves completed grids reusable. Numerical fitting requests missing grids on demand.
+A failed region fit leaves [completed sample grids](roll-analysis.md#preparation-and-fitting) available for reuse. Numerical fitting requests missing grids on demand.
 
-The document owns a [region service](../crates/editor/src/editor/spatial.rs) with an Editing reader, source cache and sampler. Features request regions through a weak `Regions` handle and supply [Context](../crates/editor/src/editor/context.rs) for execution and feedback. Concurrent requests join one preparation. Dropping a waiter, such as a proposal for a retired Crop draft, leaves the work available to other consumers. Replacing the document or closing the application cancels preparation.
+The document owns a [region service](../crates/editor/src/editor/spatial.rs) with an Editing reader, source provider and sampler. Features request regions through a weak `Regions` handle and supply [Context](../crates/editor/src/editor/context.rs) for execution and feedback. Concurrent requests join one preparation. Dropping a waiter, such as a proposal for a retired Crop draft, leaves the work available to other consumers. Replacing the document or closing the application cancels preparation.
 
 Only the service can publish. It checks the store's request token and the whole roll's registered inputs against the accepted document. Save As can rebase paths without changing those registrations. A consumer waiting for dialogs to close checks both the inputs and the identity of the published result again before resuming. Analyze verification and Auto-crop Apply also check supporting peers, including those not visible or targeted.
 
@@ -58,10 +60,12 @@ cargo test --locked --offline --release --features project --lib preparation_tes
 cargo test --locked --offline --release --features project --lib
 cargo test --locked --offline --features project --test project
 cargo clippy --locked --offline --features project --lib --tests -- -D warnings
+# Composed GPU sampling, retention and region preparation:
+cargo test --locked --offline -p antitone-editor --lib editor::source_sampling:: editor::spatial::
 ```
 
 Start in [spatial metadata](../crates/core/src/spatial_metadata.rs), [preparation](../crates/core/src/scan_regions/material/framing/mod.rs), [consumer geometry](../crates/core/src/auto_crop.rs) and [project I/O](../crates/core/src/project.rs).
 
 ## Evidence and remaining acceptance
 
-Authored controls exercise geometry and consumer consistency. Assess photographic content preservation with independent marks on corrected Sony, HDR and direct-DNG captures, including partial frames and neighbours. Bounded native searches and camera-continuation rules have no calibrated photographic error rate. Native keyboard/pointer use and aggregate preparation memory/latency remain separate checks in [diagnostics](diagnostics.md). Shared detection and Analyze's original-pixel numerical sampling remain separate workloads; bounded captures do not establish their aggregate resource acceptance.
+Authored controls exercise geometry and consumer consistency. Assess photographic content preservation with independent marks on corrected Sony, HDR and direct-DNG captures, including partial frames and neighbours. Bounded region searches and camera-continuation rules have no calibrated photographic error rate. Native keyboard/pointer use and aggregate preparation memory/latency remain separate checks in [diagnostics](diagnostics.md). Shared detection and Analyze's original-pixel numerical sampling remain separate workloads; bounded captures do not establish their aggregate resource acceptance.

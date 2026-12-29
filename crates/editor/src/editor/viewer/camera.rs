@@ -3,9 +3,7 @@ use super::{
     Document, Error, Executor, GpuSourceProxy, NativePhoto, PhotoView, Rect, SourceId, Visit,
 };
 use crate::{
-    acquisition::Acquisition,
-    application::Task,
-    rendering::preview::{GpuSourceProxies, PreviewRenderer},
+    acquisition::Acquisition, application::Task, rendering::preview::PreviewRenderer,
     source::SourceKey,
 };
 use futures_util::FutureExt;
@@ -31,20 +29,12 @@ fn lookup(
         .project
         .source(id)
         .map(|source| (document.photo_facts(source), source.crop));
-    let negative = document.project.input.is_negative();
-    let mode = crate::photo_acquisition::development_request(&document.project.input).mode;
     let locator = document.source_path(id);
     async move {
         let (facts, crop) = source?;
-        if !negative && facts.reference.get().is_none() {
-            return Ok(None);
-        }
         let locator = locator?;
-        let key = acquisition
-            .photos
-            .source_key(&locator, &facts, mode)
-            .await?;
-        let area = key.development().layout.active_area;
+        let key = acquisition.photos.source_key(&locator, &facts).await?;
+        let area = key.info().area;
         if let Some(crop) = crop {
             crop.region(area.into())?;
         }
@@ -103,9 +93,11 @@ impl Camera {
         let hit = self.cached()?;
         let document = reader.accepted().ok()?;
         let source = document.project.source(id?).ok()?;
-        let mode = crate::photo_acquisition::development_request(&document.project.input).mode;
-        (mode == hit.key.development().mode && document.photo_facts(source).file == *hit.key.file())
-            .then_some(hit)
+        let facts = document.photo_facts(source);
+        // An upload is shared across documents; starting exposure is not.
+        (facts.file == *hit.key.file()
+            && (document.project.input.is_negative() || facts.reference.get().is_some()))
+        .then_some(hit)
     }
 
     pub(super) fn release_upload(&mut self) {
@@ -114,28 +106,34 @@ impl Camera {
 }
 
 impl Visit {
-    pub(super) fn native_arrived(&mut self, photo: Option<&NativePhoto>) {
-        match self.camera.cached() {
-            Some(hit) if photo.is_some_and(|photo| photo.key == hit.key) => return,
-            Some(_) => self.preview.clear(),
-            None => {}
-        }
-        self.camera.release_upload();
-    }
-
-    pub(super) fn prepare_camera(
-        &mut self,
-        photo: &NativePhoto,
-        proxies: GpuSourceProxies,
-        executor: &Executor<'_>,
-    ) {
+    pub(super) fn native_arrived(&mut self, photo: Option<&NativePhoto>, executor: &Executor<'_>) {
+        let Some(photo) = photo else {
+            self.preview.clear();
+            self.camera.release_upload();
+            return;
+        };
         if let Some(hit) = self.camera.cached() {
-            self.preview.set_proxy(hit.proxy.clone());
-        } else if let Some(renderer) = self.preview.renderer() {
+            if hit.key == photo.key {
+                self.preview.set_proxy(hit.proxy.clone());
+            } else {
+                self.preview.clear();
+                self.camera.release_upload();
+            }
+            return;
+        }
+
+        // A slow disk hit may still be useful. Never generate a proxy from
+        // the capture here: the requested working image gets the GPU first.
+        if let Some(lookup) = self.camera.lookup.take() {
             let key = photo.key.clone();
-            let source = photo.developed.clone();
             self.preview.prepare_proxy(
-                async move { proxies.sample(&renderer, &key, source).await },
+                async move {
+                    Ok(lookup
+                        .join()
+                        .await
+                        .filter(|hit| hit.key == key)
+                        .map(|hit| hit.proxy))
+                },
                 executor,
             );
         }
@@ -147,7 +145,7 @@ impl PhotoView {
         let visit = self.0.visit.borrow();
         visit.source.loaded().map(NativePhoto::area).or_else(|| {
             let hit = visit.camera.current(&self.0.shared.reader, visit.id())?;
-            Some(hit.key.development().layout.active_area.into())
+            Some(hit.key.info().area.into())
         })
     }
 

@@ -44,7 +44,7 @@ fn editor(
                 .map(DVec3::from_array),
         );
 
-        editor.document.thumbnails = (Thumbnails::with_developments(
+        editor.document.thumbnails = (Thumbnails::with_loader(
             device.clone(),
             queue,
             Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),
@@ -73,7 +73,7 @@ fn begin(
 }
 
 fn editor_with_held_delivery(document: Document, disk: &std::path::Path) -> (Editor, HeldSources) {
-    let scheduler = source_loading::SourceLoader::for_tests();
+    let scheduler = source_loading::SourceLoader::new();
     let (backend, control) =
         ProviderFixture::holding_after_acquisition(scheduler.provider(None), |_, _| true);
     let mut editor = editor(document, disk, scheduler);
@@ -86,7 +86,7 @@ fn visible_then_eager_demand_finishes_without_paint_at_zero_optional_limits() {
     let (document, _sources) = document(3);
     let first = document.project.sources[0].id;
     let disk = tempfile::tempdir().unwrap();
-    let scheduler = source_loading::SourceLoader::for_tests();
+    let scheduler = source_loading::SourceLoader::new();
     let editor = editor(document, disk.path(), scheduler.clone());
     with_application(editor, |app| {
         app.enter(|editor, access| begin(editor, access, vec![first]));
@@ -130,7 +130,7 @@ fn visible_preview_order_drives_work_and_a_new_pass_reuses_ready_images() {
         unreachable!();
     };
     let disk = tempfile::tempdir().unwrap();
-    let scheduler = source_loading::SourceLoader::for_tests();
+    let scheduler = source_loading::SourceLoader::new();
     let editor = editor(document, disk.path(), scheduler.clone());
     let context = egui::Context::default();
     with_application(editor, |app| {
@@ -193,8 +193,8 @@ fn visible_preview_order_drives_work_and_a_new_pass_reuses_ready_images() {
 }
 
 #[test]
-fn draft_development_is_shared_by_the_thumbnail_recipe_source_request_and_cache_key() {
-    use crate::{sony_fixture, source::DevelopmentWhiteBalance};
+fn digital_draft_reuses_the_negative_proxy_and_meters_only_for_a_grade() {
+    use crate::sony_fixture;
 
     let raw = sony_fixture::source_with_as_shot(sony_fixture::Order::Little, vec![], [2, 1, 3]);
     let mut document = Document::default();
@@ -207,71 +207,68 @@ fn draft_development_is_shared_by_the_thumbnail_recipe_source_request_and_cache_
     let mut editor = Editor::state();
     editor.document = editor.replacement(document);
     let accepted = editor.thumbnail_key(&source);
-    let loader = source_loading::SourceLoader::for_tests();
-    let cache = Arc::new(crate::source::PixelCache::new(1 << 20));
-    let acquisition =
-        crate::acquisition::Acquisition::new(loader.provider(None), cache.clone(), None);
-    let priority = source_loading::Priority::Visible;
-    let unity = pollster::block_on(crate::thumbnails::prepare_proxy(
-        &accepted.source,
-        raw.path(),
-        &acquisition,
-        priority,
-        None,
-    ))
-    .unwrap();
-    let unity_key = accepted.source.store_key().unwrap();
-    assert_eq!(accepted.source.mode, DevelopmentWhiteBalance::Unity);
+    let evaluation = crate::editor::tests::fixture_evaluation();
+    let queue = &crate::editor::tests::fixture_gpu().1;
+    let loader = source_loading::SourceLoader::new();
+    let cache = Arc::new(crate::source::PixelCache::new(8 << 20));
+    let (observed, loads) = mpsc::channel();
+    let backend = ProviderFixture::observing(loader.provider(None), move |key, _| {
+        observed.send(key.clone()).unwrap();
+    });
+    let acquisition = Acquisition::new(backend, cache.clone(), None);
+    let acquire = |source: &ThumbnailSourceKey,
+                   recipe: Option<&mut Arc<crate::image_recipe::ImageRecipe>>| {
+        pollster::block_on(async {
+            let request = acquisition
+                .photos
+                .proxy(raw.path(), source.facts.clone(), Priority::Visible)
+                .await
+                .unwrap();
+            request
+                .acquire(acquisition.proxies.samples(), recipe, evaluation, queue)
+                .await
+                .unwrap()
+                .0
+        })
+    };
+    let negative = acquire(&accepted.source, None);
+    let cache_key = accepted.source.store_key().unwrap();
+    let capture = cache.get(&cache_key).unwrap();
     assert!(accepted.source.facts.reference.get().is_none());
-    assert!(Arc::ptr_eq(&cache.get_proxy(&unity_key).unwrap(), &unity));
+    assert!(Arc::ptr_eq(
+        &cache.get_proxy(&cache_key).unwrap(),
+        &negative
+    ));
 
     let mut draft = editor.edit_project("Digital input").unwrap();
     draft
         .update(|project| project.input = InputSettings::Digital {})
         .unwrap();
-    let cold = editor.thumbnail_key(&source);
-    assert!(matches!(cold.version, Version::Camera));
-    let acquired = pollster::block_on(crate::thumbnails::prepare_proxy(
-        &cold.source,
-        raw.path(),
-        &acquisition,
-        priority,
-        None,
-    ))
-    .unwrap();
-    assert!(cold.source.facts.reference.get().is_none());
-    let mut key = editor.thumbnail_key(&source);
-    let recipe = key.version.recipe_mut().unwrap();
+    let mut digital = editor.thumbnail_key(&source);
+    assert_eq!(digital.source, accepted.source);
+    assert_eq!(digital.source.store_key().unwrap(), cache_key);
+    assert_ne!(digital.version, accepted.version);
+    assert!(Arc::ptr_eq(&acquire(&digital.source, None), &negative));
+    let memo = &digital.source.facts.reference;
+    assert!(memo.get().is_none());
 
-    assert_eq!(
-        recipe.neutral.binding.development().mode,
-        DevelopmentWhiteBalance::AsShot
-    );
+    let recipe = digital.version.recipe_mut().unwrap();
+    assert_eq!(recipe.neutral.binding.info(), cache_key.info());
     assert_eq!(
         recipe.neutral.input(),
         InputSettings::Digital {}.interpretation()
     );
-    assert_eq!(key.source.mode, DevelopmentWhiteBalance::AsShot);
-
-    let proxy = pollster::block_on(crate::thumbnails::prepare_proxy(
-        &key.source,
-        raw.path(),
-        &acquisition,
-        priority,
-        Some(recipe),
-    ))
-    .unwrap();
-    assert!(Arc::ptr_eq(&proxy, &acquired));
-    let memo = &key.source.facts.reference;
+    let transforms = cache_key.info().transforms;
+    assert_eq!(
+        transforms.as_shot.unwrap(),
+        transforms.unity * glam::DMat3::from_diagonal(DVec3::new(2., 1., 3.))
+    );
+    let proxy = acquire(&digital.source, Some(recipe));
     assert!(memo.get().is_some(), "graded Digital must resolve exposure");
     assert_eq!(recipe.neutral.starting_exposure(), memo.get());
-    let resolved = recipe.neutral.binding.development();
-    assert_eq!(resolved.white_balance, [2., 1., 3., 1.]);
-    let cache_key = key.source.store_key().unwrap();
-    assert_eq!(cache_key, cold.source.store_key().unwrap());
-    assert_ne!(cache_key, unity_key);
-    assert!(!Arc::ptr_eq(&proxy, &unity));
-    assert!(Arc::ptr_eq(&cache.get_proxy(&cache_key).unwrap(), &proxy));
+    assert!(Arc::ptr_eq(&proxy, &negative));
+    assert!(Arc::ptr_eq(&cache.get(&cache_key).unwrap(), &capture));
+    assert_eq!(loads.try_iter().collect::<Vec<_>>(), [cache_key]);
     loader.close();
 }
 
@@ -281,7 +278,7 @@ fn changing_thumbnail_demand_preserves_compatible_cards_and_refreshes_the_latest
     document.project.set_dmin(Some([0.8; 3]));
     let visible = document.project.source_ids().collect::<Vec<_>>();
     let disk = tempfile::tempdir().unwrap();
-    let scheduler = source_loading::SourceLoader::for_tests();
+    let scheduler = source_loading::SourceLoader::new();
     let editor = editor(document, disk.path(), scheduler.clone());
     let context = egui::Context::default();
     with_application(editor, |app| {
@@ -347,7 +344,7 @@ fn composed_modal_keeps_processed_card_demand_at_normal_and_narrow_sizes() {
     for width in [1100., 800.] {
         let (document, _sources) = document(2);
         let disk = tempfile::tempdir().unwrap();
-        let scheduler = source_loading::SourceLoader::for_tests();
+        let scheduler = source_loading::SourceLoader::new();
         let editor = editor(document, disk.path(), scheduler.clone());
         let modal = editor
             .activities
@@ -447,7 +444,7 @@ fn a_closed_producer_retires_its_request_and_reports_failure_for_current_and_lat
     let (document, _sources) = document(3);
     let ids = document.project.source_ids().collect::<Vec<_>>();
     let disk = tempfile::tempdir().unwrap();
-    let scheduler = source_loading::SourceLoader::for_tests();
+    let scheduler = source_loading::SourceLoader::new();
     let mut editor = editor(document, disk.path(), scheduler.clone());
     let (commands, requests) = mpsc::channel();
     editor.document.thumbnails.processed.services = Some(Services::Controlled(commands));
@@ -511,7 +508,7 @@ fn a_closed_producer_retires_its_request_and_reports_failure_for_current_and_lat
 fn zero_retention_prepares_offscreen_cpu_disk_work_without_gpu_residency_or_paint() {
     let (document, _sources) = document(3);
     let disk = tempfile::tempdir().unwrap();
-    let scheduler = source_loading::SourceLoader::for_tests();
+    let scheduler = source_loading::SourceLoader::new();
     let editor = editor(document, disk.path(), scheduler.clone());
     with_application(editor, |app| {
         app.enter(|editor, access| begin(editor, access, Vec::new()));
@@ -678,7 +675,7 @@ fn retiring_thumbnail_document_does_not_cancel_an_independent_foreground_request
     let id = document.project.sources[0].id;
     let path = document.source_path(id).unwrap();
 
-    let scheduler = source_loading::SourceLoader::for_tests();
+    let scheduler = source_loading::SourceLoader::new();
     let (backend, control) = ProviderFixture::holding(scheduler.provider(None), |_, _| true);
     let disk = tempfile::tempdir().unwrap();
     let load = crate::editor::source::acquire(&document, id, backend.clone()).unwrap();

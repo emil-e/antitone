@@ -9,18 +9,26 @@ pub(super) struct Cost {
     own: u64,
     total: u64,
     materialized_bytes: u64,
+    assembly_work: Option<u64>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Estimate {
+    Assembled,
+    Computed(u64),
 }
 
 impl Cost {
     // Rough nanosecond-scale weights, not GPU timings. Account for fixed launch
     // cost and distinguish parallel compute, host transfer and device copies
     // without waiting for the GPU or requiring timestamp support.
-    pub fn dispatch(groups: [u32; 3]) -> u64 {
+    pub fn dispatch(groups: [u32; 3], workgroup_size: [u32; 3], sampling_work: u64) -> u64 {
         let lanes = groups
             .into_iter()
+            .chain(workgroup_size)
             .map(u64::from)
-            .fold(64, u64::saturating_mul);
-        10_000u64.saturating_add(lanes)
+            .fold(1, u64::saturating_mul);
+        10_000u64.saturating_add(lanes.saturating_mul(sampling_work.max(1)))
     }
 
     pub fn upload(bytes: u64) -> u64 {
@@ -35,9 +43,21 @@ impl Cost {
         bytes / Self::COPY_BYTES_PER_UNIT
     }
 
+    pub fn assemble(&mut self, bytes: u64) {
+        let work = Self::copy(bytes);
+        self.add(work);
+        self.include_assembly(work);
+    }
+
+    fn include_assembly(&mut self, work: u64) {
+        let assembly = self.assembly_work.get_or_insert(0);
+        *assembly = assembly.saturating_add(work);
+    }
+
     pub fn kernel(&mut self, elapsed: Duration) {
         // Input reads, including temporary GPU work, are not kernel time.
         self.own = 0;
+        self.assembly_work = None;
         self.add(elapsed.as_nanos().try_into().unwrap_or(u64::MAX));
     }
 
@@ -47,6 +67,9 @@ impl Cost {
     }
 
     pub fn include(&mut self, other: Self) {
+        if let Some(work) = other.assembly_work {
+            self.include_assembly(work);
+        }
         self.own = self.own.saturating_add(other.own);
         self.total = self.total.saturating_add(other.total);
         self.materialized_bytes = self
@@ -59,14 +82,19 @@ impl Cost {
     pub fn materialize(&mut self, image: &ImageValue) {
         let bytes = image.bytes().unwrap_or_default();
         let storage = self.materialized_bytes.saturating_add(bytes);
-        let density = if self.total == 0 {
-            copy_density()
+        // A rectangular binding copied from independently reusable units is
+        // redundant storage. Its consumer still benefits from all upstream work.
+        let estimate = if self.assembly_work == Some(self.own) {
+            Estimate::Assembled
+        } else if self.total == 0 {
+            Estimate::Computed(copy_density())
         } else {
-            per_byte(self.own, bytes).max(per_byte(self.total, storage))
+            Estimate::Computed(per_byte(self.own, bytes).max(per_byte(self.total, storage)))
         };
-        if image.density.set(density).is_ok() {
+        if image.estimate.set(estimate).is_ok() {
             self.materialized_bytes = storage;
         }
+        self.assembly_work = None;
         self.own = 0;
     }
 }
@@ -80,7 +108,10 @@ impl ImageValue {
     }
 
     pub(super) fn density(&self) -> u64 {
-        self.density.get().copied().unwrap_or_else(copy_density)
+        match self.estimate.get() {
+            Some(Estimate::Computed(density)) => *density,
+            _ => copy_density(),
+        }
     }
 }
 

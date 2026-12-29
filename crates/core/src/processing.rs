@@ -153,6 +153,22 @@ impl InputInterpretation {
         matches!(self, Self::Negative(negative) if !negative.is_colour())
     }
 
+    /// Digital starts at the capture white. Film calibration refers to unbalanced light.
+    #[cfg(any(feature = "raw", feature = "project"))]
+    pub(crate) fn camera_matrix(
+        &self,
+        transforms: &crate::source::camera_basis::CameraTransforms,
+        reference_ev: Option<f64>,
+    ) -> Result<DMat3, Error> {
+        let basis = match self {
+            Self::Negative(_) => transforms.unity,
+            Self::Digital => transforms.as_shot.ok_or(Error::UnusableSample(
+                "Digital requires an as-shot camera white",
+            ))?,
+        };
+        self.positive_matrix(basis, reference_ev)
+    }
+
     #[cfg(any(feature = "raw", feature = "project"))]
     pub(crate) fn positive_matrix(
         &self,

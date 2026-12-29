@@ -236,6 +236,7 @@ dependencies = [
 name = "antitone"
 version = "0.2.0"
 dependencies = [
+ "antitone",
  "antitone-dinov2",
  "antitone-evaluation",
  "antitone-gpu",
@@ -302,10 +303,10 @@ version = "0.2.0"
 dependencies = [
  "antitone",
  "antitone-dinov2",
- "antitone-source",
  "burn",
  "burn-onnx",
  "burn-store",
+ "pollster",
  "rayon",
  "serde",
  "serde_json",
@@ -320,7 +321,6 @@ dependencies = [
  "antitone-dinov2",
  "antitone-dust-detection",
  "antitone-ocio-reference",
- "antitone-source",
  "async-executor",
  "async-io",
  "base64 0.22.1",
@@ -417,25 +417,19 @@ name = "antitone-raw"
 version = "0.2.0"
 dependencies = [
  "antitone-dng-sdk",
- "antitone-gpu",
  "antitone-native-logging",
- "blake3",
- "bytemuck",
  "cc",
  "dunce",
  "glam",
  "image",
  "log",
- "pollster",
  "tempfile",
- "wgpu",
 ]
 
 [[package]]
 name = "antitone-source"
 version = "0.2.0"
 dependencies = [
- "antitone-gpu",
  "antitone-raw",
  "blake3",
  "blocking",
@@ -449,11 +443,9 @@ dependencies = [
  "image",
  "lcms2",
  "log",
- "pollster",
  "serde",
  "serde_json",
  "tempfile",
- "wgpu",
  "windows-sys 0.59.0",
 ]
 

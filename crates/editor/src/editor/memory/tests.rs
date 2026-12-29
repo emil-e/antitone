@@ -80,7 +80,7 @@ fn pressure_delivery_survives_fullscreen_document_replacement_without_a_paint() 
             editor
                 .document
                 .cache
-                .publish_source(key.clone(), ready.developed.clone())
+                .publish_source(key.clone(), ready.capture.clone())
                 .unwrap();
             assert!(editor.document.cache.charges().retained > 0);
         });

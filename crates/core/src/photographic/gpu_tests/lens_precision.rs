@@ -27,16 +27,16 @@ use {
         lens::EmbeddedLensGeometry,
         ocio::CpuRenderer,
         processing::{Calibration, FilmBaseline},
-        raw::RawFile,
+        raw::capture::{self, Correction},
         rendering::OutputTarget,
-        scan::DevelopedSource,
+        scan::CapturedSource,
     },
 };
 
 struct Dataset {
     label: String,
     size: [u32; 2],
-    codes: Vec<[f32; 4]>,
+    light: Vec<[f32; 4]>,
     calibration: Option<Calibration>,
     matrix: DMat3,
     flat: bool,
@@ -44,25 +44,27 @@ struct Dataset {
 }
 
 fn quantized(pixel: [f32; 4], fractional_bits: u32) -> [f32; 4] {
-    let scale = (1u32 << fractional_bits) as f32;
-    pixel.map(|v| (v * scale).round() / scale)
+    let scale = 65535. * f64::from(1u32 << fractional_bits);
+    pixel.map(|v| ((f64::from(v) * scale).round() / scale) as f32)
 }
 
 fn camera(p: [f32; 4]) -> DVec3 {
-    DVec3::new(p[0] as f64, p[1] as f64, p[2] as f64) / 65535.
+    DVec3::new(p[0] as f64, p[1] as f64, p[2] as f64)
 }
 
 fn sample(
-    scan: &DevelopedSource,
+    gpu: &Gpu,
+    scan: &Arc<CapturedSource>,
     geometry: Option<&EmbeddedLensGeometry>,
     tile: bool,
     label: &str,
     calibration: Option<Calibration>,
 ) -> Dataset {
-    let image = scan.camera_image().unwrap();
-    let dimensions = geometry.map_or([image.width, image.height], EmbeddedLensGeometry::size);
+    let area = scan.area();
+    let image = crate::scan::CameraReference::new(scan, &gpu.context, &gpu.queue).unwrap();
+    let dimensions = geometry.map_or([area.width, area.height], EmbeddedLensGeometry::size);
     let size = if tile { [384, 384] } else { [256, 171] };
-    let mut codes = Vec::new();
+    let mut light = Vec::new();
     for y in 0..size[1] {
         for x in 0..size[0] {
             let position = if tile {
@@ -84,28 +86,38 @@ fn sample(
                     let top = p.y.floor() as u32;
                     let u = p.x - left as f64;
                     let v = p.y - top as f64;
-                    let p00 = image.pixel_samples(left, top).unwrap()[c] as f64;
-                    let p10 = image.pixel_samples(p.x.ceil() as u32, top).unwrap()[c] as f64;
-                    let p01 = image.pixel_samples(left, p.y.ceil() as u32).unwrap()[c] as f64;
-                    let p11 = image
-                        .pixel_samples(p.x.ceil() as u32, p.y.ceil() as u32)
-                        .unwrap()[c] as f64;
+                    let channel = |x, y| image.sample([x, y]).unwrap()[c];
+                    let right = p.x.ceil() as u32;
+                    let bottom = p.y.ceil() as u32;
+                    let p00 = channel(left, top);
+                    let p10 = channel(right, top);
+                    let p01 = channel(left, bottom);
+                    let p11 = channel(right, bottom);
                     pixel[c] = ((p00 * (1. - u) + p10 * u) * (1. - v)
                         + (p01 * (1. - u) + p11 * u) * v) as f32;
                 }
                 pixel
             } else {
-                image.pixel_samples(position[0], position[1]).unwrap()
+                image
+                    .sample([area.x + position[0], area.y + position[1]])
+                    .unwrap()
+                    .as_vec3()
+                    .extend(0.)
+                    .to_array()
             };
-            codes.push(pixel);
+            light.push(pixel);
         }
     }
     Dataset {
         label: label.into(),
         size,
-        codes,
+        light,
         calibration,
-        matrix: scan.camera_to_ap1(),
+        matrix: if calibration.is_some() {
+            scan.info().transforms.unity
+        } else {
+            scan.info().transforms.as_shot.unwrap()
+        },
         flat: false,
         spatial: false,
     }
@@ -117,7 +129,7 @@ fn synthetic(near_base: bool) -> Dataset {
     let calibration = Calibration {
         dmin: dmin / 65535.,
     };
-    let mut codes = Vec::new();
+    let mut light = Vec::new();
     for y in 0..size[1] {
         for x in 0..size[0] {
             let mut p = [0.; 4];
@@ -131,10 +143,11 @@ fn synthetic(near_base: bool) -> Dataset {
                 let a = value.floor();
                 let u = (x % 31) as f64 / 31.;
                 let v = (y % 29) as f64 / 29.;
-                p[c] = ((a * (1. - u) + (a + 1.) * u) * (1. - v)
-                    + ((a + 1.) * (1. - u) + (a + 2.) * u) * v) as f32;
+                p[c] = (((a * (1. - u) + (a + 1.) * u) * (1. - v)
+                    + ((a + 1.) * (1. - u) + (a + 2.) * u) * v)
+                    / 65535.) as f32;
             }
-            codes.push(p);
+            light.push(p);
         }
     }
     Dataset {
@@ -145,7 +158,7 @@ fn synthetic(near_base: bool) -> Dataset {
         }
         .into(),
         size,
-        codes,
+        light,
         calibration: Some(calibration),
         matrix: DMat3::IDENTITY,
         flat: false,
@@ -162,6 +175,7 @@ struct Gpu {
     device: wgpu::Device,
     queue: crate::gpu::submission::Queue,
     kernel: CameraFixture,
+    context: crate::evaluation::Context,
 }
 
 impl Gpu {
@@ -177,6 +191,7 @@ impl Gpu {
             .unwrap();
         let kernel = CameraFixture::new(&device).await.unwrap();
         Self {
+            context: crate::evaluation::Context::new(&device, Default::default()),
             device,
             queue,
             kernel,
@@ -294,24 +309,24 @@ fn report(dataset: &Dataset, gpu: &Gpu, output_dir: &Path, csv: &mut fs::File) {
     let target = OutputTarget::Srgb;
     let renderer = CpuRenderer::new(target).unwrap();
     let fits_rgb16 = dataset
-        .codes
+        .light
         .iter()
         .flatten()
-        .all(|&v| (0. ..=65535.).contains(&v));
+        .all(|&v| (0. ..=1.).contains(&v));
     let codes16: Vec<_> = dataset
-        .codes
+        .light
         .iter()
-        .map(|p| p.map(|v| v.round() as u16))
+        .map(|p| p.map(|v| (f64::from(v) * 65535.).round() as u16))
         .collect();
     let geometry = dataset.flat.then(|| {
         SourceGeometry::new([0, 0, dataset.size[0], dataset.size[1]], dataset.size).unwrap()
     });
     let float_source =
-        ProcessingSource::new_continuous(&gpu.device, &dataset.codes, dataset.matrix, geometry)
+        ProcessingSource::new_continuous(&gpu.device, &dataset.light, dataset.matrix, geometry)
             .unwrap();
     let integer_source = fits_rgb16
         .then(|| ProcessingSource::new(&gpu.device, &codes16, dataset.matrix, geometry).unwrap());
-    let rounded: Vec<_> = dataset.codes.iter().map(|&p| quantized(p, 0)).collect();
+    let rounded: Vec<_> = dataset.light.iter().map(|&p| quantized(p, 0)).collect();
     let rounded_float_source =
         ProcessingSource::new_continuous(&gpu.device, &rounded, dataset.matrix, geometry).unwrap();
     let gain = if dataset.flat {
@@ -365,26 +380,30 @@ fn report(dataset: &Dataset, gpu: &Gpu, output_dir: &Path, csv: &mut fs::File) {
     };
     let output = gpu.device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("precision timing output"),
-        size: dataset.codes.len() as u64 * 16,
+        size: dataset.light.len() as u64 * 16,
         usage: wgpu::BufferUsages::STORAGE
             | wgpu::BufferUsages::COPY_SRC
             | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
     let fractional = dataset
-        .codes
+        .light
         .iter()
-        .filter(|p| p[..3].iter().any(|v| v.fract() != 0.))
+        .filter(|&&p| quantized(p, 0) != p)
         .count();
     let white_changes = dataset
-        .codes
+        .light
         .iter()
-        .filter(|p| p[..3].iter().any(|&v| v < 65535. && v.round() >= 65535.))
+        .filter(|p| {
+            p[..3]
+                .iter()
+                .any(|&v| v < 1. && (f64::from(v) * 65535.).round() >= 65535.)
+        })
         .count();
     println!(
         "precision source={} pixels={} fractional={} white_crossings={} fits_rgb16={fits_rgb16} gpu_source_bytes=f32:{},u16:{:?}",
         dataset.label,
-        dataset.codes.len(),
+        dataset.light.len(),
         fractional,
         white_changes,
         float_source.byte_len(),
@@ -420,7 +439,7 @@ fn report(dataset: &Dataset, gpu: &Gpu, output_dir: &Path, csv: &mut fs::File) {
             None => dataset.matrix * camera(p) * exposure.exp2(),
         };
         let reference: Vec<_> = dataset
-            .codes
+            .light
             .iter()
             .enumerate()
             .map(|(i, &p)| evaluate(i, p))
@@ -437,7 +456,7 @@ fn report(dataset: &Dataset, gpu: &Gpu, output_dir: &Path, csv: &mut fs::File) {
         }
         for bits in [0, 8] {
             let candidate: Vec<_> = dataset
-                .codes
+                .light
                 .iter()
                 .enumerate()
                 .map(|(i, &p)| evaluate(i, quantized(p, bits)))
@@ -450,7 +469,7 @@ fn report(dataset: &Dataset, gpu: &Gpu, output_dir: &Path, csv: &mut fs::File) {
             let mut worst = (0usize, 0f64);
             let mut changed8 = 0usize;
             let mut changed8_max = 0f64;
-            for (i, p) in dataset.codes.iter().enumerate() {
+            for (i, p) in dataset.light.iter().enumerate() {
                 ap1_max = ap1_max.max((candidate[i] - reference[i]).abs().max_element());
                 let q = quantized(*p, bits);
                 for c in 0..3 {
@@ -464,7 +483,7 @@ fn report(dataset: &Dataset, gpu: &Gpu, output_dir: &Path, csv: &mut fs::File) {
                     .abs();
                     changed8 += usize::from(quant8 != 0.);
                     changed8_max = changed8_max.max(quant8);
-                    camera_max = camera_max.max((p[c] - q[c]).abs() as f64);
+                    camera_max = camera_max.max(f64::from((p[c] - q[c]).abs()) * 65535.);
                 }
             }
             assert!(!errors.is_empty());
@@ -491,7 +510,7 @@ fn report(dataset: &Dataset, gpu: &Gpu, output_dir: &Path, csv: &mut fs::File) {
                 "precision outlier={} ev={exposure} storage={name} pixel={} input={:?} ap1_f32={:?} ap1_candidate={:?} encoded_f32={:?} encoded_candidate={:?} quantized8_changed={changed8}/{} quantized8_max_difference={changed8_max}",
                 dataset.label,
                 worst.0,
-                dataset.codes[worst.0],
+                dataset.light[worst.0],
                 reference[worst.0],
                 candidate[worst.0],
                 reference_encoded[worst.0],
@@ -544,7 +563,7 @@ fn report(dataset: &Dataset, gpu: &Gpu, output_dir: &Path, csv: &mut fs::File) {
                 benchmark(gpu, dataset, &output, &parameters, &sources, exposure);
                 gpu.validate(&float_source, &output, &parameters, &reference);
                 let rounded_reference: Vec<_> = dataset
-                    .codes
+                    .light
                     .iter()
                     .enumerate()
                     .map(|(i, &p)| evaluate(i, quantized(p, 0)))
@@ -571,10 +590,13 @@ fn report(dataset: &Dataset, gpu: &Gpu, output_dir: &Path, csv: &mut fs::File) {
 fn rgb16_rounding_adds_a_half_code_bound_but_changes_fractional_samples() {
     let dataset = synthetic(false);
     let mut changed = 0;
-    for p in dataset.codes {
+    for p in dataset.light {
         let q = quantized(p, 0);
         for c in 0..3 {
-            assert!((p[c] - q[c]).abs() <= 0.5);
+            let code = f64::from(p[c]) * 65535.;
+            let rounded = (f64::from(q[c]) * 65535.).round();
+            assert!((code - rounded).abs() <= 0.5);
+            assert_eq!(q[c], (rounded / 65535.) as f32);
             changed += usize::from(p[c] != q[c]);
         }
     }
@@ -600,19 +622,21 @@ fn supplied_raw_storage_precision_study() {
     let profiles: Vec<_> = ["DSC00638.ARW", "DSC00632.ARW"]
         .into_iter()
         .map(|name| {
-            let raw = RawFile::open(&root.join("non-scans").join(name)).unwrap();
-            raw.metadata()
-                .sony_lens_data()
-                .unwrap()
-                .profile()
-                .unwrap()
-                .unwrap()
+            let header = capture::inspect(&root.join("non-scans").join(name)).unwrap();
+            let [Correction::Radial(lens)] = header.corrections.reconstructed.as_slice() else {
+                panic!("expected Sony optical correction for {name}");
+            };
+            // Reframe the same per-channel sampling map on the film capture.
+            let (distortion, ca): (Vec<_>, Vec<_>) = lens
+                .scale_knots()
+                .map(|s| (s.y, glam::DVec2::new(s.x, s.z) / s.y))
+                .unzip();
+            api::lens::EmbeddedLensProfile::from_knots(&distortion, &ca, &[]).unwrap()
         })
         .collect();
-    let (train, calibration) = crate::raw_test_support::train_raw::load();
+    let (train, calibration) = crate::raw_test_support::train_raw::load(&gpu.context, &gpu.queue);
     println!(
-        "precision real_film_calibration={calibration:?} wb={:?}; adapted-lens scans have no usable profile: borrowed Sony warps below are diagnostic resampling only, not calibrated lens correction",
-        train.white_balance()
+        "precision real_film_calibration={calibration:?}; adapted-lens scans have no usable profile: borrowed Sony warps below are diagnostic resampling only, not calibrated lens correction"
     );
     for (i, profile) in profiles.iter().enumerate() {
         let geometry = EmbeddedLensGeometry::new(profile.clone(), train.area()).unwrap();
@@ -622,7 +646,14 @@ fn supplied_raw_storage_precision_study() {
                 if i == 0 { 24 } else { 70 },
                 if tile { "detail" } else { "global" }
             );
-            let mut data = sample(&train, Some(&geometry), tile, &label, Some(calibration));
+            let mut data = sample(
+                &gpu,
+                &train,
+                Some(&geometry),
+                tile,
+                &label,
+                Some(calibration),
+            );
             report(&data, &gpu, &output_dir, &mut csv);
             if i == 0 {
                 data.flat = true;
@@ -634,12 +665,12 @@ fn supplied_raw_storage_precision_study() {
             }
         }
     }
-    let wb = train.white_balance();
     drop(train);
-    let dense = DevelopedSource::open_fixture(&root.join("DSC04378.ARW"), Some(wb)).unwrap();
+    let dense = CapturedSource::open(&root.join("DSC04378.ARW")).unwrap();
     let geometry = EmbeddedLensGeometry::new(profiles[0].clone(), dense.area()).unwrap();
     for tile in [false, true] {
         let mut data = sample(
+            &gpu,
             &dense,
             Some(&geometry),
             tile,
@@ -660,13 +691,10 @@ fn supplied_raw_storage_precision_study() {
     }
     drop(dense);
     for name in ["DSC00638", "DSC00632", "DSC00666", "DSC00635"] {
-        let scan = DevelopedSource::open_fixture(
-            &root.join("non-scans").join(format!("{name}.ARW")),
-            None,
-        )
-        .unwrap();
+        let scan =
+            CapturedSource::open(&root.join("non-scans").join(format!("{name}.ARW"))).unwrap();
         report(
-            &sample(&scan, None, false, name, None),
+            &sample(&gpu, &scan, None, false, name, None),
             &gpu,
             &output_dir,
             &mut csv,

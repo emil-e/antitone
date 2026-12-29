@@ -260,7 +260,7 @@ fn film_base_and_neighbours_clamp_only_the_overshooting_channel() {
         [base.next_up(), 0.25, 0.25],
         [base, 0.25, 0.25],
     ]
-    .map(|[r, g, b]| [r * 65535., g * 65535., b * 65535., 0.]);
+    .map(|[r, g, b]| [r, g, b, 0.]);
     let source = ProcessingSource::new_continuous(&device, &pixels, DMat3::IDENTITY, None).unwrap();
     let result = capture(
         &device,

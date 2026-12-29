@@ -61,6 +61,7 @@ impl DocumentScope {
     ) {
         let sources = acquisition.as_ref().map(|a| a.photos.sources.clone());
         self.spatial.set_sources(sources.clone());
+        self.sampling_inputs.set_gpu(gpu.clone());
         self.measurements
             .install(self.correction.handle(cache), sources, gpu);
         self.viewer.set_acquisition(acquisition.clone());
@@ -183,12 +184,7 @@ impl DocumentScope {
 
     #[cfg(test)]
     pub(super) fn source_area(&self, id: SourceId) -> Result<crate::raw::Rect, crate::Error> {
-        Ok(self
-            .accepted()
-            .known_development(id)?
-            .layout
-            .active_area
-            .into())
+        Ok(self.accepted().known_info(id)?.area.into())
     }
 
     #[cfg(test)]
@@ -218,7 +214,7 @@ impl DocumentScope {
         let Ok(key) = self.accepted().source_key(source.id) else {
             return Default::default();
         };
-        self.cache.source_viewing(&key).unwrap_or_default()
+        key.info().viewing()
     }
 }
 
@@ -249,7 +245,7 @@ impl DocumentScope {
         let cache = Arc::new(crate::source::PixelCache::new(0));
         let tools = super::tool::ToolHost::default();
 
-        let sampling_inputs = SamplingInputs::for_document(&state);
+        let sampling_inputs = SamplingInputs::for_document(&state, gpu.clone());
         let editing = Editing::new(state).expect("opened or newly created document");
         let acquisition = backend
             .map(|backend| crate::acquisition::Acquisition::new(backend, cache.clone(), disk));

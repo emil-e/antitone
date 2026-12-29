@@ -77,7 +77,7 @@ fn pixels(
 fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changing_prefixes() {
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let file = crate::raw::fixture::bayer_dng_with_rgb([2949, 11796, 5898]);
-    let scan = crate::scan::DevelopedSource::open_fixture(file.path(), None).unwrap();
+    let scan = crate::scan::CapturedSource::open(file.path()).unwrap();
     let mut project = Project {
         input: crate::processing::InputSettings::Digital {},
         ..Default::default()
@@ -102,18 +102,18 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
         })
         .unwrap(),
     );
-    let recipe = project.image_recipe_for_native(id, &scan, None).unwrap();
+    let recipe = project.image_recipe_for_capture(id, &scan, None).unwrap();
     recipe.neutral.require_source(&scan).unwrap();
     let recipe = Arc::new(recipe);
     let capture = PhotographRequest::Recipe(recipe.clone());
     let codes = crate::photographic::camera::camera_source(&scan).unwrap();
     let limits = device.limits();
-    let proxy = crate::scan::SourceProxy::from_source(&scan).unwrap();
+    let proxy = crate::photographic::camera::proxy(renderer.evaluation(), &queue, &scan).unwrap();
     let camera = crate::rendering::preview::GpuSourceProxy::fixture(
         &device,
         &queue,
         &proxy,
-        scan.layout().unwrap().active_area,
+        scan.info().area,
     )
     .unwrap();
     let mut frame = crate::frame_raster::FrameRaster::full(recipe.composition).unwrap();
@@ -132,7 +132,7 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
     let corrections =
         Arc::new(crate::photographic::stages::flat_field::resources::Cache::new(&device));
     let physical = preview(&limits, None, &scan, &recipe, view).unwrap();
-    let thumbnail = thumbnail(&limits, &camera.source, None, &recipe, frame).unwrap();
+    let thumbnail = proxy_view(&limits, &camera.source, None, &recipe, frame).unwrap();
     let navigation = capture
         .proxy_processed(&limits, &camera.source, None, view)
         .unwrap();
@@ -274,13 +274,13 @@ impl evaluation::Source for NoisyCodes {
         Ok((region.y..region.bottom())
             .flat_map(|y| {
                 (region.x..region.right()).map(move |x| {
-                    let code = 24000. + 160. * crate::photographic::test_inputs::noise(x, y);
+                    let light = 0.365 + 0.0025 * crate::photographic::test_inputs::noise(x, y);
                     let stain = if (5..10).contains(&x) && (4..9).contains(&y) {
-                        2000.
+                        0.03
                     } else {
                         0.
                     };
-                    [code + stain, code + stain, code + stain, 0.]
+                    [light + stain, light + stain, light + stain, 0.]
                 })
             })
             .collect())
@@ -423,13 +423,8 @@ fn reduced_negative_detail_denoises_after_reconstruction_and_export_before_it() 
     let codes = evaluation::source(Arc::new(NoisyCodes(area.try_into().unwrap())));
     let recipe = |project: &Project| {
         let mut recipe = project.fixture_recipe(id, area.into()).unwrap();
-        recipe.neutral.binding = crate::source::Development::synthetic(
-            crate::photo_acquisition::development_request(&project.input).mode,
-            [1.; 4],
-            area,
-            DMat3::IDENTITY.to_cols_array_2d(),
-        )
-        .into();
+        recipe.neutral.binding =
+            crate::source::SourceInfo::synthetic(area, DMat3::IDENTITY.to_cols_array_2d()).into();
         recipe
     };
     for input in [

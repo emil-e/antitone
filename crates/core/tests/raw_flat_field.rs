@@ -1,11 +1,14 @@
-#![cfg(all(feature = "raw", target_os = "macos"))]
+#![cfg(all(feature = "raw", feature = "gpu", target_os = "macos"))]
 
 use antitone::{
-    flat_field::{FlatField, reference as reference_field, sample_camera_light},
+    evaluation::Context,
+    flat_field::{FlatField, reference as reference_field},
+    gpu::{submission::Queue, test_device},
+    photographic::camera,
     processing::Calibration,
     raw::Rect,
     sampling::camera::reference as measure_reference,
-    scan::DevelopedSource,
+    scan::{CameraReference, CapturedSource},
 };
 use glam::DVec3;
 use std::{fs, path::PathBuf, sync::Arc};
@@ -16,38 +19,46 @@ fn fixture(name: &str) -> PathBuf {
         .join(name)
 }
 
-fn estimate_map(reference: &DevelopedSource) -> Arc<FlatField> {
-    let image = reference.camera_image().unwrap();
-    assert_eq!((image.width, image.height), (384, 320));
-    // The proposal's two-pixel cells discard one boundary cell on each side.
+fn correction_fixture(context: &Context, queue: &Queue) -> (Arc<CapturedSource>, Arc<FlatField>) {
+    let reference = CapturedSource::open(&fixture("bare-light.dng")).unwrap();
+    assert_eq!(reference.capture().header().geometry.raster, [384, 320]);
+    assert_eq!(reference.area(), Rect::from([8, 8, 368, 304]));
+    let light = camera::camera_source(&reference).unwrap();
+    // The full reference is lit. Discarding one boundary cell on the
+    // 256 x 211 measurement grid trims 1.44 pixels per side, rounded to one.
     assert_eq!(
-        reference_field::suggest_region(reference).unwrap(),
-        Some(Rect {
-            x: 10,
-            y: 10,
-            width: 364,
-            height: 300
-        })
+        reference_field::suggest_from_light(
+            context,
+            queue,
+            light.clone(),
+            reference.info().transforms.unity,
+            || false
+        )
+        .unwrap(),
+        Some(Rect::from([9, 9, 366, 302]))
     );
-    Arc::new(reference_field::estimate(reference, [16, 16, 352, 288].into()).unwrap())
-}
-
-fn correction_fixture() -> (Arc<DevelopedSource>, Arc<FlatField>) {
-    let reference = DevelopedSource::open_fixture(&fixture("bare-light.dng"), None).unwrap();
-    let map = estimate_map(&reference);
-    let scan = DevelopedSource::open_fixture(
-        &fixture("illuminated-patches.dng"),
-        Some(reference.white_balance()),
+    let map = reference_field::estimate_from_light(
+        context,
+        queue,
+        light,
+        [16, 16, 352, 288].into(),
+        || false,
     )
     .unwrap();
-    assert_eq!(scan.dimensions().unwrap(), (384, 320));
+    let scan = CapturedSource::open(&fixture("illuminated-patches.dng")).unwrap();
+    assert_eq!(scan.capture().header().geometry.raster, [384, 320]);
     assert_eq!(scan.area(), reference.area());
     assert_eq!(scan.camera_model(), reference.camera_model());
-    assert_eq!(scan.camera_to_ap1(), reference.camera_to_ap1());
-    (scan, map)
+    assert_eq!(scan.info(), reference.info());
+    (scan, Arc::new(map))
 }
 
-fn calibration(scan: &DevelopedSource, map: &FlatField) -> Calibration {
+fn calibration(
+    scan: &CapturedSource,
+    map: &FlatField,
+    context: &Context,
+    queue: &Queue,
+) -> Calibration {
     Calibration {
         dmin: measure_reference(
             scan,
@@ -58,6 +69,8 @@ fn calibration(scan: &DevelopedSource, map: &FlatField) -> Calibration {
                 width: 32,
                 height: 32,
             },
+            context,
+            queue,
         )
         .unwrap(),
     }
@@ -65,13 +78,26 @@ fn calibration(scan: &DevelopedSource, map: &FlatField) -> Calibration {
 
 #[test]
 fn authored_bare_light_corrected_by_itself_matches_its_original_center() {
-    let reference = DevelopedSource::open_fixture(&fixture("bare-light.dng"), None).unwrap();
+    let (device, queue) = test_device();
+    let context = Context::new(&device, Default::default());
+    let reference = CapturedSource::open(&fixture("bare-light.dng")).unwrap();
+    let light = camera::camera_source(&reference).unwrap();
     // Offset the rectangle so its midpoint is not the image centre.
-    let map = Arc::new(reference_field::estimate(&reference, [96, 16, 264, 288].into()).unwrap());
-    let center = reference.pixel(191, 159).unwrap();
+    let map = Arc::new(
+        reference_field::estimate_from_light(
+            &context,
+            &queue,
+            light,
+            [96, 16, 264, 288].into(),
+            || false,
+        )
+        .unwrap(),
+    );
+    let image = CameraReference::new(&reference, &context, &queue).unwrap();
+    let center = image.sample([191, 159]).unwrap();
     let points = [(191, 159), (104, 32), (351, 287)];
     assert!(
-        (reference.pixel(104, 32).unwrap() - center)
+        (image.sample([104, 32]).unwrap() - center)
             .abs()
             .max_element()
             > 0.02
@@ -85,7 +111,7 @@ fn authored_bare_light_corrected_by_itself_matches_its_original_center() {
 
     for (x, y) in points {
         // Four sensor codes cover the half-pixel centre offset, quantization and fitting.
-        let actual = sample_camera_light(&reference, Some(&map), [x, y]).unwrap();
+        let actual = image.corrected(Some(&map), [x, y]).unwrap();
         assert!(
             (actual - center).abs().max_element() < 4. / 4031.,
             "{x},{y}: {actual:?}"
@@ -95,18 +121,26 @@ fn authored_bare_light_corrected_by_itself_matches_its_original_center() {
 
 #[test]
 fn reference_estimation_bounds_the_support_to_the_developed_image() {
-    let reference = DevelopedSource::open_fixture(&fixture("bare-light.dng"), None).unwrap();
-    let source = &reference;
-    let area = source.area();
+    let (device, queue) = test_device();
+    let context = Context::new(&device, Default::default());
+    let reference = CapturedSource::open(&fixture("bare-light.dng")).unwrap();
+    let light = camera::camera_source(&reference).unwrap();
+    let area = reference.area();
+    let estimate = |region| {
+        reference_field::estimate_from_light(&context, &queue, light.clone(), region, || false)
+    };
+    assert!(matches!(
+        estimate([area.x, area.y, 0, area.height].into()),
+        Err(antitone::Error::UnusableSample(_))
+    ));
     for region in [
-        [area.x, area.y, 0, area.height],
         [area.x, area.y, area.width + 1, area.height],
+        [area.x - 1, area.y, area.width, area.height],
+        [area.x, area.y - 1, area.width, area.height],
     ] {
         assert!(matches!(
-            reference_field::estimate(source, region.into()),
-            Err(antitone::Error::InvalidParameter(
-                "flat-field support is outside the active source area"
-            ))
+            estimate(region.into()),
+            Err(antitone::Error::InvalidParameter(_))
         ));
     }
 }
@@ -115,12 +149,12 @@ fn reference_estimation_bounds_the_support_to_the_developed_image() {
 fn authored_bare_light_corrects_known_illumination_and_persists_the_measured_map() {
     let originals = ["bare-light.dng", "illuminated-patches.dng"]
         .map(|name| (fixture(name), fs::read(fixture(name)).unwrap()));
-    let (scan, map) = correction_fixture();
-    let plain = DevelopedSource::open_fixture(
-        &fixture("illuminated-patches.dng"),
-        Some(scan.white_balance()),
-    )
-    .unwrap();
+    let (device, queue) = test_device();
+    let context = Context::new(&device, Default::default());
+    let (scan, map) = correction_fixture(&context, &queue);
+    let image = CameraReference::new(&scan, &context, &queue).unwrap();
+    let plain = CapturedSource::open(&fixture("illuminated-patches.dng")).unwrap();
+    let plain = CameraReference::new(&plain, &context, &queue).unwrap();
     let patches = [
         [3000., 3000., 3000.],
         [128., 128., 128.],
@@ -150,7 +184,7 @@ fn authored_bare_light_corrects_known_illumination_and_persists_the_measured_map
             let expected = DVec3::from_array(patches[((y * 6 + x) % 12) as usize]) / 4031.;
             let allowance = 4. / 4031. * map.bounds().1.max_element();
             assert!(
-                (sample_camera_light(&scan, Some(&map), [point[0], point[1]]).unwrap() - expected)
+                (image.corrected(Some(&map), [point[0], point[1]]).unwrap() - expected)
                     .abs()
                     .max_element()
                     < allowance
@@ -158,7 +192,7 @@ fn authored_bare_light_corrects_known_illumination_and_persists_the_measured_map
         }
     }
     assert!(
-        (plain.pixel(32, 32).unwrap() - sample_camera_light(&scan, Some(&map), [32, 32]).unwrap())
+        (plain.sample([32, 32]).unwrap() - image.corrected(Some(&map), [32, 32]).unwrap())
             .abs()
             .max_element()
             > 0.02
@@ -173,20 +207,26 @@ fn authored_bare_light_corrects_known_illumination_and_persists_the_measured_map
     let partial = Arc::new(
         FlatField::from_nodes([372, 0, 16, 16], [2, 2], vec![DVec3::splat(3.); 4]).unwrap(),
     );
-    let before = sample_camera_light(&scan, Some(&map), [32, 32]).unwrap();
+    let before = image.corrected(Some(&map), [32, 32]).unwrap();
     assert_eq!(
-        sample_camera_light(&scan, Some(&partial), [32, 32]).unwrap(),
-        plain.pixel(32, 32).unwrap() * 3.,
+        image.corrected(Some(&partial), [32, 32]).unwrap(),
+        plain.sample([32, 32]).unwrap() * 3.,
     );
     assert_eq!(
-        sample_camera_light(&scan, Some(&partial), [374, 10]).unwrap(),
-        plain.pixel(374, 10).unwrap() * 3.
+        image.corrected(Some(&partial), [374, 10]).unwrap(),
+        plain.sample([374, 10]).unwrap() * 3.
     );
-    assert_eq!(
-        sample_camera_light(&scan, Some(&map), [32, 32]).unwrap(),
-        before
+    assert_eq!(image.corrected(Some(&map), [32, 32]).unwrap(), before);
+    let calibration = calibration(&scan, &map, &context, &queue)
+        .validate()
+        .unwrap();
+
+    assert!(
+        (calibration.dmin - DVec3::splat(3000. / 4031.))
+            .abs()
+            .max_element()
+            < 4. / 4031. * map.bounds().1.max_element()
     );
-    let calibration = calibration(&scan, &map).validate().unwrap();
 
     #[cfg(feature = "project")]
     {
@@ -194,13 +234,7 @@ fn authored_bare_light_corrects_known_illumination_and_persists_the_measured_map
             flat_field::FlatFieldSettings,
             processing::InputSettings,
             project::{Project, Save, Source, SourceId},
-            source::Development,
         };
-        let development =
-            Development::from_developed(&scan, antitone::source::DevelopmentWhiteBalance::AsShot)
-                .unwrap();
-        assert_eq!(development.layout.dimensions, [384, 320]);
-        assert_eq!(development.layout.active_area, [8, 8, 368, 304]);
         let mut project = Project {
             input: InputSettings::negative(calibration),
             ..Project::default()
@@ -211,10 +245,8 @@ fn authored_bare_light_corrects_known_illumination_and_persists_the_measured_map
             let id = project
                 .add_source(Source {
                     starting_ev: None,
-
                     id: SourceId(0),
                     path: fixture(name),
-
                     adjustment_layers: Some(
                         antitone::project::AdjustmentLayers::with_default_global(),
                     ),
@@ -240,21 +272,21 @@ fn authored_bare_light_corrects_known_illumination_and_persists_the_measured_map
         let reopened = Project::load(&path).unwrap();
         assert_eq!(reopened, project);
         assert_eq!(reopened.calibration().unwrap().unwrap(), calibration);
-        let restored = DevelopedSource::open_fixture(
-            &fixture("illuminated-patches.dng"),
-            reopened.acquisition_wb(),
-        )
-        .unwrap();
+        let restored = CapturedSource::open(&fixture("illuminated-patches.dng")).unwrap();
+        let restored = CameraReference::new(&restored, &context, &queue).unwrap();
         let restored_map = &reopened.input.flat_field().unwrap().map;
         for y in (8..312).step_by(7) {
             for x in (8..376).step_by(7) {
                 assert_eq!(
-                    sample_camera_light(&restored, Some(restored_map), [x, y]).unwrap(),
-                    sample_camera_light(&scan, Some(&map), [x, y]).unwrap()
+                    restored.corrected(Some(restored_map), [x, y]).unwrap(),
+                    image.corrected(Some(&map), [x, y]).unwrap()
                 );
             }
         }
-        assert_eq!(scan.pixel(32, 32).unwrap(), plain.pixel(32, 32).unwrap());
+        assert_eq!(
+            image.sample([32, 32]).unwrap(),
+            plain.sample([32, 32]).unwrap()
+        );
     }
     for (path, original) in originals {
         assert_eq!(fs::read(path).unwrap(), original);

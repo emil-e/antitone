@@ -148,7 +148,7 @@ fn bar_and_canvas_are_stable_across_tools_source_quality_loading_and_errors() {
         let input = editor.document.view().loaded().unwrap();
         let reference = Some(canvas::ReferenceImage {
             path: input.key.path().to_owned(),
-            source: input.developed.clone(),
+            source: input.capture.clone(),
             proxy: editor
                 .document
                 .view()
@@ -689,11 +689,8 @@ fn flat_fixture(editor: &mut Editor) {
     let ready = editor.document.view().loaded().unwrap();
     let reference = NativePhoto {
         reference: None,
-        developed: ready.developed.clone(),
-        key: crate::source::SourceKey::new(
-            std::path::Path::new("light.ARW"),
-            ready.key.development(),
-        ),
+        capture: ready.capture.clone(),
+        key: crate::source::SourceKey::new(std::path::Path::new("light.ARW"), ready.key.info()),
     };
     crate::editor::tests::paused_reference_fixture(editor, reference, None);
 }
@@ -1027,7 +1024,14 @@ fn measurement_button_and_enter_register_and_finish_without_the_post_draw_launch
             height: 24,
         });
         let source = editor.source_context().unwrap().source;
-        let expected = crate::sampling::camera::reference_coverage(&source, None, region).unwrap();
+        let expected = crate::sampling::camera::reference_coverage(
+            &source,
+            None,
+            region,
+            fixture_evaluation(),
+            &fixture_gpu().1,
+        )
+        .unwrap();
         editor.set_dmin(Some(expected * 1.05));
 
         with_application(editor, |app| {

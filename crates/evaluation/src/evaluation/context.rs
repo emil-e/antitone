@@ -37,7 +37,7 @@ mod batch_units;
 mod materialize;
 mod source_residency;
 mod traversal;
-pub use traversal::{BlockProbe, SourceLayoutChanges, Traversal};
+pub use traversal::{BlockProbe, InputLayoutChanges, Traversal};
 mod prepared;
 pub use prepared::RecordedImage;
 

@@ -14,7 +14,7 @@ use crate::photographic::test_inputs::AuthoredPhotograph;
 use crate::rendering::OutputTarget;
 use crate::rendering::preview::DisplayTexture;
 #[cfg(test)]
-use crate::scan::DevelopedSource;
+use crate::scan::CapturedSource;
 pub use regional::Demand as ViewRequest;
 use std::sync::Arc;
 #[cfg(test)]
@@ -26,11 +26,7 @@ pub fn refine(
     renderer: &Arc<crate::render_fixture::RenderFixture>,
     device: &wgpu::Device,
     queue: &crate::gpu::submission::Queue,
-    (source, field, reference_ev): (
-        &Arc<DevelopedSource>,
-        Option<Arc<GpuFlatField>>,
-        Option<f64>,
-    ),
+    (source, field, reference_ev): (&Arc<CapturedSource>, Option<Arc<GpuFlatField>>, Option<f64>),
     parameters: impl Into<AuthoredPhotograph>,
     target: OutputTarget,
     (generation, expected): (&AtomicU64, u64),
@@ -52,11 +48,7 @@ pub(crate) fn refine_cancellable(
     renderer: &Arc<crate::render_fixture::RenderFixture>,
     device: &wgpu::Device,
     queue: &crate::gpu::submission::Queue,
-    (source, field, reference_ev): (
-        &Arc<DevelopedSource>,
-        Option<Arc<GpuFlatField>>,
-        Option<f64>,
-    ),
+    (source, field, reference_ev): (&Arc<CapturedSource>, Option<Arc<GpuFlatField>>, Option<f64>),
     parameters: impl Into<AuthoredPhotograph>,
     (target, view): (OutputTarget, ViewRequest),
     cancelled: impl Fn() -> bool,

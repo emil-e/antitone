@@ -5,7 +5,6 @@ use crate::{
     geometry::SourceRegion,
     project::{Project, SourceId},
     scan_regions::{PictureGeometry, Quad},
-    source::Development,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -22,7 +21,7 @@ pub use store::{Request, Store};
 #[cfg(test)]
 mod tests;
 
-pub const VERSION: u32 = 10;
+pub const VERSION: u32 = 11;
 
 fn invalid(message: &'static str) -> Error {
     Error::InvalidParameter(message)
@@ -253,7 +252,7 @@ impl Region {
 pub struct Input {
     pub source: SourceId,
     pub source_path: PathBuf,
-    pub development: Development,
+    pub area: [u32; 4],
     /// Identity only when correction participated in measurement; grades are never dependencies.
     pub correction: Option<[u8; 32]>,
 }
@@ -280,12 +279,12 @@ impl SourceRegions {
 
     /// Nominal picture framing. Missing film or holder coverage does not move its edges.
     pub fn picture_crop(&self) -> Result<Crop, Error> {
-        self.input.development.validate()?;
+        SourceRegion::from(self.input.area).validate()?;
         let picture = self
             .picture
             .as_ref()
             .ok_or(Error::UnusableSample("picture region is unavailable"))?;
-        picture.visible_crop(self.input.development.layout.active_area.into(), &[])
+        picture.visible_crop(self.input.area.into(), &[])
     }
 
     /// Nominal picture sampling window; consumers still qualify film/material footprints.
@@ -321,7 +320,7 @@ impl CommonSize {
         Self::from_observations(sources.iter().map(|source| {
             (
                 source.input.source,
-                source.input.development.layout.active_area.into(),
+                source.input.area.into(),
                 source.observation.as_ref(),
             )
         }))
@@ -379,7 +378,6 @@ impl CommonSize {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RollRegions {
-    pub white_balance: [f64; 4],
     pub sources: Vec<SourceRegions>,
     pub common_size: CommonSize,
 }
@@ -409,7 +407,7 @@ impl Metadata {
         let Some(roll) = &self.roll else {
             return Ok(());
         };
-        crate::source::validate_white_balance(roll.white_balance)?;
+
         if roll.sources.is_empty()
             || roll
                 .common_size
@@ -422,14 +420,13 @@ impl Metadata {
         }
         let mut identities = HashSet::new();
         for source in &roll.sources {
-            source.input.development.validate()?;
             if let Some(material) = &source.material {
                 material.validate()?;
             }
             if !identities.insert(source.input.source) {
                 return Err(invalid("invalid spatial metadata source association"));
             }
-            let active = SourceRegion::from(source.input.development.layout.active_area);
+            let active = SourceRegion::from(source.input.area);
             active.validate()?;
             source.sampling.validate(active)?;
             if let Some(observation) = &source.observation {
@@ -485,7 +482,7 @@ impl Metadata {
     }
 
     /// Check the bindings of a validated result without repeating geometry validation.
-    /// Even a newly registered photo without known development changes the roll.
+    /// Even a newly registered photo without known dimensions changes the roll.
     pub fn matches_inputs(&self, project: &Project, inputs: &[Input]) -> bool {
         let sources = self.sources();
         if sources.len() != project.sources.len() || sources.len() != inputs.len() {

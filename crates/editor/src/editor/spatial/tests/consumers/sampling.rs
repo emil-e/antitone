@@ -165,7 +165,7 @@ fn analyze_uses_an_independent_shared_picture_inset() {
     let mut metadata = supplied(&mut editor);
     let roll = metadata.roll.as_mut().unwrap();
     for row in &mut roll.sources {
-        assert_eq!(row.input.development.layout.active_area, [8, 8, 496, 496]);
+        assert_eq!(row.input.area, [8, 8, 496, 496]);
         let picture = Region {
             angle: 0.,
             skew: 0.,

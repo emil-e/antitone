@@ -12,6 +12,13 @@ fn optical_density(scan: f32, reference: f32) -> f32 {
     if ratio <= 0.0 {
         return 38.0;
     }
+    // A one-ULP difference from base can be lost when rounding scan / reference.
+    // For x < 0.00025 the quadratic for -ln(1-x) has relative error below 2.1e-8.
+    let difference = reference - scan;
+    if ratio > 0.99975 && difference > 0.0 {
+        let x = difference / reference;
+        return x * (1.0 + 0.5 * x) / 2.302585092994046;
+    }
     return clamp(-log(ratio) / 2.302585092994046, 0.0, 38.0);
 }
 

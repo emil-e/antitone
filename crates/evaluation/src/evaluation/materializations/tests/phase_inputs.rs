@@ -176,8 +176,7 @@ fn failed_admission_cannot_keep_evicting_around_a_recording_reservation() {
     layout.region.width = 5;
     layout.domain.bounds = Some(layout.region);
     let reservation = store
-        .generated_image(&device, &RetainedKey::new(10u32), layout, true, true)
-        .unwrap()
+        .generated_image(&device, &RetainedKey::new(10u32), layout, true)
         .unwrap();
     let small = |key| {
         let pixels = device.create_buffer(&wgpu::BufferDescriptor {

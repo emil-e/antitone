@@ -59,27 +59,18 @@ fn property_sorts_are_stable_and_keep_undated_photos_last_in_both_directions() {
 }
 
 #[test]
-fn capture_sort_includes_a_cold_date_when_digital_development_is_rejected() {
-    use crate::source::{Development, DevelopmentRequest, DevelopmentWhiteBalance};
-
+fn capture_sort_includes_a_cold_date_without_an_as_shot_white_for_digital() {
     let directory = tempfile::tempdir().unwrap();
     let older = crate::raw_fixture::bayer_dng_with_exif_date(36867, b"2025:01:01 09:00:00\0");
-    let newer = crate::raw_fixture::bayer_dng_with_exif_date_and_as_shot(
-        36867,
-        b"2025:01:02 09:00:00\0",
-        [257, 1, 1],
-    );
-    let unity = DevelopmentRequest::new(DevelopmentWhiteBalance::Unity);
-    Development::read_header(newer.path(), unity).unwrap();
-    let as_shot = DevelopmentRequest::new(DevelopmentWhiteBalance::AsShot);
-    let Err(error) = Development::read_header(newer.path(), as_shot) else {
-        panic!("the fixture's recorded gains exceed the DNG developer's range");
-    };
-    assert!(
-        error
-            .to_string()
-            .contains("Fixed WB exceeds prototype camera range")
-    );
+    let newer = crate::dng_fixture::Fixture {
+        date_time_original: Some(*b"2025:01:02 09:00:00\0"),
+        omit_neutral: true,
+        ..Default::default()
+    }
+    .write();
+    let header = crate::raw::capture::inspect(newer.path()).unwrap();
+    let info = crate::source::SourceInfo::from(&header);
+    assert!(info.transforms.as_shot.is_none());
 
     let undated = crate::raw_fixture::bayer_dng();
     let mut document = Document::default();
@@ -139,7 +130,8 @@ fn capture_sort_includes_a_cold_date_when_digital_development_is_rejected() {
                     .initial_orientation()
                     .is_none()
             );
-            assert!(document.known_development(old).is_err());
+            assert!(document.known_info(old).is_err());
+            assert!(document.known_info(new).is_err());
             assert_eq!(e.export_ids(Scope::Selected), [old, missing]);
             assert_eq!(e.document.view().id(), Some(old));
             assert_eq!(
@@ -195,8 +187,8 @@ fn capture_sort_includes_a_cold_date_when_digital_development_is_rejected() {
 }
 
 #[test]
-fn file_dates_from_development_are_reused_across_input_modes_without_orientation() {
-    use crate::source::{DevelopmentRequest, DevelopmentWhiteBalance, InspectionRequest};
+fn file_dates_from_inspection_are_reused_across_input_modes_without_orientation() {
+    use crate::source::InspectionRequest;
     let directory = tempfile::tempdir().unwrap();
     let older = crate::raw_fixture::bayer_dng_with_exif_date(36867, b"2025:01:01 09:00:00\0");
     let newer = crate::raw_fixture::bayer_dng_with_exif_date(36867, b"2025:01:02 09:00:00\0");
@@ -212,11 +204,7 @@ fn file_dates_from_development_are_reused_across_input_modes_without_orientation
         let document = editor.document.accepted();
         let source = document.project.source(id).unwrap();
         let file = document.file_key(&path);
-        let request = InspectionRequest::new(
-            path.clone(),
-            file,
-            DevelopmentRequest::new(DevelopmentWhiteBalance::Unity),
-        );
+        let request = InspectionRequest::new(path.clone(), file);
         let provider = editor.source_provider().unwrap();
         pollster::block_on(provider.inspect(request)).unwrap();
         assert!(document.photo_facts(source).initial_orientation().is_none());

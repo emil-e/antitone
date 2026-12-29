@@ -134,7 +134,7 @@ fn held_work<I: 'static, T: Send + 'static>(
     document: fn(I) -> Document,
     sources: Arc<dyn SourceProvider>,
     output: T,
-    entered: mpsc::Sender<Weak<crate::scan::DevelopedSource>>,
+    entered: mpsc::Sender<Weak<crate::scan::CapturedSource>>,
     release: mpsc::Receiver<()>,
     returned: mpsc::Sender<()>,
     probe: ContinuationProbe,
@@ -154,7 +154,7 @@ fn held_work<I: 'static, T: Send + 'static>(
                     stopped.wait().await;
                     Ok(None)
                 },
-                async { physical.await.map(|photo| Some(photo.developed)) },
+                async { physical.await.map(|photo| Some(photo.capture)) },
             )
             .await
             .map_err(|error| error.to_string())?

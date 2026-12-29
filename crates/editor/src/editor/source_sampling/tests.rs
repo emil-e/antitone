@@ -59,13 +59,13 @@ fn cold_grids_and_capture_pose_come_from_one_native_lease_without_a_metering_pre
     }
     .write();
     let mut document = Document::default();
-    document.import(&[raw.path().into()]).unwrap();
+    let id = document
+        .register(crate::project::Source::new(raw.path().into()))
+        .unwrap();
     document.project.input = InputSettings::Digital {};
-    let id = document.project.sources[0].id;
-    document.project.source_mut(id).unwrap().orientation = None;
     let facts = document.photo_facts(document.project.source(id).unwrap());
-    assert!(document.known_development(id).is_err());
-    let retained = SamplingInputs::for_document(&document);
+    assert!(document.known_info(id).is_err());
+    let retained = SamplingInputs::fixture(&document);
     let provider = Arc::new(NativeOnly::default());
     let sampler = retained.access();
     let cancelled = Cancellation::default();
@@ -75,7 +75,7 @@ fn cold_grids_and_capture_pose_come_from_one_native_lease_without_a_metering_pre
             .unwrap()
             .is_none()
     );
-    assert!(document.known_development(id).is_err());
+    assert!(document.known_info(id).is_err());
     assert_eq!(provider.inspections.load(Ordering::Relaxed), 0);
     assert_eq!(provider.loads.load(Ordering::Relaxed), 0);
 
@@ -85,7 +85,8 @@ fn cold_grids_and_capture_pose_come_from_one_native_lease_without_a_metering_pre
             .unwrap()
     };
     let sample = acquire();
-    assert_eq!(sample.key.development().white_balance, [2., 1., 3., 1.]);
+    let transforms = &sample.key.info().transforms;
+    assert_ne!(transforms.as_shot.unwrap(), transforms.unity);
     assert!(facts.initial_orientation().is_none());
     assert_eq!(
         sample.capture_orientation,
@@ -109,14 +110,18 @@ fn cold_grids_and_capture_pose_come_from_one_native_lease_without_a_metering_pre
 
     document.project.input = InputSettings::default();
     retained.retain(&document);
-    assert_eq!(retained.retained_bytes(), 0);
+    assert_eq!(
+        retained.retained_bytes(),
+        sample.grid.retained_bytes() + sample.photo_grid.retained_bytes()
+    );
     let changed =
         block_on(sampler.acquire(&document, id, provider.clone(), &Cancellation::default()))
             .unwrap()
             .unwrap();
-    assert_eq!(changed.key.development().white_balance, [1.; 4]);
-    assert_eq!(provider.loads.load(Ordering::Relaxed), 2);
-    assert!(!Arc::ptr_eq(&sample.photo_grid, &changed.photo_grid));
+    assert_eq!(changed.key, sample.key);
+    assert_eq!(provider.loads.load(Ordering::Relaxed), 1);
+    assert!(Arc::ptr_eq(&sample.grid, &changed.grid));
+    assert!(Arc::ptr_eq(&sample.photo_grid, &changed.photo_grid));
     provider.loader.close();
 }
 
@@ -125,7 +130,7 @@ fn grading_keeps_both_grids_but_replacing_the_source_releases_them() {
     let editor = authored_fixture(&["roll-0.dng", "roll-1.dng"]);
     let mut document = editor.document.capture();
     let id = document.project.sources[0].id;
-    let inputs = SamplingInputs::for_document(&document);
+    let inputs = SamplingInputs::fixture(&document);
     let sampler = inputs.access();
     let loader = source::SourceLoader::new();
     let acquire = |document: &Document| {
@@ -242,7 +247,7 @@ fn cacheless_waiters_share_acquisition_and_both_grids_when_one_cancels() {
     let mut document = Document::default();
     document.import(&[raw.path().into()]).unwrap();
     let id = document.project.sources[0].id;
-    let retained = SamplingInputs::for_document(&document);
+    let retained = SamplingInputs::fixture(&document);
     let sampler = retained.access();
     let loader = source::SourceLoader::new();
     let (provider, control) = ProviderFixture::holding(loader.provider(None), |_, _| true);
@@ -281,15 +286,12 @@ fn cacheless_waiters_share_acquisition_and_both_grids_when_one_cancels() {
 #[test]
 fn retiring_a_running_capture_keeps_the_native_lease_until_the_worker_stops() {
     let raw = crate::raw_fixture::bayer_dng();
-    let native = DevelopedSource::open(raw.path(), Some([1.; 4])).unwrap();
-    let development =
-        source::Development::from_developed(&native, source::DevelopmentWhiteBalance::AsShot)
-            .unwrap();
-    let key = SourceKey::capture(raw.path(), &development).unwrap();
+    let native = CapturedSource::open(raw.path()).unwrap();
+    let key = SourceKey::capture(raw.path(), native.info()).unwrap();
     let weak = Arc::downgrade(&native);
     let (entered, started) = mpsc::channel();
     let (release, resume) = mpsc::channel();
-    let mut capture = Box::pin(capture_grids(key, native, move |stop| {
+    let mut capture = Box::pin(capture_grids(key, native, fixture_gpu(), move |stop| {
         entered.send(stop.clone()).unwrap();
         resume.recv_timeout(Duration::from_secs(5)).unwrap();
     }));

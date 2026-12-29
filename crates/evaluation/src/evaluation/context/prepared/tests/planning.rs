@@ -171,7 +171,9 @@ fn overlapping_branch_demands_compute_one_shared_value_with_cold_or_available_in
                 .as_ref()
                 .unwrap()
                 .submitted();
-            recorded.pixels.submitted(&context.materializations());
+            recorded
+                .pixels
+                .submitted(&context.materializations(), recorded.retain_on_submit);
             device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
             super::super::super::super::execute::read(&device, &queue, &recorded.pixels)
         } else {
@@ -602,6 +604,32 @@ fn cached_inputs_do_not_change_the_consumer_shader() {
 }
 
 #[test]
+fn a_reduction_outweighs_an_equal_sized_single_sample_draw_on_resident_inputs() {
+    let (device, queue) = crate::evaluation::test_device();
+    let context = Context::new(&device, CachePolicy::default());
+    let density = |size| {
+        let plane = source(Arc::new(Plane(Arc::default(), [8 * size, 4 * size])));
+        let _resident = context
+            .produce_image_on_worker(request(&context, plane.clone()), &queue)
+            .unwrap();
+        let domain = Domain {
+            bounds: Some(CellRegion::new([0; 2], [8, 4])),
+            grid: Grid::axis_aligned([0.; 2], [f64::from(size); 2]),
+        };
+        let mean = block_mean(plane.clone(), domain, [size; 2]);
+        let prepared = context.prepare_image(request(&context, mean)).unwrap();
+        assert_eq!(computes(&prepared), 1);
+        let image = prepared.record(&context).unwrap();
+        image.submit(&queue, |_| Ok(()), || || {}).unwrap();
+        let BufferImage::Produced(result) = image.pixels() else {
+            panic!("expected named image")
+        };
+        result.image.density()
+    };
+    assert!(density(8) > density(1));
+}
+
+#[test]
 fn a_recorded_reduction_retains_the_cost_of_its_constituent_phases() {
     let (device, queue) = crate::evaluation::test_device();
     let context = Context::new(&device, CachePolicy::default());
@@ -643,7 +671,7 @@ fn a_recorded_reduction_retains_the_cost_of_its_constituent_phases() {
     let images = scope.ready::<ImageLayout>(output.identity().unwrap());
     assert_eq!(images.len(), 1);
     let mut simple = Cost::default();
-    simple.add(Cost::dispatch([1; 3]));
+    simple.add(Cost::dispatch([1; 3], [64, 1, 1], 1));
     let single = ImageValue::host(vec![[0.; 4]]);
     simple.materialize(&single);
     assert!(

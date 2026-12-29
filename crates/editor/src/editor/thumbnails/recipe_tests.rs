@@ -88,14 +88,10 @@ fn authored_positive_cards_keep_grade_reuse_and_freshness() {
     let mut thumbnails = no_native_thumbnails(&device, &queue);
     let mut document = document();
     let id = document.project.sources[0].id;
-    let scan = DevelopedSource::open(
-        &document.source_path(id).unwrap(),
-        document.project.acquisition_wb(),
-    )
-    .unwrap();
-    let proxy = Arc::new(Proxy::from_source(&scan).unwrap());
+    let scan = CapturedSource::open(&document.source_path(id).unwrap()).unwrap();
+    let proxy = Arc::new(crate::editor::tests::camera_proxy(&scan));
     thumbnails.seed(
-        document.source_key(id).unwrap().development(),
+        document.source_key(id).unwrap().info(),
         FileKey::new(&document.source_path(id).unwrap()),
         proxy,
     );
@@ -212,12 +208,12 @@ fn cached_proxy_finishes_repair_bearing_navigation_cards_without_a_developable_r
     document.project.set_dmin(Some([0.8; 3]));
     let id = document.project.sources[0].id;
     thumbnails.seed(
-        document.source_key(id).unwrap().development(),
+        document.source_key(id).unwrap().info(),
         FileKey::new(&document.source_path(id).unwrap()),
         Arc::new(
             Proxy::from_cached(
                 [8, 6],
-                vec![[5000., 7000., 9000., 0.]; 48],
+                vec![[0.08, 0.11, 0.14, 0.]; 48],
                 glam::DMat3::IDENTITY,
             )
             .unwrap(),
@@ -396,7 +392,7 @@ fn resident_and_worker_cards_share_the_display_calculation_resources_across_pain
     let renderer = thumbnails.processed.gpu.as_ref().unwrap();
     let proxy = crate::editor::tests::fixture_proxy(
         renderer,
-        photo.developed.camera_proxy().unwrap(),
+        Arc::new(crate::editor::tests::camera_proxy(&photo.capture)),
         &photo.key,
     );
     let image = renderer
@@ -777,9 +773,9 @@ fn previous_thumbnail_pixels_require_the_same_photo_and_compatible_source_geomet
     );
 
     let mut current = graded.clone();
-    let mut development = graded.source.development().unwrap().clone();
-    development.white_balance[0] *= 2.;
-    current.source.set_test_development(development.clone());
+    let mut info = graded.source.facts.info().unwrap().clone();
+    info.transforms.unity.x_axis.x += 0.1;
+    current.source.set_test_info(info.clone());
     assert!(
         current.can_show_previous(&graded),
         "a finished grade does not reuse camera samples"
@@ -789,8 +785,8 @@ fn previous_thumbnail_pixels_require_the_same_photo_and_compatible_source_geomet
         "a new calculation needs compatible samples"
     );
 
-    development.layout.active_area[2] -= 1;
-    current.source.set_test_development(development);
+    info.area[2] -= 1;
+    current.source.set_test_info(info);
     assert!(!current.can_show_previous(&graded));
 
     let mut other = graded.clone();

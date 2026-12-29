@@ -1,4 +1,4 @@
-//! Optional approximation study using real, normally developed RAW samples.
+//! Optional approximation study using GPU-developed RAW samples.
 //! Scalar input/roll evaluation supplies a photographic distribution, not a
 //! pixel-exact oracle for the composed GPU photograph; local grades/texture omit.
 use super::*;
@@ -17,14 +17,23 @@ fn supplied_photo_distribution_measures_cube_approximation_without_retuning_mate
     );
     let id = project.sources[0].id;
     let source = project.source(id).unwrap();
-    let white_balance = project.input.is_negative().then_some([1.; 4]);
-    let scan = crate::scan::DevelopedSource::open_fixture(&source.path, white_balance).unwrap();
+    let (device, queue) = crate::gpu::test_device();
+    let context = crate::evaluation::Context::new(&device, Default::default());
+    let scan = crate::scan::CapturedSource::open(&source.path).unwrap();
     let scan_reference = source.starting_ev;
     assert!(
         project.input.is_negative() || scan_reference.is_some(),
         "Digital must retain its recorded starting exposure"
     );
-    let image = crate::scan::ImageSource::new(&scan, &project.input, scan_reference, None).unwrap();
+    let image = crate::scan::ImageSource::new(
+        &scan,
+        &project.input,
+        scan_reference,
+        None,
+        &context,
+        &queue,
+    )
+    .unwrap();
     let roll = crate::processing::BaselineTransform::new(project.input.film_baseline());
     let area = image.area();
     let mut inputs = Vec::new();
@@ -47,13 +56,6 @@ fn supplied_photo_distribution_measures_cube_approximation_without_retuning_mate
     assert!(inputs.len() > 1000);
     let mut results = Vec::new();
     pollster::block_on(async {
-        let adapter = crate::gpu::instance()
-            .request_adapter(&Default::default())
-            .await
-            .unwrap();
-        let (device, queue) = crate::gpu::submission::request_device(&adapter, &Default::default())
-            .await
-            .unwrap();
         let reference =
             crate::colour_treatments::reference::ReferenceTransforms::new(&device, &queue)
                 .await

@@ -149,20 +149,21 @@ fn workload(
     let mut document = Document::default();
     for name in ["DSC04378.ARW", "DSC04393.ARW"] {
         monitor.check()?;
-        let (source, development, raw) = document::open_source(
-            &samples.join(name),
-            crate::photo_acquisition::development_request(&document.project.input),
-        )
-        .map_err(|e| e.to_string())?;
-        calibration::source_bound(&raw.metadata())?;
-        drop(raw);
+        let path = samples.join(name);
+        let header = crate::raw::capture::inspect(&path).map_err(|e| e.to_string())?;
+        calibration::source_bound(&header)?;
+        let flip = header.capture_flip().map_err(|e| e.to_string())?;
+        let mut source = Source::new(path);
+        source.orientation =
+            Some(crate::raw::photo_orientation_from_libraw_flip(flip).map_err(|e| e.to_string())?);
+        let info = crate::source::SourceInfo::from(&header);
         document
-            .register_resolved(source, development)
+            .register_resolved(source, info)
             .map_err(|e| e.to_string())?;
     }
     let count = Arc::new(AtomicUsize::new(0));
     let observed = count.clone();
-    let scheduler = source_loading::SourceLoader::with_gpu(device, queue, 3 << 30);
+    let scheduler = source_loading::SourceLoader::new();
     let backend = ProviderFixture::observing(scheduler.provider(None), move |key, priority| {
         observed.fetch_add(1, Ordering::Relaxed);
         println!(
@@ -185,7 +186,10 @@ fn workload(
     ))
     .with_sources(editor.document.cache.clone());
     editor.memory_pressure = crate::sys::memory_pressure();
-    editor.apply_cache_budgets();
+    editor.gpu = Some(crate::editor::GpuHandles {
+        evaluation: renderers.evaluation().clone(),
+        queue: queue.clone(),
+    });
     editor.document.install(document);
     editor.source_loader = Some(scheduler.clone());
     editor.set_cache_limits(cache_limits::CacheLimits {
@@ -196,10 +200,6 @@ fn workload(
 
     editor.initialize_viewer(renderers.renderer(queue));
     editor.set_source_backend(Some(backend), Some(disk));
-    editor.gpu = Some(crate::editor::GpuHandles {
-        evaluation: renderers.evaluation().clone(),
-        queue: queue.clone(),
-    });
     let exercise = crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| editor.start_memory_watch(cx));
         let exercise = (|| -> Result<()> {
@@ -209,7 +209,7 @@ fn workload(
             });
             let mut all_ui = Vec::new();
             let mut all_frame = Vec::new();
-            let mut accepted: [Option<std::sync::Weak<crate::scan::DevelopedSource>>; 2] =
+            let mut accepted: [Option<std::sync::Weak<crate::scan::CapturedSource>>; 2] =
                 [None, None];
             for step in 0..17 {
                 monitor.check()?;
@@ -336,16 +336,16 @@ fn workload(
                 }
                 let accepted_view_seconds = selection_start.elapsed().as_secs_f64();
                 let selected_source = app
-                    .read(|e| e.document.view().loaded().map(|ready| ready.developed))
-                    .ok_or("settled selection has no developed source")?;
-                calibration::source_bound(&selected_source.metadata())?;
+                    .read(|e| e.document.view().loaded().map(|ready| ready.capture))
+                    .ok_or("settled selection has no captured source")?;
+                calibration::source_bound(selected_source.capture().header())?;
                 let lease = Arc::downgrade(&selected_source);
                 if accepted[selected]
                     .as_ref()
                     .is_some_and(|earlier| !earlier.ptr_eq(&lease))
                 {
                     return Err(format!(
-                        "settled source {selected} did not reuse its retained development"
+                        "settled source {selected} did not reuse its retained capture"
                     ));
                 }
                 accepted[selected] = Some(lease);

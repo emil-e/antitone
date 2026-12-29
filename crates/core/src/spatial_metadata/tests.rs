@@ -22,15 +22,7 @@ fn fixture() -> (TempDir, Project, Metadata, Vec<Input>) {
     for i in 0..3 {
         let path = dir.path().join(format!("source-{i}.raw"));
         std::fs::write(&path, [i as u8; 16]).unwrap();
-        let development = Development {
-            mode: crate::source::DevelopmentWhiteBalance::Unity,
-            white_balance: [1.; 4],
-            layout: crate::source::SourceLayout {
-                dimensions: [1300, 1960],
-                active_area: [13, 29, 1280, 1920],
-            },
-            camera_to_ap1: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
-        };
+        let area = [13, 29, 1280, 1920];
         let id = project
             .add_source(Source {
                 starting_ev: None,
@@ -47,7 +39,7 @@ fn fixture() -> (TempDir, Project, Metadata, Vec<Input>) {
         let observation = region([16., 112., 12., 84.]);
         let sampling = SamplingAreas::new(&crate::scan_regions::Areas {
             opening: Some(
-                crate::coverage::Coverage::rectangle(development.layout.active_area.into())
+                crate::coverage::Coverage::rectangle(area.into())
                     .corners()
                     .map(|p| p.0),
             ),
@@ -59,7 +51,7 @@ fn fixture() -> (TempDir, Project, Metadata, Vec<Input>) {
             input: Input {
                 source: id,
                 source_path: path,
-                development,
+                area,
                 correction: None,
             },
             observation: Some(observation.clone()),
@@ -75,7 +67,6 @@ fn fixture() -> (TempDir, Project, Metadata, Vec<Input>) {
     let metadata = Metadata {
         version: VERSION,
         roll: Some(RollRegions {
-            white_balance: sources[0].input.development.white_balance,
             sources,
             common_size,
         }),
@@ -89,11 +80,8 @@ fn every_source_can_be_clipped_while_different_observations_establish_common_axe
     let (_dir, project, mut metadata, mut inputs) = fixture();
     let roll = metadata.roll.as_mut().unwrap();
     // Only this scan contributes a height. Its sensor covers a wider area in a different basis.
-    let peer = &mut inputs[1].development;
-    peer.layout.dimensions = [1500, 2048];
-    peer.layout.active_area = [5, 18, 1472, 1984];
-    peer.camera_to_ap1[0][0] = 1.1;
-    roll.sources[1].input.development = peer.clone();
+    inputs[1].area = [5, 18, 1472, 1984];
+    roll.sources[1].input.area = inputs[1].area;
     for (source, side) in roll.sources.iter_mut().zip([2, 0, 3]) {
         let observation = source.observation.as_mut().unwrap();
         observation.boundaries[side] = Boundary::CameraClipped;
@@ -111,10 +99,9 @@ fn every_source_can_be_clipped_while_different_observations_establish_common_axe
             .picture
             .as_ref()
             .unwrap()
-            .visible_crop(source.input.development.layout.active_area.into(), &[])
+            .visible_crop(source.input.area.into(), &[])
             .unwrap();
-        crop.region(source.input.development.layout.active_area.into())
-            .unwrap();
+        crop.region(source.input.area.into()).unwrap();
     }
 }
 
@@ -347,9 +334,7 @@ fn crop_uses_nominal_picture_even_when_film_holder_and_material_cover_less() {
     });
     let nominal = crate::auto_crop::propose_spatial(source).unwrap();
     assert_eq!(
-        nominal
-            .region(source.input.development.layout.active_area.into())
-            .unwrap(),
+        nominal.region(source.input.area.into()).unwrap(),
         SourceRegion::from([173, 269, 960, 1440])
     );
     assert_eq!(
@@ -380,7 +365,7 @@ fn a_roll_cannot_be_reused_or_published_with_missing_extra_or_ambiguous_inputs()
     reject(&project, &inputs[..2]);
 
     let mut changed = inputs.clone();
-    changed[1].development.camera_to_ap1[0][0] = 1.1;
+    changed[1].area[0] += 1;
     reject(&project, &changed);
 
     let removed = project.sources.pop().unwrap();
@@ -396,7 +381,7 @@ fn a_roll_cannot_be_reused_or_published_with_missing_extra_or_ambiguous_inputs()
     extra.path = extra.path.with_file_name("new-source.raw");
     let source_path = extra.path.clone();
     let source = project.add_source(extra).unwrap();
-    reject(&project, &inputs); // New development is not known yet.
+    reject(&project, &inputs); // New frame is not known yet.
     inputs.push(Input {
         source,
         source_path,

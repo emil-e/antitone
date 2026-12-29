@@ -19,8 +19,8 @@ class PackageBoundaries(unittest.TestCase):
         roots = {"antitone-evaluation", "antitone-raw", "antitone-source"}
         allowed = {
             "antitone-evaluation": {"antitone-gpu"},
-            "antitone-source": {"antitone-raw", "antitone-gpu"},
-            "antitone-raw": {"antitone-gpu", "antitone-dng-sdk", "antitone-native-logging"},
+            "antitone-source": {"antitone-raw"},
+            "antitone-raw": {"antitone-dng-sdk", "antitone-native-logging"},
             "antitone-gpu": set(),
             "antitone-dng-sdk": {"antitone-native-logging"},
             "antitone-native-logging": set(),

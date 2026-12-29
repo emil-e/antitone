@@ -320,7 +320,7 @@ fn authored_scopes_reuse_selected_processing_across_disk_thumbnail_requests() {
             &source_loading::SourceLoader::new(),
             None,
         );
-        let native = ready.developed.clone();
+        let native = ready.capture.clone();
         let directory = tempfile::tempdir().unwrap();
         let mut seeded = Thumbnails::with_disk(
             device.clone(),
@@ -328,7 +328,7 @@ fn authored_scopes_reuse_selected_processing_across_disk_thumbnail_requests() {
             renderers.clone(),
             Some(disk::DiskCache::at(directory.path().into())),
         );
-        let proxy = Arc::new(Proxy::from_source(&native).unwrap());
+        let proxy = Arc::new(crate::editor::tests::camera_proxy(&native));
         seeded.seed_proxy(ready.key.clone(), proxy.clone());
         let key = tests::key(&document, source.id);
 
@@ -453,7 +453,7 @@ fn authored_project_relative_locator_develops_a_cold_thumbnail() {
         let id = document
             .register(Source::new("../inputs/scan.dng".into()))
             .unwrap();
-        assert!(document.known_development(id).is_err());
+        assert!(document.known_info(id).is_err());
         let instance = crate::gpu::instance();
         let adapter = instance.request_adapter(&Default::default()).await.unwrap();
         let (device, queue) = crate::gpu::submission::request_device(&adapter, &Default::default())

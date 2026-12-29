@@ -172,6 +172,10 @@ fn camera_matrix_rejects_nonfinite_and_overflowing_values() {
 }
 
 #[cfg(target_os = "macos")]
+fn packed_light(pixel: &[u16; 4]) -> [f32; 4] {
+    pixel.map(|v| f32::from(v) / 65535.)
+}
+
 #[test]
 fn native_and_continuous_transport_preserve_normalization_and_source_addressing() {
     pollster::block_on(async {
@@ -182,7 +186,7 @@ fn native_and_continuous_transport_preserve_normalization_and_source_addressing(
             .unwrap();
         let kernel = CameraFixture::new(&device).await.unwrap();
         let codes: Vec<_> = (0..=65535u16).map(|v| [v, 65535 - v, v / 2, 0]).collect();
-        let continuous: Vec<_> = codes.iter().map(|p| p.map(f32::from)).collect();
+        let continuous: Vec<_> = codes.iter().map(packed_light).collect();
         let native = ProcessingSource::new(&device, &codes, DMat3::IDENTITY, None).unwrap();
         let float =
             ProcessingSource::new_continuous(&device, &continuous, DMat3::IDENTITY, None).unwrap();
@@ -213,7 +217,7 @@ fn native_and_continuous_transport_preserve_normalization_and_source_addressing(
             usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let mut previous = None;
+        let mut previous: Option<Vec<[f32; 4]>> = None;
         for source in [&native, &float] {
             let mut encoder = device.create_command_encoder(&Default::default());
             kernel.encode(
@@ -239,10 +243,10 @@ fn native_and_continuous_transport_preserve_normalization_and_source_addressing(
                 assert_eq!(pixel[3], 0.);
             }
             if let Some(previous) = &previous {
-                assert_eq!(
-                    data, previous,
-                    "integer samples must not depend on transport"
-                );
+                assert_eq!(data.len(), previous.len());
+                for (i, (float, packed)) in data.iter().zip(previous).enumerate() {
+                    assert_eq!(float, packed, "transport mismatch at {:?}", codes[i]);
+                }
             } else {
                 previous = Some(data.to_vec());
             }
@@ -323,8 +327,7 @@ fn one_photographic_grade_runs_on_independently_resolved_digital_and_negative_in
             },
             ..NegativeInput::black_and_white(calibration)
         };
-        let pixels = [[0.9_f32, 0.015, 0.11, 0.], [0.04, 0.3, 0.21, 0.]]
-            .map(|p| [p[0] * 65535., p[1] * 65535., p[2] * 65535., 0.]);
+        let pixels = [[0.9_f32, 0.015, 0.11, 0.], [0.04, 0.3, 0.21, 0.]];
         let bytes = (pixels.len() * 16) as u64;
         let output = device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
@@ -399,7 +402,7 @@ fn one_photographic_grade_runs_on_independently_resolved_digital_and_negative_in
                                 f64::from(code[0]),
                                 f64::from(code[1]),
                                 f64::from(code[2]),
-                            ) / 65535.;
+                            );
                             let positive = if input.is_black_and_white() {
                                 let divisor = crate::photographic::test_inputs::silver_divisor(1.);
                                 DVec3::splat((2.4 / camera.element_sum() - 1.) / divisor)

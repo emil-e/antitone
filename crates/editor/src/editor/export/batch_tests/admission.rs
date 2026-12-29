@@ -103,14 +103,13 @@ fn failed_bayer_acquisition_preserves_the_destination_and_allows_cold_retry() {
     std::fs::write(&destination, b"original").unwrap();
 
     let mut constrained = editor.output_services().unwrap();
-    let renderer = editor.display.renderer.as_ref().unwrap();
-    constrained.sources =
-        source_loading::SourceLoader::with_gpu(renderer.evaluation().device(), renderer.queue(), 0)
-            .provider(None);
+    let stopped = source_loading::SourceLoader::new();
+    stopped.close();
+    constrained.sources = stopped.provider(None);
     let failed =
         pollster::block_on(constrained.export_batch(request, Cancellation::default(), |_, _| {}));
     assert!(matches!(&failed.outcomes[..],
-        [Outcome::Failed { path, error }] if path == &destination && error.contains("working-memory allowance")
+        [Outcome::Failed { path, error }] if path == &destination && error.contains("worker stopped")
     ));
     assert_eq!(std::fs::read(&destination).unwrap(), b"original");
 
@@ -255,7 +254,7 @@ fn cold_export_binds_captured_framing_and_flat_field_after_acquisition() {
     options.precision = ExrPrecision::Full;
     let request = editor.capture_export(&options).unwrap();
     assert!(matches!(request.photos[0].input, Input::Acquire(_)));
-    assert!(editor.document.accepted().known_development(id).is_err());
+    assert!(editor.document.accepted().known_info(id).is_err());
     assert!(reads.lock().unwrap().is_empty());
 
     {
@@ -264,6 +263,7 @@ fn cold_export_binds_captured_framing_and_flat_field_after_acquisition() {
         *project.input.flat_field_mut().unwrap() = None;
     }
     let services = editor.output_services().unwrap();
+    let renderer = editor.display.renderer.clone().unwrap();
     drop(editor);
     let summary =
         pollster::block_on(services.export_batch(request, Cancellation::default(), |_, _| {}));
@@ -277,8 +277,10 @@ fn cold_export_binds_captured_framing_and_flat_field_after_acquisition() {
     let image = read_first_flat_layer_from_file(output).unwrap();
     let (width, height) = (image.layer_data.size.0, image.layer_data.size.1);
     assert_eq!([width, height], [16, 24]);
-    let scan = crate::scan::DevelopedSource::open(&source_path, Some([1.; 4])).unwrap();
-    let pipeline = Pipeline::new(input, roll, scan.camera_to_ap1()).unwrap();
+    let scan = crate::scan::CapturedSource::open(&source_path).unwrap();
+    let light =
+        crate::scan::CameraReference::new(&scan, renderer.evaluation(), renderer.queue()).unwrap();
+    let pipeline = Pipeline::new(input, roll, scan.info().transforms.unity).unwrap();
     let composition = Composition::with_crop(
         scan.area(),
         roll_orientation,
@@ -290,7 +292,7 @@ fn cold_export_binds_captured_framing_and_flat_field_after_acquisition() {
     let witnesses = [[201, 202], [222, 213]].map(|[x, y]| {
         let centre = [f64::from(x) + 0.5, f64::from(y) + 0.5];
         let t = (centre[0] - f64::from(crop[0])) / f64::from(crop[2]);
-        let camera = scan.pixel(x, y).unwrap();
+        let camera = light.sample([x, y]).unwrap();
         let corrected = to_ap0(camera * left.lerp(right, t));
         let uncorrected = to_ap0(camera);
         assert!(

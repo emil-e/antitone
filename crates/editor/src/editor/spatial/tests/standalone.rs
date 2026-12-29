@@ -17,7 +17,7 @@ fn roll() -> (Editing, SamplingInputs, Service) {
     document
         .import(&[root.join("roll-0.dng"), root.join("roll-1.dng")])
         .unwrap();
-    let samples = SamplingInputs::for_document(&document);
+    let samples = SamplingInputs::fixture(&document);
     let editing = Editing::new(document).unwrap();
     let service = Service::new(&editing, samples.access(), None);
     (editing, samples, service)

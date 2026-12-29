@@ -10,6 +10,8 @@ fn fractional_and_hdr_camera_light_preserve_internal_boundaries_without_encoding
         ),
         (100.375, 100.125),
         (0.375, 0.3125),
+        (-0.0001, -0.0002),
+        (1., 1. + 0.25 / 65535.),
         (65535., 65535.25),
     ] {
         let rgb: Vec<_> = (0..size[1])
@@ -54,7 +56,7 @@ fn fractional_and_hdr_camera_light_preserve_internal_boundaries_without_encoding
 
 #[test]
 fn flat_dark_fractional_and_hdr_fields_do_not_invent_lines() {
-    for value in [0., 0.25, 100.125, 65535., 262140.] {
+    for value in [-0.125, 0., 0.25, 1., 1.5, 100.125, 65535., 262140.] {
         let evidence = Evidence::observe([32, 24], &vec![[value; 3]; 32 * 24]).unwrap();
         assert!(
             evidence
@@ -258,7 +260,9 @@ fn retained_rectangle_baseline_parity() {
             .0
             .iter()
             .map(|v| {
-                std::array::from_fn(|c| f32::from(u16::from_le_bytes([v[2 * c], v[2 * c + 1]])))
+                std::array::from_fn(|c| {
+                    f32::from(u16::from_le_bytes([v[2 * c], v[2 * c + 1]])) / 65535.
+                })
             })
             .collect()
     }

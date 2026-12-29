@@ -6,7 +6,7 @@ Commands for building the editor, running it and producing a local package. [Mak
 
 These instructions cover macOS on Apple Silicon and Windows 11 on x64; [current state](../README.md#current-state) has the platform status. Choose your platform's prerequisites, then follow [build and run](#build-and-run).
 
-Both platforms need Git to apply the pinned native-source corrections and use [Rust through rustup](https://rustup.rs/). The checked-in `rust-toolchain.toml` selects Rust 1.99.0, rustfmt, Clippy, rust-analyzer and Rust sources without changing your global default. First use downloads missing components into your usual rustup installation. The package manifests separately declare an MSRV of 1.95.
+Both platforms use [Rust through rustup](https://rustup.rs/). The checked-in `rust-toolchain.toml` selects Rust 1.99.0, rustfmt, Clippy, rust-analyzer and Rust sources without changing your global default. First use downloads missing components into your usual rustup installation. The package manifests separately declare an MSRV of 1.95.
 
 ### macOS
 
@@ -105,9 +105,8 @@ What the packaging and verification stages establish â€” and what they do not â€
 Check out the Antitone commit linked from the release's `SOURCES.md`. Run the [native setup](#build-and-run) for your platform, then edit the extracted files under `.cache/native-deps/`, leaving the downloaded archives unchanged:
 
 - **RawSpeed:** `rawspeed-<full revision>`, using the [pinned revision](../crates/raw/native/rawspeed/pins.txt).
-- **LibRaw:** `LibRaw-0.22.3-<first 12 characters of patched SHA>-rawspeed-openmp` on macOS, or `LibRaw-0.22.3-<first 12 characters of patched SHA>-rawspeed-llvm-x64` on Windows. Setup applies [Antitone's LibRaw correction](../crates/raw/native/libraw/dht.patch) before you make your edits.
-- **GPU DHT shader:** edit [`dht.wgsl`](../crates/raw/src/raw/demosaic/dht.wgsl) in the Antitone checkout; it is compiled into the executable.
+- **LibRaw:** `LibRaw-0.22.3-<hash>-rawspeed-openmp` on macOS, or `LibRaw-0.22.3-<hash>-rawspeed-llvm-x64` on Windows. Use the first 12 characters of the [archive SHA-256](../crates/raw/native/libraw/source.txt) for `<hash>`.
 
-If you edit LibRaw's `src/demosaic/dht_demosaic.cpp`, compute the edited file's SHA-256 (`shasum -a 256` on macOS, `Get-FileHash` on Windows). Set `patched` in [`dht-hashes.txt`](../crates/raw/native/libraw/dht-hashes.txt) to that digest in lowercase and rename the extracted LibRaw directory to use its new 12-character prefix. This makes setup and Cargo select your edited tree without changing the original archive or upstream digest. To share the change as a patch against a fresh checkout, update `dht.patch` as well.
+To modify the embedded demosaicers, edit the [Bayer DHT](../crates/core/src/photographic/camera/development/dht.wgsl) or [X-Trans](../crates/core/src/photographic/camera/development/xtrans.wgsl) shader in the checkout and run `cargo build-app`. The [source inventory](../crates/raw/native/dht/SOURCES.txt) includes their Rust bindings.
 
 For native library edits, rerun setup (on macOS, `./scripts/build-libraw.sh` suffices to rebuild both RAW libraries). Then run `cargo clean --release -p antitone-raw` and `cargo build-app` from the repository root. Cleaning the RAW crate forces Cargo to relink against the modified static libraries. Use the packaging command for your platform above to package the rebuilt executable.

@@ -8,7 +8,7 @@ struct ObservedPlate(Arc<Mutex<Vec<CellRegion>>>);
 impl Source for ObservedPlate {
     fn domain(&self) -> Domain {
         Domain {
-            bounds: Some([0, 0, 1024, 256].into()),
+            bounds: Some([0, 0, 2048, 256].into()),
             ..Plate.domain()
         }
     }
@@ -18,8 +18,8 @@ impl Source for ObservedPlate {
     fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
         self.0.lock().unwrap().push(region);
         let mut pixels = Plate.read(region)?;
-        if region.contains_region([721, 41, 1, 1].into()) {
-            pixels[region.index([721, 41])][0] += 1.;
+        if region.contains_region([1745, 41, 1, 1].into()) {
+            pixels[region.index([1745, 41])][0] += 1.;
         }
         Ok(pixels)
     }
@@ -163,14 +163,16 @@ fn a_new_repair_reuses_the_actual_gpu_value_for_an_unchanged_view_region() {
     let make = |repairs: &[Repair]| {
         let base = source(Arc::new(ObservedPlate(reads.clone())));
         let domain = Domain {
-            bounds: Some([0, 0, 512, 128].into()),
+            bounds: Some([0, 0, 1024, 128].into()),
             ..view(&[]).domain()
         };
         reconstruct(compose(base, repairs).unwrap(), domain).unwrap()
     };
     let original = make(&[repair(40, 32)]);
-    let changed = make(&[repair(40, 32), repair(720, 32)]);
-    let region: CellRegion = [0, 0, 256, 128].into();
+    let changed = make(&[repair(40, 32), repair(1744, 32)]);
+    // At 2:1, the first reconstruction unit covers 768 output columns.
+    // The added repair must belong to a separate unit.
+    let region: CellRegion = [0, 0, 768, 128].into();
     let output = original.output(region).unwrap();
     let held = pollster::block_on(
         context
@@ -220,13 +222,13 @@ fn a_new_repair_reuses_the_actual_gpu_value_for_an_unchanged_view_region() {
         crate::evaluation_gpu::read_rgba32f(&device, &queue, updated.as_buffer().unwrap());
     // The new repair removes one +1 source sample from this 2x2 view cell.
     // Its linear neighbours/donor recover the undamaged ramp's exact cell mean.
-    let cell = 20 * 512 + 360;
-    let undamaged = 1. + 720.5 / 512.;
+    let cell = 20 * 1024 + 872;
+    let undamaged = 1. + 1744.5 / 512.;
     assert_eq!(before_pixels[cell][0], undamaged + 0.25);
     assert_eq!(after_pixels[cell][0], undamaged);
     let acquired = reads.lock().unwrap();
     assert!(
-        acquired.iter().all(|r| r.x >= 512),
+        acquired.iter().all(|r| r.x >= 1536),
         "the new frame must consume the retained left tile instead of recomputing it: {acquired:?}"
     );
     drop((held, updated));

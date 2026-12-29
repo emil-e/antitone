@@ -8,11 +8,11 @@ use crate::{
         graph::original_image,
         stages::{flat_field::GpuFlatField, grading::Grading, interpretation::InputTransform},
     },
-    scan::DevelopedSource,
+    scan::CapturedSource,
 };
 
 pub(super) fn repaired_pixels(
-    source: &Arc<DevelopedSource>,
+    source: &Arc<CapturedSource>,
     recipe: &ImageRecipe,
     repair: &Repair,
     correction: Option<Arc<GpuFlatField>>,
@@ -101,7 +101,7 @@ pub(super) fn repaired_pixels(
 pub(in crate::editor) struct Image {
     recipe: Arc<ImageRecipe>,
     repair: Repair,
-    source: Arc<DevelopedSource>,
+    source: Arc<CapturedSource>,
     correction: Option<Arc<GpuFlatField>>,
     gpu: GpuHandles,
 }

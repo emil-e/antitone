@@ -5,9 +5,12 @@ use crate::{
     application::test_support::{TestApplication, with_application},
     canvas::Canvas,
     editor::{
-        Document, canvas::preview::Display, editing::session::Editing,
-        kittest_tests::offscreen_renderer, source::provider_fixture::ProviderFixture,
-        tests::fixture_gpu,
+        Document,
+        canvas::preview::Display,
+        editing::session::Editing,
+        kittest_tests::offscreen_renderer,
+        source::provider_fixture::ProviderFixture,
+        tests::{camera_proxy, fixture_gpu},
     },
     photographic::stages::look::Looks,
     project_fixtures::ProjectFixture,
@@ -15,7 +18,7 @@ use crate::{
         OutputTarget,
         preview::{PhotographRequest, PreviewRenderer},
     },
-    scan::DevelopedSource,
+    scan::CapturedSource,
     source::source_proxies::disk::DiskCache,
     source::{PixelCache, Priority, SourceLoader},
 };
@@ -61,7 +64,7 @@ fn paint_selection(app: &mut TestApplication<'_, ()>, viewer: &Browser) {
         renderer.render(&context, &output).unwrap();
         native
             .as_ref()
-            .is_none_or(|photo| painted.view().matches_camera(&photo.developed))
+            .is_none_or(|photo| painted.view().matches_camera(&photo.capture))
     });
 }
 
@@ -77,10 +80,8 @@ fn a_disk_preview_survives_browsing_in_another_viewer_and_hands_off_to_native() 
     let directory = tempfile::tempdir().unwrap();
     let disk = DiskCache::at(directory.path().join("previews"));
     {
-        let scan =
-            DevelopedSource::open_fixture(&paths[0], document.project.acquisition_wb()).unwrap();
-        disk.store(&native_key, &scan.camera_proxy().unwrap())
-            .unwrap();
+        let scan = CapturedSource::open(&paths[0]).unwrap();
+        disk.store(&native_key, &camera_proxy(&scan)).unwrap();
     }
 
     let loader = SourceLoader::new();
@@ -125,7 +126,7 @@ fn a_disk_preview_survives_browsing_in_another_viewer_and_hands_off_to_native() 
         paint_selection(app, &left);
         assert!(
             control.take().is_none(),
-            "a disk hit needs no second development"
+            "a disk hit needs no second capture"
         );
 
         // No disk or optional CPU retention can help on the return visit.
@@ -177,8 +178,8 @@ fn a_disk_preview_survives_browsing_in_another_viewer_and_hands_off_to_native() 
             !right.loading()
         });
         assert!(Arc::ptr_eq(
-            &native.developed,
-            &right.loaded().unwrap().developed
+            &native.capture,
+            &right.loaded().unwrap().capture
         ));
         drop(left);
         drop(right);
@@ -199,12 +200,9 @@ fn switching_visits_reuses_resident_samples_without_reserving_cpu_space() {
         .unwrap();
     let [a, b] = [0, 1].map(|i| document.project.sources[i].id);
     let [first, next] = [a, b].map(|id| document.source_key(id).unwrap());
-    let [left, right] = files.each_ref().map(|file| {
-        DevelopedSource::open(file.path(), document.project.acquisition_wb())
-            .unwrap()
-            .camera_proxy()
-            .unwrap()
-    });
+    let [left, right] = files
+        .each_ref()
+        .map(|file| Arc::new(camera_proxy(&CapturedSource::open(file.path()).unwrap())));
     let cache = Arc::new(PixelCache::new(right.retained_bytes()));
     let loader = SourceLoader::new();
     let previews = Acquisition::new(loader.provider(None), cache.clone(), None);
@@ -251,29 +249,20 @@ fn switching_visits_reuses_resident_samples_without_reserving_cpu_space() {
 fn a_warm_digital_preview_cannot_supply_another_registrations_starting_exposure() {
     let file = crate::raw_fixture::bayer_dng_with_rgb([2949, 11796, 5898]);
     let input = crate::processing::InputSettings::Digital {};
-    let (source, development, _) = crate::editor::document::open_source(
-        file.path(),
-        crate::photo_acquisition::development_request(&input),
-    )
-    .unwrap();
+    let (source, info) = crate::editor::document::open_source(file.path()).unwrap();
     let register = |starting_ev| {
         let mut document = Document::default();
         document.project.input = input.clone();
         let mut source = source.clone();
         source.starting_ev = starting_ev;
-        let id = document
-            .register_resolved(source, development.clone())
-            .unwrap();
+        let id = document.register_resolved(source, info.clone()).unwrap();
         (Editing::new(document).unwrap(), id)
     };
     let (recorded, a) = register(Some(1.75));
     let (fresh, b) = register(None);
     let native = recorded.accepted().source_key(a).unwrap();
     assert_eq!(native, fresh.accepted().source_key(b).unwrap());
-    let pixels = DevelopedSource::open(file.path(), None)
-        .unwrap()
-        .camera_proxy()
-        .unwrap();
+    let pixels = Arc::new(camera_proxy(&CapturedSource::open(file.path()).unwrap()));
     let cache = Arc::new(PixelCache::new(pixels.retained_bytes()));
     cache.publish_proxy(native, pixels).unwrap();
     let loader = SourceLoader::new();

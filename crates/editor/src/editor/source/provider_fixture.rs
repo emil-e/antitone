@@ -1,5 +1,5 @@
 use crate::{
-    scan::DevelopedSource,
+    scan::CapturedSource,
     source::{Error, PreviewFuture, Priority, SourceFuture, SourceKey, SourceProvider},
 };
 use futures_channel::oneshot;
@@ -26,7 +26,7 @@ enum Milestone {
     Acquired,
 }
 
-type SourceResult = Result<Arc<DevelopedSource>, Error>;
+type SourceResult = Result<Arc<CapturedSource>, Error>;
 type Delivery = Option<SourceResult>;
 type OnLoad = dyn Fn(&SourceKey, Priority) -> Option<oneshot::Receiver<Delivery>> + Send + Sync;
 

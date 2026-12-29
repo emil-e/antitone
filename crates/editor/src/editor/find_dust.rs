@@ -195,14 +195,21 @@ fn detect(
     document: &super::Document,
     source: SourceId,
     composition: Composition,
-    search: FindDust,
-    provider: Option<Arc<dyn source_loading::SourceProvider>>,
+    services: &Services,
 ) -> Result<impl Future<Output = Result<Choosing, String>> + use<>, String> {
+    let gpu = services
+        .gpu
+        .clone()
+        .ok_or("Missing camera evaluation services")?;
+    let search = services.detector.clone();
     let native = match view.loaded() {
-        Some(ready) => futures_util::future::Either::Left(std::future::ready(Ok(ready.developed))),
+        Some(ready) => futures_util::future::Either::Left(std::future::ready(Ok(ready.capture))),
         None => {
             let key = document.source_key(source).map_err(|e| e.to_string())?;
-            let provider = provider.ok_or("Source services unavailable")?;
+            let provider = services
+                .provider
+                .clone()
+                .ok_or("Source services unavailable")?;
             futures_util::future::Either::Right(async move {
                 provider
                     .load_source(key, source_loading::Priority::Foreground)
@@ -221,9 +228,16 @@ fn detect(
     let recipe = view.photograph().map_err(|e| e.to_string());
     Ok(async move {
         let native = native.await?;
-        let developed = native.clone();
+        let capture = native.clone();
         let suggestions = crate::background::run(move |cancel| {
-            search.find(&developed, composition, &masks, || cancel.is_cancelled())
+            search.find(
+                &capture,
+                &gpu.evaluation,
+                &gpu.queue,
+                composition,
+                &masks,
+                || cancel.is_cancelled(),
+            )
         })
         .await
         .map_err(|_| "Dust detector worker panicked".to_owned())??;
@@ -325,14 +339,7 @@ impl Review {
         }
         let source = view.id().ok_or("No selected scan")?;
         let composition = view.composition().ok_or("Missing source geometry")?;
-        let work = detect(
-            view,
-            &document,
-            source,
-            composition,
-            services.detector,
-            services.provider,
-        )?;
+        let work = detect(view, &document, source, composition, &services)?;
 
         let activity = cx
             .activity(ActivityOptions::new("Finding dust…").modal().cancellable(
@@ -529,7 +536,7 @@ impl Review {
         &mut self,
         cx: &Context<'_>,
         selected: Vec<(usize, [u32; 2], Option<RepairMask>)>,
-        native: Arc<crate::scan::DevelopedSource>,
+        native: Arc<crate::scan::CapturedSource>,
     ) -> Result<(), String> {
         let photo = self.photo.clone();
         let edit = photo

@@ -51,19 +51,21 @@ impl Context {
 
 fn admitted(source: ImageLayout, demand: Region, limit: u64) -> bool {
     // The projected demand is an upload heuristic, not a bound on declared reads.
-    if source.domain.grid != Grid::axis_aligned([0.; 2], [1.; 2])
-        || !(32 << 20..=limit).contains(&source.bytes())
+    let grid = source.domain.grid;
+    if !(32 << 20..=limit).contains(&source.bytes())
+        || grid != Grid::axis_aligned(grid.origin, grid.pitch)
+        || grid.pitch.iter().any(|&p| p <= 0. || !p.is_finite())
     {
         return false;
     }
-    let Some(footprint) = clipped_footprint(demand, source.region) else {
+    let Some(footprint) = clipped_footprint(demand, source.region, grid) else {
         return false;
     };
     let cells = u64::from(source.region.width) * u64::from(source.region.height);
     footprint >= cells.div_ceil(2)
 }
 
-fn clipped_footprint(demand: Region, source: CellRegion) -> Option<u64> {
+fn clipped_footprint(demand: Region, source: CellRegion, grid: Grid) -> Option<u64> {
     let [x, y, width, height]: [u32; 4] = source.try_into().ok()?;
     let bounds = demand.bounds.validate().ok()?;
     let corners = [
@@ -72,7 +74,10 @@ fn clipped_footprint(demand: Region, source: CellRegion) -> Option<u64> {
         [bounds.right(), bounds.bottom()],
         [bounds.x, bounds.bottom()],
     ]
-    .map(|p| demand.grid.point(p.map(f64::from)));
+    .map(|p| {
+        let point = demand.grid.point(p.map(f64::from));
+        std::array::from_fn::<_, 2, _>(|i| (point[i] - grid.origin[i]) / grid.pitch[i])
+    });
     if corners.iter().flatten().any(|v| !v.is_finite()) {
         return None;
     }

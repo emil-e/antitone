@@ -81,7 +81,7 @@ jobs:
         uses: ./.github/actions/compiler-cache
       - name: Headless RAW and project capability check
         run: cargo check --locked --package antitone --no-default-features --features raw,project --all-targets
-      - name: Standalone RAW development and SDK adapter tests (no GPU)
+      - name: Standalone RAW decoding and SDK adapter tests (no GPU)
         run: |
           cargo test --locked --package antitone-raw --features dng-sdk
           cargo test --locked --package antitone-source --features dng-sdk

@@ -34,7 +34,7 @@ fn uploaded_samples_outlive_their_renderer_and_only_the_frame_needs_display_targ
     let area = [0, 0, 8, 8];
     let pixels = crate::scan::SourceProxy::from_cached(
         [8, 8],
-        vec![[1100., 900., 750., 0.]; 64],
+        vec![[0.016, 0.014, 0.011, 0.]; 64],
         DMat3::IDENTITY,
     )
     .unwrap();
@@ -223,7 +223,7 @@ fn corrected_proxy_products_share_camera_pixels_and_own_only_their_own_map() {
         &queue,
         ProcessingSource::new_continuous(
             &device,
-            &[[32000., 22000., 16000., 0.]; 35],
+            &[[0.5, 0.35, 0.25, 0.]; 35],
             DMat3::IDENTITY,
             Some(SourceGeometry::new(area, size).unwrap()),
         )
@@ -270,7 +270,7 @@ fn corrected_proxy_products_share_camera_pixels_and_own_only_their_own_map() {
                 Tiling { tile: size },
             )
             .unwrap();
-        let expected = DVec3::new(32000., 22000., 16000.) * gain / 65535.;
+        let expected = DVec3::new(0.5, 0.35, 0.25) * gain;
         let mut count = 0;
         context
             .read(
@@ -439,7 +439,7 @@ fn proxy_view_source_accepts_a_cropped_frame_output() {
             &queue,
             ProcessingSource::new_continuous(
                 &device,
-                &vec![[4000., 5000., 6000., 0.]; (size[0] * size[1]) as usize],
+                &vec![[0.06, 0.075, 0.09, 0.]; (size[0] * size[1]) as usize],
                 DMat3::IDENTITY,
                 Some(SourceGeometry::new([0, 0, size[0], size[1]], size).unwrap()),
             )

@@ -20,7 +20,7 @@ def source_index(root: Path, source_url: str) -> str:
     rawspeed = pinned_sources("crates/raw/native/rawspeed/pins.txt")
     native_sources = (
         (
-            "LibRaw (the checkout includes Antitone's patch)",
+            "LibRaw",
             pinned_sources("crates/raw/native/libraw/source.txt")["url"],
         ),
         ("RawSpeed", rawspeed["url"]),
@@ -31,7 +31,7 @@ def source_index(root: Path, source_url: str) -> str:
         "# Antitone source and rebuilding",
         "",
         f"- [Exact Antitone source for this release]({source_url}), "
-        "including the Adobe DNG SDK source subset, patches and build scripts.",
+        "including the Adobe DNG SDK source subset, embedded demosaicers and build scripts.",
         f"- [Build from source]({source_url}/docs/build-and-run.md#build-and-run)",
         f"- [Rebuild with modified RAW libraries]({source_url}/docs/build-and-run.md#rebuild-with-modified-raw-libraries)",
         "",

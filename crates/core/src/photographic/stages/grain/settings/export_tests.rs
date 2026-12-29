@@ -9,7 +9,7 @@ use crate::{
     grade::GradingSnapshot,
     processing::InputSettings,
     rendering::OutputTarget,
-    scan::DevelopedSource,
+    scan::CapturedSource,
 };
 #[cfg(all(
     feature = "gpu",
@@ -24,10 +24,9 @@ use std::{path::Path, sync::Arc};
 fn exported_files_include_seeded_film_before_tiff_look_and_keep_it_in_both_scene_linear_exr_precisions()
  {
     let (device, queue, renderer) = context();
-    let scan = DevelopedSource::open_fixture(
+    let scan = CapturedSource::open(
         &Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("tests/fixtures/raw/patches.dng"),
-        None,
     )
     .unwrap();
     let composition =
@@ -172,10 +171,9 @@ fn exported_files_include_seeded_film_before_tiff_look_and_keep_it_in_both_scene
 fn original_reference_film_matches_authoritative_tiff_at_native_scale() {
     use std::sync::atomic::AtomicU64;
     let (device, queue, renderer) = context();
-    let scan = DevelopedSource::open_fixture(
+    let scan = CapturedSource::open(
         &Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("tests/fixtures/raw/patches.dng"),
-        None,
     )
     .unwrap();
     let film = GrainPreset::ThirtyFiveMm.settings();
@@ -220,7 +218,7 @@ fn original_reference_film_matches_authoritative_tiff_at_native_scale() {
             InputSettings::Digital {},
             Default::default(),
             stack.clone(),
-            scan.camera_to_ap1(),
+            scan.info().transforms.as_shot.unwrap(),
             scan.area(),
         )
         .unwrap(),

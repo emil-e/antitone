@@ -88,7 +88,7 @@ fn repaired_spatial_composition_matches_host_and_image_delivery() {
     let area: SourceRegion = [0, 0, 128, 128].into();
     let codes = Arc::new(Codes {
         area,
-        pixels: vec![[20000., 30000., 10000., 0.]; 128 * 128],
+        pixels: vec![[0.3, 0.45, 0.15, 0.]; 128 * 128],
     });
     let repair = crate::repair::Repair {
         id: crate::repair::RepairId(1),
@@ -212,7 +212,7 @@ fn photographic_identities_follow_captured_operations_not_physical_fusion() {
     let area = SourceRegion::from([0, 0, 2, 2]);
     let codes = Arc::new(Codes {
         area,
-        pixels: vec![[20000., 30000., 10000., 0.]; 4],
+        pixels: vec![[0.3, 0.45, 0.15, 0.]; 4],
     });
     let settings = InputSettings::negative(Calibration {
         dmin: DVec3::splat(0.7),
@@ -307,7 +307,7 @@ fn neutral_readout_bounds_extreme_samples_and_keeps_representable_hdr() {
 
     let extreme = DVec3::splat(64.);
     for raw in [extreme, DVec3::new(0.20, 0.22, 0.24)] {
-        let codes = (raw * 65535.).as_vec3();
+        let codes = raw.as_vec3();
         let camera = source(Arc::new(ConstantCodes {
             domain: Domain {
                 bounds: Some(crate::geometry::cell_region(region).unwrap()),
@@ -316,9 +316,9 @@ fn neutral_readout_bounds_extreme_samples_and_keeps_representable_hdr() {
             value: [codes.x, codes.y, codes.z, 0.],
         }));
         let program = InputTransform::new(&input, matrix).unwrap();
-        let corrected = camera_image(camera, None, Mapping::Originals);
+        let corrected = camera_image(camera, None, Mapping::Originals).unwrap();
         let image = program.positive(corrected).unwrap();
-        let expected = scalar.apply(codes.as_dvec3() / 65535.).unwrap();
+        let expected = scalar.apply(codes.as_dvec3()).unwrap();
         let mut sum = DVec3::ZERO;
         let mut cells = 0;
         let evaluation = context
@@ -375,6 +375,145 @@ fn neutral_readout_bounds_extreme_samples_and_keeps_representable_hdr() {
     }
 }
 
+#[cfg(feature = "dng-sdk")]
+#[test]
+fn one_developed_capture_supplies_as_shot_digital_and_unbalanced_scan_light() {
+    use crate::{dng_fixture::Fixture, source::SourceInfo};
+    let file = Fixture {
+        linear_rgb: true,
+        signal: [1024, 2048, 1536],
+        neutral: [(1, 2), (1, 1), (3, 4)],
+        ..Default::default()
+    }
+    .write();
+    let capture = Arc::new(antitone_raw::capture::decode(file.path()).unwrap());
+    let area = capture.header().developed_area();
+    let info = SourceInfo::from(capture.header());
+    let colour = info.transforms;
+    let light =
+        crate::photographic::camera::develop(crate::source::FileKey::new(file.path()), capture)
+            .unwrap();
+    let (device, queue) = crate::gpu::test_device();
+    let context = Context::new(&device, CachePolicy::default());
+    let render = |program, field, exposure| {
+        let grade = crate::grade::GradingSnapshot::new(vec![])
+            .unwrap()
+            .with_project_grade(crate::grade::GradeSettings {
+                exposure,
+                ..Default::default()
+            })
+            .unwrap();
+        let grading = Grading::new(&device.limits(), Default::default(), grade, area).unwrap();
+        let image = original_image(light.clone(), field, program, grading, &[]).unwrap();
+        assert!(image.ancestors().any(|node| node.same_capture(&light)));
+        evaluate(&queue, &context, image, area, [17, 19]).0
+    };
+    let raw = DVec3::new(0.25, 0.5, 0.375);
+    let check = |pixel: [f32; 4], expected: DVec3| {
+        let rgb = DVec3::new(pixel[0].into(), pixel[1].into(), pixel[2].into());
+        assert!(
+            (rgb - expected).abs().max_element() < 3e-6,
+            "{rgb} vs {expected}"
+        );
+        assert_eq!(pixel[3], 0.);
+    };
+    // These measurements are half the declared neutral. Applying a second set
+    // of profile gains would tint the result, as would skipping adaptation.
+    let digital =
+        InputTransform::from_camera(InputSettings::Digital {}, &colour, Some(2.)).unwrap();
+    for pixel in render(digital.clone(), None, 0.) {
+        check(pixel, DVec3::splat(2.));
+    }
+    let retained = || {
+        let bounds = light.domain().finite().unwrap();
+        let output = light.output(bounds).unwrap();
+        let image = context
+            .materializations()
+            .find_ready::<ImageLayout>(output.identity().unwrap(), |layout| layout.region == bounds)
+            .expect("the positive must leave the developed camera light reusable");
+        Arc::downgrade(&image.image)
+    };
+    let developed = retained();
+    for pixel in render(digital, None, -1.) {
+        check(pixel, DVec3::ONE);
+    }
+    let inspected = composition::inspection_original(
+        light.clone(),
+        None,
+        colour.unity,
+        crate::photographic::stages::interpretation::InspectionView::new(
+            info.viewing()
+                .transform(crate::source::SourceWhiteBalance::AsShot),
+            0.,
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    for pixel in evaluate(&queue, &context, inspected, area, [17, 19]).0 {
+        check(pixel, DVec3::splat(0.5));
+    }
+
+    let field = Arc::new(
+        crate::flat_field::FlatField::from_nodes(
+            [area.x, area.y, area.width, area.height],
+            [2, 2],
+            vec![
+                DVec3::ONE,
+                DVec3::new(1.25, 1., 0.9),
+                DVec3::new(1., 0.9, 1.1),
+                DVec3::new(1.25, 0.9, 1.),
+            ],
+        )
+        .unwrap(),
+    );
+    let correction = Arc::new(GpuFlatField::new(&device, field.clone()).unwrap());
+    let scan = InputSettings::negative(Calibration { dmin: raw * 2. });
+    let pipeline = InputPipeline::new(&scan, colour.unity).unwrap();
+    let program = InputTransform::from_camera(&scan, &colour, None).unwrap();
+    for (i, pixel) in render(program, Some(correction), 0.)
+        .into_iter()
+        .enumerate()
+    {
+        let x = area.x + i as u32 % area.width;
+        let y = area.y + i as u32 / area.width;
+        let gain = field
+            .gain([f64::from(x) + 0.5, f64::from(y) + 0.5])
+            .unwrap();
+        check(pixel, pipeline.apply(raw * gain).unwrap().rgb);
+    }
+    assert!(developed.ptr_eq(&retained()));
+    let (pixels, _) = evaluate(&queue, &context, light, area, [31, 23]);
+    for pixel in pixels {
+        check(pixel, raw);
+    }
+}
+
+#[cfg(feature = "dng-sdk")]
+#[test]
+fn scanner_without_white_can_invert_but_cannot_claim_as_shot_colour() {
+    let file = crate::dng_fixture::Fixture {
+        linear_rgb: true,
+        omit_neutral: true,
+        ..Default::default()
+    }
+    .write();
+    let header = antitone_raw::capture::inspect(file.path()).unwrap();
+    let info = crate::source::SourceInfo::from(&header);
+    let camera = info.transforms;
+    let negative = InputSettings::negative(Calibration {
+        dmin: DVec3::splat(0.75),
+    });
+    InputTransform::from_camera(negative, &camera, None).unwrap();
+    let preview = info.viewing();
+    assert!(camera.as_shot.is_none());
+    assert!(camera.daylight.is_some());
+    assert_eq!(
+        preview.transform(crate::source::SourceWhiteBalance::AsShot),
+        preview.transform(crate::source::SourceWhiteBalance::Daylight),
+    );
+    assert!(InputTransform::from_camera(InputSettings::Digital {}, &camera, None).is_err());
+}
+
 #[test]
 fn camera_range_includes_continuous_source_headroom() {
     // These coefficients fit in f32, but not after applying the continuous source gain.
@@ -404,12 +543,7 @@ fn camera_light_uses_original_coordinates_and_shared_correction_before_interpret
     let pixels: Vec<_> = (0..area.width * area.height)
         .map(|index| {
             let value = [0.002, 0.12, 0.8, 1.7][index as usize % 4];
-            [
-                (value * 65535.) as f32,
-                (value * 0.7 * 65535.) as f32,
-                (value * 0.4 * 65535.) as f32,
-                0.,
-            ]
+            [value, value * 0.7, value * 0.4, 0.]
         })
         .collect();
     let field = Arc::new(
@@ -466,7 +600,7 @@ fn camera_light_uses_original_coordinates_and_shared_correction_before_interpret
                         f64::from(codes[0]),
                         f64::from(codes[1]),
                         f64::from(codes[2]),
-                    ) / 65535.;
+                    );
                     let expected = raw
                         * field
                             .gain([f64::from(point[0]) + 0.5, f64::from(point[1]) + 0.5])
@@ -500,12 +634,7 @@ fn camera_neutral_repair_roll_and_stack_remain_addressable_under_generic_composi
     let pixels: Vec<_> = (0..area.width * area.height)
         .map(|i| {
             let v = [0., 0.003, 0.035, 0.18, 0.7, 1.5][i as usize % 6];
-            [
-                (v * 65535.) as f32,
-                ((v * 0.7 + 0.004) * 65535.) as f32,
-                ((v * 0.5 + 0.012) * 65535.) as f32,
-                0.,
-            ]
+            [v, v * 0.7 + 0.004, v * 0.5 + 0.012, 0.]
         })
         .collect();
     let codes = Arc::new(Codes { area, pixels });
@@ -585,7 +714,7 @@ fn camera_neutral_repair_roll_and_stack_remain_addressable_under_generic_composi
                 region.y + i as u32 / region.width,
             ];
             let position = SourcePoint(point.map(|v| f64::from(v) + 0.5));
-            let raw = DVec3::new(raw[0] as f64, raw[1] as f64, raw[2] as f64) / 65535.;
+            let raw = DVec3::new(raw[0] as f64, raw[1] as f64, raw[2] as f64);
             let base = scalar_input
                 .apply(raw * field.gain(position.0).unwrap())
                 .unwrap();
@@ -723,7 +852,7 @@ fn keeping_a_neutral_image_does_not_retain_its_downstream_grade() {
     );
     let grade = Arc::downgrade(pipeline.grade_shared().unwrap());
     let input = AuthoredPhotograph::from(pipeline);
-    let pixels = vec![[0.25 * 65535., 0.5 * 65535., 1.5 * 65535., 0.]; 6];
+    let pixels = vec![[0.25, 0.5, 1.5, 0.]; 6];
     let photo = PhotographTaps::new(
         source(Arc::new(Codes { area, pixels })),
         None,
@@ -750,7 +879,7 @@ fn keeping_a_neutral_image_does_not_retain_its_downstream_grade() {
 fn branched_neutral_graphs_keep_correction_and_charge_each_resident_buffer_once() {
     let (device, _, _) = crate::photographic::test_support::render_context();
     let area: crate::geometry::SourceRegion = [0, 0, 64, 64].into();
-    let values = vec![[20000., 25000., 30000., 0.]; 64 * 64];
+    let values = vec![[0.3, 0.4, 0.5, 0.]; 64 * 64];
     let source = || {
         ProcessingSource::new_continuous(
             &device,

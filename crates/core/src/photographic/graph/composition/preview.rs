@@ -5,7 +5,7 @@ use crate::photographic::graph::{request::PhotographRequest, view_source::Source
 use crate::photographic::stages::{
     display_rendering as drt, flat_field::resources::Cache, look::Looks,
 };
-use crate::scan::DevelopedSource;
+use crate::scan::CapturedSource;
 
 pub(crate) struct Preview<'a> {
     pub limits: &'a wgpu::Limits,
@@ -53,25 +53,26 @@ impl Preview<'_> {
     pub(crate) async fn original(
         &self,
         capture: &PhotographRequest,
-        developed: &Arc<DevelopedSource>,
+        source: &Arc<CapturedSource>,
     ) -> Result<Value, Error> {
         let image = match capture {
-            PhotographRequest::Recipe(recipe) => processed_originals(
+            PhotographRequest::Recipe(recipe) => photograph(
                 self.limits,
-                native_source(developed, recipe)?,
+                Camera::Capture(source),
                 self.field(capture).await?,
                 recipe,
+                Finish::CameraGrid,
             )?,
             PhotographRequest::Inspection(view, _) => inspection_original(
-                camera_source(developed)?,
+                camera_source(source)?,
                 self.field(capture).await?,
-                developed.camera_to_ap1(),
+                source.info().transforms.unity,
                 *view,
             )?,
             #[cfg(test)]
             PhotographRequest::Fixture(input) => {
                 return authoring::original_chain(
-                    developed,
+                    source,
                     None,
                     input.field.clone(),
                     input,
@@ -86,21 +87,21 @@ impl Preview<'_> {
     pub(crate) async fn working(
         &self,
         capture: &PhotographRequest,
-        developed: &Arc<DevelopedSource>,
+        source: &Arc<CapturedSource>,
         spec: &SourceRequest,
     ) -> Result<Value, Error> {
         let image = match capture {
             PhotographRequest::Recipe(recipe) => composition::preview(
                 self.limits,
                 self.field(capture).await?,
-                developed,
+                source,
                 recipe,
                 spec.frame(),
             )?,
             #[cfg(test)]
             PhotographRequest::Fixture(input) if input.is_positive() => {
                 authoring::PhotographTaps::preview_with_input(
-                    camera_source(developed)?,
+                    camera_source(source)?,
                     input.field.clone(),
                     input,
                     spec.frame(),
@@ -109,16 +110,16 @@ impl Preview<'_> {
             }
             PhotographRequest::Inspection(view, _) => {
                 let neutral = capture.original_neutral(
-                    camera_source(developed)?,
+                    camera_source(source)?,
                     self.field(capture).await?,
-                    developed.camera_to_ap1(),
+                    source.info().transforms.unity,
                 )?;
                 let neutral = request::reconstruct_view_input(neutral, spec.frame())?;
                 composition::inspection_view(neutral, view.parameters()?, spec.frame())?
             }
             #[cfg(test)]
             PhotographRequest::Fixture(input) => {
-                let source = capture.source_view(developed, self.field(capture).await?, spec)?;
+                let source = capture.source_view(source, self.field(capture).await?, spec)?;
                 PhotographRequest::filtered_fixture(spec, source, input)?
             }
         };
@@ -161,15 +162,7 @@ impl Preview<'_> {
         source: &ProcessingSource,
         spec: &SourceRequest,
     ) -> Result<Value, Error> {
-        let capture = PhotographRequest::Recipe(recipe.clone());
-        capture.require_sampled(Some(&spec.identity))?;
-        let image = thumbnail(
-            self.limits,
-            source,
-            self.field(&capture).await?,
-            recipe,
-            spec.frame(),
-        )?;
-        preview_display(&capture, image, self.looks, self.target).await
+        self.proxy(&PhotographRequest::Recipe(recipe.clone()), source, spec)
+            .await
     }
 }

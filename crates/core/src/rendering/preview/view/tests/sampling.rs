@@ -322,9 +322,10 @@ fn display_grid_filtering_agrees_across_viewport_seams() {
         ..Default::default()
     }
     .write();
-    let scan = DevelopedSource::open_fixture(fixture.path(), None).unwrap();
+    let scan = CapturedSource::open(fixture.path()).unwrap();
     let matrix = InputSettings::Digital {}
-        .positive_matrix(scan.camera_to_ap1(), None)
+        .interpretation()
+        .camera_matrix(&scan.info().transforms, None)
         .unwrap();
     for rotated in [false, true] {
         let composition = Composition::with_crop(

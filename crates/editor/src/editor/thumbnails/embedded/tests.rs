@@ -312,9 +312,9 @@ fn critical_pressure_cancels_jpeg_installation_but_preserves_visible_textures() 
 }
 
 #[test]
-fn retired_document_source_and_development_reject_previews() {
+fn preview_completion_survives_interpretation_edits_but_not_retirement() {
     let context = egui::Context::default();
-    for stale in ["document", "source", "development", "cancel"] {
+    for change in ["document", "source", "interpretation", "cancel"] {
         let mut scope: crate::editor::document_scope::DocumentScope = fixture().into();
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("photo.ARW");
@@ -332,10 +332,10 @@ fn retired_document_source_and_development_reject_previews() {
                 Some(crate::source::SourceLoader::new().provider(Some(scope.cache.clone()))),
             )
             .unwrap();
-        match stale {
+        match change {
             "document" => scope = Document::default().into(),
             "source" => scope.fixture().project.remove_from_filmstrip(id).unwrap(),
-            "development" => {
+            "interpretation" => {
                 scope.fixture().project.input = crate::processing::InputSettings::Digital {}
             }
             "cancel" => previews.cancel(),
@@ -343,7 +343,11 @@ fn retired_document_source_and_development_reject_previews() {
         }
         complete(&mut previews, request, &scope.accepted(), &context, true);
         assert!(!previews.pending());
-        assert!(previews.entries.is_empty(), "{stale} must not install");
+        assert_eq!(
+            previews.entries.len(),
+            usize::from(change == "interpretation"),
+            "{change}"
+        );
     }
 }
 
@@ -569,13 +573,10 @@ fn sufficient_camera_preview_and_developed_card_have_matching_display_size() {
         .unwrap();
     let base = crate::raw_fixture::bayer_dng();
     let raw = crate::preview_fixture::append(base.path(), [1616, 1080], &jpeg, false, Some(2));
-    let (_, development) = crate::source::Development::read_header(
-        raw.path(),
-        crate::source::DevelopmentRequest::new(crate::source::DevelopmentWhiteBalance::Unity),
-    )
-    .unwrap();
+    let header = crate::raw::capture::inspect(raw.path()).unwrap();
+    let info = crate::source::SourceInfo::from(&header);
     let provider = crate::source::SourceLoader::new().provider(None);
-    let native_key = crate::source::SourceKey::new(raw.path(), &development);
+    let native_key = crate::source::SourceKey::new(raw.path(), &info);
     let preview = pollster::block_on(provider.load_preview(native_key))
         .unwrap()
         .unwrap();
@@ -1040,7 +1041,7 @@ fn filmstrip_camera_preview_replaces_loading_only_and_cannot_become_selected_rea
             Arc::new(
                 Proxy::from_cached(
                     [8, 4],
-                    vec![[1000., 2000., 3000., 0.]; 32],
+                    vec![[0.015, 0.03, 0.045, 0.]; 32],
                     glam::DMat3::IDENTITY,
                 )
                 .unwrap(),

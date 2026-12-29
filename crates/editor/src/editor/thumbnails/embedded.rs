@@ -45,7 +45,7 @@ async fn load_preview(request: Request, cancelled: Arc<AtomicBool>) -> Completio
     };
 
     let photos = Photos { sources };
-    let native = match photos.source_key(&locator, &key.facts, key.mode).await {
+    let native = match photos.source_key(&locator, &key.facts).await {
         Ok(native) => native,
         Err(error) => return Completion::Image(Err(error.to_string())),
     };

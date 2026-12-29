@@ -114,7 +114,7 @@ fn the_measurement_picker_samples_an_independent_egui_surface() {
         };
         let layout = frame(vec![]).unwrap_or_else(|| {
             app.run_until(Duration::from_secs(30), |_| {
-                !viewer.preview().fallback.pending()
+                viewer.preview().working.support_ready()
             });
             frame(vec![]).expect("painted picker after preview delivery")
         });

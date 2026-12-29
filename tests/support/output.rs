@@ -10,10 +10,11 @@ use antitone::{
     photographic::camera::camera_source,
     photographic::stages::flat_field::GpuFlatField,
     photographic::stages::grading::Grading,
+    photographic::stages::interpretation::InputTransform,
     processing::{FilmBaseline, InputSettings},
     rendering::OutputTarget,
     repair::Repair,
-    scan::{DevelopedSource, ImageSource},
+    scan::CapturedSource,
 };
 use std::{path::Path, sync::Arc};
 
@@ -37,7 +38,7 @@ impl Format {
 pub type Calculation = dyn Fn(Value) -> Result<Value, Error> + Send + Sync;
 
 pub struct Request<'a> {
-    pub source: &'a Arc<DevelopedSource>,
+    pub source: &'a Arc<CapturedSource>,
     pub reference_ev: Option<f64>,
     pub field: Option<Arc<GpuFlatField>>,
     pub input: InputSettings,
@@ -58,8 +59,11 @@ impl Request<'_> {
         if self.source.area() != self.composition.area() {
             return Err(Error::Gpu("authored source/geometry mismatch".into()));
         }
-        let program =
-            ImageSource::new(self.source, self.input, self.reference_ev, None)?.gpu_program()?;
+        let program = InputTransform::from_camera(
+            self.input,
+            &self.source.info().transforms,
+            self.reference_ev,
+        )?;
         let photograph = original_image(
             camera_source(self.source)?,
             self.field,

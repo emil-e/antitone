@@ -14,8 +14,8 @@ fn inspection(ev: f64) -> PhotographRequest {
     PhotographRequest::inspection(ProcessingParameters::source_inspection(ev).unwrap()).unwrap()
 }
 
-fn demand_input(ev: f64) -> (Demand, std::sync::Weak<crate::scan::DevelopedSource>) {
-    let source = crate::editor::tests::developed_fixture();
+fn demand_input(ev: f64) -> (Demand, std::sync::Weak<crate::scan::CapturedSource>) {
+    let source = crate::editor::tests::captured_fixture();
     let resource = Arc::downgrade(&source);
     let view = ViewRequest {
         area: source.area(),
@@ -53,7 +53,7 @@ fn start(
     );
 }
 
-fn working_demand(e: &mut Editor, cx: &UiContext<'_, Editor>) -> std::sync::Weak<DevelopedSource> {
+fn working_demand(e: &mut Editor, cx: &UiContext<'_, Editor>) -> std::sync::Weak<CapturedSource> {
     let (wanted, resource) = demand_input(0.);
     let mut frame = crate::frame_raster::FrameRaster::full(wanted.composition).unwrap();
     frame.output = wanted.view.output;
@@ -77,7 +77,7 @@ fn reference_demand(
     e: &mut Editor,
     ev: f64,
     cx: &UiContext<'_, Editor>,
-) -> std::sync::Weak<crate::scan::DevelopedSource> {
+) -> std::sync::Weak<crate::scan::CapturedSource> {
     let (wanted, resource) = demand_input(ev);
     let state = e.document.flat_edit().unwrap();
     let mut state = state.borrow_mut();

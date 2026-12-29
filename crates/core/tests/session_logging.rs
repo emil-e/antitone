@@ -1,4 +1,11 @@
 #![cfg(feature = "logging")]
+#[cfg(feature = "raw")]
+#[path = "../../../tests/support/fixture_path.rs"]
+mod fixture_path;
+#[cfg(feature = "raw")]
+#[path = "../../../tests/support/sony_fixture.rs"]
+mod sony_fixture;
+
 use serde_json::Value;
 use std::{fs, process::Command};
 
@@ -98,7 +105,7 @@ fn captures_a_process_session_including_workers_panics_and_native_failures() {
     #[cfg(feature = "dng-sdk")]
     assert!(rows.iter().any(|row| row["target"] == "antitone::native"
         && row["fields"]["component"] == "dng"
-        && row["fields"]["operation"] == "inspect"
+        && row["fields"]["operation"] == "inspect_sensor"
         && row["level"] == "WARN"));
 }
 
@@ -243,30 +250,22 @@ fn session_child() {
     .unwrap();
 
     #[cfg(feature = "raw")]
-    assert!(
-        antitone::raw::RawFile::open(std::path::Path::new("/nonexistent/antitone-log-test.ARW"))
-            .is_err()
-    );
+    {
+        // A missing file would fail before the native decoder in the DNG probe.
+        let invalid = fixture_path::FixturePath::write("invalid.ARW", b"not a RAW file");
+        assert!(antitone::raw::capture::inspect(invalid.path()).is_err());
+        let raw = sony_fixture::source(sony_fixture::Order::Little, vec![], false, false);
+        antitone::raw::capture::decode(raw.path()).unwrap();
+    }
     #[cfg(feature = "dng-sdk")]
     assert!(
-        antitone::dng::Header::read(
+        antitone::dng::inspect(
             std::path::Path::new("/nonexistent/antitone-log-test.dng"),
-            antitone::dng::Options {
-                max_pixels: 1024,
-                white_balance: None
-            },
+            1024,
             &antitone::dng::Cancellation::default()
         )
         .is_err()
     );
-    #[cfg(feature = "raw")]
-    {
-        let fixture = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
-            .join("tests/fixtures/raw/patches.dng");
-        let mut raw = antitone::raw::RawFile::open(&fixture).unwrap();
-        let wb = raw.metadata().as_shot_wb();
-        raw.develop_fixture(wb).unwrap();
-    }
 
     #[cfg(feature = "ocio-reference")]
     {

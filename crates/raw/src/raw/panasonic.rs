@@ -162,10 +162,7 @@ fn invalid(reason: &str) -> Error {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        lens::LensCorrections,
-        raw::{RawFile, panasonic_fixture},
-    };
+    use crate::{lens::LensCorrections, panasonic_fixture, raw::capture};
     use glam::DVec2;
 
     fn payload() -> [u8; 32] {
@@ -230,36 +227,38 @@ mod tests {
         off[14] = 0;
         for payload in [None, Some(off)] {
             let file = panasonic_fixture::source(payload, true);
-            let raw = RawFile::open(file.path()).unwrap();
-            assert!(raw.metadata.lens_geometry().unwrap().is_none());
-            assert_eq!(
-                raw.metadata.image_area().unwrap(),
-                Rect::from([20, 4, 88, 88])
-            );
+            let header = capture::inspect(file.path()).unwrap();
+            assert!(header.corrections.reconstructed.is_empty());
+            assert_eq!(header.geometry.crop, Rect::from([20, 4, 88, 88]));
         }
         let bad = panasonic_fixture::source(Some(vec![0; 31]), true);
         assert!(
-            RawFile::open(bad.path())
+            capture::inspect(bad.path())
                 .err()
                 .unwrap()
                 .to_string()
                 .contains("malformed DistortionInfo")
         );
-        assert!(RawFile::open_uncorrected(bad.path()).is_ok());
+        assert!(capture::decode(bad.path()).is_err());
+    }
+
+    fn distortion(header: &capture::Header) -> &EmbeddedLensGeometry {
+        let [capture::Correction::Radial(geometry)] = header.corrections.reconstructed.as_slice()
+        else {
+            panic!("expected enabled distortion");
+        };
+        geometry
     }
 
     #[test]
-    fn rw2_aspect_crop_keeps_full_sensor_calibration_and_samples_the_warped_pixels() {
+    fn rw2_aspect_crop_preserves_full_sensor_calibration_and_warp_coordinates() {
         let square = panasonic_fixture::source(Some(panasonic_fixture::distortion()), true);
         let full = panasonic_fixture::source(Some(panasonic_fixture::distortion()), false);
-        let mut corrected = RawFile::open(square.path()).unwrap();
-        let full = RawFile::open(full.path())
-            .unwrap()
-            .metadata
-            .lens_geometry()
-            .unwrap()
-            .unwrap();
-        let geometry = corrected.metadata.lens_geometry().unwrap().unwrap();
+        let corrected = capture::decode(square.path()).unwrap();
+        let header = corrected.header();
+        let full = capture::inspect(full.path()).unwrap();
+        let geometry = distortion(header);
+        let full = distortion(&full);
         assert_eq!(full.original_area(), Rect::from([8, 4, 112, 88]));
         assert_eq!(geometry.original_area(), full.original_area());
         // The minimum forward scale is 103/108 at Rd² = 2/3; both
@@ -267,11 +266,8 @@ mod tests {
         assert_eq!(geometry.size(), [82, 82]);
         assert_eq!(full.size(), [106, 82]);
 
-        let mut uncorrected = RawFile::open_uncorrected(square.path()).unwrap();
-        let input = uncorrected.develop_fixture([1.; 4]).unwrap();
-        let output = corrected.develop_fixture([1.; 4]).unwrap();
-        assert_eq!([output.width, output.height], geometry.size());
-        assert!(output.is_continuous());
+        assert_eq!(header.developed_area(), Rect::from([23, 7, 82, 82]));
+        assert_eq!(header.geometry.crop, Rect::from([20, 4, 88, 88]));
         // Independently solve Ru = Rd - Rd³/8 + Rd⁵/16 + Rd⁷/32 at these sites.
         // The output's (0,0) is (23,7) in the undistorted sensor frame.
         for (x, y, sx, sy) in [
@@ -287,47 +283,25 @@ mod tests {
             for actual in geometry.sample_positions(x, y).unwrap() {
                 assert!((actual - target).length() < 0.0001, "{actual} != {target}");
             }
-            let (ix, iy) = (sx.floor() as u32, sy.floor() as u32);
-            let (fx, fy) = (sx.fract(), sy.fract());
-            let actual = output.pixel_samples(x, y).unwrap();
-            let mut expected = [0.; 3];
-            for (dx, wx) in [(0, 1. - fx), (1, fx)] {
-                for (dy, wy) in [(0, 1. - fy), (1, fy)] {
-                    let sample = input.pixel_samples(ix + dx, iy + dy).unwrap();
-                    for channel in 0..3 {
-                        expected[channel] += f64::from(sample[channel]) * wx * wy;
-                    }
-                }
-            }
-            assert_ne!(input.pixel_samples(x + 23, y + 7).unwrap(), actual);
-            for channel in 0..3 {
-                assert!((f64::from(actual[channel]) - expected[channel]).abs() < 0.05);
-            }
         }
     }
 
     #[test]
     #[ignore = "requires enabled Panasonic RW2 files in ANTITONE_RW2_DISTORTION_SAMPLES (path-separated)"]
-    fn real_rw2_warp_develops_in_the_advertised_source_geometry() {
+    fn real_rw2_capture_records_warp_on_the_full_sensor() {
         let samples =
             std::env::var_os("ANTITONE_RW2_DISTORTION_SAMPLES").expect("set sample paths");
         let paths: Vec<_> = std::env::split_paths(&samples).collect();
         assert!(!paths.is_empty());
         for path in paths {
-            let mut raw =
-                RawFile::open(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-            let crop = raw.metadata.native_image_area().unwrap();
-            let geometry = raw
-                .metadata
-                .lens_geometry()
-                .unwrap()
-                .expect("sample must have enabled distortion");
+            let capture = capture::decode(&path)
+                .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+            let header = capture.header();
+            let crop = header.geometry.crop;
+            let geometry = distortion(header);
             let [width, height] = geometry.size();
             assert!(width <= crop.width && height <= crop.height);
-            assert_eq!(
-                raw.metadata.image_area().unwrap(),
-                Rect::from([0, 0, width, height])
-            );
+            assert_eq!(header.developed_area(), geometry.output_area());
             let center = geometry.sample_positions(width / 2, height / 2).unwrap()[0];
             let area = geometry.original_area();
             assert!(area.contains_region(crop));
@@ -335,13 +309,12 @@ mod tests {
                 "{}: sensor {area:?}, framing {crop:?}, corrected {width}x{height}, centre {center}",
                 path.display()
             );
-            let image = raw.develop_fixture([1.; 4]).unwrap();
-            assert_eq!([image.width, image.height], geometry.size());
-            assert!(image.is_continuous());
-            let sample = image.pixel_samples(width / 2, height / 2).unwrap();
-            assert!(
-                sample[..3].iter().any(|v| *v > 0.) && sample[..3].iter().all(|v| v.is_finite())
-            );
+            let capture::Samples::Mosaic { sites, .. } = capture.samples() else {
+                panic!("expected RW2 mosaic");
+            };
+            let x = center.x.round() as usize;
+            let y = center.y.round() as usize;
+            assert!(sites[y * header.geometry.raster[0] as usize + x] > 0);
         }
     }
 }

@@ -1,7 +1,6 @@
 use super::*;
 
 use crate::project::SourceId;
-use crate::source::Development;
 
 #[derive(Clone)]
 struct AuthoredGeometry {
@@ -20,15 +19,7 @@ fn authored(
     let input = crate::spatial_metadata::Input {
         source: SourceId(id),
         source_path: "authored".into(),
-        development: Development {
-            mode: crate::source::DevelopmentWhiteBalance::Unity,
-            white_balance: [1.; 4],
-            layout: crate::source::SourceLayout {
-                dimensions: [area.x + area.width, area.y + area.height],
-                active_area: [area.x, area.y, area.width, area.height],
-            },
-            camera_to_ap1: glam::DMat3::IDENTITY.to_cols_array_2d(),
-        },
+        area: [area.x, area.y, area.width, area.height],
         correction: None,
     };
     AuthoredGeometry {
@@ -56,13 +47,10 @@ fn geometry_frames(
 #[test]
 fn geometry_preserves_camera_units_fractions_and_hdr_independently_of_peer_precision() {
     let area = [11, 17, 1, 1].into();
-    let first = authored(1, area, [1, 1], vec![[0.25, 8000.125, 65535.]]);
+    let first = authored(1, area, [1, 1], vec![[-0.125, 0.125, 1.]]);
     let alone = geometry_frames(vec![first.clone()], &|| Ok(())).unwrap();
     let frames = geometry_frames(
-        vec![
-            first,
-            authored(2, area, [1, 1], vec![[262140.5, 131068.25, 0.]]),
-        ],
+        vec![first, authored(2, area, [1, 1], vec![[4.125, 2.0625, 0.]])],
         &|| Ok(()),
     )
     .unwrap();
@@ -70,8 +58,8 @@ fn geometry_preserves_camera_units_fractions_and_hdr_independently_of_peer_preci
     assert_eq!(frames[0].input.source, SourceId(1));
     assert_eq!(frames[1].input.source, SourceId(2));
     assert_eq!(frames[0].size, [1, 1]);
-    assert_eq!(frames[0].rgb, [[0.25, 8000.125, 65535.]]);
-    assert_eq!(frames[1].rgb, [[262140.5, 131068.25, 0.]]);
+    assert_eq!(frames[0].rgb, [[-0.125, 0.125, 1.]]);
+    assert_eq!(frames[1].rgb, [[4.125, 2.0625, 0.]]);
     assert_eq!(frames[0].rgb, alone[0].rgb);
 }
 
@@ -84,25 +72,22 @@ fn geometry_resampling_preserves_full_source_extent_and_affine_colour() {
         for x in 0..size[0] {
             let u = (f64::from(x) + 0.5) / f64::from(size[0]);
             let v = (f64::from(y) + 0.5) / f64::from(size[1]);
-            pixels.push([(262140. * u) as f32, (131068. * v) as f32, 65535.]);
+            pixels.push([(4. * u) as f32, (2. * v) as f32, 1.]);
         }
     }
     let camera = authored(1, area, size, pixels);
     let frames = geometry_frames(vec![camera], &|| Ok(())).unwrap();
     let frame = &frames[0];
-    assert_eq!(
-        frame.input.development.layout.active_area,
-        [101, 53, 1536, 1024]
-    );
+    assert_eq!(frame.input.area, [101, 53, 1536, 1024]);
     assert_eq!(frame.size, [768, 512]);
     assert_eq!(frame.rgb.len(), 768 * 512);
     for [x, y] in [[0_u32, 0], [767, 0], [0, 511], [767, 511], [333, 171]] {
         // An affine field has this value at each output cell centre. The tolerance covers
         // rounding the authored samples to f32 and narrowing the interpolated result once.
         let expected = [
-            262140. * (f64::from(x) + 0.5) / 768.,
-            131068. * (f64::from(y) + 0.5) / 512.,
-            65535.,
+            4. * (f64::from(x) + 0.5) / 768.,
+            2. * (f64::from(y) + 0.5) / 512.,
+            1.,
         ];
         for (actual, expected) in frame.rgb[(y * 768 + x) as usize].iter().zip(expected) {
             assert!(

@@ -4,23 +4,16 @@ pub use antitone_source::raw::*;
 pub use antitone_source::{SourcePreview, SourceWhiteBalance};
 
 use crate::Error;
-#[cfg(test)]
-use glam::{DMat3, DVec3};
 
 #[cfg(all(test, feature = "gpu", feature = "project", feature = "render"))]
 mod highlights_observation;
-#[cfg(test)]
+#[cfg(all(test, feature = "gpu"))]
 pub(crate) use crate::raw_fixture as fixture;
-#[cfg(all(test, feature = "project"))]
+#[cfg(all(test, feature = "gpu", feature = "project"))]
 #[path = "../../../tests/support/sony_fixture.rs"]
 pub(crate) mod sony_fixture;
 #[cfg(test)]
 mod tests;
-
-/// Seed photographic orientation from the capture pose, independently of user edits.
-pub fn photo_orientation(metadata: &Metadata) -> Result<crate::geometry::Orientation, Error> {
-    photo_orientation_from_libraw_flip(metadata.capture_flip()?)
-}
 
 /// LibRaw stores TIFF orientation as dcraw's `"50132467"` flip table.
 pub fn photo_orientation_from_libraw_flip(

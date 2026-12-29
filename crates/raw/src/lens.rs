@@ -1,6 +1,5 @@
-//! Embedded camera lens profiles in normalized coordinates, independent of raster framing.
-//!
-//! Pixel origin, optical centre and radius normalization belong to the development adapter.
+//! Embedded profiles describe normalized radial corrections. Geometry anchors
+//! each profile to its calibrated sensor area and valid output frame.
 //! These maps do not resample pixels or choose whether to apply an available camera profile.
 //! Profiles arrive as radial samples decoded from a vendor payload.
 
@@ -336,16 +335,37 @@ impl EmbeddedLensGeometry {
         [self.output.width, self.output.height]
     }
 
-    /// Original developed pixel-index coordinates of the red, green and blue samples.
+    /// The valid corrected frame on the original pixel lattice.
+    pub fn output_area(&self) -> Rect {
+        self.output
+    }
+
+    /// Optical centre in pixel-index coordinates and radius of the calibrated disc.
+    pub fn radial_frame(&self) -> (DVec2, f64) {
+        self.radial_frame.unwrap_or_else(|| {
+            let origin = DVec2::new(self.original.x as f64, self.original.y as f64);
+            let half = DVec2::new(self.original.width as f64, self.original.height as f64) * 0.5;
+            (origin + half - DVec2::splat(0.5), half.length())
+        })
+    }
+
+    /// Combined inverse scales at the original knots, before interpolation.
+    pub fn scale_knots(&self) -> impl ExactSizeIterator<Item = DVec3> + '_ {
+        (0..self.profile.knot_count()).map(|i| self.profile.factors(i, LensCorrections::ALL))
+    }
+
+    pub fn attenuation_knots(&self) -> &[f64] {
+        &self.profile.attenuation
+    }
+
+    /// Original sensor pixel-index coordinates of the red, green and blue samples.
     pub fn sample_positions(&self, x: u32, y: u32) -> Result<[DVec2; 3], Error> {
         if x >= self.output.width || y >= self.output.height {
             return Err(invalid("pixel outside the corrected image"));
         }
         let origin = DVec2::new(self.original.x as f64, self.original.y as f64);
         let half = DVec2::new(self.original.width as f64, self.original.height as f64) * 0.5;
-        let (center, radius_limit) = self
-            .radial_frame
-            .unwrap_or_else(|| (origin + half - DVec2::splat(0.5), half.length()));
+        let (center, radius_limit) = self.radial_frame();
         let base = DVec2::new((self.output.x + x) as f64, (self.output.y + y) as f64);
         let delta = base - center;
         let radius = delta.length() / radius_limit;
@@ -373,64 +393,15 @@ impl EmbeddedLensGeometry {
         Ok(points)
     }
 
-    /// Gain at an original developed pixel, not at the distorted output coordinate.
-    #[cfg(feature = "native")]
+    /// Reference gain at an original source site, before interpolation.
+    #[cfg(all(test, feature = "native"))]
     pub(crate) fn source_gain(&self, x: u32, y: u32) -> f64 {
         if !self.profile.has_vignetting() {
             return 1.;
         }
-        let half = DVec2::new(self.original.width as f64, self.original.height as f64) * 0.5;
-        let (center, radius_limit) = self.radial_frame.unwrap_or_else(|| {
-            let origin = DVec2::new(self.original.x as f64, self.original.y as f64);
-            (origin + half - DVec2::splat(0.5), half.length())
-        });
+        let (center, radius_limit) = self.radial_frame();
         let radius = (DVec2::new(x as f64, y as f64) - center).length() / radius_limit;
         self.profile.gain(radius)
-    }
-
-    #[cfg(feature = "native")]
-    pub(crate) fn identity(&self, algorithm: &[u8]) -> String {
-        let mut hash = blake3::Hasher::new();
-        hash.update(algorithm);
-        if let Some((center, radius)) = self.radial_frame {
-            for value in [center.x, center.y, radius] {
-                hash.update(&value.to_bits().to_le_bytes());
-            }
-        }
-        hash.update(&(self.profile.attenuation.len() as u32).to_le_bytes());
-        for value in &self.profile.attenuation {
-            hash.update(&value.to_bits().to_le_bytes());
-        }
-        for value in [
-            self.original.x,
-            self.original.y,
-            self.original.width,
-            self.original.height,
-            self.output.x - self.original.x,
-            self.output.y - self.original.y,
-            self.output.width,
-            self.output.height,
-            self.profile.knot_count() as u32,
-        ] {
-            hash.update(&value.to_le_bytes());
-        }
-        for corrections in [
-            LensCorrections {
-                distortion: true,
-                ca: false,
-            },
-            LensCorrections {
-                distortion: false,
-                ca: true,
-            },
-        ] {
-            for i in 0..self.profile.knot_count() {
-                for v in self.profile.factors(i, corrections).to_array() {
-                    hash.update(&v.to_bits().to_le_bytes());
-                }
-            }
-        }
-        hash.finalize().to_hex().to_string()
     }
 
     #[cfg(feature = "native")]

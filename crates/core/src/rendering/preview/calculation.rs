@@ -135,7 +135,7 @@ impl CameraCalculation {
         .await
     }
 
-    /// Continuous-camera counterpart to [`Self::new_shared`].
+    /// Upload signed camera light in units of nominal sensor white.
     pub async fn new_continuous_shared(
         evaluation: evaluation::Context,
         looks: Arc<Looks>,

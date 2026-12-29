@@ -3,80 +3,64 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use antitone_dng_sdk::{Cancellation, INTERPRETATION, Options, Source};
+use antitone_dng_sdk::{Cancellation, Samples, decode};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mut args = std::env::args_os().skip(1).peekable();
-    let usage = "Usage: antitone-dng-probe [--threads 1..8] MAX_SENSOR_PIXELS FILE.DNG ...";
-    let threads = if args.peek().is_some_and(|arg| arg == "--threads") {
-        args.next();
-        args.next()
-            .ok_or(usage)?
-            .to_str()
-            .ok_or(usage)?
-            .parse::<u32>()?
-    } else {
-        1
-    };
+    let mut args = std::env::args_os().skip(1);
+    let usage = "Usage: antitone-dng-probe MAX_SENSOR_PIXELS FILE.DNG ...";
     let max_pixels: u32 = args.next().ok_or(usage)?.to_str().ok_or(usage)?.parse()?;
     let paths: Vec<PathBuf> = args.map(PathBuf::from).collect();
     if max_pixels == 0 || paths.is_empty() {
         return Err(usage.into());
     }
-    println!("{INTERPRETATION}");
     let cancel = Cancellation::default();
-    let mut white_balance = None;
     for path in paths {
         let start = Instant::now();
-        let source = Source::develop_with_threads(
-            &path,
-            Options {
-                max_pixels,
-                white_balance,
-            },
-            &cancel,
-            threads,
-        )?;
-        white_balance = Some(source.white_balance());
-        let mut min = [f32::INFINITY; 3];
-        let mut max = [f32::NEG_INFINITY; 3];
-        let mut sum = [0_f64; 3];
-        let mut camera_hash = blake3::Hasher::new();
-        let [width, height] = source.dimensions();
-        for rgb in source.camera_rgb() {
-            for p in 0..3 {
-                min[p] = min[p].min(rgb[p]);
-                max[p] = max[p].max(rgb[p]);
-                sum[p] += f64::from(rgb[p]);
-                camera_hash.update(&rgb[p].to_bits().to_le_bytes());
-            }
+        let decoded = decode(&path, max_pixels, &cancel)?;
+        let seconds = start.elapsed().as_secs_f64();
+        let header = decoded.header;
+        let (layout, codes) = match &decoded.samples {
+            Samples::Mosaic(sites) => ("Bayer", sites.as_ref()),
+            Samples::CameraRgb(rgb) => ("LinearRaw", rgb.as_flattened()),
+        };
+
+        // Include inactive margins and keep the original interleaving. The digest
+        // covers the stored codes, not the file's compression or interpretation.
+        let mut digest = blake3::Hasher::new();
+        let mut min = u16::MAX;
+        let mut max = 0;
+        let mut sum = 0_u64;
+        for &code in codes {
+            min = min.min(code);
+            max = max.max(code);
+            sum += u64::from(code);
+            digest.update(&code.to_le_bytes());
         }
-        let mean = sum.map(|v| v / (f64::from(width) * f64::from(height)));
+        let mean = sum as f64 / codes.len() as f64;
         println!("SOURCE {}", path.display());
-        println!("native_timings={:?}", source.timings());
-        println!("camera_digest={}", camera_hash.finalize());
+        println!(
+            "decode_seconds={seconds:.6} layout={layout} bits={}",
+            header.capture.bits_per_sample
+        );
         println!(
             "original={:?} active={:?} origin={:?} crop={:?} orientation={}",
-            source.original_dimensions(),
-            source.dimensions(),
-            source.active_origin(),
-            source.default_crop(),
-            source.tiff_orientation()
+            header.original_dimensions,
+            header.dimensions,
+            header.active_origin,
+            header.default_crop,
+            header.orientation
+        );
+        println!("sensor_digest={}", digest.finalize());
+        println!("code_min={min} code_max={max} code_mean={mean}");
+        println!(
+            "opcodes={:?} illuminants={} as_shot={:?}",
+            header.opcodes.each_ref().map(Vec::len),
+            header.profile.illuminants.len(),
+            header.profile.as_shot.map(|shot| shot.white)
         );
         println!(
-            "white_balance={:?} opcodes={:?}",
-            source.white_balance(),
-            source.opcode_counts()
-        );
-        println!("camera_min={min:?} camera_max={max:?} camera_mean={mean:?}");
-        println!(
-            "camera_to_xyz_d50_columns={:?}",
-            source.camera_to_xyz_d50().to_cols_array_2d()
-        );
-        println!(
-            "retained_bytes={} elapsed_seconds={:.6}",
-            source.retained_bytes(),
-            start.elapsed().as_secs_f64()
+            "unity_to_xyz_d50_columns={:?}",
+            header.profile.unity_to_xyz_d50.to_cols_array_2d()
         );
     }
     Ok(())

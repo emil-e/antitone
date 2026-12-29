@@ -108,10 +108,10 @@ fn authoring_does_not_change_an_unrepresentable_mask_until_explicitly_removed() 
             let source = if offscreen {
                 let mut document = editor.document.fixture();
                 let mut other = document.project.source(current).unwrap().clone();
-                let development = document.known_development(current).unwrap();
+                let info = document.known_info(current).unwrap();
                 other.id = SourceId(0);
                 other.path = "offscreen-authoring.ARW".into();
-                document.register_resolved(other, development).unwrap()
+                document.register_resolved(other, info).unwrap()
             } else {
                 current
             };

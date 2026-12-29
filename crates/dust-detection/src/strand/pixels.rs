@@ -12,65 +12,37 @@ pub(super) struct Views {
     pub(super) context: Pixels,
 }
 impl Views {
-    pub(super) fn prepare<R: Fn([u32; 2]) -> Result<[f64; 3], String>>(
-        size: [u32; 2],
-        crop: [[f64; 2]; 4],
-        reader: impl Fn() -> Result<R, String> + Sync,
+    pub(super) fn prepare(
+        nomination: &crate::nomination::Nomination,
+        read: impl Fn([u32; 2], [u32; 2]) -> Result<Vec<[f32; 4]>, String>,
         cancelled: &(impl Fn() -> bool + Sync),
     ) -> Result<Self, String> {
-        let bounds = |axis: usize, limit: u32| {
-            let v = crop.map(|p| p[axis]);
-            [
-                v.into_iter()
-                    .fold(f64::INFINITY, f64::min)
-                    .floor()
-                    .clamp(0., limit.into()) as u32,
-                v.into_iter()
-                    .fold(f64::NEG_INFINITY, f64::max)
-                    .ceil()
-                    .clamp(0., limit.into()) as u32,
-            ]
-        };
-        let [x, end_x] = bounds(0, size[0]);
-        let [y, end_y] = bounds(1, size[1]);
-        let w = end_x - x;
-        let h = end_y - y;
-        if w == 0 || h == 0 {
-            return Err("Empty strand search window".into());
-        }
-        // The source is shared, but each native camera view stays on the thread that acquired it.
-        let log_rgb = |read: &R, u, v| read([x + u, y + v]).map(|p| p.map(|c| c.max(1e-8).ln()));
-        let read = reader()?;
-        let mut samples: [Vec<f64>; 3] = Default::default();
-        for v in (0..h).step_by(37) {
-            check(cancelled)?;
-            for u in (0..w).step_by(37) {
-                for (s, c) in samples.iter_mut().zip(log_rgb(&read, u, v)?) {
-                    s.push(c)
-                }
-            }
-        }
-        let limits = samples.map(|mut s| {
+        let [w, h] = nomination.size;
+        let [x, y] = nomination.origin;
+        let limits = nomination.samples.each_ref().map(|samples| {
+            let mut s = samples.clone();
             s.sort_unstable_by(f64::total_cmp);
             let lo = s[s.len() / 200];
             (lo, (s[s.len() * 199 / 200] - lo).max(0.1))
         });
-        let (w, h) = (w as usize, h as usize);
         let mut rgb = vec![[0; 3]; w * h];
-        rgb.par_chunks_mut(w)
-            .enumerate()
-            .try_for_each(|(v, row)| -> Result<(), String> {
-                check(cancelled)?;
-                let read = reader()?;
-                for (u, pixel) in row.iter_mut().enumerate() {
-                    let sample = log_rgb(&read, u as u32, v as u32)?;
+        let rows = crate::nomination::band_rows(w);
+        for (index, band) in rgb.chunks_mut(w * rows).enumerate() {
+            check(cancelled)?;
+            let pixels = read(
+                [x, y + (index * rows) as u32],
+                [w as u32, (band.len() / w) as u32],
+            )?;
+            band.par_iter_mut()
+                .zip_eq(&pixels)
+                .for_each(|(pixel, sample)| {
                     *pixel = std::array::from_fn(|k| {
                         let (lo, span) = limits[k];
-                        255 - (((sample[k] - lo) / span).clamp(0., 1.) * 255.).round() as u8
+                        let log = f64::from(sample[k]).max(1e-8).ln();
+                        255 - (((log - lo) / span).clamp(0., 1.) * 255.).round() as u8
                     });
-                }
-                Ok(())
-            })?;
+                });
+        }
 
         // Quarter-size context uses the same rounded, inverted RGB samples as the detail view.
         let cw = (w / 4).max(1);
@@ -167,20 +139,25 @@ mod tests {
     #[test]
     fn offset_crop_keeps_row_order_and_averages_complete_context_blocks() {
         // The only normalization sample is the upper left: 1 maps to white, 2 to black.
-        let views = Views::prepare(
-            [20, 20],
-            [[3., 5.], [12., 5.], [12., 14.], [3., 14.]],
-            || {
-                Ok(|[x, y]: [u32; 2]| {
+        let read = |[x, y]: [u32; 2], [w, h]: [u32; 2]| {
+            let mut pixels = Vec::new();
+            for y in y..y + h {
+                for x in x..x + w {
                     let red = if x < 7 { 1. } else { 2. };
                     let green = if y < 9 { 1. } else { 2. };
                     let blue = if y == 6 { 2. } else { 1. };
-                    Ok([red, green, blue])
-                })
-            },
-            &|| false,
-        )
-        .unwrap();
+                    pixels.push([red, green, blue, 1.]);
+                }
+            }
+            Ok(pixels)
+        };
+        let nomination = crate::nomination::Nomination {
+            origin: [3, 5],
+            size: [9, 9],
+            samples: std::array::from_fn(|_| vec![0.]),
+            ..Default::default()
+        };
+        let views = Views::prepare(&nomination, read, &|| false).unwrap();
         assert_eq!(views.origin, [3, 5]);
         assert_eq!(views.detail.rgb.len(), 81);
         assert_eq!(views.detail.at(8, 1), [0, 255, 0]);
@@ -193,16 +170,16 @@ mod tests {
 
     #[test]
     fn detail_row_failure_aborts_view_preparation() {
+        let nomination = crate::nomination::Nomination {
+            size: [8, 8],
+            samples: std::array::from_fn(|_| vec![0.]),
+            ..Default::default()
+        };
         let result = Views::prepare(
-            [8, 8],
-            [[0., 0.], [8., 0.], [8., 8.], [0., 8.]],
-            || {
-                Ok(|point| {
-                    if point == [3, 5] {
-                        return Err("unavailable pixel".into());
-                    }
-                    Ok([1.; 3])
-                })
+            &nomination,
+            |origin, size| {
+                assert_eq!((origin, size), ([0; 2], [8; 2]));
+                Err("unavailable pixel".into())
             },
             &|| false,
         );
