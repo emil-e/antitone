@@ -538,11 +538,11 @@ fn private_scan_review_approval_and_single_undo() {
         };
         assert_eq!(before, app.read(|e| e.document.accepted().project.clone()));
         let graded = app.enter(|e, cx| {
+            e.set_test_photo_settings(|photo| photo.exposure += 0.5);
             review
                 .borrow_mut()
                 .apply(&e.context(cx), selected, native)
                 .unwrap();
-            e.set_test_photo_settings(|photo| photo.exposure += 0.5);
             e.document.accepted().project.clone()
         });
         assert_ne!(before, graded);
