@@ -5,9 +5,10 @@ use crate::{
     grade::GradeSettings,
     processing::{FilmBaseline, NegativeInput},
 };
-use glam::{DMat3, DVec3};
+use glam::{DMat2, DMat3, DVec3};
 
 mod anchor_spans;
+mod density_plane;
 #[cfg(all(
     feature = "gpu",
     feature = "raw",
@@ -33,6 +34,27 @@ pub struct FrameSamples<'a> {
 pub struct FrameStatistics {
     pub balance_samples: usize,
     pub exposure_samples: usize,
+}
+
+/// The inversion used to predict photo colours and the axes for combining those predictions.
+/// The axes belong to this fit, not to the editable negative settings.
+#[derive(Debug, Clone, Copy)]
+pub struct FittedInversion {
+    negative: NegativeInput,
+    wb_axes: DMat2,
+}
+
+impl FittedInversion {
+    fn unconstrained(negative: NegativeInput) -> Self {
+        Self {
+            negative,
+            wb_axes: DMat2::IDENTITY,
+        }
+    }
+
+    pub fn negative(&self) -> NegativeInput {
+        self.negative
+    }
 }
 
 /// A transient proposal, not an installed grade.

@@ -8,7 +8,7 @@ use crate::{
     photographic::graph::camera_response,
     processing::{Calibration, InputInterpretation, NegativeInput},
     raw::Rect,
-    roll_analysis::{self, FrameSamples, MAX_SAMPLES_PER_FRAME},
+    roll_analysis::{self, FittedInversion, FrameSamples, MAX_SAMPLES_PER_FRAME},
     scan::AnalysisInput,
     scan_regions::Areas,
     spatial_metadata::SourceRegions,
@@ -127,7 +127,7 @@ pub fn fit_inversion(
     interpretation: InputInterpretation,
     field: Option<&FlatField>,
     cancelled: &(impl Fn() -> bool + Sync),
-) -> Result<Option<(NegativeInput, BaseSource)>, Error> {
+) -> Result<Option<(FittedInversion, BaseSource)>, Error> {
     if cancelled() {
         return Ok(None);
     }
@@ -160,7 +160,7 @@ pub fn fit_inversion(
     };
     let negative = negative.validate()?;
     let Some(illumination) = negative.illumination() else {
-        return Ok(Some((negative, source)));
+        return Ok(Some((FittedInversion::unconstrained(negative), source)));
     };
     let model = ResponseModel::new(evaluation, queue);
     let Some(densities) = model.measure(&samples, cancelled, |camera, matrix| {
@@ -171,7 +171,7 @@ pub fn fit_inversion(
     };
     Ok(
         roll_analysis::anchor_spans::fit_gamma(&densities, negative, cancelled)?
-            .map(|negative| (negative, source)),
+            .map(|fit| (fit, source)),
     )
 }
 
@@ -327,7 +327,8 @@ mod tests {
             .unwrap()
             .unwrap()
         };
-        let (negative, source) = fit(std::slice::from_ref(&frame));
+        let (fit_result, source) = fit(std::slice::from_ref(&frame));
+        let negative = fit_result.negative();
         assert_eq!(source, BaseSource::Rebate);
         // Every sample in the authored clear plateau is 3000 codes above black.
         let expected = DVec3::splat(3000. / 4031.);
@@ -344,7 +345,8 @@ mod tests {
             measurements: &peer,
             ..frame
         };
-        let (negative, _) = fit(&[frame, other]);
+        let (fit_result, _) = fit(&[frame, other]);
+        let negative = fit_result.negative();
         assert!((negative.calibration.dmin - expected).abs().max_element() < 1. / 65535.);
     }
 
@@ -382,7 +384,7 @@ mod tests {
                 },
                 characteristic: Default::default(),
             };
-            let (fitted, source) = fit_inversion(
+            let (fit, source) = fit_inversion(
                 renderer.evaluation(),
                 &queue,
                 &frames,
@@ -393,6 +395,7 @@ mod tests {
             .unwrap()
             .unwrap();
             assert_eq!(source, BaseSource::Rebate);
+            let fitted = fit.negative();
             assert!(fitted.calibration.dmin.min_element() > base.x * 1.05);
             let density = |frame: &FrameMeasurements, calibration| {
                 corrected_densities(

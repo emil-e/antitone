@@ -136,7 +136,13 @@ fn mixed_camera_mappings_supply_each_photos_colour_vote_and_exposure_with_correc
         })
         .collect();
     let evidence = BaselineEvidence::new(context, queue, None, frames);
-    let (actual, source) = evidence.estimate(negative, || false).unwrap().unwrap();
+    let (actual, source) = evidence
+        .estimate(
+            crate::roll_analysis::FittedInversion::unconstrained(negative),
+            || false,
+        )
+        .unwrap()
+        .unwrap();
     assert_eq!(source, BalanceSource::NoPhotoVotes);
     let mut medians = Vec::new();
     let mut mean_chroma = glam::DVec2::ZERO;

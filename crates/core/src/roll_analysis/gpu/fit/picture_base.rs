@@ -162,12 +162,12 @@ mod tests {
             )
         };
 
-        let (negative, source) = fit(&measurements, &areas).unwrap().unwrap();
+        let (inversion, source) = fit(&measurements, &areas).unwrap().unwrap();
         assert_eq!(source, BaseSource::PictureShadows);
         let shadow = gains * (24000. / 65535.);
         // The plateau is uniform up to rounding of the gathered samples
         // and interpolated field. Only a strictly brighter majority adds the margin.
-        let ratio = negative.calibration.dmin / shadow;
+        let ratio = inversion.negative().calibration.dmin / shadow;
         assert!(
             [1., 1.0005]
                 .into_iter()
@@ -177,9 +177,9 @@ mod tests {
 
         let rebate = shadow * 1.10;
         measurements.rebate = vec![rebate; 100];
-        let (negative, source) = fit(&measurements, &areas).unwrap().unwrap();
+        let (inversion, source) = fit(&measurements, &areas).unwrap().unwrap();
         assert_eq!(source, BaseSource::Rebate);
-        assert_eq!(negative.calibration.dmin, rebate);
+        assert_eq!(inversion.negative().calibration.dmin, rebate);
 
         let mut interior = Areas::default();
         interior.edit_picture(Coverage::rectangle([20, 20, 24, 24].into()));

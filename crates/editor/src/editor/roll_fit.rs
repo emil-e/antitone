@@ -8,7 +8,7 @@ use crate::{
     processing::NegativeInput,
     project::SourceId,
     roll_analysis::{
-        self,
+        self, FittedInversion,
         gpu::{
             CameraSampler,
             film_photo::{PhotoEvidence, PhotoPrediction, predict_photo},
@@ -46,7 +46,7 @@ pub(super) use areas::{ReviewedPhoto, rect, review_windows};
 use glam::DVec3;
 
 pub(super) struct Estimate {
-    negative: NegativeInput,
+    inversion: FittedInversion,
     pub(super) base_source: fit::BaseSource,
     baseline: BaselineEvidence,
 }
@@ -59,14 +59,14 @@ pub(super) struct PhotoPredictions {
 
 impl Estimate {
     pub(super) fn negative(&self) -> NegativeInput {
-        self.negative
+        self.inversion.negative()
     }
 
     pub(super) fn estimate_baseline(
         &self,
         cancelled: impl Fn() -> bool,
     ) -> Result<Option<(roll_analysis::Proposal, BalanceSource)>, Error> {
-        self.baseline.estimate(self.negative, cancelled)
+        self.baseline.estimate(self.inversion, cancelled)
     }
 }
 
@@ -458,7 +458,7 @@ impl Fit {
             .correction
             .as_ref()
             .map(|correction| correction.field().as_ref());
-        let Some((negative, base_source)) = fit::fit_inversion(
+        let Some((inversion, base_source)) = fit::fit_inversion(
             &self.capture.evaluation,
             &self.capture.queue,
             &frames,
@@ -469,6 +469,7 @@ impl Fit {
         else {
             return Ok(None);
         };
+        let negative = inversion.negative();
         let photos = if negative.is_colour() {
             let Some(photos) =
                 self.capture
@@ -500,7 +501,7 @@ impl Fit {
                 .collect(),
         );
         Ok(Some(Estimate {
-            negative,
+            inversion,
             base_source,
             baseline,
         }))

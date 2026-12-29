@@ -7,7 +7,7 @@ Where [processing](processing.md) transforms pixels using supplied settings, ana
 ```text
 eligible original camera samples with accepted flat-field correction
   → film-base reference and picture-shadow guard for shared Dmin
-  → colour only: corrected density tails for Gamma Balance
+  → colour only: corrected density tails and roll plane for Gamma Balance
   → ungraded working positive
   → colour only: shared Film WB
   → median picture luminance for shared Film EV; Photo EV zero
@@ -51,13 +51,17 @@ For colour negatives, the [photographic graph](../crates/core/src/photographic/g
 
 Each channel’s span is its **99.5th percentile corrected density**, measured before Gamma Balance and record separation. Contributing photos supply equal sample counts. The fit uses the largest set with enough combined samples to resolve the tail, so a tiny window cannot reduce precision for the whole roll.
 
-A channel that travelled farther gets a larger divisor. The divisors have a geometric mean of one, leaving the selected characteristic to set overall contrast. Each span must be positive and distinguishable from zero. If valid spans suggest a balance outside the control range, Analyze keeps the incoming balance.
+The three spans give an initial neutral direction. Normalizing them to unit geometric mean leaves the characteristic in charge of overall contrast. Each span must be positive and distinguishable from zero. If the initial balance exceeds the control range, Analyze keeps the incoming balance.
+
+The [roll plane](../crates/core/src/roll_analysis/density_plane.rs) constrains one component of that direction. Analyze centres each contributing picture’s densities separately and averages the covariance matrices with equal weight. This excludes differences in average exposure and colour between photos. The least-variance direction is the plane normal: we expect less scene variation across the plane than along it.
+
+To measure the smallest adjustment, Analyze maps densities balanced by the initial spans through the film matrices to relative cone changes near neutral. It moves the neutral ray onto the plane at constant mean, preserving the component along the plane, then converts back to Gamma Balance. If the samples don’t resolve a plane or the adjustment cannot produce valid divisors within range, the initial balance stands.
 
 ## 4. Set shared photographic WB
 
 For colour negatives, the evaluator applies the fitted inversion to the corrected 384 grid, producing working AP1 before Film WB, EV and creative stages. The fixed capture pose uses the scan transform and captured photo orientation, not a crop or any accepted Photo turns. Analysis uses the supported picture window to prepare a luminance-normalized, chroma-centred RGB image for the 336-pixel DINOv2 input.
 
-The WB head predicts patch chroma from the aligned photo tokens. Each photo supplies one vote: the mean difference between predicted and observed patch chroma. The coordinate-wise roll median normally sets Film WB, within its control range.
+The WB head predicts patch chroma from the aligned photo tokens. Each photo supplies one vote: the mean difference between predicted and observed patch chroma. Analyze takes the median along each of two chromatic axes: across and along the fitted plane in cone space. Without a usable plane it takes Warmth and Tint medians directly. The result is bounded in Warmth and Tint after conversion back to the controls.
 
 Only when no photo supplies a usable vote does Analyze fall back to statistical WB. It centres each photo’s mean log-cone chroma from the original-site working positives and takes the median correction across photos. If that estimate is also unavailable, the grade stays unchanged.
 
@@ -93,7 +97,7 @@ Replacing the tool retires its action but leaves shared region preparation runni
 
 ## Where the estimate can fail
 
-Faint/off-image or scene-confounded boundaries can defeat area suggestions; holder fuzz and narrow rebates remain uncertain at bounded evidence resolution. A damaged frame can still dominate individual density tails, and correlated scene colour can bias the channel spans and WB. Check the grade across the roll and retry with a shared picture area if necessary.
+Faint/off-image or scene-confounded boundaries can defeat area suggestions; holder fuzz and narrow rebates remain uncertain at bounded evidence resolution. A damaged frame can still dominate individual density tails, and correlated scene colour can bias the spans, plane and WB. Check the grade across the roll and retry with a shared picture area if necessary.
 
 ## Working on this area
 
