@@ -493,7 +493,10 @@ fn original_requests_and_scopes_capture_the_same_immutable_stack() {
         assert!(changed != captured);
         let after = paint(app, &changed);
         app.read(|editor| {
-            assert_eq!(editor.scope_input().unwrap().1.recipe(), changed.recipe());
+            assert_eq!(
+                editor.scope_request().unwrap().view().capture().recipe(),
+                changed.recipe()
+            );
         });
         let preview = app.read(|editor| editor.display.renderer.clone().unwrap());
         let read = |view| {
@@ -517,7 +520,7 @@ fn original_requests_and_scopes_capture_the_same_immutable_stack() {
             editor.document.view().set_source(true);
             editor.document.view().set_source_exposure(2.);
             assert!(
-                !editor.scope_input().unwrap().1.is_inspection(),
+                !editor.scope_request().unwrap().view().is_inspection(),
                 "before repaint, scopes still describe the painted positive"
             );
         });
@@ -531,7 +534,7 @@ fn original_requests_and_scopes_capture_the_same_immutable_stack() {
         });
         paint(app, &inspection);
         app.read(|editor| {
-            assert!(editor.scope_input().unwrap().1.is_inspection());
+            assert!(editor.scope_request().unwrap().view().is_inspection());
             assert!(
                 editor
                     .document

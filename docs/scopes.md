@@ -24,12 +24,12 @@ Small coloured boxes mark full-scale RGB/CMY colours; magnification can move the
 
 ## Keep feedback coherent
 
-Only one reduction is outstanding. GPU completion signals the paint adapter, which requests a repaint so scopes can measure the latest view. Bins and density totals stay on the GPU. Current results require an exact image and mapping match; older traces may hold across grade or navigation changes for the same source, composition and plot settings. Hiding scopes retires the trace without queueing more work.
+Each panel runs at most one reduction at a time. GPU completion signals the paint adapter, which requests a repaint so scopes can measure the latest view. Bins and density totals stay on the GPU. Current results require an exact image and mapping match; older traces may hold across grade or navigation changes for the same source, composition and plot settings. Hiding scopes retires the trace without queueing more work.
 
 The Scopes disclosure collapses the plot and suspends its work. The header switches between the vectorscope and waveform; the waveform's settings choose RGB or luma. Visibility and plot size are application preferences; plot selection, waveform mode and zoom are transient.
 
 ## Working on this area
 
-[Scopes](../crates/core/src/scopes.rs) owns target-native measurement and plot conventions; [GPU scopes](../crates/core/src/gpu_scopes.rs) owns reduction, trace reuse and completion. The [desktop paint adapter](../crates/editor/src/paint/scope.rs) turns GPU signals into repaint requests. The [editor panel](../crates/editor/src/editor/scopes.rs) chooses the visible raster and lays out the plot and controls.
+[Scopes](../crates/core/src/scopes.rs) owns target-native measurement and plot conventions; [GPU scopes](../crates/core/src/gpu_scopes.rs) owns reduction, trace reuse and completion. The [desktop paint adapter](../crates/editor/src/paint/scope.rs) turns GPU signals into repaint requests. The [workspace](../crates/editor/src/editor/workspace.rs) reserves the panel’s space before drawing the viewer, then passes the visible image to the [panel](../crates/editor/src/editor/scopes.rs). Each panel owns its controls and trace, so two panels can measure the same image independently.
 
 Use [measurement and final-frame geometry tests](../crates/editor/tests/scopes.rs) and [headless reduction tests](../crates/core/src/gpu_scopes.rs) for their respective boundaries, and [authored scope widget checks](diagnostics.md#responsive-image-scopes) for composed controls.

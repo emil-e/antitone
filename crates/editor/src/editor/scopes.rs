@@ -1,11 +1,13 @@
-use super::*;
-#[cfg(test)]
-use crate::{frame_raster::FrameRaster, rendering::preview::PhotographRequest};
+//! Scope controls and GPU traces for one instrument panel.
+use super::ui;
 use crate::{
-    gpu_scopes::GpuScopes,
+    gpu::submission::Queue,
+    gpu_scopes::{GpuScopes, ScopeImage},
     paint::ScopePaint,
+    rendering::OutputTarget,
     scopes::{Basis, Plot, Settings, references},
 };
+use std::sync::Arc;
 
 /// Share of the column width given to the scope plot; the rest stays with the stage controls.
 pub(super) const DEFAULT_HEIGHT_RATIO: f32 = 0.6;
@@ -31,8 +33,12 @@ pub(super) struct Scopes {
     zoom_step: usize,
     wheel_remainder: f32,
     pub(super) height_ratio: f32,
-    pub(super) gpu: Option<Arc<GpuScopes>>,
-    error: Option<String>,
+    reduction: Result<Reduction, String>,
+}
+
+struct Reduction {
+    gpu: Arc<GpuScopes>,
+    queue: Queue,
 }
 
 impl Default for Scopes {
@@ -44,8 +50,7 @@ impl Default for Scopes {
             zoom_step: 0,
             wheel_remainder: 0.,
             height_ratio: DEFAULT_HEIGHT_RATIO,
-            gpu: None,
-            error: None,
+            reduction: Err("No GPU device".into()),
         }
     }
 }
@@ -55,17 +60,25 @@ pub(super) struct Slot {
     plot: egui::Rect,
     trace_well: egui::Rect,
     response: egui::Response,
-    settings: Settings,
 }
 
 impl Scopes {
-    pub(super) fn new(device: &wgpu::Device) -> Self {
-        let mut state = Self::default();
-        match pollster::block_on(GpuScopes::new(device)) {
-            Ok(gpu) => state.gpu = Some(Arc::new(gpu)),
-            Err(error) => state.error = Some(error.to_string()),
+    pub(super) fn new(device: &wgpu::Device, queue: &Queue) -> Self {
+        let reduction = pollster::block_on(GpuScopes::new(device))
+            .map(|gpu| Reduction {
+                gpu: Arc::new(gpu),
+                queue: queue.clone(),
+            })
+            .map_err(|error| error.to_string());
+        Self {
+            reduction,
+            ..Self::default()
         }
-        state
+    }
+
+    #[cfg(test)]
+    pub(super) fn gpu(&self) -> &Arc<GpuScopes> {
+        &self.reduction.as_ref().unwrap().gpu
     }
 
     pub(super) fn settings(&self, target: OutputTarget) -> Settings {
@@ -239,12 +252,15 @@ impl Scopes {
         egui::Rect::from_min_max(plot.min, egui::pos2(rail.left() - inset, plot.bottom()))
     }
 
-    fn panel(
-        &mut self,
-        ui: &mut egui::Ui,
-        target: OutputTarget,
-        reserved_height: f32,
-    ) -> Option<Slot> {
+    pub(super) fn layout(&mut self, ui: &mut egui::Ui, reserved_height: f32) -> Option<Slot> {
+        egui::Frame::new()
+            .fill(ui.visuals().faint_bg_color)
+            .inner_margin(4)
+            .show(ui, |ui| self.panel(ui, reserved_height))
+            .inner
+    }
+
+    fn panel(&mut self, ui: &mut egui::Ui, reserved_height: f32) -> Option<Slot> {
         self.header(ui);
         if !self.visible {
             self.wheel_remainder = 0.;
@@ -301,80 +317,34 @@ impl Scopes {
             plot,
             trace_well,
             response: plot_response,
-            settings: self.settings(target),
         })
     }
-}
 
-pub(super) use crate::gpu_scopes::ScopeImage as ScopeInput;
-
-impl Editor {
-    pub(super) fn scope_request(&self) -> Option<ScopeInput> {
-        self.document
-            .viewer
-            .visit
-            .canvas_frame
-            .displayed
-            .as_ref()
-            .map(ScopeInput::from_paint)
-    }
-
-    pub(super) fn scope_panel(&mut self, ui: &mut egui::Ui) -> Option<Slot> {
-        let target = self.preview_target();
-        egui::Frame::new()
-            .fill(ui.visuals().faint_bg_color)
-            .inner_margin(4)
-            .show(ui, |ui| self.scopes.panel(ui, target, 180.))
-            .inner
-    }
-
-    #[cfg(test)]
-    pub(super) fn scope_input(
-        &self,
-    ) -> Result<
-        (
-            Arc<crate::rendering::preview::DisplayTexture>,
-            PhotographRequest,
-            FrameRaster,
-        ),
-        &'static str,
-    > {
-        let scope_binding = self.scope_request().ok_or("No displayed image")?;
-        let view = scope_binding.view().clone();
-        let frame = scope_binding.frame();
-        Ok((view.texture().clone(), view.capture().clone(), frame))
-    }
-
-    pub(super) fn paint_scope(&self, slot: Option<Slot>) {
-        let Some(mut slot) = slot else {
-            if let Some(gpu) = &self.scopes.gpu {
-                gpu.invalidate();
+    /// The inspector reserves space before the viewer chooses its visible image.
+    pub(super) fn paint(&self, slot: Option<Slot>, input: Option<&ScopeImage>) {
+        let Some((slot, input)) = slot.zip(input) else {
+            if let Ok(reduction) = &self.reduction {
+                reduction.gpu.invalidate();
             }
             return;
         };
-        let Some(input) = self.scope_request() else {
-            if let Some(gpu) = &self.scopes.gpu {
-                gpu.invalidate();
-            }
-            return;
-        };
-        let Some(gpu) = &self.scopes.gpu else {
-            scope_notice(
-                &slot.painter,
-                slot.trace_well,
-                "Scopes unavailable".into(),
-                egui::Color32::LIGHT_RED,
-                egui::Align2::CENTER_CENTER,
-            );
-            if let Some(error) = &self.scopes.error {
+        let reduction = match &self.reduction {
+            Ok(reduction) => reduction,
+            Err(error) => {
+                scope_notice(
+                    &slot.painter,
+                    slot.trace_well,
+                    "Scopes unavailable".into(),
+                    egui::Color32::LIGHT_RED,
+                    egui::Align2::CENTER_CENTER,
+                );
                 slot.response.on_hover_text(error);
+                return;
             }
-            return;
         };
-        // The plotted codes belong to the painted image, even while a new target is pending.
-        slot.settings.target = input.target();
+        let settings = self.settings(input.target());
         let mut trace = slot.trace_well.shrink(2.);
-        if slot.settings.plot == Plot::Vector {
+        if settings.plot == Plot::Vector {
             let side = trace.height().min(trace.width());
             let center_x = slot.plot.center().x.min(trace.right() - side * 0.5);
             trace = egui::Rect::from_center_size(
@@ -382,32 +352,21 @@ impl Editor {
                 egui::Vec2::splat(side),
             );
         } else {
-            trace.min.x += if slot.settings.target.is_hdr() {
-                44.
-            } else {
-                24.
-            };
+            trace.min.x += if settings.target.is_hdr() { 44. } else { 24. };
             // Endpoint labels need vertical breathing room; the vectorscope has no text gutter.
             trace.min.y += 4.;
             trace.max.y -= 4.;
         }
-        let Some(renderer) = &self.display.renderer else {
-            return;
-        };
         let paint = ScopePaint::for_request(
-            gpu.clone(),
-            input.request(slot.settings, renderer.queue().clone()),
+            reduction.gpu.clone(),
+            input.request(settings, reduction.queue.clone()),
             slot.painter.ctx().clone(),
         );
         slot.painter
             .with_clip_rect(slot.plot)
             .add(egui_wgpu::Callback::new_paint_callback(trace, paint));
-        graticule(
-            &slot.painter.with_clip_rect(slot.plot),
-            trace,
-            slot.settings,
-        );
-        if let Some(Err(error)) = input.status(gpu, slot.settings)
+        graticule(&slot.painter.with_clip_rect(slot.plot), trace, settings);
+        if let Some(Err(error)) = input.status(&reduction.gpu, settings)
             && scope_notice(
                 &slot.painter,
                 slot.trace_well,

@@ -223,7 +223,7 @@ fn pending_preview_paints_current_composition_and_geometry_tools_use_metadata_no
                 assert!(editor.document.view().loaded().is_none());
                 assert!(editor.document.view().pending_proxy().is_some());
                 assert!(!editor.interaction_blocked());
-                assert!(editor.scope_input().is_err());
+                assert!(editor.scope_request().is_none());
 
                 editor.begin_crop();
                 assert!(

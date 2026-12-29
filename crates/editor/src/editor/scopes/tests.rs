@@ -1,6 +1,107 @@
 use super::*;
 
 #[test]
+fn standalone_panels_measure_one_viewer_and_retire_independently() {
+    use crate::{
+        acquisition::Acquisition,
+        application::test_support::with_application,
+        canvas::Canvas,
+        editor::{
+            Document, canvas::preview::Display, editing::session::Editing,
+            kittest_tests::offscreen_renderer, tests::fixture_gpu, viewer::Browser,
+        },
+        photographic::stages::look::Looks,
+        project_fixtures::ProjectFixture,
+        rendering::preview::PreviewRenderer,
+        source::{PixelCache, SourceLoader},
+    };
+    use egui_kittest::TestRenderer;
+    use std::time::Duration;
+
+    let file = crate::raw_fixture::bayer_dng_with_as_shot_samples([1; 3], |_, _| [18000; 3]);
+    let mut document = Document::default();
+    document.import(&[file.path().to_owned()]).unwrap();
+    document.project.set_dmin(Some([48000. / 65535.; 3]));
+    let id = document.project.sources[0].id;
+    let editing = Editing::new(document).unwrap();
+    let loader = SourceLoader::new();
+    let (device, queue) = fixture_gpu();
+    let display = Display::new(PreviewRenderer::new(
+        crate::evaluation::Context::new(device, Default::default()),
+        queue.clone(),
+        Arc::new(Looks::new(device)),
+    ));
+    let mut viewer = Browser::new(
+        editing.reader(),
+        display.photo_preview(),
+        Some(Acquisition::new(
+            loader.provider(None),
+            Arc::new(PixelCache::new(0)),
+            None,
+        )),
+    );
+    let vector = Scopes::new(device, queue);
+    let mut waveform = Scopes::new(device, queue);
+    waveform.kind = ScopeKind::Waveform;
+
+    let context = egui::Context::default();
+    ui::configure_fonts(&context);
+    let surface = std::cell::RefCell::new((vector, waveform, offscreen_renderer(device, queue)));
+    with_application((), |app| {
+        let executor = app.access().executor();
+        viewer
+            .select(id, &executor, |result| {
+                result.unwrap();
+            })
+            .unwrap();
+        let wait = Duration::from_secs(30);
+        app.run_until(wait, |_| !viewer.loading() && !viewer.updating(false));
+        app.run_until(wait, |_| {
+            let (vector, waveform, renderer) = &mut *surface.borrow_mut();
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(320., 760.),
+                )),
+                ..Default::default()
+            };
+            let mut image = None;
+            let mut output = context.run_ui(input, |ui| {
+                let colour = ui.push_id("colour", |ui| vector.layout(ui, 0.)).inner;
+                let levels = ui.push_id("levels", |ui| waveform.layout(ui, 0.)).inner;
+                let (_, response) =
+                    ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
+                let mut canvas = Canvas::new(ui, &response, None, OutputTarget::Srgb);
+                let layout =
+                    viewer.navigate(&mut canvas, viewer.drawable_composition().unwrap().unwrap());
+                image = viewer
+                    .handle()
+                    .paint(&mut canvas, layout.view(), &executor)
+                    .as_ref()
+                    .map(ScopeImage::from_paint);
+                vector.paint(colour, image.as_ref());
+                waveform.paint(levels, image.as_ref());
+            });
+            renderer.handle_delta(&mut output.textures_delta);
+            renderer.render(&context, &output).unwrap();
+            let Some(image) = image else { return false };
+            let status = |panel: &Scopes| image.status(panel.gpu(), panel.settings(image.target()));
+            for panel in [&*vector, &*waveform] {
+                match status(panel) {
+                    None => return false,
+                    Some(result) => result.unwrap(),
+                }
+            }
+            vector.paint(None, Some(&image));
+            assert_eq!(status(vector), None);
+            assert_eq!(status(waveform), Some(Ok(())));
+            true
+        });
+    });
+    loader.close();
+}
+
+#[test]
 fn vectorscope_is_the_initial_editor_plot() {
     let scopes = Scopes::default();
     let settings = scopes.settings(OutputTarget::Srgb);
@@ -88,15 +189,16 @@ fn plot_switch_and_amplification_keep_slot_height_and_processing_state() {
                     },
                     |ui| {
                         egui::CentralPanel::default().show(ui, |ui| {
-                            slot = scopes.panel(ui, OutputTarget::DisplayP3, 120.);
+                            slot = scopes.panel(ui, 120.);
                         });
                     },
                 );
                 output.textures_delta.clear();
                 let slot = slot.unwrap();
-                assert_eq!(slot.settings.plot, plot);
+                let settings = scopes.settings(OutputTarget::DisplayP3);
+                assert_eq!(settings.plot, plot);
                 assert_eq!(
-                    slot.settings.amplification,
+                    settings.amplification,
                     if plot == Plot::Vector { 8 } else { 1 }
                 );
                 assert!(slot.painter.clip_rect().contains_rect(slot.plot));
@@ -124,7 +226,7 @@ fn panel_frame(
         },
         |ui| {
             egui::CentralPanel::default().show(ui, |ui| {
-                slot = scopes.panel(ui, OutputTarget::DisplayP3, 120.);
+                slot = scopes.panel(ui, 120.);
             });
         },
     );
@@ -268,12 +370,12 @@ fn viewing_and_scope_preferences_do_not_dirty_the_project() {
 fn no_displayed_image_leaves_the_scope_plot_blank() {
     let context = egui::Context::default();
     ui::configure_fonts(&context);
-    let mut editor = super::super::tests::fixture();
+    let mut scopes = Scopes::default();
     let mut well = egui::Rect::NOTHING;
     let mut output = context.run_ui(egui::RawInput::default(), |ui| {
-        let slot = editor.scope_panel(ui).expect("expanded scope");
+        let slot = scopes.layout(ui, 180.).expect("expanded scope");
         well = slot.trace_well;
-        editor.paint_scope(Some(slot));
+        scopes.paint(Some(slot), None);
     });
     output.textures_delta.clear();
     assert!(well.is_positive());

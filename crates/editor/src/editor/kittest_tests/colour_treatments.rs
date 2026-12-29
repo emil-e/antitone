@@ -590,7 +590,7 @@ fn rendering_widgets_share_reproduction_with_views_scopes_and_other_photos() {
                     }
                     let input = editor.scope_request().unwrap();
                     let settings = editor.scopes.settings(editor.document.target());
-                    input.status(editor.scopes.gpu.as_ref().unwrap(), settings) == Some(Ok(()))
+                    input.status(editor.scopes.gpu(), settings) == Some(Ok(()))
                 });
                 harness.read(|editor| {
                     let input = editor.scope_request().unwrap();
@@ -722,7 +722,7 @@ fn constant_scene_lut_changes_view_thumbnails_and_scope_contents_and_none_restor
                     == 2
                 && editor
                     .scope_request()
-                    .and_then(|input| input.status(editor.scopes.gpu.as_ref().unwrap(), settings))
+                    .and_then(|input| input.status(editor.scopes.gpu(), settings))
                     == Some(Ok(()))
         };
         paint_until(&mut harness, ready);
@@ -808,7 +808,7 @@ fn constant_scene_lut_changes_view_thumbnails_and_scope_contents_and_none_restor
                 !input.view().look_resources().is_empty(),
                 "the scopes reduce the LUT-processed paint"
             );
-            assert!(input.status(editor.scopes.gpu.as_ref().unwrap(), settings) == Some(Ok(())));
+            assert!(input.status(editor.scopes.gpu(), settings) == Some(Ok(())));
             super::scope_binding::assert_full_scope(editor, &input);
         });
 

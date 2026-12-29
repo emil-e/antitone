@@ -277,7 +277,7 @@ impl Editor {
             ThumbnailImages::new(display, acquisition, hardware.thumbnail_bytes()),
         );
         editor.set_cache_limits(hardware.defaults());
-        editor.scopes = Scopes::new(device);
+        editor.scopes = Scopes::new(device, queue);
         editor
     }
 

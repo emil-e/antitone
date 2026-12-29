@@ -1030,7 +1030,7 @@ fn compact_scope_header_fits_and_disclosure_preserves_state_at_both_densities() 
                             plot,
                             amplification: 1,
                         };
-                        input.status(editor.scopes.gpu.as_ref().unwrap(), settings) == Some(Ok(()))
+                        input.status(editor.scopes.gpu(), settings) == Some(Ok(()))
                     });
                     let png = harness.render().unwrap();
                     let (trace, plot_rect) = harness
@@ -1126,18 +1126,13 @@ fn compact_scope_header_fits_and_disclosure_preserves_state_at_both_densities() 
                 harness.step();
                 let png = harness.render().unwrap();
                 save_capture(&png, &format!("scopes-collapsed-{layout}-{scale}x"));
-                let reductions =
-                    harness.read(|editor| editor.scopes.gpu.as_ref().unwrap().reduction_count());
+                let reductions = harness.read(|editor| editor.scopes.gpu().reduction_count());
                 for _ in 0..3 {
                     harness.step();
                     harness.render().unwrap();
                 }
-                harness.read(|editor| {
-                    assert_eq!(
-                        editor.scopes.gpu.as_ref().unwrap().reduction_count(),
-                        reductions
-                    )
-                });
+                harness
+                    .read(|editor| assert_eq!(editor.scopes.gpu().reduction_count(), reductions));
                 for pressed in [true, false] {
                     harness.event(egui::Event::PointerButton {
                         pos: expand_at,
@@ -1282,7 +1277,7 @@ fn scope_plot_scale_and_target_widgets_produce_valid_completed_reductions() {
                     };
                     wait_for(&mut harness, |e| {
                         let input = e.scope_request().unwrap();
-                        input.status(e.scopes.gpu.as_ref().unwrap(), settings) == Some(Ok(()))
+                        input.status(e.scopes.gpu(), settings) == Some(Ok(()))
                     });
                     harness.read(|editor| {
                         let input = editor.scope_request().unwrap();
@@ -1337,6 +1332,6 @@ fn scope_plot_scale_and_target_widgets_produce_valid_completed_reductions() {
                 );
             }
         }
-        harness.read(|editor| assert!(editor.scopes.gpu.as_ref().unwrap().reduction_count() >= 3));
+        harness.read(|editor| assert!(editor.scopes.gpu().reduction_count() >= 3));
     });
 }

@@ -2,7 +2,7 @@ use super::*;
 use crate::{gpu_scopes::ScopeImage, rendering::preview::PhotographRequest, scopes::Plot};
 
 pub(super) fn scope_sample_count(editor: &Editor, input: &ScopeImage) -> u32 {
-    let gpu = editor.scopes.gpu.as_ref().unwrap();
+    let gpu = editor.scopes.gpu();
     let settings = editor.scopes.settings(input.target());
     assert_eq!(input.status(gpu, settings), Some(Ok(())));
 
@@ -55,7 +55,7 @@ pub(super) fn painted_scope(harness: &mut Harness<'_, Editor>) -> ScopeImage {
         if let Some(input) = harness.read(|editor| {
             let input = editor.scope_request()?;
             let settings = editor.scopes.settings(input.target());
-            let gpu = editor.scopes.gpu.as_ref().unwrap();
+            let gpu = editor.scopes.gpu();
             match input.status(gpu, settings)? {
                 Ok(()) => {
                     assert_scope_binding(editor, &input);
@@ -100,7 +100,7 @@ fn scopes_reduce_the_painted_image_in_source_crop_and_navigation_views() {
             // changes from any newly acquired physical image.
             working.task = cx.spawn(|_| std::future::pending());
         });
-        let gpu = harness.read(|editor| editor.scopes.gpu.as_ref().unwrap().clone());
+        let gpu = harness.read(|editor| editor.scopes.gpu().clone());
         for (size, width) in [
             (egui::vec2(1100., 800.), 315.),
             (egui::vec2(800., 600.), 270.),
