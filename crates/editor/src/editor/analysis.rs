@@ -1,8 +1,12 @@
 #[cfg(test)]
 use super::*;
 use super::{
-    Activity, ActivityOptions, Document, GpuHandles, activity, canvas, context::Context,
-    correction, editing::session::Writer, measurement, photo_analysis, source_sampling::Sampler,
+    Activity, ActivityOptions, Document, GpuHandles, activity, canvas,
+    context::Context,
+    correction,
+    editing::{ProjectEdit, session::Writer},
+    measurement, photo_analysis,
+    source_sampling::Sampler,
     spatial, status, tool, ui, viewer, viewer_ui,
 };
 use crate::{
@@ -100,7 +104,8 @@ pub(super) struct Grade {
     pub(super) calibration: crate::processing::Calibration,
     gamma_balance: crate::color::Balance,
     baseline: crate::processing::FilmBaseline,
-    layers: Vec<(SourceId, crate::project::AdjustmentLayers)>,
+    // The edit retains the fitted source order, including across Save As.
+    layers: Vec<crate::project::AdjustmentLayers>,
 }
 
 impl Grade {
@@ -118,8 +123,7 @@ impl Grade {
             .zip(proposal.photos)
             .map(|(source, photo)| {
                 let id = document.ids.layer(source)?;
-                let layers = crate::project::AdjustmentLayers::with_global_id(id, photo)?;
-                Ok((source.id, layers))
+                crate::project::AdjustmentLayers::with_global_id(id, photo)
             })
             .collect::<Result<_, Error>>()?;
         Ok(Self {
@@ -153,8 +157,8 @@ impl Grade {
             *gamma_balance = self.gamma_balance;
             baseline.wb = self.baseline.wb;
         }
-        for (id, layers) in &self.layers {
-            project.source_mut(*id)?.adjustment_layers = Some(layers.clone());
+        for (source, layers) in project.sources.iter_mut().zip(&self.layers) {
+            source.adjustment_layers = Some(layers.clone());
         }
         Ok(())
     }
@@ -179,36 +183,12 @@ fn replaces_photos(document: &Document) -> bool {
     })
 }
 
-// Automatic analysis gets consent at invocation; manual review gets it on Apply.
-// Only compare fit inputs and settings being replaced, not order, crops or treatments.
-fn verify_replacement(
-    before: &crate::project::Project,
-    project: &crate::project::Project,
-) -> Result<(), Error> {
-    if before.sources.len() != project.sources.len() {
-        return Err(Error::UnusableSample("analysis photo count changed"));
-    }
-    if before.input.interpretation() != project.input.interpretation()
-        || before.input.scan_orientation() != project.input.scan_orientation()
-        || before.input.flat_field().map(|f| &f.map) != project.input.flat_field().map(|f| &f.map)
-        || before.input.film_baseline() != project.input.film_baseline()
-    {
-        return Err(Error::UnusableSample(
-            "film settings changed during analysis",
-        ));
-    }
-    for photo in &before.sources {
-        if project.source(photo.id)?.adjustment_layers != photo.adjustment_layers {
-            return Err(Error::UnusableSample("photo edits changed during analysis"));
-        }
-    }
-    Ok(())
-}
+const SUPERSEDED: &str = "Analysis superseded by another edit";
 
 fn accept(
     writer: &Writer,
     status: &status::Handle,
-    snapshot: &Request,
+    mut edit: ProjectEdit,
     result: Result<Option<Box<Outcome>>, String>,
     cancelled: bool,
 ) -> bool {
@@ -227,18 +207,12 @@ fn accept(
             return false;
         }
     };
-    if let Err(error) = verify(snapshot) {
-        status.set(format!("Analysis discarded: {error}; grade unchanged"));
+    if !writer.owns(&edit) {
+        status.set(SUPERSEDED);
         return false;
     }
-    let result = writer.edit("Analyze roll").and_then(|mut edit| {
-        edit.try_update(|project| {
-            verify_replacement(&snapshot.document.project, project)?;
-            outcome.grade.apply(project)
-        })?;
-        writer.commit(edit)
-    });
-    if let Err(error) = result {
+    let result = edit.try_update(|project| outcome.grade.apply(project));
+    if let Err(error) = result.and_then(|()| writer.commit(edit)) {
         status.set(format!("Analysis rejected: {error}"));
         return false;
     }
@@ -358,15 +332,14 @@ impl Analyze {
         .then_some(document)
     }
 
-    fn launch(
-        &self,
-        automatic: Option<Arc<Document>>,
-        inputs: Inputs,
-        cx: &Context<'_>,
-    ) -> Option<()> {
+    fn launch(&self, mode: Mode, inputs: Inputs, cx: &Context<'_>) -> Option<()> {
         let stop = Cancellation::default();
-        let regions = inputs.regions.prepare_with_cancel(cx, stop.clone())?;
-        let operation = self.operation(inputs, cx, Phase::Regions(stop));
+        let operation = self.operation(inputs, cx, Phase::Regions(stop.clone()));
+        let automatic = match mode {
+            Mode::Automatic => Some(operation.edit(cx)?),
+            Mode::Manual => None,
+        };
+        let regions = operation.inputs.regions.prepare_with_cancel(cx, stop)?;
         let workflow = operation.clone();
         let context = cx.clone();
 
@@ -429,7 +402,7 @@ impl Analyze {
                 accepted = accept(
                     &workflow.writer,
                     &cx.status_handle(),
-                    &confirmation.request,
+                    confirmation.edit,
                     result,
                     workflow.cancelled.is_cancelled(),
                 );
@@ -766,12 +739,22 @@ struct Operation {
 }
 
 struct Confirmation {
+    edit: ProjectEdit,
     request: Request,
     activity: Activity,
     correction: Result<correction::Resources, String>,
 }
 
 impl Operation {
+    fn edit(&self, cx: &Context<'_>) -> Option<ProjectEdit> {
+        self.writer
+            .edit("Analyze roll")
+            .inspect_err(|error| {
+                cx.status(format!("Cannot analyze: {error}. Grade unchanged."));
+            })
+            .ok()
+    }
+
     fn capture(&self) -> Option<Document> {
         let mut document = (*self.writer.reader().accepted().ok()?).clone();
         document.spatial_metadata = self.inputs.regions.evidence().ready()?;
@@ -855,7 +838,10 @@ impl Operation {
                 areas: review.approved.clone(),
             }
         };
-        let Some(confirmation) = self.begin_fit(request, cx) else {
+        let Some(edit) = self.edit(cx) else {
+            return;
+        };
+        let Some(confirmation) = self.begin_fit(edit, request, cx) else {
             return;
         };
         let decision = match &mut *self.phase.borrow_mut() {
@@ -885,7 +871,12 @@ impl Operation {
         self.activity("Preparing analysis areas…", cx)
     }
 
-    fn begin_fit(&self, request: Request, cx: &Context<'_>) -> Option<Confirmation> {
+    fn begin_fit(
+        &self,
+        edit: ProjectEdit,
+        request: Request,
+        cx: &Context<'_>,
+    ) -> Option<Confirmation> {
         let activity = self.activity("Analyzing roll…", cx)?;
         activity.progress(0, request.areas.entries.len());
         let correction = self
@@ -893,6 +884,7 @@ impl Operation {
             .correction
             .resolve(request.document.project.input.flat_field());
         Some(Confirmation {
+            edit,
             request,
             activity,
             correction,
@@ -903,12 +895,13 @@ impl Operation {
         &self,
         document: Document,
         activity: Activity,
-        automatic: Option<Arc<Document>>,
+        automatic: Option<ProjectEdit>,
         cx: &Context<'_>,
         receipt: &tool::Installation,
     ) -> Option<Confirmation> {
         let cancelled = &self.cancelled;
         let produced = activity.reporter();
+        let automatic = automatic.map(|edit| (edit, document.clone()));
         let result = async {
             #[cfg(test)]
             if let Some(work) = self.workers.preparation.take() {
@@ -938,35 +931,34 @@ impl Operation {
                 return None;
             }
         };
-        let Some(consent) = automatic.filter(|_| {
-            approved
+        if let Some((edit, document)) = automatic {
+            if !self.writer.owns(&edit) {
+                cx.status(SUPERSEDED);
+                return None;
+            }
+            if approved
                 .entries
                 .iter()
                 .any(|entry| entry.areas.picture.is_some())
-        }) else {
-            for row in &mut approved.entries {
-                row.areas.picture = None;
+            {
+                *self.phase.borrow_mut() = Phase::AutomaticFit;
+                return self.begin_fit(
+                    edit,
+                    Request {
+                        document,
+                        areas: approved,
+                    },
+                    cx,
+                );
             }
-            let decision = self.open_review(approved, cx);
-            cx.request_repaint();
-            return decision.await.ok();
-        };
-
-        let document = self.capture()?;
-        if let Err(error) = verify_areas(&document, &approved)
-            .and_then(|()| verify_replacement(&consent.project, &document.project))
-        {
-            cx.status(format!("Cannot analyze: {error}. Grade unchanged."));
-            return None;
         }
-        *self.phase.borrow_mut() = Phase::AutomaticFit;
-        self.begin_fit(
-            Request {
-                document,
-                areas: approved,
-            },
-            cx,
-        )
+
+        for row in &mut approved.entries {
+            row.areas.picture = None;
+        }
+        let decision = self.open_review(approved, cx);
+        cx.request_repaint();
+        decision.await.ok()
     }
 
     async fn fit(&self, confirmation: &Confirmation) -> Result<Option<Box<Outcome>>, String> {

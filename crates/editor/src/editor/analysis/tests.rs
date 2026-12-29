@@ -255,6 +255,11 @@ fn capture_request(editor: &Editor) -> Request {
     testing::reviewed(editor.document.capture(), |_| Areas::default())
 }
 
+fn captured_fit(editor: &Editor) -> (ProjectEdit, Outcome) {
+    let edit = editor.edit_project("Analyze roll").unwrap();
+    (edit, outcome(&editor.document.accepted()))
+}
+
 pub(super) fn outcome(document: &Document) -> Outcome {
     let project = &document.project;
     let layers = project
@@ -271,7 +276,7 @@ pub(super) fn outcome(document: &Document) -> Outcome {
                     }
                 })
                 .unwrap();
-            (source.id, layers)
+            layers
         })
         .collect();
     Outcome {
@@ -301,10 +306,9 @@ pub(super) fn outcome(document: &Document) -> Outcome {
 #[test]
 fn a_shadow_estimate_is_identified_when_the_grade_is_installed() {
     let mut editor = state();
-    let request = capture_request(&editor);
-    let mut result = outcome(&request.document);
+    let (edit, mut result) = captured_fit(&editor);
     result.base_source = BaseSource::PictureShadows;
-    editor.accept_analysis(&request, Ok(Some(Box::new(result))), false);
+    editor.accept_analysis(edit, Ok(Some(Box::new(result))), false);
     assert!(
         editor.status.get().contains("picture shadows"),
         "{}",
@@ -323,12 +327,11 @@ fn partial_shared_wb_contribution_is_reported_without_omitting_the_photo() {
         .fixture()
         .register_with_development(second, [12, 12, 800, 600], [1.; 4])
         .unwrap();
-    let request = capture_request(&editor);
-    let mut result = outcome(&request.document);
-    let rejected = request.document.project.sources[1].id;
+    let (edit, mut result) = captured_fit(&editor);
+    let rejected = edit.initial().sources[1].id;
     result.balance_source = BalanceSource::PhotoVotes(1);
-    let expected = result.project(&request.document.project);
-    editor.accept_analysis(&request, Ok(Some(Box::new(result))), false);
+    let expected = result.project(&edit.initial());
+    editor.accept_analysis(edit, Ok(Some(Box::new(result))), false);
     assert_eq!(editor.document.accepted().project, expected);
     assert!(editor.document.accepted().project.contains_source(rejected));
     assert!(editor.status.get().contains("1/2"), "{}", editor.status);
@@ -339,8 +342,7 @@ fn a_late_fit_cannot_replace_newer_film_or_photo_edits() {
     use crate::processing::{Illumination, Material};
     for change in 0..4 {
         let mut editor = state();
-        let request = capture_request(&editor);
-        let fitted = outcome(&request.document);
+        let (analysis, fitted) = captured_fit(&editor);
         let mut edit = editor.edit_project("Later edit").unwrap();
         edit.update(|project| match change {
             0 => *project.input.film_baseline_mut().unwrap() = Default::default(),
@@ -351,12 +353,8 @@ fn a_late_fit_cannot_replace_newer_film_or_photo_edits() {
         .unwrap();
         editor.commit_project(edit).unwrap();
         let expected = editor.document.accepted();
-        editor.accept_analysis(&request, Ok(Some(Box::new(fitted))), false);
-        assert!(
-            editor.status.get().contains("changed during analysis"),
-            "{}",
-            editor.status
-        );
+        editor.accept_analysis(analysis, Ok(Some(Box::new(fitted))), false);
+        assert_eq!(editor.status.get(), SUPERSEDED);
         assert_eq!(editor.document.accepted().project, expected.project);
         assert_eq!(
             editor.history_label(history::Direction::Undo),
@@ -366,43 +364,54 @@ fn a_late_fit_cannot_replace_newer_film_or_photo_edits() {
 }
 
 #[test]
-fn analysis_publication_and_history_preserve_a_treatment_accepted_after_fit_capture() {
+fn manual_confirmation_separates_review_edits_from_edits_that_supersede_the_fit() {
     use crate::colour_treatments::{monochrome, reproduction};
-    let editor = state();
-    let paper_a = monochrome::Paper::default();
-    let paper_b = monochrome::Paper::from_id("foma_fomabrom_variant_glossy_filter_2").unwrap();
-    let install = |editor: &mut Editor, paper: monochrome::Paper| {
-        let selection = reproduction::Selection::BlackAndWhitePrint(paper.into());
-        editor.select_reproduction(Some(selection));
-        selection.record()
-    };
-    crate::application::test_support::with_application(editor, |app| {
-        app.update(|e| install(e, paper_a));
-        let request = app.read(capture_request);
-        let fitted = outcome(&request.document);
-        let before_fit = request.document.project.input.film_baseline();
-        let fitted_roll = fitted.grade.baseline;
-        assert_ne!(before_fit, fitted_roll);
-        let record = app.update(|e| install(e, paper_b));
-        app.update(|e| e.accept_analysis(&request, Ok(Some(Box::new(fitted))), false));
-        let assert_treatment = |e: &Editor, roll| {
-            assert_eq!(e.document.accepted().project.input.film_baseline(), roll);
-            assert_eq!(
-                e.document
-                    .accepted()
-                    .project
-                    .rendering
-                    .reproduction
-                    .as_ref(),
-                Some(&record)
-            );
-        };
-        app.read(|e| assert_treatment(e, fitted_roll));
-        app.enter(|e, cx| e.restore_history(history::Direction::Undo, cx));
-        app.read(|e| assert_treatment(e, before_fit));
-        app.enter(|e, cx| e.restore_history(history::Direction::Redo, cx));
-        app.read(|e| assert_treatment(e, fitted_roll));
-    });
+    use history::Direction::{Redo, Undo};
+
+    for supersede in [false, true] {
+        crate::application::test_support::with_application(ready_state(), |app| {
+            let treatment =
+                reproduction::Selection::BlackAndWhitePrint(monochrome::Paper::default().into());
+            let (before, mut reply) = app.enter(|editor, cx| {
+                review_tests::prepared(editor, cx);
+                editor.select_reproduction(Some(treatment));
+                let before = editor.document.accepted();
+                let reply = testing::fitting(editor);
+                editor.confirm_analysis_review(cx);
+                assert!(editor.analysis_fitting() && editor.interaction_blocked());
+                // Simulate another command before the confirmation receiver resumes.
+                if supersede {
+                    editor.select_reproduction(None);
+                }
+                (before, reply)
+            });
+            let request = testing::request(app, &mut reply);
+            assert_eq!(request.document.project, before.project);
+            let fitted = outcome(&request.document);
+            let expected = fitted.project(&before.project);
+            assert_ne!(expected, before.project);
+            reply.result.send(Ok(Some(Box::new(fitted)))).ok().unwrap();
+            app.run_until(Duration::from_secs(10), |e| !e.interaction_blocked());
+            app.read(|e| {
+                let accepted = e.document.accepted();
+                if supersede {
+                    let mut unchanged = before.project.clone();
+                    unchanged.rendering.reproduction = None;
+                    assert_eq!(accepted.project, unchanged);
+                    assert_eq!(e.history_label(Undo), Some("Reproduction"));
+                } else {
+                    assert_eq!(accepted.project, expected);
+                    assert_eq!(e.history_label(Undo), Some("Analyze roll"));
+                }
+            });
+            app.enter(|e, cx| e.restore_history(Undo, cx));
+            app.read(|e| assert_eq!(e.document.accepted().project, before.project));
+            if !supersede {
+                app.enter(|e, cx| e.restore_history(Redo, cx));
+                app.read(|e| assert_eq!(e.document.accepted().project, expected));
+            }
+        });
+    }
 }
 
 #[test]
@@ -445,10 +454,9 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
         .observe(frame, inspection, target);
     let revision = editor.document.view().revision().unwrap();
 
-    let request = capture_request(&editor);
-    let result = outcome(&request.document);
-    let expected = result.project(&request.document.project);
-    editor.accept_analysis(&request, Ok(Some(Box::new(result))), false);
+    let (edit, result) = captured_fit(&editor);
+    let expected = result.project(&edit.initial());
+    editor.accept_analysis(edit, Ok(Some(Box::new(result))), false);
     assert!(!editor.interaction_blocked() && !editor.analysis_fitting());
     assert_eq!(editor.dmin().unwrap(), DVec3::new(0.8, 0.4, 0.2));
     assert_eq!(
@@ -577,10 +585,9 @@ fn failure_and_cancel_preserve_all_processing_state() {
     for mode in 0..2 {
         let mut editor = state();
         let before = editor.document.accepted().project.clone();
-        let request = capture_request(&editor);
-        let result = outcome(&request.document);
+        let (edit, result) = captured_fit(&editor);
         editor.accept_analysis(
-            &request,
+            edit,
             if mode == 0 {
                 Err("sampling failed".into())
             } else {
@@ -764,9 +771,9 @@ fn nominal_picture_without_an_opening_uses_normal_inset_and_masks_film_samples()
 fn sparse_eligibility_is_rejected_before_any_grade_installation() {
     let mut editor = state();
     let before = editor.document.accepted().project.clone();
-    let request = capture_request(&editor);
+    let edit = editor.edit_project("Analyze roll").unwrap();
     let error = picture_sample_floor([0, 100]).unwrap_err();
-    editor.accept_analysis(&request, Err(error.to_string()), false);
+    editor.accept_analysis(edit, Err(error.to_string()), false);
     assert_eq!(editor.document.accepted().project, before);
 }
 

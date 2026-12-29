@@ -90,7 +90,9 @@ fn automatic_areas_reach_fitting_without_review_or_painting() {
     let before = editor.document.accepted().project.clone();
     with_application(editor, |app| {
         let mut reply = app.update(testing::fitting);
+        let earlier = app.read(|e| e.edit_project("Earlier command").unwrap());
         start(app);
+        app.read(|e| assert!(e.commit_project(earlier).is_err()));
         let request = testing::request(app, &mut reply);
         assert_eq!(request.areas.entries.len(), 2);
         assert!(request.areas.entries.iter().all(|e| e.areas.ready()));
@@ -168,11 +170,7 @@ fn automatic_preparation_cannot_expand_consent_to_a_new_photo_edit() {
         });
         app.read(|e| {
             assert!(!e.analysis_fitting() && !e.interaction_blocked());
-            assert!(
-                e.status.get().contains("photo edits changed"),
-                "{}",
-                e.status
-            );
+            assert!(e.status.get().contains("superseded"), "{}", e.status);
             assert_eq!(e.document.accepted().project, edited.project);
             assert_eq!(
                 e.history_label(history::Direction::Undo),

@@ -338,7 +338,8 @@ impl Editor {
         let analyze = &self.document._analysis;
         let operation =
             analyze.operation(analyze.services.capture(), &context, Phase::AutomaticFit);
-        let confirmed = operation.begin_fit(request, &context).unwrap();
+        let edit = operation.edit(&context).unwrap();
+        let confirmed = operation.begin_fit(edit, request, &context).unwrap();
         analyze
             .install(operation, &context, async move |_| Some(confirmed))
             .unwrap();
@@ -350,14 +351,14 @@ impl Editor {
 
     pub(in crate::editor) fn accept_analysis(
         &mut self,
-        request: &Request,
+        edit: ProjectEdit,
         result: Result<Option<Box<Outcome>>, String>,
         cancelled: bool,
     ) {
         let accepted = accept(
             &self.document.editing.writer(),
             &self.status.handle(),
-            request,
+            edit,
             result,
             cancelled,
         );
