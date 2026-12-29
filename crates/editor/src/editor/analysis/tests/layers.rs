@@ -279,7 +279,7 @@ fn local_removal_is_installed_only_with_a_successful_current_analysis_candidate(
         assert_eq!(editor.adjustment_layer_target(), selected);
         let settings_before = editor.photo_settings();
         let before = editor.document.accepted().project.clone();
-        let request = capture_request(&editor);
+        let edit = editor.edit_project("Analyze roll").unwrap();
         let document = editor.document.accepted();
         let grade = Grade::from_proposal(&document, proposal(&document)).unwrap();
         let result = if mode == 0 {
@@ -292,7 +292,7 @@ fn local_removal_is_installed_only_with_a_successful_current_analysis_candidate(
                 balance_source: BalanceSource::PhotoVotes(1),
             })))
         };
-        editor.accept_analysis(&request, result, mode == 1);
+        editor.accept_analysis(edit, result, mode == 1);
         if mode == 2 {
             let document = editor.document.accepted();
             let source = document

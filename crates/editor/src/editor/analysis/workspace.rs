@@ -29,7 +29,7 @@ impl Analyze {
                     && let Some(owner) = owner.upgrade()
                     && owner.available().is_some()
                     && cx.input_available()
-                    && owner.launch(Some(document), inputs, &cx).is_some()
+                    && owner.launch(mode, inputs, &cx).is_some()
                 {
                     cx.request_repaint();
                 }
@@ -37,8 +37,7 @@ impl Analyze {
             self.decision.replace(task);
             return;
         }
-        let automatic = (mode == Mode::Automatic).then_some(document);
-        self.launch(automatic, inputs, cx);
+        self.launch(mode, inputs, cx);
     }
 
     pub(in crate::editor) fn dismiss(&self) {

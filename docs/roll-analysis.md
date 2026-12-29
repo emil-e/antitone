@@ -73,7 +73,9 @@ Every photo receives the same gain and starts at **0 Photo EV**. This preserves 
 
 The document owns [Analyze](../crates/editor/src/editor/analysis.rs), which installs its tool and requests shared regions. During review, the tool follows the Viewer’s current photo but keeps its own zoom and drag. Browsing resets those controls while preserving the roll-wide selection and filmstrip outlines.
 
-Analyze captures the accepted document, correction and source-keyed windows when automatic preparation succeeds or the user confirms the area. Undo during review therefore affects the fit; browsing and reordering cannot retarget it.
+Automatic Analyze acquires a [project edit](editor.md#accepted-state-and-drafts) before preparing regions, after any replacement confirmation. If no picture window is available it drops the edit and opens manual review.
+
+Manual review holds only a draft. Undo during review affects the fit. **Analyze roll** checks the source-keyed windows against the current roll and acquires the edit with the accepted settings and correction.
 
 The [source sampler](../crates/editor/src/editor/source_sampling.rs) joins compatible captures and retains both grids independently of the optional full-image LRU. The maximum RGB payload is 13.69 MiB per source. Reopening starts without retained camera grids or analysis. Physical-correction, interpretation, support and pose changes can require a new prediction without developing the RAW again.
 
@@ -85,7 +87,7 @@ Analyze replaces Dmin, Film EV and all Photo grading. For colour it also sets Ga
 
 If a photo has nondefault adjustments or additional layers, automatic Analyze asks before starting work. Manual selection shows the same consequence beside its confirmation action. Analyze preserves the chosen material, characteristic, scan light, correction, orientation and framing. The result is one undoable history entry; the selection is not saved.
 
-Core checks the fit against each photo’s correction and, for colour, its camera matrix. Analyze commits through Editing only if the fit inputs and the settings it replaces still match. An unrelated treatment edit survives. Failure or cancellation preserves accepted processing and multi-selection.
+Core checks the fit against each photo’s correction and, for colour, its camera matrix. Fitting is modal. Success commits the original edit; failure, cancellation or supersession leaves the grade and multi-selection alone.
 
 Replacing the tool retires its action but leaves shared region preparation running. Explicit Cancel can stop preparation that Analyze started. During area calculation and fitting, feedback stays visible until workers acknowledge cancellation.
 

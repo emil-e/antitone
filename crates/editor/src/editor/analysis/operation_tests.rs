@@ -25,8 +25,10 @@ fn confirmation_after_history_freezes_reviewed_areas_and_captures_the_restored_d
         .unwrap();
     editor.commit_project(edit).unwrap();
     with_application(editor, |app| {
+        let pending = app.read(|e| e.edit_project("Earlier command").unwrap());
         open(app);
         let (reviewed, mut reply) = app.enter(|editor, cx| {
+            assert!(editor.document.editing.writer().owns(&pending));
             let reviewed = editor.document.analysis_review().unwrap().approved.clone();
             editor.restore_history(Direction::Undo, cx);
             assert_eq!(editor.document.accepted().project, before);

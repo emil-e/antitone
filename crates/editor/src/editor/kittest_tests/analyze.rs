@@ -640,9 +640,19 @@ fn automatic_analysis_without_picture_support_requires_one_area_not_one_per_phot
         draw_region(&mut h, ROLL_PICTURE);
         assert!(h.query_by_label("Draw inside the film borders.").is_none());
         assert!(h.query_by_label("Tool warning").is_none());
+
+        // The fallback is an editable review, not a continuation of the automatic edit.
+        h.get_by_label("Sort photos").click();
+        h.run_steps(3);
+        h.get_by_label("Z to A").click();
+        h.step();
+        let reversed = [before.sources[1].id, before.sources[0].id];
+        h.read(|editor| assert!(editor.document.accepted().project.source_ids().eq(reversed)));
+
         confirm(&mut h);
         wait_for(&mut h, |editor| !editor.interaction_blocked());
         h.read(|editor| {
+            assert!(editor.document.accepted().project.source_ids().eq(reversed));
             assert!(editor.calibration().is_some(), "{}", editor.status);
             assert!(editor.document.analysis_operation().is_none());
             assert_eq!(editor.document.view().id(), Some(before.sources[0].id));
