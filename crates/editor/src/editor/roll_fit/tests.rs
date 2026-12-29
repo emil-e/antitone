@@ -17,7 +17,7 @@ use crate::{
         source_loading,
         source_sampling::Sampler,
     },
-    scan::DevelopedSource,
+    scan::CapturedSource,
     scan_regions::Areas,
 };
 
@@ -63,7 +63,7 @@ impl Resources {
         request: Arc<Request>,
         index: usize,
         cancelled: Cancellation,
-    ) -> Result<Option<Arc<DevelopedSource>>, Error> {
+    ) -> Result<Option<Arc<CapturedSource>>, Error> {
         let physical = crate::editor::source::acquire(
             &request.document,
             request.document.project.sources[index].id,
@@ -74,7 +74,7 @@ impl Resources {
                 cancelled.wait().await;
                 Ok(None)
             },
-            async { physical.await.map(|photo| Some(photo.developed)) },
+            async { physical.await.map(|photo| Some(photo.capture)) },
         )
         .await
     }
@@ -195,7 +195,7 @@ fn captured_inputs_fit_reviewed_support_and_keep_only_bounded_statistics_per_fra
     };
     let captured = input(&services, &request);
     let mut state = services.fit(request.clone(), captured.clone()).unwrap();
-    let retained = crate::editor::source_sampling::SamplingInputs::for_document(&request.document);
+    let retained = crate::editor::source_sampling::SamplingInputs::fixture(&request.document);
     services.sampling_inputs = retained.access();
     for id in before.source_ids() {
         assert!(

@@ -10,7 +10,7 @@ use crate::{
     grade::{GradeSettings, GradingSnapshot},
     processing::InputSettings,
     rendering::OutputTarget,
-    scan::DevelopedSource,
+    scan::CapturedSource,
 };
 use glam::DVec3;
 use std::path::Path;
@@ -18,10 +18,9 @@ use std::path::Path;
 #[test]
 fn reopened_tiff_and_ap0_exr_include_independent_halation_after_the_full_grade() {
     let (device, queue, renderer) = context();
-    let scan = DevelopedSource::open_fixture(
+    let scan = CapturedSource::open(
         &Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("tests/fixtures/raw/patches.dng"),
-        None,
     )
     .unwrap();
     let a = scan.area();
@@ -56,9 +55,8 @@ fn reopened_tiff_and_ap0_exr_include_independent_halation_after_the_full_grade()
         },
     ])
     .unwrap();
-    let matrix = InputSettings::Digital {}
-        .positive_matrix(scan.camera_to_ap1(), None)
-        .unwrap();
+    let matrix = scan.info().transforms.as_shot.unwrap();
+    let camera = crate::scan::CameraReference::new(&scan, renderer.evaluation(), &queue).unwrap();
     // Exposure-only grading has an analytic gain: 0.4 EV outside the hard circle,
     // 0.4 + 2 × 0.8 = 2 EV inside. The varying gain does not commute with halation.
     let gain = |[x, y]: [u32; 2]| {
@@ -76,7 +74,7 @@ fn reopened_tiff_and_ap0_exr_include_independent_halation_after_the_full_grade()
     let upstream: Vec<_> = coordinates
         .iter()
         .map(|&p| {
-            let rgb = matrix * scan.pixel(p[0], p[1]).unwrap() * gain(p);
+            let rgb = matrix * camera.sample(p).unwrap() * gain(p);
             [rgb.x, rgb.y, rgb.z, 0.]
         })
         .collect();
@@ -102,7 +100,7 @@ fn reopened_tiff_and_ap0_exr_include_independent_halation_after_the_full_grade()
     let neutral: Vec<_> = coordinates
         .iter()
         .map(|&p| {
-            let rgb = matrix * scan.pixel(p[0], p[1]).unwrap();
+            let rgb = matrix * camera.sample(p).unwrap();
             [rgb.x, rgb.y, rgb.z, 0.]
         })
         .collect();

@@ -16,7 +16,7 @@ use crate::{
     grade::GradingSnapshot,
     processing::{FilmBaseline, InputSettings},
     render_fixture::RenderFixture,
-    scan::DevelopedSource,
+    scan::CapturedSource,
 };
 #[cfg(test)]
 use authored::Format;

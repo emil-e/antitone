@@ -1,75 +1,69 @@
-//! A registered photograph's bindings, independent of edits and optional pixel retention.
-
+//! Registration-specific bindings independent of edits and optional pixel retention.
 use crate::{
     Error,
     exposure_reference::ReferenceExposure,
     geometry::Orientation,
     image_recipe::SourceBinding,
-    source::{Development, DevelopmentWhiteBalance, FileKey, InspectedHeader, SourceKey},
+    source::{FileKey, InspectedHeader, SourceInfo, SourceKey},
 };
 use std::{
     path::Path,
-    sync::{Arc, OnceLock},
+    sync::{Mutex, OnceLock},
 };
 
-/// The provider owns decoder facts and joins inspections by file and request. A photograph
-/// only binds a development when a consumer of that photograph asks for it. Inspecting the
-/// same file as a scanning reference must not initialize a project photograph.
-#[derive(Clone, Debug)]
+/// The provider joins inspections by file. Only a request for this registration
+/// binds its source: inspecting a scanning reference must not initialize a photograph.
+#[derive(Debug)]
 pub struct PhotoFacts {
     pub file: FileKey,
-    unity: OnceLock<Arc<Development>>,
-    as_shot: OnceLock<Arc<Development>>,
-    // The first inspection, including an unavailable pose, wins across both WB policies.
+    info: OnceLock<SourceInfo>,
     orientation: OnceLock<Option<Orientation>>,
     pub reference: OnceLock<ReferenceExposure>,
+    pub(super) metering: Mutex<()>,
+}
+
+impl Clone for PhotoFacts {
+    fn clone(&self) -> Self {
+        Self {
+            file: self.file.clone(),
+            info: self.info.clone(),
+            orientation: self.orientation.clone(),
+            reference: self.reference.clone(),
+            metering: Mutex::new(()),
+        }
+    }
 }
 
 impl PhotoFacts {
     pub fn new(file: FileKey, starting_ev: Option<f64>) -> Self {
         Self {
             file,
-            unity: OnceLock::new(),
-            as_shot: OnceLock::new(),
+            info: OnceLock::new(),
             orientation: OnceLock::new(),
             reference: starting_ev.map_or_else(OnceLock::new, |ev| {
                 OnceLock::from(ReferenceExposure::Recorded(ev))
             }),
+            metering: Mutex::new(()),
         }
     }
 
-    fn slot(&self, mode: DevelopmentWhiteBalance) -> &OnceLock<Arc<Development>> {
-        match mode {
-            DevelopmentWhiteBalance::Unity => &self.unity,
-            DevelopmentWhiteBalance::AsShot => &self.as_shot,
-        }
-    }
-
-    pub fn development(&self, mode: DevelopmentWhiteBalance) -> Result<&Development, Error> {
-        self.slot(mode)
+    pub fn info(&self) -> Result<&SourceInfo, Error> {
+        self.info
             .get()
-            .map(Arc::as_ref)
-            .ok_or(Error::UnusableSample(
-                "source interpretation has not been acquired",
-            ))
+            .ok_or(Error::UnusableSample("source has not been inspected"))
     }
 
-    /// No inspection: cache lookups can only use an already bound development.
-    pub fn known_key(
-        &self,
-        locator: &Path,
-        mode: DevelopmentWhiteBalance,
-    ) -> Result<SourceKey, Error> {
+    pub fn known_key(&self, locator: &Path) -> Result<SourceKey, Error> {
         Ok(SourceKey::for_load(
             locator,
             self.file.clone(),
-            self.development(mode)?,
+            self.info()?,
         ))
     }
 
-    pub fn binding(&self, mode: DevelopmentWhiteBalance) -> Result<SourceBinding, Error> {
+    pub fn binding(&self) -> Result<SourceBinding, Error> {
         Ok(SourceBinding::from_file(
-            self.development(mode)?.clone(),
+            self.info()?.clone(),
             self.file.path(),
         ))
     }
@@ -78,10 +72,9 @@ impl PhotoFacts {
         self.orientation.get().copied().flatten()
     }
 
-    pub fn bind(&self, development: Development) -> Result<(), Error> {
-        let slot = self.slot(development.mode);
-        if let Err(other) = slot.set(Arc::new(development))
-            && slot.get() != Some(&other)
+    pub fn bind(&self, info: SourceInfo) -> Result<(), Error> {
+        if let Err(other) = self.info.set(info)
+            && self.info.get() != Some(&other)
         {
             return Err(Error::Raw(
                 "captured recipe differs from source inspection".into(),
@@ -90,12 +83,8 @@ impl PhotoFacts {
         Ok(())
     }
 
-    pub(super) fn bind_inspection(
-        &self,
-        mode: DevelopmentWhiteBalance,
-        header: &InspectedHeader,
-    ) -> Result<(), Error> {
-        if header.key().file() != &self.file || header.key().development().mode != mode {
+    pub(super) fn bind_inspection(&self, header: &InspectedHeader) -> Result<(), Error> {
+        if header.key().file() != &self.file {
             return Err(Error::Raw(
                 "inspection differs from requested source".into(),
             ));
@@ -108,6 +97,6 @@ impl PhotoFacts {
                 .copied()
                 .and_then(|flip| crate::raw::photo_orientation_from_libraw_flip(flip).ok())
         });
-        self.bind(header.key().development().clone())
+        self.bind(header.key().info().clone())
     }
 }

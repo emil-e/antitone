@@ -177,7 +177,7 @@ fn precision(ui: &mut egui::Ui, draft: &mut Draft) {
             .response
             .labelled_by(label);
     });
-    ui.small("LUT, reproduction and display rendering are not applied.");
+    ui.small("EXR applies the selected LUT and Reproduction without a display transform.");
 }
 
 fn jpeg_quality(ui: &mut egui::Ui, draft: &mut Draft) {

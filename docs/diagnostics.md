@@ -54,7 +54,7 @@ cargo test --locked --offline --release --all-features --test flat_field_export 
   -- --ignored --nocapture
 ```
 
-The second exercise exports/reopens full-size images and is more expensive. These check implemented [correction](flat-field.md), not physical reference suitability or native-dialog gestures.
+The second exercise uses `samples/DSC01739.ARW` as the light reference for `samples/DSC01737.ARW` and reopens full-size exports. These check implemented [correction](flat-field.md), not physical reference suitability or native-dialog gestures.
 
 ## Analyze roll
 
@@ -70,9 +70,9 @@ ANTITONE_SAMPLES=/absolute/samples cargo test --locked --offline --release \
 
 The named files and opening bounds apply to this scan set, not to holder detection in general.
 
-### Retained area evidence and complete native review
+### Retained area evidence and complete roll review
 
-The retained-evidence comparison pins native line extraction, the frozen **local** rectangle baseline and canonical original-centre membership — the current shared-holder provider intentionally differs from that local baseline:
+The retained-evidence tests read frozen RGB16 rasters directly, converting them to units of nominal white. `ANTITONE_REGION_NATIVE=1` recomputes lines from those rasters instead of loading recorded lines. This checks local rectangles and original-centre membership without decoding RAWs or running the GPU:
 
 ```sh
 ANTITONE_REGION_EVIDENCE=/absolute/retained-evidence ANTITONE_REGION_NATIVE=1 \
@@ -86,14 +86,14 @@ Compare the current provider with that frozen baseline across the retained corpu
 ANTITONE_REGION_EVIDENCE=/absolute/retained-evidence \
 ANTITONE_REGION_OUTPUT="$PWD/.cache/holder-comparison" \
 ANTITONE_REGION_IMAGES=DSC04331,DSC01635 \
-  cargo test --locked --offline --release -p antitone --features raw,project --lib \
+  cargo test --locked --offline --release -p antitone --features raw,project,gpu,render --lib \
   compare_shared_holder_with_frozen_local_baseline \
   -- --ignored --nocapture
 ```
 
 The output directory must be new and outside the frozen evidence tree. The comparison checks expected shared-support/abstention counts and spatial population adequacy; optional PNGs (old local opening in red, conservative opening in gold, picture statistics in cyan) are evidence for software behavior, not photographic appearance.
 
-For one explicitly named complete retained roll, the Editor worker regression performs native preparation, automatic Analyze without changing the displayed photo, and manual selection setup after Save/Open, preserving RAW size/mtime snapshots and writing only temporary project data under `.cache/`:
+For one complete retained roll, the editor worker decodes the RAWs and gathers original camera sites on the GPU. It runs automatic Analyze without changing the displayed photo, checks manual selection after Save/Open and verifies RAW file identities. Temporary projects go under `.cache/`:
 
 ```sh
 ANTITONE_REGION_EVIDENCE=/absolute/retained-evidence \
@@ -105,7 +105,7 @@ ANTITONE_RAW_ROOT=/absolute/read-only-samples ANTITONE_REGION_ROLL=roll-name \
 
 ### Marked crop quality and original-pixel inspection
 
-Crop quality is a consumer question: report wanted content lost, unwanted border admitted and abstention separately. The read-only [crop diagnostic](../crates/core/src/auto_crop/diagnostics/mod.rs) uses normal `.antitone` projects and the production proposal/margin functions, without running Analyze or accepting edits. Supply a private manifest with project paths relative to the manifest, the measured `active_area` (`[x,y,width,height]`), optional [`areas`](../crates/core/src/scan_regions.rs) for scoring a proposal, and marks/windows in **original developed-source coordinates** (not oriented, cropped or preview coordinates):
+Crop quality is a consumer question: report wanted content lost, unwanted border admitted and abstention separately. The read-only [crop diagnostic](../crates/core/src/auto_crop/diagnostics/mod.rs) uses normal `.antitone` projects and the production proposal/margin functions, without running Analyze or accepting edits. Supply a private manifest with project paths relative to the manifest, the developed frame `active_area` (`[x,y,width,height]`, relative to the active origin), optional [`areas`](../crates/core/src/scan_regions.rs) for scoring a proposal, and marks/windows in **original source coordinates** (before user rotation or cropping, not preview coordinates):
 
 ```json
 {"margins_percent":[0,0.5],"cases":[{
@@ -126,7 +126,9 @@ ANTITONE_CROP_OUTPUT="$PWD/.cache/crop-quality-FRESH" \
   report_marked_crop_quality -- --ignored --nocapture
 ```
 
-For prediction-free native windows, use the same manifest and fresh output, add `ANTITONE_RAW_ROOT=/absolute/read-only-samples`, select `--features gpu,raw,project,render` and replace the test name with `capture_original_crop_windows`. Each case needs independently chosen windows; capture is bounded to three explicit sources and twelve windows per source, each at most 256×256. The lossless `.rgb16` files contain little-endian original camera RGB16 in source orientation; PNGs are 4× nearest-neighbour viewing aids with only the sRGB transfer applied — no colour matrix, inversion, correction, repairs or grade.
+For prediction-free [original windows](../crates/core/src/auto_crop/diagnostics/inspection.rs) on macOS, use the same manifest and fresh output, add `ANTITONE_RAW_ROOT=/absolute/read-only-samples`, select `--features gpu,raw,project,render` and replace the test name with `capture_original_crop_windows`. Choose up to three sources with one to twelve independent windows each, at most 256×256 pixels per window.
+
+Each `.rgb32f` file stores GPU-developed camera light in row-major, interleaved little-endian RGB f32, starting at the window’s source origin. The values are unbalanced, before residual flat-field correction, with nominal white 1. Only the 4× nearest-neighbour PNG clips to [0,1] and applies the sRGB transfer; use the float data to inspect negative values and headroom.
 
 ### Private all-roll contacts
 
@@ -156,7 +158,7 @@ cargo test --locked --offline --release -p antitone-editor --lib diagnose_sample
   .cache/roll-check/FRESH_OUTPUT/roll-name/*.tif
 ```
 
-This runs Analyze offscreen after import and optional correction. Without an override, the first displayed photo’s automatic window bounds the preview statistics. The reported lower tails describe preview camera light, not the [corrected density tails](roll-analysis.md#3-fit-channel-gamma-from-the-measured-spans) used for Gamma Balance. [Implementation](../crates/editor/src/editor/analysis/diagnostics.rs) owns report fields.
+This runs Analyze offscreen after import and optional correction. The TIFFs sample the original camera site nearest each grid centre, with at most 384 pixels on the long edge. Without an override, the first displayed photo’s automatic window bounds the preview statistics. The reported lower tails describe preview camera light, not the [corrected density tails](roll-analysis.md#3-fit-channel-gamma-from-the-measured-spans) used for Gamma Balance. [Implementation](../crates/editor/src/editor/analysis/diagnostics.rs) owns report fields.
 
 ## Responsive image scopes
 
@@ -169,7 +171,7 @@ The [scope](scopes.md) checks cover selector and settings keyboard access, norma
 
 ## Investigating responsiveness
 
-Capture a [debug session](#collecting-a-session-log) to inspect import/development, selected-preview/switch, thumbnail, acquisition and original-view events for a reported workload. Match phases and inputs; filesystem caching is uncontrolled. Backend Ready or paint-command recording is not GPU completion or physical presentation, and no minimum hardware target or general latency threshold is established. The `authored_` [worker checks](development.md#feature-specific-checks) use repository fixtures; their deadlines detect stalled tests, not unacceptable photographic latency.
+Capture a [debug session](#collecting-a-session-log) to separate RAW inspection and decode, GPU image preparation, selected-preview/switch, thumbnail, acquisition and original-view events for a reported workload. Match phases and inputs; filesystem caching is uncontrolled. Backend Ready or paint-command recording is not GPU completion or physical presentation, and no minimum hardware target or general latency threshold is established. The `authored_` [worker checks](development.md#feature-specific-checks) use repository fixtures; their deadlines detect stalled tests, not unacceptable photographic latency.
 
 ### Repair interaction latency
 
@@ -240,17 +242,15 @@ ANTITONE_SCREEN_RAW=1 ANTITONE_RAW_SAMPLES=/absolute/samples \
   physical_view_underlay_gpu_cost_and_retirement -- --ignored --nocapture
 ```
 
-The production diagnostic covers initial detail/whole-composition acquisition, immutable edits/target changes, navigation composition and retirement. It is not input-to-display timing: compilation, scopes, host/presentation, concurrent UI and readback are excluded. `ANTITONE_SCREEN_PERF_SIZE` selects a workload, not a resolution cap; RAW correction is a synthetic 2×2 field, not measured photographic correction.
+The [view diagnostic](../crates/core/src/rendering/preview/view/tests/performance.rs) starts its acquisition timer after RAW decode and calibration, then requests GPU development for detail and the whole-composition underlay. It measures edits, target changes, navigation composition and retirement separately. Compare the same device, source and cache state; first requests can include compilation. `ANTITONE_SCREEN_PERF_SIZE` selects a workload, and `ANTITONE_SCREEN_CORRECTED` adds a synthetic 2×2 flat field.
 
-The authored acquisition/grade/regional [resource exercise](development.md#specialist-diagnostics) accepts `ANTITONE_GENERATED_CACHE_BYTES` to set optional payload retention at context creation; use `0` to measure regeneration. `ANTITONE_RESOURCE_OUTPUT` saves f32 physical/regional captures for pixel comparisons. Compare resource snapshots as well as repeated phase timings; the cache budget excludes required working storage and output images.
+The authored [acquisition/grade/regional exercise](../crates/core/src/rendering/preview/view/tests/resource_observation.rs) (`acquisition_execution_resources`) accepts `ANTITONE_GENERATED_CACHE_BYTES` to set optional payload retention at context creation; use `0` to measure regeneration. `ANTITONE_RESOURCE_OUTPUT` saves f32 physical/regional captures for pixel comparisons. Compare resource snapshots as well as repeated phase timings; the cache budget excludes required working storage and output images.
 
 Run `cargo test --locked --offline --release -p antitone --features gpu,raw,project,render --lib neutral_image_retention_resources -- --ignored --nocapture` alone to compare completed neutral-image retention against regeneration under the same controls. It releases caller-owned source leases between requests, verifies exact pixels, and reports lookup/reacquisition time, retained payload, actual GPU allocation and buffer creation. Clearing the cache must return optional ownership while independently held pixels remain valid; lookup timing excludes downstream grading and presentation.
 
 For a matched 1536² resident-camera comparison, run `cargo test --locked --offline --release -p antitone --features gpu,raw,project,render --lib resident_camera_execution_resources -- --ignored --nocapture` alone. It alternates separately materialized photographic/effect boundaries and whole-composition recording, checks exact AP1 output and reports per-iteration host/completion time, encoded-boundary GPU allocation, evaluation-buffer constructors and retirement. First evaluations include exercised-driver-cache compilation/setup; they are not genuine cold-compilation measurements.
 
-For scale, the tested Sony/M5 Pro native-width workload (8640-wide originals) measures acquisition around 0.65 s uncorrected / 3.9 s corrected per view-sized replacement, fixed-view Global edits around 2–11 ms depending on display size, and composition checkpoints peaking around 280–950 MiB native resources that retire to ~2 MiB after completion. Re-measure after relevant changes.
-
-[Coverage tests](../crates/core/src/rendering/preview/view/tests/underlay.rs) compare signed/HDR ramps, textures, valid black and missing support against an independent target-linear bilinear oracle. [Inspection tests](../crates/core/src/rendering/preview/view/tests/inspection.rs) cover camera-to-AP1/correction, saved-WB normalization and inspection EV in both targets; ordinary inspection must not schedule idle original refinement or acquire a photographic grade.
+[Coverage tests](../crates/core/src/rendering/preview/view/tests/underlay.rs) compare signed/HDR ramps, textures, valid black and missing support against an independent target-linear bilinear oracle. [Inspection tests](../crates/core/src/rendering/preview/view/tests/inspection.rs) cover camera-to-AP1/correction, white balance after acquisition and inspection EV in both targets; ordinary inspection must not schedule idle original refinement or acquire a photographic grade.
 
 ## Stable float32 view grading
 
@@ -270,11 +270,11 @@ Use supplied read-only RAWs to inspect [camera-reference initialization](process
 ```sh
 ANTITONE_EXPOSURE_SOURCES="/absolute/photo.ARW:/absolute/photo.dng" \
 ANTITONE_EXPOSURE_OUTPUT="$PWD/.cache/digital-start-FRESH" \
-  cargo test --locked --offline --release --features raw,dng-sdk,project,ocio-reference \
+  cargo test --locked --offline --release --features raw,gpu,dng-sdk,project,ocio-reference \
   --lib photo_acquisition::starting_exposure::photographic:: -- --ignored --nocapture
 ```
 
-The source list uses the platform path separator (`:` on macOS, `;` on Windows). Reports separate header, preview, development, preparation and repeated-preparation costs. Optional small PNG panels show camera reference, normalized zero EV and initialized output through the CPU ACES reference. Inspect framing, brightness and retained colour differences together; the estimator matches a scalar, not the camera's rendering style. Unusable references report an explicit unavailable reason, so a successful diagnostic exit alone does not establish a brightness match.
+The source list uses the platform path separator (`:` on macOS, `;` on Windows). Reports separate inspection, embedded preview and sensor decode from GPU metering and repeated lookups of the saved result. Optional small PNG panels show camera reference, normalized zero EV and initialized output through the CPU ACES reference. Inspect framing, brightness and retained colour differences together; the estimator matches a scalar, not the camera's rendering style. Check `outcome` for an unavailable reference even on successful exit.
 
 ## Photographic arithmetic
 
@@ -283,11 +283,11 @@ Use the [paired-output diagnostic](../crates/core/tests/photographic_samples.rs)
 ```sh
 ANTITONE_RAW_SAMPLES=/absolute/samples \
 ANTITONE_PHOTO_OUTPUT="$PWD/.cache/photographic-FRESH" \
-  cargo test --locked --offline --release --features raw,gpu,export,ocio-reference \
+  cargo test --locked --offline --release --features raw,gpu,project,export,ocio-reference \
   --test photographic_samples -- --ignored --nocapture
 ```
 
-The `paired/` output develops the train film-base reference and three photographs (`DSC04520`, `DSC04522`, `DSC04524`) in Negative's unity-WB basis, writes paired 512×384 original-pixel TIFF crops in both targets, and varies correction, ordered adjustment layers and colour controls. Reports include RGB16 difference distributions, counts above one 8-bit-code equivalent, nonclipped reference coverage and export time. Inspect the paired files before attributing a difference to precision; the outputs also include GPU-versus-OCIO rendering differences. Crop timings include export setup and encoding, and do not predict full-frame throughput. The [full-size exercise](#export) measures that workload separately.
+The `paired/` output compares 512×384 original-pixel TIFF crops in both targets, varying correction, ordered adjustment layers and colour controls. Both paths use GPU-developed, unbalanced light for the train film-base reference and three photographs (`DSC04520`, `DSC04522`, `DSC04524`). Reports include RGB16 difference distributions, counts above one 8-bit-code equivalent, nonclipped reference coverage and export time. Inspect the paired files before attributing a difference to precision; the outputs also include GPU-versus-OCIO rendering differences. Crop timings include export setup and encoding, and do not predict full-frame throughput. The [full-size exercise](#export) measures that workload separately.
 
 The `colourfulness/` output isolates Saturation, positive/negative Vibrance and their combination on a 1024×768 train crop, with Reproduction bypassed and with colour paper enabled. Compare muted and vivid regions, neutral transitions and shadow noise; these are rendered examples rather than a colour-appearance oracle. Filter by `saturation_vibrance_with_film_paper_samples` to generate only that set.
 
@@ -309,7 +309,20 @@ Reported RMS/max errors are approximation diagnostics, not implementation tolera
 
 ## RAW and complete GPU chain
 
-On macOS, the private X-Trans exercise checks import, unity/as-shot WB, Save/Open, both display targets and reopened 192×128 TIFF/EXR exports. Supply a colon-separated list of X-Trans RAFs; Negative uses a synthetic film base to exercise inversion, not assess film calibration:
+[Decoder checks](../tests/fixtures/raw/README.md#checks-and-maintenance) compare stored sensor sites and metadata without a GPU. [GPU development](../crates/core/src/photographic/camera/development.rs) materializes signed, unbalanced camera light on demand, with nominal white 1. A [camera read](../crates/core/src/photographic/camera/measurement.rs) returns original sites at 1:1 or area means on a smaller grid. Scalar comparisons that start from that light test downstream processing, not a second demosaicer.
+
+```sh
+# Capture only: LibRaw, then DNG SDK for DNGs.
+cargo test --locked --offline -p antitone-raw --test capture
+cargo test --locked --offline -p antitone-raw --features dng-sdk --test capture
+# Camera development, including spatial support and tile boundaries.
+cargo test --locked --offline -p antitone --features raw,gpu,project,render,dng-sdk \
+  --lib photographic::camera::development
+cargo test --locked --offline -p antitone --features raw,gpu,project,render \
+  --test raw_demosaic --test raw_highlights --test raw_rgb
+```
+
+The [X-Trans exercise](../crates/editor/src/editor/source/tests/raw_formats.rs) checks that Negative and Digital share camera light across import and Save/Open. It exercises both display targets and reopens TIFF/EXR exports up to 192×128. Supply a platform-separated list of RAFs; Negative uses a synthetic film base:
 
 ```sh
 ANTITONE_XTRANS_SAMPLES="/absolute/first.RAF:/absolute/second.RAF" \
@@ -317,28 +330,24 @@ ANTITONE_XTRANS_SAMPLES="/absolute/first.RAF:/absolute/second.RAF" \
   raf_import_reopen_view_and_bounded_exports -- --ignored --nocapture
 ```
 
-Per-component distortion/CA maps and independent shading checks run offline in the pure model tests; authored native cases separately exercise automatic development:
+For embedded optics, separate the pure lens model from the macOS Sony metadata, GPU development and export checks:
 
 ```sh
-cargo test --locked --offline --no-default-features \
-  --test sony_lens --test sony_geometry --test sony_vignetting
+cargo test --locked --offline -p antitone-raw --no-default-features --test embedded_lens
 cargo test --locked --offline --features raw,project --test raw_sony_lens
 cargo test --locked --offline --features gpu --lib photographic::gpu_tests::gpu_continuous
-# Add the normal OCIO reference setup for reopened Sony TIFF/AP0 EXR correspondence.
+# Add OCIO for reopened Sony TIFF/AP0 EXR correspondence.
 cargo test --locked --offline --features raw,gpu,export,project,ocio-reference --test raw_sony_lens
 ```
 
-[Authored RAW checks](development.md#feature-specific-checks) check developed-pixel immutability, measured film base (`2e-12`) and sampled LibRaw matrix agreement (`2/65535`).
-
-For independent upstream OCIO → Metal:
+The OCIO probe exercises upstream-generated AP1 rendering inputs and LUTs. The separate macOS train diagnostic compares GPU grading and the scalar model using the same reduced camera light and a measured film base:
 
 ```sh
 ./scripts/probe-ocio.sh
-cargo test --locked --offline --release --features raw,gpu \
+ANTITONE_RAW_SAMPLES=/absolute/samples \
+  cargo test --locked --offline --release --features raw,gpu,project,render \
   --lib photographic::gpu_tests::camera_raw -- --ignored --nocapture
 ```
-
-The OCIO probe exercises upstream-generated AP1 rendering inputs and LUTs. The separate authored RAW diagnostic exercises camera processing through canonical GPU evaluation.
 
 For corrected affine reconstruction against scalar coverage:
 
@@ -352,29 +361,26 @@ cargo test --locked --offline --release -p antitone --features gpu,raw,project,r
 
 ### Sony source storage precision
 
-The opt-in [storage study](../crates/core/src/photographic/gpu_tests/lens_precision.rs) holds development and sample locations fixed while comparing retained f32 camera codes with whole-code rounding and an eight-fractional-bit diagnostic alternative (within the native range these correspond to RGB16 and Q16.8). Synthetic cases blend declared integer neighbours; supplied negatives use diagnostic calibration and borrowed Sony warps, because their adapted lens has no usable profile — those warps test resampling/rounding, not physical lens calibration. Storage errors use the f64 scalar pipeline followed by independent pinned OCIO rendering to sRGB; GPU timing arms are checked against their scalar inputs under the existing numerical gate.
+The macOS [storage study](../crates/core/src/photographic/gpu_tests/lens_precision.rs) holds the GPU-developed samples and locations fixed, then rounds the light to steps of 1/65535 or 1/(65535×256) without clipping. This isolates rounding from the loss of negative values and headroom that an unsigned, bounded format could cause. The supplied negatives use borrowed Sony warps to exercise fractional sampling, not to calibrate their adapted lens.
 
-On one M5 Pro / 48-GiB distortion/CA-only run, maximum differences expressed in encoded 8-bit-level equivalents were:
+```sh
+ANTITONE_RAW_SAMPLES=/absolute/samples \
+  cargo test --locked --offline --release --features raw,gpu,project,ocio-reference \
+  --lib supplied_raw_storage_precision_study -- --ignored --nocapture
+```
 
-| Case | Largest RMS across tested settings | Largest channel difference |
-| --- | ---: | ---: |
-| Ordinary negative, global/detail, including spatial gains | 0.014 | 0.108 |
-| Dense reference negative, including spatial gains | 0.167 | 1.818 |
-| Sony photographs, source inspection | 0.030 | 0.272 |
-
-Within its representable range, RGB16 adds at most half a native code. The dense reference's rare roughly-two-level output changes show rounding is not always negligible after inversion. Q16.8 reduced those differences substantially (dense-case maximum below 0.008 encoded 8-bit levels) but needs custom packing and still requires continuous inversion. The study supports a tradeoff — within-range packed corrected RGB16 could halve retained storage but would need a range/scale design to preserve shading headroom — not a universal source-format requirement, and no production format change follows automatically from it.
+The study writes `.cache/lens-precision/metrics.csv` and images. Compare the camera, AP1 and OCIO-rendered RGB16 errors separately: inversion can amplify a small camera-light difference.
 
 ### Direct DNG SDK probe
 
-The `antitone-dng-sdk` package provides a read-only probe of the vendored SDK backend without the editor or LibRaw. The native library keeps its validation instrumentation; the Adobe validator executable is not built.
+The read-only [SDK probe](../crates/dng-sdk/src/bin/antitone-dng-probe.rs) takes a pixel bound for the full sensor raster followed by one or more files. It runs without LibRaw, the editor or a GPU:
 
 ```sh
-# Explicit main-sensor pixel bound; inputs remain read-only.
-cargo run --locked -p antitone-dng-sdk --bin antitone-dng-probe -- 1000000 /path/to/authored.dng
-# Compare bounded execution budgets; reports split timings and a camera-pixel digest.
-cargo run --locked --release -p antitone-dng-sdk --bin antitone-dng-probe -- \
-  --threads 8 60000000 /path/to/photo.dng
+cargo run --locked --offline --release -p antitone-dng-sdk --bin antitone-dng-probe -- \
+  60000000 /path/to/photo.dng
 ```
+
+Use the reported geometry, profile, opcode counts, decode time and sensor statistics to investigate capture. The BLAKE3 digest covers unscaled little-endian u16 codes in raster order, including inactive margins. It compares decoded measurements, not file bytes or developed RGB.
 
 ## Rendering, gamut and ICC
 
@@ -402,7 +408,7 @@ ANTITONE_RAW_SAMPLES=/absolute/samples \
   -- --ignored --nocapture
 ```
 
-It reads the train and film-base RAW inputs read-only. `ANTITONE_EXPORT_RESOURCE_CASE` selects `native`, `rotated`, `corrected-native` or `corrected-rotated`; `ANTITONE_EXPORT_RESOURCE_FORMAT=tiff` narrows a run to TIFF; `ANTITONE_EXPORT_RESOURCE_LOCALS=2` adds ordered linear and inverted radial locals (the post-export regrade preserves them); `ANTITONE_EXPORT_RESOURCE_BACKEND=gpu` selects the production engine (the default), while adding `ocio-reference` to the features enables `reference` or `compare` (reference followed by production GPU) for matched independent scalar/OCIO-reference measurements with identical source, grade, composition and encoders.
+It inspects `DSC04378.ARW`, `DSC04397.ARW` and `DSC04524.ARW`, then uses the latter two for film base and train. `ANTITONE_EXPORT_RESOURCE_CASE` selects `native`, `rotated`, `corrected-native` or `corrected-rotated`; `ANTITONE_EXPORT_RESOURCE_FORMAT=tiff` narrows a run to TIFF; `ANTITONE_EXPORT_RESOURCE_LOCALS=2` adds ordered linear and inverted radial locals (the post-export regrade preserves them); `ANTITONE_EXPORT_RESOURCE_BACKEND=gpu` selects the production engine (the default), while adding `ocio-reference` to the features enables `reference` or `compare` (reference followed by production GPU) for matched scalar/OCIO comparisons. Both paths use the same GPU camera development; the reference reads original camera light in bounded tiles.
 
 Record power source and configured mode with timing observations (`pmset -g batt` and `pmset -g custom` on macOS). Battery operation or a different power mode can alter CPU/GPU clock budgets, so comparisons that straddle a power transition are not matched latency evidence; numerical/file equality remains valid. Do not change system power settings, purge caches or interrupt other applications to improve a result without agreement.
 
@@ -418,13 +424,9 @@ For TIFF pixel-endpoint measurements, the test-only [ready-to-encode sink](../cr
 
 TIFF encoding is separate from producing ready RGB16 pixels. The current encoder uses lossless Deflate at level 1, with horizontal prediction and eight-row strips; the compression tag is 8 rather than LZW's 5, which changes file representation, not the photograph or its samples.
 
-A bounded frozen-frame investigation attributed about 2.2 s to the preceding LZW codec versus about 0.005 s prediction and ~0.13 s file-write on the same frames. LZW slightly expanded 256 MB of grainy RGB16 samples into 260–261 MB; fast Deflate produced approximately 205 MB and reduced frozen-frame encode-and-save from roughly 2.4 s to 0.84 s. One balanced normal-worker window measured total Save means drop from ~6.9 s to ~5.2–5.4 s (approximately 21–25% shorter) with exact reopened samples. Uncompressed TIFF was faster still but forfeits substantial size savings on smooth content; authored flat/ramp/noise checks and native ImageIO RGB16/dimension/ICC reopening support the lossless Deflate choice.
+A bounded frozen-frame investigation attributed about 2.2 s to the preceding LZW codec versus about 0.005 s prediction and ~0.13 s file-write on the same frames. LZW slightly expanded 256 MB of grainy RGB16 samples into 260–261 MB; fast Deflate produced approximately 205 MB and reduced frozen-frame encode-and-save from roughly 2.4 s to 0.84 s. Uncompressed TIFF was faster still but forfeits substantial size savings on smooth content; authored flat/ramp/noise checks and native ImageIO RGB16/dimension/ICC reopening support the lossless Deflate choice.
 
-These are one-source/one-device observations, not universal percentages. ImageIO reopening is an independent decoder oracle for the encoded file, not for the rendering that produced the samples.
-
-### Earlier bounded-reuse observations
-
-These measurements describe the *preceding* coverage/cache/pair exporter, not the shared original-sample engine; the corresponding backend selectors are no longer maintained. On one already-developed 49.77-MP source, batching two originals measured ~5% lower full-export latency with identical files, and admitted 1×5 traversal/future-use retention cut original evaluations from 4,062 to 3,333 for a 10,559-request case, averaging ~12% lower total export latency with complete-file identity. One local comparison regressed and battery operation was reported afterward — that adverse evidence is retained rather than attributing every difference to the algorithm.
+These frozen-frame timings exclude RAW decode and GPU development. ImageIO reopening is an independent decoder oracle for the encoded file, not for the rendering that produced the samples.
 
 ### Reading export resource reports
 
@@ -435,9 +437,9 @@ ANTITONE_NATIVE_GPU_ONLY=1 cargo test --locked --offline --release -p antitone -
   --lib gpu_export::native_resources::native_output_resources -- --ignored --exact --nocapture
 ```
 
-Omit `ANTITONE_NATIVE_GPU_ONLY` to include file encoding; `ANTITONE_NATIVE_FORMAT` selects `tiff`, `half` or `full`. Source-cell and submission counts identify repeated acquisition or extra queue work; evaluation-buffer allocations identify lost storage reuse, and generated initializations distinguish cold work from cached fields. These work counters compile into test builds only. The report separately observes device allocation and process peak RSS; its RSS high-water mark covers the process lifetime, not just the latest repetition.
+Omit `ANTITONE_NATIVE_GPU_ONLY` to include file encoding; `ANTITONE_NATIVE_FORMAT` selects `tiff`, `half` or `full`. `source_cells` counts cells read from evaluator sources: resident inputs can report zero even while GPU development runs. Compare submissions, evaluation-buffer allocations and generated initializations separately to distinguish queue work and resource reuse. The report also observes device allocation and process peak RSS; its RSS high-water mark covers the process lifetime, not just the latest repetition.
 
-Every output pixel is reopened through bounded TIFF strips or a nonparallel EXR counting/finite-value sink; decoder limits are not disabled. GPU phase traces include source preparation, bounded area planning, GPU/readback waits and output packing; reference totals include scalar photographic processing, reconstruction and encoding. Reports count evaluated source pixels, submissions, destination readback bytes and stop checks, alongside sampled process footprint/resident memory/Metal allocation and sample age. Compare memory observations separately — **those quantities overlap and must not be added**.
+The full-size export exercise reopens every output pixel through bounded TIFF strips or a nonparallel EXR counting/finite-value sink; decoder limits are not disabled. GPU phase traces include source preparation, bounded area planning, GPU/readback waits and output packing; reference totals include scalar photographic processing, reconstruction and encoding. Reports count source reads, submissions, destination readback bytes and stop checks, alongside sampled process footprint/resident memory/Metal allocation and sample age. Compare memory observations separately — **those quantities overlap and must not be added**.
 
 Opt-in `export_stage` aggregates and host `export_detail` rows subdivide the same work (setup, coverage planning, tile access, weighted reduction, encoding, packing, finalization; upload inside command encoding, map/wait/copy/unmap inside tile access). Some rows explain residual work; others subdivide parent intervals — **do not add nested or overlapping costs to the stage total**, and use calibrated pass counters for narrower GPU attribution. Queue-write and mapped-copy times measure host operations, not isolated device transfer bandwidth; completion wait includes queued GPU processing and host/driver scheduling. Field definitions live with the report generators in [export resource tests](../crates/core/src/gpu_export/resource_tests.rs); read them there rather than duplicating the full schema here.
 
@@ -450,7 +452,7 @@ For read-only preflight diagnosis without RAW loading or export, run `cargo test
 ImageIO provides independent TIFF reopening:
 
 ```sh
-cargo test --locked --offline --features raw,export,ocio-reference --test raw_dng \
+cargo test --locked --offline --features raw,gpu,project,export,ocio-reference --test raw_dng \
   authored_dng_tiffs_reopen_with_independent_imageio_storage_and_profiles \
   -- --ignored --nocapture
 ```

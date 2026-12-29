@@ -8,11 +8,10 @@ fn cold_digital_view_export_and_thumbnail_share_metering_and_the_captured_projec
     use crate::{
         frame_raster::FrameRaster,
         rendering::preview::{GpuSourceProxy, PhotographRequest, readback::image_pixels},
-        scan::SourceProxy,
     };
 
     let file = exposure_fixture::neutral_dng(1.3);
-    let source = DevelopedSource::open_fixture(file.path(), None).unwrap();
+    let source = CapturedSource::open(file.path()).unwrap();
     let (mut project, id) = fixture(&source);
     project.input = InputSettings::Digital {};
 
@@ -21,17 +20,19 @@ fn cold_digital_view_export_and_thumbnail_share_metering_and_the_captured_projec
     project.rendering.halation.enabled = false;
     project.grade.exposure = -1.;
 
-    let unresolved = project.image_recipe_for_native(id, &source, None).unwrap();
-    let reference = crate::photo_acquisition::digital_reference(&source);
+    let unresolved = project.image_recipe_for_capture(id, &source, None).unwrap();
+    let (device, queue, resources) = super::super::super::tests::context();
+    let reference =
+        crate::photo_acquisition::digital_reference(&source, resources.evaluation(), &queue);
     let recipe = Arc::new(
         project
-            .image_recipe_for_native(id, &source, Some(reference))
+            .image_recipe_for_capture(id, &source, Some(reference))
             .unwrap(),
     );
-    // Once bound, all consumers must work with pixels alone.
+    // Once bound, all consumers must work from the capture without reopening the RAW.
     std::fs::remove_file(file.path()).unwrap();
-    let samples = SourceProxy::from_source(&source).unwrap();
-    let (device, queue, resources) = super::super::super::tests::context();
+    let samples =
+        crate::photographic::camera::proxy(resources.evaluation(), &queue, &source).unwrap();
     let renderer = graph_renderer(&queue, &resources);
     let target = OutputTarget::Srgb;
 
@@ -77,13 +78,7 @@ fn cold_digital_view_export_and_thumbnail_share_metering_and_the_captured_projec
         })
         .unwrap(),
     );
-    let proxy = GpuSourceProxy::fixture(
-        &device,
-        &queue,
-        &samples,
-        source.layout().unwrap().active_area,
-    )
-    .unwrap();
+    let proxy = GpuSourceProxy::fixture(&device, &queue, &samples, source.info().area).unwrap();
     let thumbnail = renderer
         .render_thumbnail(
             pollster::block_on(renderer.thumbnail(proxy, recipe.clone(), target)).unwrap(),
@@ -153,6 +148,7 @@ fn prepared_tiff_and_exr_use_resolved_starting_exposure_without_changing_manual_
             exposure_fixture::neutral_dng(1.3)
         };
         let (_device, queue, renderer) = super::super::super::tests::context();
+        let preview = graph_renderer(&queue, &renderer);
         let directory = tempfile::tempdir().unwrap();
         let scene = 6000. / 65535. * 2_f64.powf(expected_ev);
         let reference = CpuRenderer::new(OutputTarget::Srgb)
@@ -163,7 +159,7 @@ fn prepared_tiff_and_exr_use_resolved_starting_exposure_without_changing_manual_
             Format::Tiff(OutputTarget::Srgb),
             Format::Exr(crate::export::ExrPrecision::Full),
         ] {
-            let scan = DevelopedSource::open_fixture(path.path(), None).unwrap();
+            let scan = CapturedSource::open(path.path()).unwrap();
             let (mut project, id) = fixture(&scan);
             project.input = InputSettings::Digital {};
 
@@ -181,15 +177,17 @@ fn prepared_tiff_and_exr_use_resolved_starting_exposure_without_changing_manual_
                     )
                     .unwrap();
             }
-            // A contrasting look must neither affect scene EXR pixels nor allocate a GPU LUT.
             if matches!(format, Format::Exr(_)) {
                 use crate::colour_treatments::{Lut3D, LutAsset};
 
-                let lut = Lut3D::new(2, [0.; 3], [1.; 3], vec![[0.; 3]; 8]).unwrap();
-                project.rendering.lut = Some(Arc::new(LutAsset::new(
-                    "EXR bypass control".into(),
-                    Arc::new(lut),
-                )));
+                // All expected samples, including the healed defect, lie on the
+                // logarithmic branch of ACEScct. A +1/17.52 offset adds one stop.
+                let nodes = (0..8)
+                    .map(|corner| std::array::from_fn(|c| ((corner >> c) & 1) as f32 + 1. / 17.52))
+                    .collect();
+                let lut = Lut3D::new(2, [0.; 3], [1.; 3], nodes).unwrap();
+                project.rendering.lut =
+                    Some(Arc::new(LutAsset::new("One stop".into(), Arc::new(lut))));
             }
             let before = project.clone();
             let output = directory.path().join(match format {
@@ -200,28 +198,24 @@ fn prepared_tiff_and_exr_use_resolved_starting_exposure_without_changing_manual_
                 scan.area().x + scan.area().width / 2,
                 scan.area().y + scan.area().height / 2,
             ];
-            let camera = scan.pixel(point[0], point[1]).unwrap();
-            let starting_exposure = known
-                .clone()
-                .unwrap_or_else(|| crate::photo_acquisition::digital_reference(&scan));
+            let read = || {
+                crate::scan::CameraReference::new(&scan, renderer.evaluation(), &queue)
+                    .unwrap()
+                    .sample(point)
+                    .unwrap()
+            };
+            let camera = read();
+            let starting_exposure = known.clone().unwrap_or_else(|| {
+                crate::photo_acquisition::digital_reference(&scan, renderer.evaluation(), &queue)
+            });
             let recipe = project
-                .image_recipe_for_native(id, &scan, Some(starting_exposure))
+                .image_recipe_for_capture(id, &scan, Some(starting_exposure))
                 .unwrap();
-            write(
-                &graph_renderer(&queue, &renderer),
-                &scan,
-                &recipe,
-                fixture_render(format, &renderer),
-                (&output, Overwrite::Refuse),
-                &mut Execution::default(),
-                || Ok(()),
-            )
-            .unwrap();
-            assert_eq!(
-                scan.pixel(point[0], point[1]).unwrap(),
-                camera,
-                "export must not change camera light"
-            );
+            PreparedExport::new(&preview, format.plan())
+                .unwrap()
+                .write(&scan, &recipe, (&output, Overwrite::Refuse), &|| false)
+                .unwrap();
+            assert_eq!(read(), camera, "export must not change camera light");
             assert_eq!(project, before);
             assert_eq!(project.input.film_baseline().exposure, 0.);
             assert!(
@@ -260,7 +254,7 @@ fn prepared_tiff_and_exr_use_resolved_starting_exposure_without_changing_manual_
                     }
                 }
                 Format::Exr(_) => {
-                    assert_eq!(renderer.looks.uploads(), 0);
+                    let expected = 2. * scene;
                     let image = exr::prelude::read_first_flat_layer_from_file(&output).unwrap();
                     assert_eq!(image.layer_data.channel_data.list.len(), 3);
                     for channel in &image.layer_data.channel_data.list {
@@ -270,9 +264,9 @@ fn prepared_tiff_and_exr_use_resolved_starting_exposure_without_changing_manual_
                         for point in [[16, 16], [32, 32], [48, 48]] {
                             let actual = f64::from(data[point[0] + point[1] * 64]);
                             assert!(
-                                (actual / scene - 1.).abs()
+                                (actual / expected - 1.).abs()
                                     < if known.is_some() { 1e-5 } else { 0.03 },
-                                "{actual} vs {scene}"
+                                "{actual} vs {expected}"
                             );
                         }
                     }

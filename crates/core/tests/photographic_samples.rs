@@ -27,7 +27,7 @@ use antitone::{
     photographic::stages::flat_field::GpuFlatField,
     processing::{FilmBaseline, InputSettings},
     rendering::OutputTarget,
-    scan::DevelopedSource,
+    scan::CapturedSource,
 };
 use authored_export::{Format, Request};
 use glam::DVec3;
@@ -64,25 +64,6 @@ fn output_directory(name: &str) -> PathBuf {
 #[ignore = "private read-only RAW; writes saturation/Vibrance comparisons with and without Reproduction"]
 fn saturation_vibrance_with_film_paper_samples() {
     let output = output_directory("colourfulness");
-    let (scan, calibration) = train_raw::load();
-    let area = SourceRegion::from([
-        scan.area().x,
-        scan.area().y,
-        scan.area().width,
-        scan.area().height,
-    ]);
-    let composition = Composition::with_crop(
-        area,
-        Default::default(),
-        Default::default(),
-        Some(Crop::from_region(SourceRegion {
-            x: area.x + area.width / 2 - 512,
-            y: area.y + area.height / 2 - 384,
-            width: 1024,
-            height: 768,
-        })),
-    )
-    .unwrap();
     let (device, queue, renderer) = pollster::block_on(async {
         let adapter = antitone::gpu::instance()
             .request_adapter(&Default::default())
@@ -97,6 +78,20 @@ fn saturation_vibrance_with_film_paper_samples() {
             .unwrap();
         (device, queue, renderer)
     });
+    let (scan, calibration) = train_raw::load(renderer.evaluation(), &queue);
+    let area = scan.area();
+    let composition = Composition::with_crop(
+        area,
+        Default::default(),
+        Default::default(),
+        Some(Crop::from_region(SourceRegion {
+            x: area.x + area.width / 2 - 512,
+            y: area.y + area.height / 2 - 384,
+            width: 1024,
+            height: 768,
+        })),
+    )
+    .unwrap();
     let paper = std::sync::Arc::new(
         antitone::colour_treatments::reproduction::Selection::from(
             antitone::colour_treatments::colour_film::Selection {
@@ -178,9 +173,6 @@ fn photographic_tiff_pairs() {
         PathBuf::from(std::env::var_os("ANTITONE_RAW_SAMPLES").expect("set ANTITONE_RAW_SAMPLES"));
     assert!(root.is_absolute());
     let output = output_directory("paired");
-    let (train, calibration) = train_raw::load();
-    let wb = train.white_balance();
-    drop(train);
     let (device, queue, renderer) = pollster::block_on(async {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends: wgpu::Backends::METAL,
@@ -202,18 +194,14 @@ fn photographic_tiff_pairs() {
         );
         (device, queue, renderer)
     });
+    let (_, calibration) = train_raw::load(renderer.evaluation(), &queue);
     for (name, fraction) in [
         ("DSC04520.ARW", 0.25),
         ("DSC04522.ARW", 0.5),
         ("DSC04524.ARW", 0.75),
     ] {
-        let scan = DevelopedSource::open_fixture(&root.join(name), Some(wb)).unwrap();
-        let area = SourceRegion::from([
-            scan.area().x,
-            scan.area().y,
-            scan.area().width,
-            scan.area().height,
-        ]);
+        let scan = CapturedSource::open(&root.join(name)).unwrap();
+        let area = scan.area();
         let region = SourceRegion {
             x: area.x + ((area.width - 512) as f64 * fraction) as u32,
             y: area.y + (area.height - 384) / 2,
@@ -227,6 +215,8 @@ fn photographic_tiff_pairs() {
             Some(Crop::from_region(region)),
         )
         .unwrap();
+        let light =
+            antitone::scan::CameraReference::new(&scan, renderer.evaluation(), &queue).unwrap();
         for corrected in [false, true] {
             let field = corrected.then(|| {
                 Arc::new(
@@ -312,9 +302,13 @@ fn photographic_tiff_pairs() {
                 )
                 .unwrap();
                 let roll = FilmBaseline::default();
-                let pipeline =
-                    AdjustmentLayerPipeline::new(&input, roll, grade.clone(), scan.camera_to_ap1())
-                        .unwrap();
+                let pipeline = AdjustmentLayerPipeline::new(
+                    &input,
+                    roll,
+                    grade.clone(),
+                    scan.info().transforms.unity,
+                )
+                .unwrap();
                 for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
                     let label = format!("{name}-{corrected}-{edited}-{target:?}");
                     let gpu_path = output.join(format!("{label}-f32.tif"));
@@ -348,11 +342,7 @@ fn photographic_tiff_pairs() {
                         target,
                         Overwrite::Refuse,
                         |x, y| {
-                            let camera = antitone::flat_field::sample_camera_light(
-                                &scan,
-                                field.as_deref(),
-                                [x, y],
-                            )?;
+                            let camera = light.corrected(field.as_deref(), [x, y])?;
                             pipeline.apply(camera, [x, y]).map(|p| p.rgb)
                         },
                     )

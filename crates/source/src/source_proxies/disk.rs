@@ -1,4 +1,4 @@
-use crate::{Development, FileKey, SourceKey, SourceProxy, raw::DEVELOPMENT_REVISION};
+use crate::{FileKey, SourceInfo, SourceKey, SourceProxy};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -10,8 +10,8 @@ use std::{
     },
 };
 
-const MAGIC: &[u8; 8] = b"ANTTHM07";
-const FORMAT_REVISION: u32 = 2;
+// Change when the encoding, RAW development or proxy sampling changes.
+const MAGIC: &[u8; 8] = b"ANTTHM09";
 pub const DEFAULT_BYTES: u64 = 4 << 30;
 const MAX_BATCH: u64 = 64 << 20;
 
@@ -19,7 +19,7 @@ const MAX_BATCH: u64 = 64 << 20;
 #[serde(deny_unknown_fields)]
 struct Header {
     file: FileKey,
-    source: CachedDevelopment,
+    source: CameraBasis,
     width: u32,
     height: u32,
     checksum: String,
@@ -27,28 +27,16 @@ struct Header {
 
 #[derive(PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct CachedDevelopment {
-    decode: CachedWhiteBalance,
-    dimensions: [u32; 2],
-    active_area: [u32; 4],
+struct CameraBasis {
+    area: [u32; 4],
     camera_to_ap1: [[f64; 3]; 3],
 }
 
-#[derive(PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct CachedWhiteBalance {
-    white_balance: [f64; 4],
-}
-
-impl From<&Development> for CachedDevelopment {
-    fn from(development: &Development) -> Self {
+impl From<&SourceInfo> for CameraBasis {
+    fn from(info: &SourceInfo) -> Self {
         Self {
-            decode: CachedWhiteBalance {
-                white_balance: development.white_balance,
-            },
-            dimensions: development.layout.dimensions,
-            active_area: development.layout.active_area,
-            camera_to_ap1: development.camera_to_ap1,
+            area: info.area,
+            camera_to_ap1: info.transforms.unity.to_cols_array_2d(),
         }
     }
 }
@@ -105,19 +93,12 @@ impl DiskCache {
     }
 
     fn path(&self, key: &SourceKey) -> io::Result<PathBuf> {
-        self.path_at_revision(key, DEVELOPMENT_REVISION)
+        self.path_at_revision(key, MAGIC)
     }
 
-    fn path_at_revision(&self, key: &SourceKey, raw_revision: u32) -> io::Result<PathBuf> {
-        let source = CachedDevelopment::from(key.development());
-        let identity = serde_json::to_vec(&(
-            raw_revision,
-            FORMAT_REVISION,
-            SourceProxy::MAX_EDGE,
-            SourceProxy::SAMPLING_VERSION,
-            key.file(),
-            source,
-        ))?;
+    fn path_at_revision(&self, key: &SourceKey, revision: &[u8; 8]) -> io::Result<PathBuf> {
+        let source = CameraBasis::from(key.info());
+        let identity = serde_json::to_vec(&(revision, SourceProxy::MAX_EDGE, key.file(), source))?;
         Ok(self
             .root
             .join(format!("{}.camera16", blake3::hash(&identity).to_hex())))
@@ -145,8 +126,8 @@ impl DiskCache {
         let mut bytes = vec![0; length];
         file.read_exact(&mut bytes)?;
         let header: Header = serde_json::from_slice(&bytes)?;
-        let source = CachedDevelopment::from(key.development());
-        let dimensions = SourceProxy::dimensions_for(source.active_area.into())
+        let source = CameraBasis::from(key.info());
+        let dimensions = SourceProxy::dimensions_for(source.area.into())
             .map_err(|error| invalid(&error.to_string()))?;
         if &header.file != key.file()
             || header.source != source
@@ -161,13 +142,8 @@ impl DiskCache {
         if file.read(&mut tail)? != 0 || checksum(bytes)? != header.checksum {
             return Err(invalid("camera preview cache pixel checksum/length"));
         }
-        let proxy = SourceProxy::from_verified_cache(
-            header.file,
-            dimensions,
-            pixels,
-            glam::DMat3::from_cols_array_2d(&header.source.camera_to_ap1),
-        )
-        .map_err(|error| invalid(&error.to_string()))?;
+        let proxy = SourceProxy::from_verified_cache(header.file, key.info(), pixels)
+            .map_err(|error| invalid(&error.to_string()))?;
         // Disposable LRU access time; failure here doesn't invalidate verified cached pixels.
         let _ = file.set_modified(std::time::SystemTime::now());
         Ok(Some(Arc::new(proxy)))
@@ -181,7 +157,9 @@ impl DiskCache {
     }
 
     pub fn store(&self, key: &SourceKey, proxy: &SourceProxy) -> io::Result<()> {
-        if !key.matches_proxy(proxy) || !proxy.matches_provenance(key.file(), key.development()) {
+        if !key.matches_proxy(proxy)
+            || SourceProxy::dimensions_for(key.info().area.into()).ok() != Some(proxy.dimensions())
+        {
             return Err(invalid("camera preview differs from requested source"));
         }
         let bytes = bytemuck::cast_slice(proxy.encoded());
@@ -189,7 +167,7 @@ impl DiskCache {
 
         let header = serde_json::to_vec(&Header {
             file: key.file().clone(),
-            source: CachedDevelopment::from(key.development()),
+            source: CameraBasis::from(key.info()),
             width,
             height,
             checksum: checksum(bytes)?,
@@ -302,28 +280,19 @@ fn invalid(message: &str) -> io::Error {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{DevelopmentWhiteBalance, UNITY_WB};
     use std::path::Path;
 
-    fn key_for(path: &str, development: &Development) -> SourceKey {
+    fn key_for(path: &str, info: &SourceInfo) -> SourceKey {
         let path = Path::new(path);
-        SourceKey::for_load(path, FileKey::from_locator(path), development)
+        SourceKey::for_load(path, FileKey::from_locator(path), info)
     }
 
     fn fixture() -> (SourceKey, SourceProxy) {
-        let development = Development::synthetic(
-            DevelopmentWhiteBalance::Unity,
-            UNITY_WB,
-            [0, 0, 2, 1],
-            glam::DMat3::IDENTITY.to_cols_array_2d(),
-        );
-        let key = key_for("/fixture.ARW", &development);
+        let info = SourceInfo::synthetic([0, 0, 2, 1], glam::DMat3::IDENTITY.to_cols_array_2d());
+        let key = key_for("/fixture.ARW", &info);
         let proxy = SourceProxy::from_cached(
             [2, 1],
-            vec![
-                [1.25, 2.5, 3.75, 0.],
-                [65536., crate::MAX_CAMERA_SOURCE_CODE, 12345.125, 0.],
-            ],
+            vec![[1.25, 2.5, 3.75, 0.], [-0.125, 1., 1. / 16384., 0.]],
             glam::DMat3::IDENTITY,
         )
         .unwrap();
@@ -331,88 +300,61 @@ mod tests {
     }
 
     #[test]
-    fn existing_camera_cache_key_keeps_its_development_encoding() {
-        let (key, _) = fixture();
-        let encoded = serde_json::to_string(&CachedDevelopment::from(key.development())).unwrap();
-        assert_eq!(
-            encoded,
-            concat!(
-                r#"{"decode":{"white_balance":[1.0,1.0,1.0,1.0]},"dimensions":[2,1],"#,
-                r#""active_area":[0,0,2,1],"camera_to_ap1":[[1.0,0.0,0.0],[0.0,1.0,0.0],[0.0,0.0,1.0]]}"#,
-            )
-        );
-    }
-
-    #[test]
-    fn restart_reuses_resolved_gains_across_locators_and_wb_policies() {
+    fn restart_reuses_unbalanced_samples_across_locators_and_viewing_whites() {
         let directory = tempfile::tempdir().unwrap();
         let cache = DiskCache::at(directory.path().into());
         let (key, proxy) = fixture();
         cache.store(&key, &proxy).unwrap();
 
-        let mut development = key.development().clone();
-        development.mode = DevelopmentWhiteBalance::AsShot;
+        let mut info = key.info().clone();
+        info.transforms.as_shot = None;
         let locator = Path::new("/alias.ARW");
-        let alias = SourceKey::for_load(locator, key.file().clone(), &development);
+        let alias = SourceKey::for_load(locator, key.file().clone(), &info);
         let cache = DiskCache::at(directory.path().into());
         let restored = cache.load(&alias).unwrap().unwrap();
         assert_eq!(restored.encoded(), proxy.encoded());
         assert_eq!(restored.storage_identity().file(), Some(key.file().path()));
 
-        development.white_balance = [2., 1., 1., 1.];
-        let changed = SourceKey::for_load(locator, key.file().clone(), &development);
+        info.transforms.unity.x_axis.x = 2.;
+        let changed = SourceKey::for_load(locator, key.file().clone(), &info);
         assert!(cache.load(&changed).unwrap().is_none());
     }
 
     #[test]
-    fn old_raw_development_cache_revision_is_a_miss_with_the_same_source() {
+    fn changing_the_camera_proxy_revision_invalidates_disk_samples_for_the_same_file() {
         let directory = tempfile::tempdir().unwrap();
         let cache = DiskCache::at(directory.path().into());
         let (key, proxy) = fixture();
         cache.store(&key, &proxy).unwrap();
+        let current = cache.path(&key).unwrap();
+        let other = cache.path_at_revision(&key, b"ANTTHM00").unwrap();
+        fs::rename(&current, &other).unwrap();
+        assert!(cache.load(&key).unwrap().is_none());
+
+        // A file placed at the right path must still identify its sample format.
+        let mut bytes = fs::read(&other).unwrap();
+        bytes[..8].copy_from_slice(b"ANTTHM00");
+        fs::write(current, bytes).unwrap();
         assert_eq!(
-            cache.load(&key).unwrap().unwrap().encoded(),
-            proxy.encoded()
+            cache.load(&key).err().unwrap().kind(),
+            io::ErrorKind::InvalidData
         );
-
-        let old_path = cache
-            .path_at_revision(&key, DEVELOPMENT_REVISION - 1)
-            .unwrap();
-        fs::rename(cache.path(&key).unwrap(), &old_path).unwrap();
-        assert!(old_path.is_file());
-        assert!(cache.load(&key).unwrap().is_none());
     }
 
     #[test]
-    fn point_sampled_cache_entries_do_not_supply_the_filtered_proxy_contract() {
+    fn different_file_identities_and_camera_bases_do_not_reuse_disk_pixels() {
         let directory = tempfile::tempdir().unwrap();
         let cache = DiskCache::at(directory.path().into());
         let (key, proxy) = fixture();
         cache.store(&key, &proxy).unwrap();
-        // The preceding derivation identity had no camera-proxy sampling revision.
-        let source = CachedDevelopment::from(key.development());
-        let legacy = serde_json::to_vec(&(3, SourceProxy::MAX_EDGE, key.file(), source)).unwrap();
-        let legacy_path = directory
-            .path()
-            .join(format!("{}.camera32", blake3::hash(&legacy).to_hex()));
-        fs::rename(cache.path(&key).unwrap(), legacy_path).unwrap();
-        assert!(cache.load(&key).unwrap().is_none());
-    }
-
-    #[test]
-    fn different_file_identities_and_developments_do_not_reuse_disk_pixels() {
-        let directory = tempfile::tempdir().unwrap();
-        let cache = DiskCache::at(directory.path().into());
-        let (key, proxy) = fixture();
-        cache.store(&key, &proxy).unwrap();
-        let changed = key_for("/other-card/fixture.ARW", key.development());
+        let changed = key_for("/other-card/fixture.ARW", key.info());
         let restored = cache.load(&key).unwrap().unwrap();
         assert!(cache.store(&changed, &restored).is_err());
         assert!(cache.load(&changed).unwrap().is_none());
-        let mut development = key.development().clone();
-        development.layout.dimensions = [3, 1];
-        development.layout.active_area = [1, 0, 2, 1];
-        let changed = SourceKey::for_load(key.path(), key.file().clone(), &development);
+        let mut info = key.info().clone();
+        info.area = [1, 0, 2, 1];
+        let changed = SourceKey::for_load(key.path(), key.file().clone(), &info);
+        assert!(cache.store(&changed, &restored).is_err());
         assert!(cache.load(&changed).unwrap().is_none());
         assert_eq!(
             cache.load(&key).unwrap().unwrap().encoded(),
@@ -421,11 +363,11 @@ mod tests {
     }
 
     #[test]
-    fn valid_checksums_do_not_admit_nonfinite_negative_or_excessive_camera_values() {
+    fn valid_checksums_do_not_admit_nonfinite_or_excessive_camera_magnitudes() {
         let directory = tempfile::tempdir().unwrap();
         let cache = DiskCache::at(directory.path().into());
-        // Binary16 NaN, -1, and the next representable value above 256.
-        for value in [0x7e00u16, 0xbc00, 0x5c01] {
+        // Binary16 NaNs, infinities and the next magnitude above 256 of either sign.
+        for value in [0x7e00u16, 0xfe00, 0x7c00, 0xfc00, 0x5c01, 0xdc01] {
             let (key, proxy) = fixture();
             cache.store(&key, &proxy).unwrap();
             let path = cache.path(&key).unwrap();
@@ -461,9 +403,9 @@ mod tests {
             assert!(cache.load(&key).is_err());
         }
         cache.store(&key, &proxy).unwrap();
-        let mut development = key.development().clone();
-        development.camera_to_ap1[0][0] = 2.;
-        let other = SourceKey::for_load(key.path(), key.file().clone(), &development);
+        let mut info = key.info().clone();
+        info.transforms.unity.x_axis.x = 2.;
+        let other = SourceKey::for_load(key.path(), key.file().clone(), &info);
         fs::copy(cache.path(&key).unwrap(), cache.path(&other).unwrap()).unwrap();
         assert!(cache.load(&other).is_err());
     }
@@ -493,7 +435,7 @@ mod tests {
         let reopened = DiskCache::at(directory.path().into());
         reopened.space.budget.store(2 * size, Ordering::Relaxed);
         assert!(reopened.load(&key).unwrap().is_some());
-        let new = key_for("/another.ARW", key.development());
+        let new = key_for("/another.ARW", key.info());
         reopened.store(&new, &proxy).unwrap();
         assert!(!unused.exists());
         assert!(reopened.load(&key).unwrap().is_some());
@@ -511,7 +453,7 @@ mod tests {
         let cache = DiskCache::at(directory.path().into());
         cache.space.budget.store(budget, Ordering::Relaxed);
         for i in 0..150 {
-            let key = key_for(&format!("/item{i:03}.ARW"), key.development());
+            let key = key_for(&format!("/item{i:03}.ARW"), key.info());
             cache.clone().store_if_missing(&key, &proxy).unwrap();
             let total: u64 = fs::read_dir(directory.path())
                 .unwrap()

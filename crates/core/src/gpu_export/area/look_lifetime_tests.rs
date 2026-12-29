@@ -4,19 +4,19 @@ use crate::gpu_export::authored_area as write;
 use crate::processing::Calibration;
 
 #[test]
-fn cold_job_retains_one_look_across_source_sizes_and_releases_it_on_success_or_stop() {
+fn cold_job_retains_one_look_across_input_sizes_and_releases_it_on_success_or_stop() {
     let (device, queue, renderer) = super::super::tests::context();
     // Exercise changing production layouts rather than reuse of retained source images.
     renderer.evaluation().set_retention_limit(0);
     renderer.looks.set_retention(false);
     let fixture = crate::dng_fixture::Fixture {
-        // Cross the source acquisition lattice as well as destination blocks.
+        // Cross development units as well as destination blocks.
         side: 1248,
         ramp: true,
         ..Default::default()
     }
     .write();
-    let scan = DevelopedSource::open_fixture(fixture.path(), None).unwrap();
+    let scan = CapturedSource::open(fixture.path()).unwrap();
     let area = scan.area();
     let composition = Composition::with_crop(
         area,
@@ -94,8 +94,8 @@ fn cold_job_retains_one_look_across_source_sizes_and_releases_it_on_success_or_s
     assert_eq!(renderer.looks.uploads(), 0);
     let cold = capture(Some(look.clone()));
     assert!(
-        cold.planned_source_layout_changes > 1,
-        "exercise source-dimension transitions, not a single binding"
+        cold.planned_input_layout_changes > 1,
+        "exercise input-dimension transitions, not a single binding"
     );
     assert!(cold.look_payload_bytes > 0);
     assert_eq!(

@@ -6,9 +6,7 @@ use crate::gpu::submission::Queue;
 use crate::grade::GradingSnapshot;
 use crate::photographic::stages::grading::Grading;
 use crate::photographic::test_inputs::AuthoredPhotograph;
-use crate::photographic::test_support::evaluation_reference::{
-    grade, interpret, normalized_camera,
-};
+use crate::photographic::test_support::evaluation_reference::{grade, interpret};
 use crate::photographic::test_support::pixel_comparison::max_error;
 use crate::photographic::test_support::{block_readback, render_context};
 use crate::processing::FilmBaseline;
@@ -20,7 +18,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 
 struct Case {
-    scan: Arc<crate::scan::DevelopedSource>,
+    scan: Arc<crate::scan::CapturedSource>,
     matrix: DMat3,
     grading: Arc<Grading>,
     sigma: f64,
@@ -28,11 +26,11 @@ struct Case {
     demand: crate::refinement::ViewRequest,
 }
 
-fn case(device: &wgpu::Device, scan: Arc<crate::scan::DevelopedSource>, size: [u32; 2]) -> Case {
+fn case(device: &wgpu::Device, scan: Arc<crate::scan::CapturedSource>, size: [u32; 2]) -> Case {
     let area = scan.area();
     let composition = Composition::new(area, Default::default(), Default::default()).unwrap();
     let matrix = InputSettings::Digital {}
-        .positive_matrix(scan.camera_to_ap1(), None)
+        .positive_matrix(scan.info().transforms.as_shot.unwrap(), None)
         .unwrap();
     let roll = FilmBaseline {
         exposure: -0.3,
@@ -105,7 +103,12 @@ impl Case {
         renderer: &crate::render_fixture::RenderFixture,
         mut checkpoint: impl FnMut(Value) -> Value,
     ) -> Value {
-        let input = interpret(device, normalized_camera(self.scan.clone()), self.matrix).unwrap();
+        let input = interpret(
+            device,
+            crate::photographic::camera::camera_source(&self.scan).unwrap(),
+            self.matrix,
+        )
+        .unwrap();
         let graded = grade(checkpoint(input), self.grading.clone()).unwrap();
         let mtf = crate::gaussian::operation::blur(checkpoint(graded), self.sigma).unwrap();
         let display = renderer
@@ -147,8 +150,9 @@ fn immutable_programs_are_reused_without_retaining_the_native_source() {
         ..Default::default()
     }
     .write();
-    let scan = crate::scan::DevelopedSource::open_fixture(file.path(), None).unwrap();
+    let scan = crate::scan::CapturedSource::open(file.path()).unwrap();
     let lease = Arc::downgrade(&scan);
+    let sensor = Arc::downgrade(scan.capture());
     let area = scan.area();
     let mut count = 0;
     let mut result = None;
@@ -163,7 +167,7 @@ fn immutable_programs_are_reused_without_retaining_the_native_source() {
                 },
                 GradingSnapshot::new(vec![]).unwrap(),
                 InputSettings::Digital {}
-                    .positive_matrix(scan.camera_to_ap1(), None)
+                    .positive_matrix(scan.info().transforms.as_shot.unwrap(), None)
                     .unwrap(),
                 area,
             )
@@ -197,7 +201,7 @@ fn immutable_programs_are_reused_without_retaining_the_native_source() {
     }
     drop(scan);
     assert!(
-        lease.upgrade().is_none(),
+        lease.upgrade().is_none() && sensor.upgrade().is_none(),
         "compiled programs and delivered pixels do not retain original leases"
     );
     assert!(result.is_some());
@@ -213,7 +217,7 @@ fn authored_native_source_and_real_grade_mtf_display_match_regional_execution() 
         ..Default::default()
     }
     .write();
-    let scan = crate::scan::DevelopedSource::open_fixture(file.path(), None).unwrap();
+    let scan = crate::scan::CapturedSource::open(file.path()).unwrap();
     let case = case(&device, scan, [73, 59]);
     let original = regional(&device, &queue, &renderer, &case);
     let original = crate::rendering::preview::readback::image_pixels(&device, &queue, &original);
@@ -299,7 +303,7 @@ fn native_evaluation_resource_comparison() {
         ..Default::default()
     }
     .write();
-    let scan = crate::scan::DevelopedSource::open_fixture(file.path(), None).unwrap();
+    let scan = crate::scan::CapturedSource::open(file.path()).unwrap();
     let case = case(&device, scan, [147, 113]);
     let peak = Arc::new(AtomicU64::new(0));
     let submissions = Arc::new(AtomicU64::new(0));

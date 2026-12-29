@@ -430,7 +430,7 @@ fn filmstrip_add_scans_keeps_the_active_photo_and_ignores_duplicates() {
             (
                 editor.document.view().id(),
                 editor.visit_lifetime(),
-                editor.document.view().loaded().unwrap().developed,
+                editor.document.view().loaded().unwrap().capture,
             )
         });
         let chosen = vec![first.clone(), added.clone(), added.clone()];
@@ -452,7 +452,7 @@ fn filmstrip_add_scans_keeps_the_active_photo_and_ignores_duplicates() {
             assert_eq!(editor.document.view().id(), selected);
             assert!(view.is_live());
             assert!(Arc::ptr_eq(
-                &editor.document.view().loaded().unwrap().developed,
+                &editor.document.view().loaded().unwrap().capture,
                 &pixels
             ));
         });
@@ -484,28 +484,30 @@ fn filmstrip_add_scans_keeps_the_active_photo_and_ignores_duplicates() {
 }
 
 fn working_pixel(harness: &Harness<'_, Editor>) -> DVec3 {
-    let (path, wb, input, roll, snapshot) = harness.read(|editor| {
+    let (path, input, roll, snapshot) = harness.read(|editor| {
         let document = editor.document.accepted();
         let id = editor.document.view().id().unwrap();
         (
             document.source_path(id).unwrap(),
-            document.project.acquisition_wb(),
             document.project.input.clone(),
             document.project.input.film_baseline(),
             document.project.source(id).unwrap().grade_snapshot(),
         )
     });
-    let scan = DevelopedSource::open(&path, wb).unwrap();
+    let scan = CapturedSource::open(&path).unwrap();
     let point = [
         scan.area().x + scan.area().width / 2,
         scan.area().y + scan.area().height / 2,
     ];
-    let pixel = scan.pixel(point[0], point[1]).unwrap();
+    let pixel = CameraReference::new(&scan, fixture_evaluation(), &fixture_gpu().1)
+        .unwrap()
+        .sample(point)
+        .unwrap();
     crate::adjustment_layers::AdjustmentLayerPipeline::new(
         input,
         roll,
         snapshot,
-        scan.camera_to_ap1(),
+        scan.info().transforms.unity,
     )
     .unwrap()
     .apply(pixel, point)
@@ -664,25 +666,21 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
                 "{}",
                 editor.status
             );
-            assert!(
-                editor
-                    .document
-                    .accepted()
+            let document = editor.document.accepted();
+            assert!(document.project.input.is_negative());
+            for source in &document.project.sources {
+                let scan = CapturedSource::open(&document.source_path(source.id).unwrap()).unwrap();
+                let recipe = document
                     .project
-                    .sources
-                    .iter()
-                    .all(|source| {
-                        DevelopedSource::open(
-                            &editor.document.accepted().source_path(source.id).unwrap(),
-                            editor.document.accepted().project.acquisition_wb(),
-                        )
-                        .unwrap()
-                        .white_balance()
-                            == crate::source::UNITY_WB
-                    })
-            );
+                    .image_recipe_for_capture(source.id, &scan, None)
+                    .unwrap();
+                assert_eq!(
+                    recipe.neutral.processing_transform().unwrap().1,
+                    scan.info().transforms.unity
+                );
+            }
         });
-        let scan = DevelopedSource::open(&paths[0], Some(crate::source::UNITY_WB)).unwrap();
+        let scan = CapturedSource::open(&paths[0]).unwrap();
         harness.update(|e| {
             e.set_dmin(Some(
                 crate::sampling::camera::reference(
@@ -694,6 +692,8 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
                         width: 32,
                         height: 32,
                     },
+                    fixture_evaluation(),
+                    &fixture_gpu().1,
                 )
                 .unwrap(),
             ));
@@ -773,16 +773,9 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
         harness.enter(|editor, cx| editor.add_raws(vec![paths[0].clone()], cx));
         wait_opened_photo(&mut harness);
         harness.read(|editor| {
-            assert_eq!(
-                editor
-                    .document
-                    .view()
-                    .loaded()
-                    .unwrap()
-                    .developed
-                    .white_balance(),
-                crate::source::UNITY_WB
-            )
+            let ready = editor.document.view().loaded().unwrap();
+            assert!(ready.key.matches(&scan));
+            assert!(ready.reference.is_none());
         });
         let before_open = harness.read(|editor| editor.document.accepted().project.clone());
         open_project(&mut harness, directory.path().join("film.antitone"));
@@ -799,16 +792,14 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
         harness.read(|editor| assert!(!editor.document.dirty()));
         harness.read(|editor| assert_eq!(editor.document.view().id(), Some(ids[1])));
         harness.read(|editor| {
+            let ready = editor.document.view().loaded().unwrap();
+            assert_eq!(ready.key.info(), scan.info());
+            assert!(ready.reference.is_none());
+            let recipe = editor.document.view().photograph().unwrap();
             assert_eq!(
-                editor
-                    .document
-                    .view()
-                    .loaded()
-                    .unwrap()
-                    .developed
-                    .white_balance(),
-                crate::source::UNITY_WB
-            )
+                recipe.neutral.processing_transform().unwrap().1,
+                scan.info().transforms.unity
+            );
         });
         wait_settled(&mut harness);
         assert_eq!(working_pixel(&harness), pixel);
@@ -870,6 +861,7 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
         wait_for(&mut harness, |editor| {
             !editor.document.view().preview().preparing_proxy()
         });
+        harness.read(|editor| editor.document.view().supply_camera_proxy());
         let ready = harness.read(|editor| {
             editor
                 .document
@@ -1028,6 +1020,15 @@ fn switching_to_digital_from_a_focused_film_control_can_be_cancelled_or_confirme
 
 #[test]
 fn stage_widgets_accept_unavailable_nonunity_photos_without_an_eligibility_gate() {
+    switch_to_negative_after_file_removal(false);
+}
+
+#[test]
+fn stage_widgets_keep_the_active_nonunity_capture_when_the_file_is_gone() {
+    switch_to_negative_after_file_removal(true);
+}
+
+fn switch_to_negative_after_file_removal(keep_active: bool) {
     use egui::accesskit::{Role, Toggled};
 
     let raw = crate::raw_fixture::bayer_dng_with_as_shot([1800, 2200, 2800], [2, 1, 3]);
@@ -1073,23 +1074,46 @@ fn stage_widgets_accept_unavailable_nonunity_photos_without_an_eligibility_gate(
 
         harness.enter(|editor, cx| editor.add_raws(vec![path.clone()], cx));
         wait_opened_photo(&mut harness);
-        let (source, records) = harness.read(|editor| {
-            assert_eq!(
-                editor
-                    .document
-                    .view()
-                    .loaded()
-                    .unwrap()
-                    .developed
-                    .white_balance(),
-                [2., 1., 3., 1.]
+        let (source, records, capture) = harness.read(|editor| {
+            let ready = editor.document.view().loaded().unwrap();
+            let balance = ready
+                .capture
+                .capture()
+                .header()
+                .colour
+                .capture_balance()
+                .unwrap();
+            assert!(
+                (DVec3::from_array(balance) - DVec3::new(2., 1., 3.))
+                    .abs()
+                    .max_element()
+                    < 1e-6
+            );
+            assert_ne!(
+                ready.key.info().transforms.as_shot.unwrap(),
+                ready.key.info().transforms.unity
             );
             (
                 editor.document.view().id(),
                 editor.document.accepted().project.sources.clone(),
+                Arc::downgrade(&ready.capture),
             )
         });
         std::fs::remove_file(&path).unwrap();
+        harness.update(|editor| {
+            editor.set_cache_limits(cache_limits::CacheLimits {
+                cpu_bytes: 0,
+                gpu_bytes: 0,
+            })
+        });
+        if !keep_active {
+            // File removal alone cannot invalidate a live selection's capture.
+            harness.enter(|editor, cx| editor.activate_photo(None, cx));
+            wait_for(&mut harness, |_| capture.upgrade().is_none());
+            harness.enter(|editor, cx| editor.activate_photo(source, cx));
+            wait_opened_photo(&mut harness);
+            harness.read(|editor| assert!(editor.document.view().loaded().is_none()));
+        }
         stage(&mut harness, "Conversion");
         assert!(
             !harness
@@ -1118,8 +1142,18 @@ fn stage_widgets_accept_unavailable_nonunity_photos_without_an_eligibility_gate(
             assert!(editor.document.accepted().project.input.is_negative());
             assert_eq!(editor.document.accepted().project.sources, records);
             assert_eq!(editor.document.view().id(), source);
-            assert!(editor.document.view().loaded().is_none());
+            if keep_active {
+                let ready = editor.document.view().loaded().unwrap();
+                assert!(Arc::ptr_eq(&capture.upgrade().unwrap(), &ready.capture));
+            } else {
+                assert!(editor.document.view().loaded().is_none());
+            }
         });
+        if keep_active {
+            wait_settled(&mut harness);
+            harness.read(|editor| assert!(editor.document.view().showing_source()));
+            return;
+        }
         harness.try_run_realtime().unwrap();
         assert!(harness.output().shapes.iter().any(|shape| matches!(
             &shape.shape, egui::Shape::Text(text) if text.galley.job.text == "Photo unavailable"

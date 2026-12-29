@@ -1,0 +1,6 @@
+crates/raw/native/dht/README.md
+crates/raw/native/dht/LICENSE.LGPL-2.1
+crates/core/src/photographic/camera/development/dht.wgsl
+crates/core/src/photographic/camera/development/bayer.rs
+crates/core/src/photographic/camera/development/xtrans.wgsl
+crates/core/src/photographic/camera/development/xtrans.rs

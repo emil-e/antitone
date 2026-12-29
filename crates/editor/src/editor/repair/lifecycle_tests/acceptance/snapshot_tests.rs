@@ -215,14 +215,10 @@ fn export_confirmation_captures_search_results_only_if_already_accepted_and_free
                 recipe.repairs.len(),
                 if complete_before_confirmation { 2 } else { 1 }
             );
-            let expected = app.read(|editor| {
+            let (source, calibration, gpu) = app.read(|editor| {
                 let document = editor.document.accepted();
-                let scan = crate::scan::DevelopedSource::open(
-                    &document.source_path(request.photos[0].id).unwrap(),
-                    document.project.acquisition_wb(),
-                )
-                .unwrap();
-                let pipeline = crate::adjustment_layers::AdjustmentLayerPipeline::new(
+                (
+                    document.source_path(request.photos[0].id).unwrap(),
                     document
                         .project
                         .calibration()
@@ -230,17 +226,24 @@ fn export_confirmation_captures_search_results_only_if_already_accepted_and_free
                         .unwrap()
                         .validate()
                         .unwrap(),
-                    recipe.baseline,
-                    recipe.grade.clone(),
-                    scan.camera_to_ap1(),
+                    editor.gpu.clone().unwrap(),
                 )
-                .unwrap();
-                crate::color::ap1_to_ap0()
-                    * pipeline
-                        .apply(scan.pixel(32, 32).unwrap(), [32, 32])
-                        .unwrap()
-                        .rgb
             });
+            let scan = crate::scan::CapturedSource::open(&source).unwrap();
+            let pipeline = crate::adjustment_layers::AdjustmentLayerPipeline::new(
+                calibration,
+                recipe.baseline,
+                recipe.grade.clone(),
+                scan.info().transforms.unity,
+            )
+            .unwrap();
+            let camera =
+                crate::scan::CameraReference::new(&scan, &gpu.evaluation, &gpu.queue).unwrap();
+            let expected = crate::color::ap1_to_ap0()
+                * pipeline
+                    .apply(camera.sample([32, 32]).unwrap(), [32, 32])
+                    .unwrap()
+                    .rgb;
             let hold = crate::background::testing::pause();
             confirm_form(app);
             if let Some(call) = call {

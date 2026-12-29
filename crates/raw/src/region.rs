@@ -1,6 +1,6 @@
 use crate::Error;
 
-/// A half-open region of developed camera samples, in native raster coordinates.
+/// A half-open rectangle in the owning raster's coordinates.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Rect {
     pub x: u32,

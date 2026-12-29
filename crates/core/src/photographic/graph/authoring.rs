@@ -3,14 +3,12 @@
 use super::composition::reconstruct_neutral;
 use super::composition::{PresentationMapping, film_effects, repair_neutral};
 use super::*;
-#[cfg(feature = "project")]
-use crate::image_recipe::ImageRecipe;
 use crate::photographic::stages::interpretation::{InputTransform, InspectionView};
 use crate::photographic::test_inputs::AuthoredPhotograph;
 
 /// Named calculation endpoints used by photographic fixtures.
 pub(crate) struct PhotographTaps {
-    pub codes: Value,
+    pub light: Value,
     pub unrepaired: Value,
     pub neutral: Value,
     pub baseline: Value,
@@ -42,22 +40,22 @@ impl Assembly {
 }
 
 pub(super) struct SourceImages {
-    pub codes: Value,
+    pub light: Value,
     pub unrepaired: Value,
 }
 
 impl SourceImages {
-    pub(super) fn from_codes(
-        codes: Value,
+    pub(super) fn from_light(
+        light: Value,
         field: Option<Arc<GpuFlatField>>,
         mapping: Mapping,
         continuous: bool,
         program: &InputTransform,
     ) -> Result<Self, Error> {
         program.validate_range(field.as_deref(), continuous)?;
-        let camera = camera_image(codes.clone(), field, mapping);
+        let camera = camera_image(light.clone(), field, mapping)?;
         let unrepaired = program.positive(camera)?;
-        Ok(Self { codes, unrepaired })
+        Ok(Self { light, unrepaired })
     }
 
     pub(super) fn finish(
@@ -75,7 +73,7 @@ impl SourceImages {
         };
         let processed = process(graded.clone())?;
         Ok(PhotographTaps {
-            codes: self.codes,
+            light: self.light,
             unrepaired: self.unrepaired,
             neutral,
             baseline,
@@ -131,7 +129,7 @@ impl Assembly {
 
 #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 pub(crate) fn original_chain(
-    developed: &Arc<crate::scan::DevelopedSource>,
+    developed: &Arc<crate::scan::CapturedSource>,
     reference_ev: Option<f64>,
     field: Option<Arc<GpuFlatField>>,
     input: &crate::photographic::test_inputs::AuthoredPhotograph,
@@ -139,18 +137,18 @@ pub(crate) fn original_chain(
     target: &crate::photographic::stages::display_rendering::Target,
 ) -> Result<Value, Error> {
     let matrix = if let Some(program) = input.source_transform() {
-        if !program.matches_developed(developed, reference_ev)? {
+        if !program.matches_capture(developed, reference_ev)? {
             return Err(Error::Gpu(
                 "original input differs from captured camera source".into(),
             ));
         }
         program.matrix()
     } else {
-        developed.camera_to_ap1()
+        developed.info().transforms.unity
     };
     let node = crate::photographic::camera::camera_source(developed)?;
     let photograph = PhotographTaps::authored(node, field, input, matrix, &input.definition())?;
-    display_output(photograph.processed, input.luts(), looks, target)
+    target.apply(looks.apply(photograph.processed, input.luts())?)
 }
 
 pub(crate) type Author =
@@ -249,28 +247,6 @@ pub(crate) fn with_suffix<T>(compose: Suffix, author: impl FnOnce() -> T) -> T {
 }
 
 impl PhotographTaps {
-    #[cfg(feature = "project")]
-    pub(crate) fn from_recipe(
-        limits: &wgpu::Limits,
-        source: Value,
-        field: Option<Arc<GpuFlatField>>,
-        recipe: &ImageRecipe,
-    ) -> Result<Self, Error> {
-        let unrepaired = composition::original_unrepaired(source.clone(), field, recipe)?;
-        let neutral = crate::photographic::stages::healing::operation::compose(
-            unrepaired.clone(),
-            &recipe.repairs,
-        )?;
-        let grading = composition::recipe_grading(limits, recipe, Mapping::Originals)?;
-        let source = SourceImages {
-            codes: source,
-            unrepaired,
-        };
-        source.finish(neutral, Some(&grading), |graded| {
-            composition::film_on_input_grid(graded, recipe)
-        })
-    }
-
     pub(crate) fn new(
         source: Value,
         field: Option<Arc<GpuFlatField>>,
@@ -378,7 +354,7 @@ impl PhotographTaps {
     }
 
     fn fixture(
-        codes: Value,
+        light: Value,
         field: Option<Arc<GpuFlatField>>,
         mapping: Mapping,
         matrix: glam::DMat3,
@@ -391,7 +367,7 @@ impl PhotographTaps {
                     "photographic conversion matrix differs from captured input",
                 ));
             }
-            SourceImages::from_codes(codes, field, mapping, continuous, program)?
+            SourceImages::from_light(light, field, mapping, continuous, program)?
         } else {
             if input.is_positive() {
                 return Err(Error::InvalidParameter(
@@ -400,8 +376,8 @@ impl PhotographTaps {
             }
             let view = InspectionView::from_parameters(input.packed_parameters()?)?;
             let unrepaired =
-                composition::inspection(codes.clone(), field, mapping, matrix, continuous, view)?;
-            SourceImages { codes, unrepaired }
+                composition::inspection(light.clone(), field, mapping, matrix, continuous, view)?;
+            SourceImages { light, unrepaired }
         };
         let mut assembly = input.definition();
         if input.is_positive() {
@@ -431,7 +407,7 @@ impl PhotographTaps {
         definition: &Assembly,
     ) -> Result<Self, Error> {
         super::composition::require_original_grid(&source, &grading)?;
-        let images = SourceImages::from_codes(source, field, Mapping::Originals, true, &program)?;
+        let images = SourceImages::from_light(source, field, Mapping::Originals, true, &program)?;
         let fixture = Assembly {
             grading: Some(grading),
             repairs,
@@ -489,13 +465,13 @@ pub(crate) fn has_correction(image: &Value, field: Option<&Arc<GpuFlatField>>) -
     let mut found = false;
     for node in image.ancestors() {
         if let Some(camera) = node.parameters::<CorrectionIdentity>() {
-            if camera.field.as_ref() != field.map(|field| field.field()) {
+            if Some(&camera.field) != field.map(|field| field.field()) {
                 return false;
             }
             found = true;
         }
     }
-    found
+    found || field.is_none()
 }
 
 #[cfg(all(feature = "render", feature = "raw", feature = "project"))]

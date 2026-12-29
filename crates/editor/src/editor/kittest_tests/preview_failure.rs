@@ -78,9 +78,7 @@ fn deferred_proxy_delivery_publishes_without_paint_and_draws_before_the_working_
         h.update(|e| e.document.fixture().project.input = InputSettings::Digital {});
         h.enter(|e, cx| e.add_raws(vec![file.path().to_owned()], cx));
         wait_opened_photo(&mut h);
-        wait_for(&mut h, |e| {
-            e.document.view().preview().developed_proxy().is_some()
-        });
+        h.read(|e| e.document.view().supply_camera_proxy());
 
         let held = h.enter(|e, cx| {
             let mut preview = e.document.view().preview_mut();

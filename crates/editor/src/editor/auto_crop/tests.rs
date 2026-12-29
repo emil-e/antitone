@@ -102,11 +102,11 @@ pub(super) fn unprepared_fixture() -> (Editor, tempfile::TempDir) {
         .source_mut(id)
         .unwrap()
         .path = path.clone();
-    let development = {
+    let info = {
         let mut ready = editor.document.view().loaded_mut().unwrap();
-        let development = ready.key.development().clone();
-        ready.key = crate::source::SourceKey::new(&path, &development);
-        development
+        let info = ready.key.info().clone();
+        ready.key = crate::source::SourceKey::new(&path, &info);
+        info
     };
     for i in 1..4 {
         let mut s = editor
@@ -128,14 +128,11 @@ pub(super) fn unprepared_fixture() -> (Editor, tempfile::TempDir) {
         editor
             .document
             .fixture()
-            .register_resolved(s, development.clone())
+            .register_resolved(s, info.clone())
             .unwrap();
     }
     editor.document.fixture().capture_source_files().unwrap();
-    editor
-        .document
-        .fixture()
-        .record_development(id, development);
+    editor.document.fixture().record_info(id, info);
 
     (editor, directory)
 }
@@ -675,7 +672,7 @@ fn stale_evidence_authored_crops_membership_and_document_cannot_be_promoted() {
 }
 
 #[test]
-fn development_change_and_invalid_margins_do_not_mutate_the_draft_or_document() {
+fn switching_to_digital_and_invalid_margins_do_not_mutate_the_draft_or_document() {
     let (mut e, _directory) = fixture();
     e.begin_auto_crop_review(e.document.accepted().project.source_ids().collect());
     let before = e.document.accepted().project.clone();
@@ -690,6 +687,7 @@ fn development_change_and_invalid_margins_do_not_mutate_the_draft_or_document() 
     e.document.fixture().project.input = crate::processing::InputSettings::Digital {};
     let changed = e.document.accepted().project.clone();
     e.adjust_auto_crop_margin(2.);
+    assert_eq!(e.auto_crop_margin(), framing::DEFAULT_MARGIN_PERCENT);
     apply(&mut e);
     assert_eq!(e.document.accepted().project, changed);
     assert!(e.document.auto_crop.reviewing());
@@ -892,8 +890,8 @@ fn unavailable_photo_proposal_does_not_replace_a_manual_draft() {
     let viewport = e.document.view().viewport();
     {
         let mut ready = e.document.view().loaded_mut().unwrap();
-        let mut incompatible = ready.key.development().clone();
-        incompatible.camera_to_ap1[0][0] *= 1.01;
+        let mut incompatible = ready.key.info().clone();
+        incompatible.transforms.unity.x_axis.x *= 1.01;
         ready.key = crate::source::SourceKey::for_load(
             ready.key.path(),
             ready.key.file().clone(),

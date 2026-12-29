@@ -14,20 +14,24 @@ mod ocio;
 mod reference_export;
 #[path = "../../../tests/support/render_fixture.rs"]
 mod render_fixture;
+#[path = "../../../tests/support/working_precision.rs"]
+mod working_precision;
+
 use antitone::grade::GradeSettings;
 use antitone::{
     adjustment_layers::AdjustmentLayerPipeline,
-    colour_treatments::{Lut3D, LutAsset},
+    colour_treatments::{Lut3D, LutAsset, LutChain},
     export::{ExrPrecision, Overwrite},
     geometry::{Composition, Orientation},
     grade::GradingSnapshot,
     processing::{Calibration, FilmBaseline, InputSettings},
     rendering::OutputTarget,
-    scan::DevelopedSource,
+    scan::{CameraReference, CapturedSource},
 };
 use authored_export::{Format, Request};
 use glam::DVec3;
 use std::{path::Path, sync::Arc};
+
 fn context() -> (
     wgpu::Device,
     antitone::gpu::submission::Queue,
@@ -49,21 +53,28 @@ fn context() -> (
         (device, queue, renderer)
     })
 }
-fn fixture() -> (
-    Arc<DevelopedSource>,
+
+fn fixture<'a>(
+    renderer: &'a render_fixture::RenderFixture,
+    queue: &'a antitone::gpu::submission::Queue,
+) -> (
+    Arc<CapturedSource>,
+    CameraReference<'a>,
     Calibration,
     FilmBaseline,
     GradingSnapshot,
     Composition,
 ) {
-    let scan = DevelopedSource::open_fixture(
+    let scan = CapturedSource::open(
         &Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("tests/fixtures/raw/patches.dng"),
-        None,
     )
     .unwrap();
+    let camera = CameraReference::new(&scan, renderer.evaluation(), queue).unwrap();
+    // Use the developed film-base plateau. The nominal 3000/4031 ratio exceeds
+    // the f32 sample slightly, creating spurious density in scalar inversion.
     let calibration = Calibration {
-        dmin: DVec3::splat(3000. / 4031.),
+        dmin: camera.sample([24, 24]).unwrap(),
     };
     let grade = GradingSnapshot::new(vec![antitone::adjustment_layers::AdjustmentLayer::global(
         GradeSettings::default(),
@@ -73,30 +84,42 @@ fn fixture() -> (
         Composition::new(scan.area(), Orientation::default(), Orientation::default()).unwrap();
     (
         scan,
+        camera,
         calibration,
         FilmBaseline::default(),
         grade,
         composition,
     )
 }
-fn look(minimum: [f32; 3], maximum: [f32; 3]) -> Arc<LutAsset> {
+
+fn cube(
+    name: &str,
+    minimum: [f32; 3],
+    maximum: [f32; 3],
+    map: impl Fn([f32; 3]) -> [f32; 3],
+) -> Arc<LutAsset> {
     let mut nodes = vec![];
-    for b in 0..2 {
-        for g in 0..2 {
-            for r in 0..2 {
-                nodes.push(std::array::from_fn(|c| {
-                    minimum[c] + [r, g, b][c] as f32 * (maximum[c] - minimum[c]) + 0.02
-                }));
+    for b in [minimum[2], maximum[2]] {
+        for g in [minimum[1], maximum[1]] {
+            for r in [minimum[0], maximum[0]] {
+                nodes.push(map([r, g, b]));
             }
         }
     }
     Arc::new(LutAsset::new(
-        "Test scene look".into(),
+        name.into(),
         Arc::new(Lut3D::new(2, minimum, maximum, nodes).unwrap()),
     ))
 }
+
+fn look(minimum: [f32; 3], maximum: [f32; 3]) -> Arc<LutAsset> {
+    cube("Test scene look", minimum, maximum, |v| v.map(|c| c + 0.02))
+}
+
 fn repairs(
-    scan: &DevelopedSource,
+    scan: &CapturedSource,
+    renderer: &crate::render_fixture::RenderFixture,
+    queue: &antitone::gpu::submission::Queue,
     calibration: Calibration,
 ) -> (
     Vec<antitone::repair::Repair>,
@@ -112,12 +135,37 @@ fn repairs(
     let input = InputSettings::negative(calibration.validate().unwrap());
     let evaluated = vec![Arc::new(
         antitone::repair_source::evaluate(
-            &antitone::scan::ImageSource::new(scan, input, None, None).unwrap(),
+            &antitone::scan::ImageSource::new(
+                scan,
+                input,
+                None,
+                None,
+                renderer.evaluation(),
+                queue,
+            )
+            .unwrap(),
             &repair,
         )
         .unwrap(),
     )];
     (vec![repair], evaluated)
+}
+
+fn graded_pixel(
+    camera: &CameraReference<'_>,
+    pipeline: &AdjustmentLayerPipeline,
+    repairs: &[Arc<antitone::repair::EvaluatedRepair>],
+    point: [u32; 2],
+) -> Result<DVec3, antitone::Error> {
+    let pixel = if let Some(repair) = repairs.iter().find(|r| r.mask().contains(point)) {
+        let neutral = antitone::processing::InvertedPixel {
+            rgb: DVec3::from_array(repair.pixel(point, [0.; 3]).map(f64::from)),
+        };
+        pipeline.grade_neutral(neutral, point)?
+    } else {
+        pipeline.apply(camera.sample(point)?, point)?
+    };
+    Ok(pixel.rgb)
 }
 
 fn rgb16(path: &Path) -> Vec<u16> {
@@ -158,9 +206,9 @@ fn every_colour_medium_paper_only_tiff_matches_scalar_for_both_outputs_without_a
 
 fn compare_tiff(repaired: bool, asset: Arc<LutAsset>) {
     let (device, queue, renderer) = context();
-    let (scan, calibration, roll, grade, composition) = fixture();
+    let (scan, camera, calibration, roll, grade, composition) = fixture(&renderer, &queue);
     let (instructions, repairs) = if repaired {
-        repairs(&scan, calibration)
+        repairs(&scan, &renderer, &queue, calibration)
     } else {
         (vec![], vec![])
     };
@@ -168,7 +216,7 @@ fn compare_tiff(repaired: bool, asset: Arc<LutAsset>) {
         InputSettings::negative((calibration).validate().unwrap()),
         roll,
         grade.clone(),
-        scan.camera_to_ap1(),
+        scan.info().transforms.unity,
     )
     .unwrap();
     let directory = tempfile::tempdir().unwrap();
@@ -205,22 +253,7 @@ fn compare_tiff(repaired: bool, asset: Arc<LutAsset>) {
             target,
             Overwrite::Confirmed,
             |x, y| {
-                let value = if let Some(repair) =
-                    repairs.iter().find(|repair| repair.mask().contains([x, y]))
-                {
-                    pipeline
-                        .grade_neutral(
-                            antitone::processing::InvertedPixel {
-                                rgb: DVec3::from_array(
-                                    repair.pixel([x, y], [0.; 3]).map(f64::from),
-                                ),
-                            },
-                            [x, y],
-                        )?
-                        .rgb
-                } else {
-                    pipeline.apply(scan.pixel(x, y)?, [x, y])?.rgb
-                };
+                let value = graded_pixel(&camera, &pipeline, &repairs, [x, y])?;
                 asset.lut().apply(value)
             },
         )
@@ -236,30 +269,69 @@ fn compare_tiff(repaired: bool, asset: Arc<LutAsset>) {
         assert_ne!(actual_values, rgb16(&bypass));
     }
 }
+
 #[test]
-fn exr_is_identical_with_a_selected_look_even_when_rendered_inputs_would_be_clipped() {
+fn half_and_full_exr_apply_the_lut_then_reproduction_in_working_rgb() {
     compare_exr(false);
 }
 
 #[test]
-fn repaired_half_and_full_exr_bypass_the_look_in_pixels_and_attributes() {
+fn repaired_half_and_full_exr_apply_treatments_to_the_graded_replacement() {
     compare_exr(true);
 }
 
 fn compare_exr(repaired: bool) {
     let (device, queue, renderer) = context();
-    let (scan, calibration, roll, grade, composition) = fixture();
-    let (instructions, _repairs) = if repaired {
-        repairs(&scan, calibration)
+    let (scan, camera, calibration, roll, grade, composition) = fixture(&renderer, &queue);
+    let (instructions, repairs) = if repaired {
+        repairs(&scan, &renderer, &queue, calibration)
     } else {
         (vec![], vec![])
     };
-    let narrow = look([0.99; 3], [1.; 3]);
+    let pipeline = AdjustmentLayerPipeline::new(
+        InputSettings::negative(calibration),
+        roll,
+        grade.clone(),
+        scan.info().transforms.unity,
+    )
+    .unwrap();
+
+    // On the logarithmic ACEScct branch this cube clamps AP1 to [1/32, 1]
+    // and doubles red. Swapping afterwards moves that gain to green.
+    let red = cube(
+        "One stop of red",
+        [(9.72 - 5.) / 17.52; 3],
+        [9.72 / 17.52; 3],
+        |[r, g, b]| [r + 1. / 17.52, g, b],
+    );
+    let swap = cube("Swap red and green", [0.; 3], [1.; 3], |[r, g, b]| {
+        [g, r, b]
+    });
+    let treatments = LutChain {
+        lut: Some(red),
+        reproduction: Some(swap),
+    };
+    let [width, height] = composition.size();
+    let ap0 = antitone::color::ap1_to_ap0();
+    let mut plain = Vec::new();
+    let mut treated = Vec::new();
+    for y in 0..height {
+        for x in 0..width {
+            let point = composition.source_pixel([x, y]).unwrap();
+            let rgb = graded_pixel(&camera, &pipeline, &repairs, point).unwrap();
+            plain.push(ap0 * rgb);
+            let clipped = rgb.map(|v| v.clamp(1. / 32., 1.));
+            treated.push(ap0 * DVec3::new(clipped.y, 2. * clipped.x, clipped.z));
+        }
+    }
+
     let directory = tempfile::tempdir().unwrap();
     for precision in [ExrPrecision::Half, ExrPrecision::Full] {
-        let plain = directory.path().join("plain.exr");
-        let selected = directory.path().join("selected.exr");
-        for (path, look) in [(&plain, None), (&selected, Some(narrow.clone()))] {
+        for (name, luts, expected) in [
+            ("plain", LutChain::default(), &plain),
+            ("treated", treatments.clone(), &treated),
+        ] {
+            let path = directory.path().join(format!("{name}.exr"));
             authored_export::write(
                 &renderer,
                 &device,
@@ -275,47 +347,62 @@ fn compare_exr(repaired: bool) {
                     composition,
                     format: Format::Exr(precision),
                     repairs: &instructions,
-                    luts: look.into(),
+                    luts,
                 },
-                path,
+                &path,
                 Overwrite::Confirmed,
             )
             .unwrap();
-        }
-        // EXR attribute order is unspecified; compare all decoded metadata and exact
-        // sample bits, not the serializer's randomized attribute iteration order.
-        use exr::prelude::{FlatSamples, read_first_flat_layer_from_file};
-        let plain = read_first_flat_layer_from_file(&plain).unwrap();
-        let selected = read_first_flat_layer_from_file(&selected).unwrap();
-        assert_eq!(plain, selected);
-        for (a, b) in plain
-            .layer_data
-            .channel_data
-            .list
-            .iter()
-            .zip(&selected.layer_data.channel_data.list)
-        {
-            match (&a.sample_data, &b.sample_data) {
-                (FlatSamples::F16(a), FlatSamples::F16(b)) => {
-                    assert!(a.iter().zip(b).all(|(a, b)| a.to_bits() == b.to_bits()))
-                }
-                (FlatSamples::F32(a), FlatSamples::F32(b)) => {
-                    assert!(a.iter().zip(b).all(|(a, b)| a.to_bits() == b.to_bits()))
-                }
-                _ => panic!("EXR precision changed"),
-            }
+            assert_exr(&path, composition.size(), precision, expected);
         }
     }
 }
+
+fn assert_exr(path: &Path, [width, height]: [u32; 2], precision: ExrPrecision, expected: &[DVec3]) {
+    use exr::prelude::{FlatSamples, Vec2, read_first_flat_layer_from_file};
+
+    let image = read_first_flat_layer_from_file(path).unwrap();
+    assert_eq!(image.layer_data.size, Vec2(width as usize, height as usize));
+    let chroma = image.attributes.chromaticities.unwrap();
+    assert_eq!(chroma.white, Vec2(0.32168, 0.33767));
+    assert_eq!(chroma.red, Vec2(0.7347, 0.2653));
+    assert_eq!(chroma.green, Vec2(0., 1.));
+    assert_eq!(chroma.blue, Vec2(0.0001, -0.077));
+    assert_eq!(image.layer_data.channel_data.list.len(), 3);
+    for channel in &image.layer_data.channel_data.list {
+        let c = match channel.name.to_string().as_str() {
+            "R" => 0,
+            "G" => 1,
+            "B" => 2,
+            other => panic!("unexpected EXR channel {other}"),
+        };
+        assert_eq!(channel.sample_data.len(), expected.len());
+        let epsilon = match (&channel.sample_data, precision) {
+            (FlatSamples::F16(_), ExrPrecision::Half) => half::f16::EPSILON.to_f64(),
+            (FlatSamples::F32(_), ExrPrecision::Full) => f64::from(f32::EPSILON),
+            _ => panic!("wrong EXR precision"),
+        };
+        for (i, actual) in channel.sample_data.values_as_f32().enumerate() {
+            let reference = expected[i][c];
+            let tolerance =
+                working_precision::allowance(reference) + epsilon * reference.abs() / 2.;
+            assert!(
+                (f64::from(actual) - reference).abs() <= tolerance,
+                "{path:?} {precision:?} pixel {i} channel {c}: {actual} vs {reference}"
+            );
+        }
+    }
+}
+
 #[test]
 fn narrow_lut_renders_crop_and_full_image_and_invalid_settings_preserve_destination() {
     let (device, queue, renderer) = context();
-    let (scan, calibration, roll, grade, composition) = fixture();
+    let (scan, camera, calibration, roll, grade, composition) = fixture(&renderer, &queue);
     let pipeline = AdjustmentLayerPipeline::new(
         InputSettings::negative((calibration).validate().unwrap()),
         roll,
         grade.clone(),
-        scan.camera_to_ap1(),
+        scan.info().transforms.unity,
     )
     .unwrap();
     let [x, y] = [
@@ -323,7 +410,7 @@ fn narrow_lut_renders_crop_and_full_image_and_invalid_settings_preserve_destinat
         scan.area().y + scan.area().height / 2,
     ];
     let scene = pipeline
-        .apply(scan.pixel(x, y).unwrap(), [x, y])
+        .apply(camera.sample([x, y]).unwrap(), [x, y])
         .unwrap()
         .rgb;
     let encoded = scene.to_array().map(|v| {
@@ -402,7 +489,7 @@ fn narrow_lut_renders_crop_and_full_image_and_invalid_settings_preserve_destinat
         |x, y| {
             asset
                 .lut()
-                .apply(pipeline.apply(scan.pixel(x, y)?, [x, y])?.rgb)
+                .apply(pipeline.apply(camera.sample([x, y])?, [x, y])?.rgb)
         },
     )
     .unwrap();

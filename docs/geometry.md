@@ -6,13 +6,15 @@ An image can be developed in one orientation, cropped in another, shown at a thi
 
 | Space | What it describes |
 | --- | --- |
-| **Source** | Original developed-image pixels, before user orientation or framing |
-| **Oriented source** | The active source after exact scan and photo turns/flips |
+| **Source** | Developed camera light at native pitch, before user orientation or cropping |
+| **Oriented source** | The developed frame after exact scan and photo turns/flips |
 | **Frame** | The finished photograph after orientation, crop and straightening |
 | **Raster** | A sampled representation of a declared region at a chosen resolution |
 | **Canvas** | Logical UI positions, related to the image by viewport layout |
 
-Source coordinates are developed RGB coordinates, not RAW Bayer coordinates. The metadata active area is a rectangle within the source; its origin need not be zero. A LibRaw inset with an unknown origin leaves the full decoded image active, because dimensions alone do not locate a crop. A thumbnail and an export can represent the same frame at different raster resolutions; zoom and pan move that frame on the canvas without changing composition.
+An **original sample** is a cell of the [developed frame](processing.md#start-with-the-cameras-measurements), not a stored sensor code. Source coordinates start at the active area’s top left, excluding inactive sensor margins. Camera crops and optical corrections can inset the frame. Preserve its offset in measurements and edits. LibRaw inset dimensions alone cannot locate a crop, so an unknown inset origin leaves the active area intact.
+
+Thumbnails and exports can sample one frame at different resolutions. Zoom and pan change only its canvas placement.
 
 Coordinates use a top-left origin, x right and y down. Integer positions describe pixel edges; integer regions are half-open. Mapping a point does not silently clamp it: an outside-image click must not turn into a measurement of an unrelated edge pixel.
 
@@ -24,15 +26,15 @@ The original source stays in place for development, illumination correction and 
 
 ## A bounding box is not coverage
 
-Consider a rectangular picker over a straightened photograph. Mapping it back to the source produces a tilted polygon, and its bounding rectangle includes pixels the user never selected. Patch measurements therefore use the actual polygon: each intersecting original pixel cell contributes according to its covered area. A bounding box only limits the cells that need inspection; it cannot replace those weights. This keeps picks consistent through orientation, crop, zoom and arbitrary straightening, and full-resolution measurements never use display, proxy or already-resampled pixels.
+A rectangular picker over a straightened photograph maps back to a tilted source polygon. Its bounding box includes pixels the user never selected. Use the box to limit reads, then weight each original pixel by its intersection with the polygon. Measuring the display or a proxy instead would make the pick depend on zoom or preview resolution.
 
-Analyze qualifies retained original sample sites against film/material/holder support; picture samples also obey their selected shape and observed half-planes. GI separately requires complete valid spatial neighbourhoods around selected centres. A bounding box limits the [shared camera-grid view](roll-analysis.md#1-choose-what-to-sample), never membership in the selected shape. Compatible captures normally share a conservative holder interior, with measured departures and authored edits kept as photo exceptions. Statistical rectangles may extend off-source; these are sampling inputs for one run, not completed physical boundaries or accepted crops.
+[Analyze](roll-analysis.md#1-choose-what-to-sample) tests each sampled original pixel against film, material and holder limits. Picture samples must also fall inside the selected shape and measured picture edges. A sampling rectangle can extend beyond the developed frame; it neither supplies missing boundary evidence nor defines a crop.
 
 ## Automatic framing consumes measurements, not sampling support
 
 [Auto-crop](editor.md#auto-crop-is-an-explicit-accepted-edit) interprets [shared nominal picture regions](spatial-metadata.md) as source-space framing, including straightening. Credible native edges and common fitted dimensions can locate missing sides; measured and inferred boundaries stay distinct. Missing film does not move the original picture frame or veto its crop, while unresolved geometry and conflicting picture evidence still abstain. Analyze qualifies material and picture sampling separately.
 
-The bounded capture raster and original source can have slightly different scale ratios because dimensions are rounded; metadata preserves both transformed source directions. The adapter inscribes an orthogonal rectangle in nominal picture/camera coverage and rounds inward, independently of film/holder exclusions. The optional margin is a crop-consumer policy, not a biased boundary measurement: it trims an equal distance from all four edges relative to the shorter side, with angle and source centre fixed and every adjustment starting from the untrimmed proposal. Margin does not relax eligibility or alter picture statistics.
+The bounded analysis grid and original source can have slightly different scale ratios because dimensions are rounded; metadata preserves both transformed source directions. The adapter inscribes an orthogonal rectangle in nominal picture/camera coverage and rounds inward, independently of film/holder exclusions. The optional margin is a crop-consumer policy, not a biased boundary measurement: it trims an equal distance from all four edges relative to the shorter side, with angle and source centre fixed and every adjustment starting from the untrimmed proposal. Margin does not relax eligibility or alter picture statistics.
 
 During the Auto-crop draft the viewed frame is the uncropped oriented source, separate from both accepted composition and proposed framing, so a tilted proposal stays visibly tilted against its physical boundary. Apply or Cancel ends that view; only Apply promotes geometry. Evidence belongs to the source, not to Analyze or Auto-crop — Auto-crop does not run Analyze, approve support or change grading.
 
@@ -40,27 +42,27 @@ During the Auto-crop draft the viewed frame is the uncropped oriented source, se
 
 ## Process before averaging
 
-Nonlinear processing does not commute with averaging: averaging two negative samples and then inverting them generally gives a different result from inverting each and averaging the positives. The same issue applies to display rendering:
+Nonlinear processing does not commute with averaging: averaging two negative samples and then inverting them generally gives a different result from inverting each and averaging the positives. Every export applies the selected [colour treatments](colour-and-output.md#colour-treatments-precede-output-rendering) to original samples before averaging:
 
 - Display-referred export and original-sample display reconstruction render original pixels first, then average **linear target RGB** before output encoding.
-- Scene-linear export averages the signed/HDR working positives and converts to AP0, without display rendering.
+- Scene-linear export averages signed/HDR **linear AP1** samples and converts to AP0 without display rendering.
 
 A destination pixel inverse-maps to a source footprint, and exact intersection areas provide its reconstruction weights. Exact turns and integer framing retain simple permutation/rectangular paths; arbitrary-angle framing uses polygon coverage. Full-resolution export computes straightened footprints from absolute output indices and packs whole source cells separately from fractional offsets. The source window limits which cells are read; moving its origin does not change the footprint weights.
 
-Navigation thumbnails trade sample precision for browsing speed: their camera proxy averages bounded stratified samples before correction/inversion and grading. Initial/inspection previews also use cheaper proxy approximations. The positive working view instead filters neutral calibrated AP1 at the visible physical-pixel footprint before grading; [processing](processing.md#physical-view-processing-is-an-approximation) explains its noncommutativity with original-sample reconstruction.
+[Camera proxies](../crates/core/src/photographic/camera/measurement.rs) divide the developed frame into equal-area cells and average linear camera RGB over each footprint. Navigation cards and provisional views therefore reduce the image **before** flat-field correction and interpretation. The positive [working view](processing.md#physical-view-processing-is-an-approximation) instead averages neutral AP1 after interpretation and repair, before grading.
 
 ## Source-anchored local masks
 
 Local gradients remain in original developed-source coordinates. Authoritative original-sample processing evaluates them at original pixel centres at their layer's position, before any rendered/working reconstruction; the working view evaluates original-coordinate masks at mapped footprint centres after filtering, which remains a sampling approximation rather than export authority. Crop, turns/flips, straightening and navigation transform the photograph and its overlay, not the stored mask.
 
-Point-sampled proxies evaluate local masks at the chosen native pixel; averaged navigation proxies use source-cell centres. Regional processing preserves that raster addressing rather than replacing a proxy crop with rounded source bounds. Geometry is supplied independently of flat-field correction, so clearing correction must not erase it. [Layer interaction](editor.md#immutable-adjustment-layer-routing) describes gesture acceptance and cancellation.
+A graded navigation card maps each proxy cell centre back into the developed frame. A provisional canvas uses the requested view grid for grading. Preserve those mappings through regional reads rather than rounding a proxy crop to source bounds. Geometry is supplied independently of flat-field correction, so clearing correction must not erase it. [Layer interaction](editor.md#immutable-adjustment-layer-routing) describes gesture acceptance and cancellation.
 
 ## Drafts do not change accepted composition
 
-Crop editing has a temporary frame and viewport. Apply accepts the proposed composition; Cancel restores the accepted composition and starting view. Save and Export consume only accepted state. Measurement pickers retain the current composition and navigation, mapping their selections back to original-source coverage. A flat-field reference uses its independent untransformed source. [Editor state](editor.md#accepted-state-and-drafts) explains ownership.
+Crop editing has a temporary frame and viewport. Apply accepts the proposed composition; Cancel restores the accepted composition and starting view. Save and Export consume only accepted state. Measurement pickers retain the current composition and navigation, mapping their selections back to original-source coverage. A flat-field reference uses its own unoriented developed frame. [Editor state](editor.md#accepted-state-and-drafts) explains ownership.
 
 ## Working on this area
 
 [Geometry](../crates/core/src/geometry.rs) owns shared mappings; [coverage](../crates/core/src/coverage.rs) owns actual cell intersection; [viewport](../crates/editor/src/viewport.rs) owns image-to-canvas layout. [Frame rasters](../crates/core/src/frame_raster.rs), [refinement](../crates/core/src/refinement.rs) and [export](../crates/core/src/export.rs) consume those definitions rather than inventing parallel coordinate conventions.
 
-Use asymmetric images and nonzero active-area origins when testing mappings: square, centred fixtures hide mistakes. [Affine reconstruction](../crates/core/src/reconstruction/affine_tests.rs), [geometry export](../crates/core/tests/gpu_export.rs), [viewer](../crates/editor/tests/viewer.rs) and [scope geometry](../crates/editor/tests/scopes.rs) cover the composed paths.
+Test asymmetric images with nonzero active-area and developed-frame offsets: square, centred fixtures hide mistakes. [Affine reconstruction](../crates/core/src/reconstruction/affine_tests.rs), [geometry export](../crates/core/tests/gpu_export.rs), [viewer](../crates/editor/tests/viewer.rs) and [scope geometry](../crates/editor/tests/scopes.rs) cover the composed paths.

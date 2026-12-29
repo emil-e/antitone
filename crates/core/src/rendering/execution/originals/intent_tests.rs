@@ -31,11 +31,10 @@ use crate::{
 };
 use std::{cell::Cell, path::Path};
 
-fn scan() -> Arc<DevelopedSource> {
-    DevelopedSource::open_fixture(
+fn scan() -> Arc<CapturedSource> {
+    CapturedSource::open(
         &Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("tests/fixtures/raw/patches.dng"),
-        None,
     )
     .unwrap()
 }
@@ -64,7 +63,7 @@ fn look() -> Arc<LutAsset> {
 }
 
 fn request(
-    scan: &Arc<DevelopedSource>,
+    scan: &Arc<CapturedSource>,
     output: OutputReference,
     encoding: SampleEncoding,
 ) -> Request<'_> {
@@ -145,7 +144,15 @@ fn scene_and_display_float_results_match_scalar_and_ocio_before_reconstruction()
         OutputReference::DisplayReferred(OutputTarget::DisplayP3),
     ] {
         let request = request(&scan, reference, SampleEncoding::LinearFloat);
-        let source = ImageSource::new(&scan, &request.input, None, None).unwrap();
+        let source = ImageSource::new(
+            &scan,
+            &request.input,
+            None,
+            None,
+            renderer.evaluation(),
+            &queue,
+        )
+        .unwrap();
         let grading = GradingPipeline::new(request.baseline, request.grade.clone()).unwrap();
         let raster = FrameRaster::full(request.composition).unwrap();
         let look = request.luts.lut.clone().unwrap();
@@ -173,19 +180,18 @@ fn scene_and_display_float_results_match_scalar_and_ocio_before_reconstruction()
                             .unwrap()
                     })
                     .collect();
+                let scene: Vec<_> = working
+                    .iter()
+                    .map(|rgb| look.lut().apply(*rgb).unwrap())
+                    .collect();
                 let values = match &cpu {
                     Some(cpu) => cpu
-                        .render(
-                            &working
-                                .iter()
-                                .map(|rgb| look.lut().apply(*rgb).unwrap())
-                                .collect::<Vec<_>>(),
-                        )
+                        .render(&scene)
                         .unwrap()
                         .into_iter()
                         .map(|rgb| rgb.as_dvec3())
                         .collect::<Vec<_>>(),
-                    None => working.clone(),
+                    None => scene,
                 };
                 let mean = |values: &[DVec3]| {
                     crate::sampling::weighted_mean_iter(

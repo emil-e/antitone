@@ -1,22 +1,10 @@
-//! Native source loading. Mutable SDK owners never leave their worker
-//! thread; consumers join immutable completion, independently of optional cache
-//! ownership and UI tickets. Started work stays pinned to its owner, and at most
-//! two owners overlap independent sources, yielding to foreground demand.
-use super::{Development, DevelopmentRequest, SourceKey, SourceProvider};
-use crate::{DevelopedSource, Error};
-use std::{
-    collections::HashMap,
-    future::Future,
-    pin::Pin,
-    sync::{
-        Condvar, Mutex, Weak,
-        atomic::{AtomicU64, AtomicUsize, Ordering},
-    },
-    task::{Context, Poll, Waker},
-};
-use std::{path::PathBuf, sync::Arc};
-#[cfg(test)]
-use std::{sync::mpsc, time::Duration};
+//! Joined sensor decodes, independent of optional retention. Two workers can
+//! overlap distinct sources. Only one can be inside the serialized SDK; the
+//! other remains available for LibRaw rather than blocking on the SDK lock.
+use crate::{CapturedSource, Error, SourceKey, SourceProvider};
+use antitone_raw::capture::Decode;
+use futures_channel::oneshot;
+use std::sync::{Arc, Condvar, Mutex, Weak};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Priority {
@@ -25,155 +13,185 @@ pub enum Priority {
     Eager,
 }
 
-#[derive(Clone)]
-pub(crate) struct Request {
-    pub path: PathBuf,
-    pub development: DevelopmentRequest,
-    pub key: Option<SourceKey>,
-}
-
-impl Request {
-    fn joins(&self, other: &Self) -> bool {
-        self.key
-            .as_ref()
-            .zip(other.key.as_ref())
-            .is_some_and(|(a, b)| a == b)
-    }
-}
-
-#[cfg(test)]
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum NativePhase {
-    Open,
-    UnpackBegin,
-    UnpackEnd,
-    DevelopBegin,
-    DevelopEnd,
-}
-#[cfg(test)]
-type NativeObserver = Arc<
-    dyn Fn(&std::path::Path, NativePhase, Option<&crate::raw::Metadata>) -> Result<(), String>
-        + Send
-        + Sync,
->;
-type Completion = Result<Arc<DevelopedSource>, String>;
-// A step stays on its owner's thread: it holds worker-local mutable native
-// handles that are deliberately !Send.
-type Step = Box<dyn FnMut(&Arc<Task>) -> Result<Option<Arc<DevelopedSource>>, String>>;
+type Completion = Result<Arc<CapturedSource>, Error>;
 
 struct Consumer {
     id: u64,
     priority: Priority,
-    waker: Option<Waker>,
+    send: oneshot::Sender<Completion>,
 }
 
-const UNOWNED: usize = usize::MAX;
+enum Stage {
+    Queued,
+    Identifying,
+    Ready(Decode),
+    Decoding { sdk: bool },
+}
 
 struct Task {
-    id: u64,
-    request: Request,
-    demands: Mutex<Vec<Consumer>>,
-    next: AtomicU64,
-    started: std::sync::atomic::AtomicBool,
-    owner: AtomicUsize,
-    share: AtomicUsize,
-    sdk: std::sync::atomic::AtomicBool,
-    result: Mutex<Option<Completion>>,
-    #[cfg(test)]
-    ready: Condvar,
+    key: Arc<SourceKey>,
+    stage: Stage,
+    consumers: Vec<Consumer>,
 }
 
 impl Task {
-    fn new(id: u64, request: Request) -> Self {
-        Self {
-            id,
-            request,
-            demands: Mutex::new(Vec::new()),
-            next: AtomicU64::new(0),
-            started: std::sync::atomic::AtomicBool::new(false),
-            owner: AtomicUsize::new(UNOWNED),
-            share: AtomicUsize::new(1),
-            sdk: std::sync::atomic::AtomicBool::new(false),
-            result: Mutex::new(None),
-            #[cfg(test)]
-            ready: Condvar::new(),
-        }
-    }
-
-    fn wake_waiters(&self) {
-        let wakers: Vec<_> = self
-            .demands
-            .lock()
-            .unwrap()
-            .iter_mut()
-            .filter_map(|consumer| consumer.waker.take())
-            .collect();
-        #[cfg(test)]
-        self.ready.notify_all();
-        for waker in wakers {
-            waker.wake();
-        }
-    }
-
-    fn priority(&self) -> Priority {
-        self.demands
-            .lock()
-            .unwrap()
-            .iter()
-            .map(|consumer| consumer.priority)
-            .min()
-            .unwrap_or(Priority::Eager)
-    }
-
-    fn abandoned(&self) -> bool {
-        !self.started.load(Ordering::Relaxed) && self.demands.lock().unwrap().is_empty()
+    fn priority(&self) -> Option<Priority> {
+        self.consumers.iter().map(|c| c.priority).min()
     }
 }
 
+#[derive(Default)]
 struct State {
-    tasks: Vec<Arc<Task>>,
-    // Covers delivery/publication handoff without retaining completed pixels.
-    live: Vec<(SourceKey, Weak<DevelopedSource>)>,
-    queue: Vec<Arc<Task>>,
+    tasks: Vec<Task>,
+    // Discover completed leases even before a cache wrapper publishes the result.
+    live: Vec<(Arc<SourceKey>, Weak<CapturedSource>)>,
     next: u64,
-    steps: usize,
-    // In-flight steps that run an SDK transaction, which the bridge serializes
-    // process-wide, so no other native step can make progress beside them.
-    sdk_steps: usize,
     closed: bool,
 }
 
+enum Work {
+    Identify,
+    Decode(Decode, usize),
+}
+
+impl State {
+    fn select(&mut self) -> Option<(Arc<SourceKey>, Work)> {
+        let foreground = self
+            .tasks
+            .iter()
+            .any(|task| task.priority() == Some(Priority::Foreground));
+        let sdk_busy = self
+            .tasks
+            .iter()
+            .any(|task| matches!(task.stage, Stage::Decoding { sdk: true }));
+        let share = 1 + self
+            .tasks
+            .iter()
+            .filter(|task| matches!(task.stage, Stage::Decoding { sdk: false }))
+            .count();
+        let task = self
+            .tasks
+            .iter_mut()
+            .filter_map(|task| {
+                let priority = task.priority()?;
+                if foreground && priority != Priority::Foreground {
+                    return None;
+                }
+                match &task.stage {
+                    Stage::Queued => Some((priority, task)),
+                    Stage::Ready(decode) if !decode.uses_sdk() || !sdk_busy => {
+                        Some((priority, task))
+                    }
+                    _ => None,
+                }
+            })
+            .min_by_key(|(priority, _)| *priority)?
+            .1;
+        let work = match std::mem::replace(&mut task.stage, Stage::Identifying) {
+            Stage::Queued => Work::Identify,
+            Stage::Ready(decode) => {
+                task.stage = Stage::Decoding {
+                    sdk: decode.uses_sdk(),
+                };
+                Work::Decode(decode, share)
+            }
+            _ => unreachable!(),
+        };
+        Some((task.key.clone(), work))
+    }
+}
+
+#[derive(Default)]
 struct Shared {
     previews: super::PreviewLoader,
     state: Mutex<State>,
     changed: Condvar,
+    #[cfg(test)]
+    observe: Option<Observer>,
 }
 
 impl Shared {
-    fn retire_if_unwanted(&self, task: &Arc<Task>) -> bool {
-        let mut state = self.state.lock().unwrap();
-        if !task.demands.lock().unwrap().is_empty() {
-            return false;
-        }
-        // Exclude new joiners before worker-local native cleanup starts.
-        state.tasks.retain(|entry| !Arc::ptr_eq(entry, task));
-        true
-    }
-
     fn close(&self) {
         let tasks = {
             let mut state = self.state.lock().unwrap();
             state.closed = true;
-            state.queue.clear();
             std::mem::take(&mut state.tasks)
         };
         self.changed.notify_all();
-        for task in tasks {
-            task.wake_waiters();
+        // Closing senders wakes waiters independently of any running native call.
+        drop(tasks);
+    }
+
+    fn next(&self) -> Option<(Arc<SourceKey>, Work)> {
+        let mut state = self.state.lock().unwrap();
+        while !state.closed {
+            if let Some(selected) = state.select() {
+                return Some(selected);
+            }
+            state = self.changed.wait(state).unwrap();
         }
+        None
+    }
+
+    fn run(&self) {
+        while let Some((key, work)) = self.next() {
+            let result = match work {
+                Work::Identify => match Decode::new(key.path()) {
+                    Ok(decode) => {
+                        let mut state = self.state.lock().unwrap();
+                        let Some(i) = state.tasks.iter().position(|t| Arc::ptr_eq(&t.key, &key))
+                        else {
+                            return; // closed
+                        };
+                        if state.tasks[i].consumers.is_empty() {
+                            state.tasks.remove(i);
+                        } else {
+                            state.tasks[i].stage = Stage::Ready(decode);
+                        }
+                        self.changed.notify_all();
+                        continue;
+                    }
+                    Err(error) => Err(error.into()),
+                },
+                Work::Decode(decode, share) => self.decode(&key, decode, share),
+            };
+            let task = {
+                let mut state = self.state.lock().unwrap();
+                let Some(i) = state.tasks.iter().position(|t| Arc::ptr_eq(&t.key, &key)) else {
+                    return; // closed
+                };
+                if let Ok(source) = &result {
+                    state.live.retain(|(_, lease)| lease.strong_count() > 0);
+                    state.live.push((key, Arc::downgrade(source)));
+                }
+                state.tasks.remove(i)
+            };
+            self.changed.notify_all();
+            for consumer in task.consumers {
+                let _ = consumer.send.send(result.clone());
+            }
+        }
+    }
+
+    fn decode(&self, key: &SourceKey, decode: Decode, share: usize) -> Completion {
+        #[cfg(test)]
+        if let Some(observe) = &self.observe {
+            observe(key.path(), share)?;
+        }
+        let capture = decode
+            .run(share)
+            .map_err(|error| Error::Acquisition(format!("{}: {error}", key.path().display())))?;
+        let source = CapturedSource::new(key.file().clone(), capture)?;
+        if !key.matches(&source) {
+            return Err(Error::Acquisition(
+                "decoded RAW differs from its inspected header".into(),
+            ));
+        }
+        Ok(source)
     }
 }
 
+/// Dropping the last loader or unwinding a worker closes the queue.
 struct Owner(Arc<Shared>);
 
 impl Drop for Owner {
@@ -189,80 +207,31 @@ pub struct SourceLoader {
     workers: Arc<Mutex<Vec<std::thread::JoinHandle<()>>>>,
 }
 
-struct LoadFuture {
+struct Demand {
     shared: Arc<Shared>,
-    task: Arc<Task>,
     id: u64,
-
-    _owner: Arc<Owner>,
 }
 
-impl Future for LoadFuture {
-    type Output = Result<Arc<DevelopedSource>, Error>;
-
-    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-        // Register before checking completion. Publication/closure can race the first poll.
-        {
-            let mut demands = self.task.demands.lock().unwrap();
-            if let Some(consumer) = demands.iter_mut().find(|consumer| consumer.id == self.id) {
-                match &mut consumer.waker {
-                    Some(waker) => waker.clone_from(cx.waker()),
-                    None => consumer.waker = Some(cx.waker().clone()),
-                }
-            }
-        }
-        match self.result() {
-            Ok(Some(source)) => Poll::Ready(Ok(source)),
-            Ok(None) => Poll::Pending,
-            Err(error) => Poll::Ready(Err(error)),
-        }
-    }
-}
-
-impl LoadFuture {
-    fn result(&self) -> Result<Option<Arc<DevelopedSource>>, Error> {
-        if self.shared.state.lock().unwrap().closed {
-            return Err(Error::Unavailable("RAW development worker stopped"));
-        }
-        self.task
-            .result
-            .lock()
-            .unwrap()
-            .clone()
-            .transpose()
-            .map_err(Error::Acquisition)
-    }
-
-    #[cfg(test)]
-    fn wait(&self, cancelled: impl Fn() -> bool) -> Result<Arc<DevelopedSource>, Error> {
-        loop {
-            if cancelled() {
-                return Err(Error::Unavailable("source demand retired"));
-            }
-            if let Some(source) = self.result()? {
-                return Ok(source);
-            }
-            let result = self.task.result.lock().unwrap();
-            if result.is_none() {
-                drop(
-                    self.task
-                        .ready
-                        .wait_timeout(result, Duration::from_millis(20))
-                        .unwrap(),
-                );
-            }
-        }
-    }
-}
-
-impl Drop for LoadFuture {
+impl Drop for Demand {
     fn drop(&mut self) {
-        let mut demands = self.task.demands.lock().unwrap();
-        if let Some(index) = demands.iter().position(|consumer| consumer.id == self.id) {
-            demands.swap_remove(index);
+        let mut state = self.shared.state.lock().unwrap();
+        for index in 0..state.tasks.len() {
+            let task = &mut state.tasks[index];
+            if let Some(i) = task.consumers.iter().position(|c| c.id == self.id) {
+                let retired = task.consumers.swap_remove(i);
+                // An in-flight native operation retains its inputs until safe return;
+                // a new waiter can still join it. Pending work needs no cleanup.
+                if task.consumers.is_empty()
+                    && matches!(task.stage, Stage::Queued | Stage::Ready(_))
+                {
+                    state.tasks.remove(index);
+                }
+                drop(state);
+                self.shared.changed.notify_all();
+                drop(retired);
+                return;
+            }
         }
-        drop(demands);
-        self.shared.changed.notify_all();
     }
 }
 
@@ -274,236 +243,97 @@ impl Default for SourceLoader {
 
 impl SourceProvider for SourceLoader {
     fn load_preview(&self, key: SourceKey) -> super::PreviewFuture<'_> {
-        Box::pin(async move { super::provider::preview(&self.previews(), key).await })
+        Box::pin(async move { super::provider::preview(&self.owner.0.previews, key).await })
     }
 
     fn load_source(&self, key: SourceKey, priority: Priority) -> super::SourceFuture<'_> {
         Box::pin(async move {
-            let source = self.submit_key(key.clone(), priority)?.await?;
-            if !key.matches(&source) {
-                return Err(Error::Acquisition(
-                    "developed source differs from requested development".into(),
-                ));
-            }
-            Ok(source)
+            let shared = self.owner.0.clone();
+            let (send, receive) = oneshot::channel();
+            let id = {
+                let mut state = shared.state.lock().unwrap();
+                if state.closed {
+                    return Err(Error::Unavailable("RAW capture worker stopped"));
+                }
+                state.live.retain(|(_, source)| source.strong_count() > 0);
+                if let Some(source) = state
+                    .live
+                    .iter()
+                    .find(|(known, _)| **known == key)
+                    .and_then(|(_, source)| source.upgrade())
+                {
+                    return Ok(source);
+                }
+                state.next += 1;
+                let id = state.next;
+                let consumer = Consumer { id, priority, send };
+                if let Some(task) = state.tasks.iter_mut().find(|task| *task.key == key) {
+                    task.consumers.push(consumer);
+                } else {
+                    state.tasks.push(Task {
+                        key: Arc::new(key),
+                        stage: Stage::Queued,
+                        consumers: vec![consumer],
+                    });
+                }
+                id
+            };
+            shared.changed.notify_all();
+            let _demand = Demand { shared, id };
+            receive
+                .await
+                .map_err(|_| Error::Unavailable("RAW capture worker stopped"))?
         })
     }
 }
 
 impl SourceLoader {
-    pub(crate) fn previews(&self) -> super::PreviewLoader {
-        self.owner.0.previews.clone()
-    }
-
-    /// Header, preview and native decoding without a Bayer device. Standard
-    /// Bayer pixel requests fail rather than choosing a different algorithm.
     pub fn new() -> Self {
-        Self::with_bayer(crate::raw::demosaic::Bayer::Unavailable)
+        Self::start(2, Shared::default())
     }
 
-    #[cfg(any(test, feature = "test-fixtures"))]
-    pub fn for_tests() -> Self {
-        Self::with_bayer(crate::raw::demosaic::Bayer::fixture())
-    }
-
-    fn with_bayer(bayer: crate::raw::demosaic::Bayer) -> Self {
-        Self::start_native(
-            #[cfg(test)]
-            Arc::new(|_, _, _| Ok(())),
-            bayer,
-        )
-    }
-
-    /// The host supplies its device, matching queue and active-work allowance.
-    #[cfg(feature = "gpu")]
-    pub fn with_gpu(
-        device: &wgpu::Device,
-        queue: &antitone_gpu::submission::Queue,
-        working_bytes: u64,
-    ) -> Self {
-        let demosaicer = crate::raw::demosaic::Demosaicer::new(device, queue, working_bytes);
-        Self::with_bayer(crate::raw::demosaic::Bayer::Gpu(Arc::new(demosaicer)))
-    }
-
-    #[cfg(test)]
-    pub(crate) fn new_observed(
-        observe: impl Fn(
-            &std::path::Path,
-            NativePhase,
-            Option<&crate::raw::Metadata>,
-        ) -> Result<(), String>
-        + Send
-        + Sync
-        + 'static,
-    ) -> Self {
-        Self::start_native(Arc::new(observe), crate::raw::demosaic::Bayer::fixture())
-    }
-
-    fn start_native(
-        #[cfg(test)] observe: NativeObserver,
-        bayer: crate::raw::demosaic::Bayer,
-    ) -> Self {
-        Self::start_workers(2, move |_, shared| {
-            let bayer = bayer.clone();
-            #[cfg(test)]
-            let observe = observe.clone();
-            // LibRaw decoded handles and SDK inspected headers stay worker-local across
-            // arbitration; each owner keeps its own mutable map and never shares handles.
-            let mut unpacked: HashMap<u64, Unpacked> = HashMap::new();
-
-            Box::new(move |task| {
-                if shared.retire_if_unwanted(task) {
-                    unpacked.remove(&task.id);
-                    return Err("source demand retired".into());
-                }
-                if let Some(input) = unpacked.remove(&task.id) {
-                    #[cfg(test)]
-                    observe(
-                        &task.request.path,
-                        NativePhase::DevelopBegin,
-                        Some(&input.raw.metadata()),
-                    )?;
-                    let mut raw = input.raw;
-                    raw.set_bayer(bayer.clone());
-                    raw.set_development_share(task.share.load(Ordering::Relaxed));
-                    let developed =
-                        DevelopedSource::from_raw(raw, task.request.development.white_balance())
-                            .map_err(|e| e.to_string())?;
-                    #[cfg(test)]
-                    observe(
-                        &task.request.path,
-                        NativePhase::DevelopEnd,
-                        Some(&developed.metadata()),
-                    )?;
-                    input
-                        .development
-                        .require_decoded(&developed)
-                        .map_err(|e| e.to_string())?;
-                    Ok(Some(Arc::new(developed)))
-                } else {
-                    #[cfg(test)]
-                    observe(&task.request.path, NativePhase::Open, None)?;
-                    let request = &task.request;
-                    let (mut raw, development) =
-                        Development::read_header(&request.path, request.development)
-                            .map_err(|error| format!("{}: {error}", request.path.display()))?;
-                    // The bridge serializes SDK transactions process-wide, so the
-                    // develop phase must not share native execution with anything.
-                    task.sdk.store(raw.metadata().uses_sdk(), Ordering::Relaxed);
-                    if request
-                        .key
-                        .as_ref()
-                        .is_some_and(|key| key.development() != &development)
-                    {
-                        return Err("source differs from requested development".into());
-                    }
-
-                    // Queue priority is not a different pixel policy or a smaller CPU budget.
-                    raw.set_development_priority(crate::raw::DevelopmentPriority::Foreground);
-                    raw.set_development_share(task.share.load(Ordering::Relaxed));
-                    #[cfg(test)]
-                    observe(
-                        &task.request.path,
-                        NativePhase::UnpackBegin,
-                        Some(&raw.metadata()),
-                    )?;
-                    raw.ensure_unpacked().map_err(|e| e.to_string())?;
-                    #[cfg(test)]
-                    observe(
-                        &task.request.path,
-                        NativePhase::UnpackEnd,
-                        Some(&raw.metadata()),
-                    )?;
-                    unpacked.insert(task.id, Unpacked { development, raw });
-                    Ok(None)
-                }
+    fn start(count: usize, shared: Shared) -> Self {
+        let shared = Arc::new(shared);
+        let workers = (0..count)
+            .map(|_| {
+                let worker = shared.clone();
+                std::thread::spawn(move || {
+                    let owner = Owner(worker);
+                    owner.0.run();
+                })
             })
-        })
-    }
-
-    fn shared() -> Arc<Shared> {
-        Arc::new(Shared {
-            previews: Default::default(),
-            state: Mutex::new(State {
-                tasks: Vec::new(),
-                live: Vec::new(),
-                queue: Vec::new(),
-                next: 0,
-                steps: 0,
-                sdk_steps: 0,
-                closed: false,
-            }),
-            changed: Condvar::new(),
-        })
-    }
-
-    #[cfg(test)]
-    fn start(worker: impl FnOnce(Arc<Shared>) + Send + 'static) -> Self {
-        let shared = Self::shared();
-        let worker_shared = shared.clone();
-        let workers = vec![std::thread::spawn(move || {
-            // Also wake consumers if a worker unwinds; this is not native/OOM recovery.
-            let _exit = Owner(worker_shared.clone());
-            worker(worker_shared);
-        })];
-        #[cfg(test)]
-        let workers = Arc::new(Mutex::new(workers));
+            .collect::<Vec<_>>();
         #[cfg(not(test))]
         drop(workers);
         Self {
             owner: Arc::new(Owner(shared)),
             #[cfg(test)]
-            workers,
+            workers: Arc::new(Mutex::new(workers)),
         }
-    }
-
-    // Each owner runs its own step closure so mutable native ownership stays
-    // thread-local; the factory is consulted once per owner on its own thread.
-    fn start_workers(
-        count: usize,
-        build: impl Fn(usize, Arc<Shared>) -> Step + Send + Sync + 'static,
-    ) -> Self {
-        let shared = Self::shared();
-        let build = Arc::new(build);
-        let mut workers = Vec::new();
-        for slot in 0..count {
-            let worker_shared = shared.clone();
-            let build = build.clone();
-            workers.push(std::thread::spawn(move || {
-                // Also wake consumers if a worker unwinds; this is not native/OOM recovery.
-                let _exit = Owner(worker_shared.clone());
-                let mut step = build(slot, worker_shared.clone());
-                run(worker_shared, slot, move |task| step(task));
-            }));
-        }
-        #[cfg(test)]
-        let workers = Arc::new(Mutex::new(workers));
-        #[cfg(not(test))]
-        drop(workers); // Detached: production retires owners through `Owner`/close.
-        Self {
-            owner: Arc::new(Owner(shared)),
-            #[cfg(test)]
-            workers,
-        }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn close_and_wait(&self) -> Result<(), String> {
-        self.close();
-        let workers = std::mem::take(&mut *self.workers.lock().unwrap());
-        for worker in workers {
-            worker
-                .join()
-                .map_err(|_| "native diagnostic worker panicked".to_owned())?;
-        }
-        Ok(())
     }
 
     pub fn close(&self) {
         self.owner.0.close();
     }
+}
 
-    #[cfg(test)]
+#[cfg(test)]
+type Observer = Arc<dyn Fn(&std::path::Path, usize) -> Result<(), Error> + Send + Sync>;
+
+#[cfg(test)]
+impl SourceLoader {
+    pub(crate) fn new_observed(
+        observe: impl Fn(&std::path::Path, usize) -> Result<(), Error> + Send + Sync + 'static,
+    ) -> Self {
+        Self::start(
+            2,
+            Shared {
+                observe: Some(Arc::new(observe)),
+                ..Default::default()
+            },
+        )
+    }
+
     pub(crate) fn waiter_count(&self) -> usize {
         self.owner
             .0
@@ -512,232 +342,20 @@ impl SourceLoader {
             .unwrap()
             .tasks
             .iter()
-            .map(|task| task.demands.lock().unwrap().len())
+            .map(|t| t.consumers.len())
             .sum()
     }
 
-    #[cfg(test)]
-    pub(crate) fn load(
-        &self,
-        request: Request,
-        priority: Priority,
-        cancelled: impl Fn() -> bool,
-    ) -> Result<Arc<DevelopedSource>, Error> {
-        if cancelled() {
-            return Err(Error::Unavailable("source demand retired"));
+    pub(crate) fn close_and_wait(&self) -> Result<(), String> {
+        self.close();
+        let workers = std::mem::take(&mut *self.workers.lock().unwrap());
+        for worker in workers {
+            worker
+                .join()
+                .map_err(|_| "capture worker panicked".to_owned())?;
         }
-        self.submit_request(request, priority)?.wait(cancelled)
+        Ok(())
     }
-
-    fn submit_key(&self, key: SourceKey, priority: Priority) -> Result<LoadFuture, Error> {
-        let development = key.development();
-        let request = DevelopmentRequest::new(development.mode)
-            .with_white_balance(Some(development.white_balance));
-        self.submit_request(
-            Request {
-                path: key.path().to_owned(),
-                development: request,
-                key: Some(key),
-            },
-            priority,
-        )
-    }
-
-    fn submit_request(&self, request: Request, priority: Priority) -> Result<LoadFuture, Error> {
-        let shared = self.owner.0.clone();
-        let future = {
-            let mut state = shared.state.lock().unwrap();
-            if state.closed {
-                return Err(Error::Unavailable("RAW development worker stopped"));
-            }
-            state.live.retain(|(_, source)| source.strong_count() != 0);
-            let existing = request.key.as_ref().and_then(|key| {
-                state
-                    .live
-                    .iter()
-                    .find(|(known, _)| known == key)
-                    .and_then(|(_, source)| source.upgrade())
-            });
-            let task = if let Some(source) = existing {
-                state.next += 1;
-                let task = Arc::new(Task::new(state.next, request));
-                *task.result.lock().unwrap() = Some(Ok(source));
-                task
-            } else if let Some(task) = state.tasks.iter().find(|task| request.joins(&task.request))
-            {
-                task.clone()
-            } else {
-                state.next += 1;
-                let task = Arc::new(Task::new(state.next, request));
-                state.tasks.push(task.clone());
-                state.queue.push(task.clone());
-                task
-            };
-            let id = task.next.fetch_add(1, Ordering::Relaxed);
-            task.demands.lock().unwrap().push(Consumer {
-                id,
-                priority,
-                waker: None,
-            });
-            LoadFuture {
-                shared: shared.clone(),
-                task,
-                id,
-                _owner: self.owner.clone(),
-            }
-        };
-        shared.changed.notify_all();
-        Ok(future)
-    }
-}
-
-// Started work stays on its owner because worker-local mutable native handles are
-// not Send. Unowned starts obey the yield rule — background work begins only when
-// no foreground demand lives.
-fn eligible(state: &State, task: &Task, slot: usize) -> bool {
-    if task.sdk.load(Ordering::Relaxed) {
-        if state.steps != 0 {
-            return false;
-        }
-    } else if state.sdk_steps != 0 {
-        return false;
-    }
-    match task.owner.load(Ordering::Relaxed) {
-        UNOWNED => {
-            task.priority() == Priority::Foreground
-                || !state
-                    .tasks
-                    .iter()
-                    .any(|entry| entry.priority() == Priority::Foreground)
-        }
-        owner => owner == slot,
-    }
-}
-
-// The in-flight step count feeds each call's thread share at selection.
-struct StepCount<'a> {
-    shared: &'a Shared,
-    sdk: bool,
-}
-impl Drop for StepCount<'_> {
-    fn drop(&mut self) {
-        {
-            let mut state = self.shared.state.lock().unwrap();
-            state.steps -= 1;
-            if self.sdk {
-                state.sdk_steps -= 1;
-            }
-        }
-        // Eligibility reads these counters, and completion notifies before this
-        // guard runs, so a waiter woken there re-checks against the old count.
-        // Release the capacity here or that waiter sleeps with work queued.
-        self.shared.changed.notify_all();
-    }
-}
-
-fn run(
-    shared: Arc<Shared>,
-    slot: usize,
-    mut step: impl FnMut(&Arc<Task>) -> Result<Option<Arc<DevelopedSource>>, String>,
-) {
-    loop {
-        let (task, sdk) = {
-            let mut state = shared.state.lock().unwrap();
-            loop {
-                if state.closed {
-                    return;
-                }
-                if let Some(index) = state
-                    .queue
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, task)| eligible(&state, task, slot))
-                    .min_by_key(|(_, task)| (task.priority(), task.id))
-                    .map(|(index, _)| index)
-                {
-                    let task = state.queue.remove(index);
-                    // One read decides both the counter and the guard, so the
-                    // increment and decrement cannot disagree.
-                    let sdk = task.sdk.load(Ordering::Relaxed);
-                    if task.abandoned() {
-                        state.tasks.retain(|entry| !Arc::ptr_eq(entry, &task));
-                    } else {
-                        task.started.store(true, Ordering::Relaxed);
-                        task.owner.store(slot, Ordering::Relaxed);
-                        task.share.store(state.steps + 1, Ordering::Relaxed);
-                    }
-                    if sdk {
-                        state.sdk_steps += 1;
-                    }
-                    state.steps += 1;
-                    break (task, sdk);
-                }
-                state = shared.changed.wait(state).unwrap();
-            }
-        };
-        let _steps = StepCount {
-            shared: &shared,
-            sdk,
-        };
-        if task.abandoned() {
-            finish(&shared, &task, Err("source demand retired".into()));
-            continue;
-        }
-        match step(&task) {
-            Ok(None) => {
-                let mut state = shared.state.lock().unwrap();
-                if !state.closed {
-                    state.queue.push(task.clone());
-                } else {
-                    drop(state);
-                    finish(&shared, &task, Err("RAW development worker stopped".into()));
-                }
-                shared.changed.notify_all();
-            }
-            result => {
-                let result = result.and_then(|source| {
-                    let source = source.expect("completed native step returns a source");
-                    if shared.state.lock().unwrap().closed {
-                        return Err("source demand retired".into());
-                    }
-                    Ok(source)
-                });
-                finish(&shared, &task, result);
-            }
-        }
-    }
-}
-
-struct Unpacked {
-    development: Development,
-    raw: crate::raw::RawFile,
-}
-
-fn finish(shared: &Shared, task: &Arc<Task>, result: Completion) {
-    // Keep the task/result owned outside both metadata locks, including final release.
-    let live = result.as_ref().ok().and_then(|source| {
-        task.request
-            .key
-            .as_ref()
-            .map(|key| (key.clone(), Arc::downgrade(source)))
-    });
-    *task.result.lock().unwrap() = Some(result);
-    let retired = {
-        let mut state = shared.state.lock().unwrap();
-        state.live.retain(|(_, source)| source.strong_count() != 0);
-        if let Some(live) = live {
-            state.live.push(live);
-        }
-        state
-            .tasks
-            .iter()
-            .position(|entry| Arc::ptr_eq(entry, task))
-            .map(|index| state.tasks.remove(index))
-    };
-    task.wake_waiters();
-    drop(retired);
-    // Yielding owners sleep until eligibility changes, e.g. a foreground task ends.
-    shared.changed.notify_all();
 }
 
 #[cfg(test)]

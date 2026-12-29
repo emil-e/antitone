@@ -14,7 +14,7 @@ fn reference_viewing_white_follows_the_scanning_pixels_not_the_photo_input() {
             e.document.view().set_source_exposure(0.75);
             e.document
                 .view()
-                .set_source_white_balance(crate::raw::SourceWhiteBalance::AsShot);
+                .set_source_white_balance(crate::source::SourceWhiteBalance::AsShot);
         });
         harness.step();
         workflow::wait_settled(&mut harness);
@@ -23,9 +23,9 @@ fn reference_viewing_white_follows_the_scanning_pixels_not_the_photo_input() {
             let state = state.borrow();
             let source = &state.view.ready.as_ref().unwrap().source;
             let transform = source
-                .metadata()
-                .source_preview(crate::source::UNITY_WB)
-                .transform(crate::raw::SourceWhiteBalance::AsShot);
+                .info()
+                .viewing()
+                .transform(crate::source::SourceWhiteBalance::AsShot);
             assert_ne!(transform, glam::DMat3::IDENTITY);
             let parameters = crate::photographic::parameters::ProcessingParameters::source_preview(
                 0.75, transform,
@@ -92,9 +92,7 @@ fn standalone_reference_supplies_the_painted_canvas_and_scopes_at_both_layouts()
                 assert!(Arc::ptr_eq(&view, painted.view()));
                 assert_eq!(mapping, painted.mapping());
                 assert!(frame.output.into_iter().all(|edge| edge <= 1024));
-                let preview = reference
-                    .metadata()
-                    .source_preview(reference.white_balance());
+                let preview = reference.info().viewing();
                 let expected =
                     crate::photographic::parameters::ProcessingParameters::source_preview(
                         editor.document.view().viewing().exposure,

@@ -94,6 +94,6 @@ impl Editor {
     fn reinterpret_input(&mut self, cx: &UiContext<'_, Self>) {
         self.retire_input_mode();
         self.document.retain_source_evidence();
-        self.reload_photo(cx);
+        self.reinterpret_photo_source(cx);
     }
 }

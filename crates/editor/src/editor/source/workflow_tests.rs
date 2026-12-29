@@ -116,7 +116,7 @@ fn retiring_the_visit_drops_its_pending_canvas_proxy() {
         app.read(|editor| {
             let ready = editor.document.view().loaded().unwrap();
             assert_eq!(ready.key.path(), other_path);
-            assert!(editor.document.view().preview().developed_proxy().is_some());
+            assert!(editor.document.view().preview().developed_proxy().is_none());
             assert!(editor.document.view().preview().proxy_error().is_none());
         });
     });
@@ -284,7 +284,7 @@ fn wait_selected(control: &HeldSources, app: &mut TestApplication<'_, Editor>) -
 }
 
 #[test]
-fn a_cache_miss_does_not_request_more_pixels_and_native_delivery_retires_a_blocked_lookup() {
+fn a_cache_miss_never_requests_pixels_and_a_blocked_disk_hit_can_follow_capture() {
     use crate::source::source_proxies::disk::DiskCache;
 
     let (provider, control) = held_provider();
@@ -307,8 +307,9 @@ fn a_cache_miss_does_not_request_more_pixels_and_native_delivery_retires_a_block
         app.pump();
         assert!(first.is_retired());
 
-        let native = DevelopedSource::open(&path(), Some([1.; 4])).unwrap();
-        disk.store(&key, &native.camera_proxy().unwrap()).unwrap();
+        let native = CapturedSource::open(&path()).unwrap();
+        disk.store(&key, &crate::editor::tests::camera_proxy(&native))
+            .unwrap();
         assert!(disk.load(&key).unwrap().is_some());
         let pause = crate::background::testing::pause();
         start(app);
@@ -391,7 +392,7 @@ fn selected_native_pixels_need_only_the_source_loader() {
                     .accepted()
                     .source_key(id)
                     .unwrap()
-                    .matches(&ready.developed)
+                    .matches(&ready.capture)
             );
             assert!(e.document.view().preview().developed_proxy().is_none());
             assert!(!e.document.view().preview().preparing_proxy());
@@ -412,7 +413,8 @@ fn requested_source_becomes_ready_without_painting_and_preserves_authored_pixels
             assert!(!e.document.view().loading());
             assert!(e.activities.view().is_none());
             assert_eq!(e.document.cache.charges().retained, 0);
-            let scan = ready.developed.clone();
+            let scan = ready.capture.clone();
+            let gpu = e.gpu.as_ref().unwrap();
             let value = crate::sampling::camera::reference(
                 &scan,
                 None,
@@ -422,6 +424,8 @@ fn requested_source_becomes_ready_without_painting_and_preserves_authored_pixels
                     width: 16,
                     height: 16,
                 },
+                &gpu.evaluation,
+                &gpu.queue,
             )
             .unwrap();
             assert!(
@@ -523,12 +527,7 @@ fn a_source_provider_failure_finishes_the_visit_activity_without_publishing() {
         app.read(|editor| {
             assert!(editor.document.view().loaded().is_none());
             assert!(editor.activities.view().is_none());
-            assert!(
-                editor
-                    .status
-                    .get()
-                    .contains("RAW development worker stopped")
-            );
+            assert!(editor.status.get().contains("RAW capture worker stopped"));
         });
     });
 }
@@ -600,7 +599,7 @@ fn input_switch_retires_old_source_presentations_in_both_completion_orders() {
                 (
                     editor.visit_lifetime(),
                     editor.status.get(),
-                    editor.document.view().loaded().map(|ready| ready.developed),
+                    editor.document.view().loaded().map(|ready| ready.capture),
                 )
             });
             if let Some(reply) = reply {
@@ -621,7 +620,7 @@ fn input_switch_retires_old_source_presentations_in_both_completion_orders() {
                 assert_eq!(editor.status.get(), status);
                 match (current, &editor.document.view().loaded()) {
                     (Some(current), Some(ready)) => {
-                        assert!(Arc::ptr_eq(&current, &ready.developed))
+                        assert!(Arc::ptr_eq(&current, &ready.capture))
                     }
                     (None, None) => {}
                     _ => panic!("retired completion replaced current presentation"),
@@ -700,7 +699,7 @@ fn correction_accepts_while_selected_source_input_is_held_and_preserves_its_visi
             (
                 e.visit_lifetime(),
                 e.document.view().id().unwrap(),
-                e.document.view().acquisition().demand.clone().unwrap(),
+                e.document.view().acquisition().file.clone().unwrap(),
             )
         });
         app.enter(|e, cx| {
@@ -733,7 +732,7 @@ fn correction_accepts_while_selected_source_input_is_held_and_preserves_its_visi
         app.read(|e| {
             assert!(e.document.view().loading());
             assert!(e.document.view().loaded().is_none());
-            assert_eq!(e.document.view().acquisition().demand.as_ref(), Some(&key));
+            assert_eq!(e.document.view().acquisition().file.as_ref(), Some(&key));
             assert!(view.is_live());
             assert_eq!(e.document.view().id(), Some(selected));
             assert_eq!(

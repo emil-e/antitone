@@ -1,7 +1,7 @@
-//! Reduced, ungraded camera samples for a resolved source development.
+//! Reduced, ungraded camera samples for a registered capture.
 use crate::{
-    DevelopedSource, Error, PixelCache, Priority, ProxyLoad, SourceKey, SourceProvider,
-    SourceProxy, run_blocking,
+    CapturedSource, Error, PixelCache, Priority, ProxyLoad, SourceKey, SourceProvider, SourceProxy,
+    run_blocking,
 };
 use std::{sync::Arc, time::Instant};
 
@@ -44,7 +44,7 @@ impl SourceProxies {
         self.cache.get_proxy(key)
     }
 
-    /// Check memory and disk without starting RAW development.
+    /// Check memory and disk without decoding the RAW.
     pub async fn cached(&self, key: &SourceKey) -> Result<Option<Arc<SourceProxy>>, Error> {
         self.lookup(key, &mut Lookup::default()).await
     }
@@ -75,44 +75,53 @@ impl SourceProxies {
         hit.map(|pixels| self.retain(key, pixels)).transpose()
     }
 
-    /// Sample a development the caller already holds without waiting for disk or loading it again.
+    /// Sample a capture the caller already holds without waiting for disk or loading it again.
+    /// Concurrent callers share one worker, which should stop once all waiters depart.
     pub async fn sample(
         &self,
         key: &SourceKey,
-        source: Arc<DevelopedSource>,
+        source: Arc<CapturedSource>,
+        sample: impl FnOnce(Arc<CapturedSource>, &dyn Fn() -> bool) -> Result<SourceProxy, Error>
+        + Send
+        + 'static,
     ) -> Result<Arc<SourceProxy>, Error> {
-        if !key.matches(&source) || source.identity().file() != key.file().path() {
+        if !key.matches(&source) {
             return Err(Error::Acquisition(
-                "preview source differs from requested development".into(),
+                "preview source differs from requested capture".into(),
             ));
         }
         if let Some(pixels) = self.resident(key) {
             return Ok(pixels);
         }
-        let pixels = run_blocking(move || source.camera_proxy())
-            .await
-            .map_err(|_| Error::Unavailable("camera preview sampling panicked"))??;
+        let pixels = source.camera_proxy(sample).await?;
         self.retain(key, pixels)
     }
 
     fn retain(&self, key: &SourceKey, pixels: Arc<SourceProxy>) -> Result<Arc<SourceProxy>, Error> {
-        Ok(self
-            .cache
-            .publish_proxy(key.clone(), pixels.clone())?
-            .unwrap_or(pixels))
+        self.cache.publish_proxy(key.clone(), pixels)
     }
 
-    /// Develop only on a miss. Return the native lease as well when this request acquired it.
-    pub async fn acquire(&self, key: SourceKey, priority: Priority) -> Result<ProxyLoad, Error> {
+    /// Decode only on a miss. Return the capture as well when this request acquired it.
+    pub async fn acquire(
+        &self,
+        key: SourceKey,
+        priority: Priority,
+        sample: impl FnOnce(Arc<CapturedSource>, &dyn Fn() -> bool) -> Result<SourceProxy, Error>
+        + Send
+        + 'static,
+    ) -> Result<ProxyLoad, Error> {
         let mut lookup = Lookup::default();
-        let (pixels, developed) = match self.lookup(&key, &mut lookup).await? {
+        let (pixels, capture) = match self.lookup(&key, &mut lookup).await? {
             Some(pixels) => (pixels, None),
             None => {
                 let source = self.sources.load_source(key.clone(), priority).await?;
-                (self.sample(&key, source.clone()).await?, Some(source))
+                (
+                    self.sample(&key, source.clone(), sample).await?,
+                    Some(source),
+                )
             }
         };
-        // A memory hit may have come from sampling a native lease, without a disk write.
+        // A memory hit may have come from sampling a capture, without a disk write.
         if !lookup.disk_hit
             && let Some(disk) = self.disk.clone()
         {
@@ -128,7 +137,7 @@ impl SourceProxies {
         }
         Ok(ProxyLoad {
             pixels,
-            developed,
+            capture,
             lookup,
         })
     }

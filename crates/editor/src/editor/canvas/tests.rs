@@ -103,7 +103,7 @@ pub(super) fn set_fixture_correction(
 
 pub(super) fn pending_correction(
     editor: &mut Editor,
-    pixels: &Arc<DevelopedSource>,
+    pixels: &Arc<CapturedSource>,
 ) -> correction::Resources {
     let area = pixels.area();
     let map = Arc::new(
@@ -241,13 +241,13 @@ fn source_inspection_uses_acquired_pixels_while_the_cached_proxy_is_still_select
     let area = ready.area();
     editor.document.thumbnails = editor.thumbnails_without_disk();
     editor.document.thumbnails.seed(
-        ready.key.development(),
+        ready.key.info(),
         ready.key.file().clone(),
-        Arc::new(crate::scan::SourceProxy::from_source(&ready.developed).unwrap()),
+        Arc::new(crate::editor::tests::camera_proxy(&ready.capture)),
     );
     editor.document.view().restore_cached();
     let context = egui::Context::default();
-    let source = ready.developed.clone();
+    let source = ready.capture.clone();
     with_application(editor, |app| {
         let paint_sample = || {
             let mut output = context.run_ui(Default::default(), |ui| {
@@ -394,7 +394,10 @@ fn provisional_then_physical(app: &mut TestApplication<'_, Editor>) {
     app.run_until(std::time::Duration::from_secs(20), |editor| {
         !editor.document.view().preview().preparing_proxy()
     });
-    let crop = app.read(|editor| editor.photo_crop().unwrap());
+    let crop = app.read(|editor| {
+        editor.document.view().supply_camera_proxy();
+        editor.photo_crop().unwrap()
+    });
     let admission = crate::background::testing::pause();
     let (uv, frame, physical) = mapping(app).unwrap_or_else(|| {
         app.run_until(Duration::from_secs(20), |editor| {
@@ -481,6 +484,7 @@ fn hold_proxy(
     cx: &UiContext<'_, Editor>,
     target: OutputTarget,
 ) -> fallback::HeldDelivery {
+    editor.document.view().supply_camera_proxy();
     let proxy = editor
         .document
         .view()
@@ -613,7 +617,7 @@ fn same_proxy_inspection_reuses_unchanged_correction_but_refreshes_changed_proje
     let photo = editor.document.view().loaded().unwrap();
     let proxy = crate::editor::tests::fixture_proxy(
         preview,
-        photo.developed.camera_proxy().unwrap(),
+        Arc::new(crate::editor::tests::camera_proxy(&photo.capture)),
         &photo.key,
     );
 

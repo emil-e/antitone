@@ -168,11 +168,15 @@ fn exercise(display: super::Display, finishes: &[Finish]) {
             if let Finish::Apply(ev) = finish {
                 let recipe = viewer.photograph().unwrap();
                 assert_eq!(recipe.baseline.exposure, ev);
-                let light =
-                    crate::scan::ImageSource::from_recipe(&ready.developed, &recipe.neutral)
-                        .unwrap()
-                        .sample([area.x + 16, area.y + 16])
-                        .unwrap();
+                let light = crate::scan::ImageSource::from_recipe(
+                    &ready.capture,
+                    &recipe.neutral,
+                    &gpu.evaluation,
+                    &gpu.queue,
+                )
+                .unwrap()
+                .sample([area.x + 16, area.y + 16])
+                .unwrap();
                 let chroma = |rgb: DVec3| (rgb - DVec3::splat(rgb.y)).abs().max_element() / rgb.y;
                 assert!(chroma(light) > 0.01);
                 let corrected = if display == super::LAYER {

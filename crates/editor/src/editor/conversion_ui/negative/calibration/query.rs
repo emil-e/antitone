@@ -8,14 +8,14 @@ use crate::{
     editor::{GpuHandles, measurement::query::Samples},
     processing::{Calibration, Illumination, corrected_densities},
     roll_analysis::balance_from_spans,
-    scan::DevelopedSource,
+    scan::CapturedSource,
 };
 use glam::DVec3;
 use std::sync::Arc;
 
 pub(in crate::editor::conversion_ui) fn reference(
     gpu: &GpuHandles,
-    source: &Arc<DevelopedSource>,
+    source: &CapturedSource,
     field: Option<Arc<GpuFlatField>>,
     coverage: Coverage,
     cancelled: &dyn Fn() -> bool,

@@ -195,11 +195,6 @@ impl Default for Project {
 }
 
 impl Project {
-    /// Negative uses unity WB; Digital resolves the source's as-shot WB at acquisition.
-    pub fn acquisition_wb(&self) -> Option<[f64; 4]> {
-        crate::photo_acquisition::development_request(&self.input).white_balance()
-    }
-
     pub fn source_ids(&self) -> impl ExactSizeIterator<Item = SourceId> + DoubleEndedIterator + '_ {
         self.sources.iter().map(|source| source.id)
     }

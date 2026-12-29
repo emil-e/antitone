@@ -69,24 +69,38 @@ Load command 2
 
 
 class NoticeCollection(unittest.TestCase):
-    def test_libraw_notices_follow_the_corrected_source_revision_or_explicit_override(self):
+    def test_libraw_notices_follow_the_archive_pin_or_explicit_override(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            manifest = root / "crates/raw/native/libraw/dht-hashes.txt"
+
+            def check_notices(source):
+                source.mkdir(parents=True)
+                files = {
+                    name: f"{source.name}: {name}".encode()
+                    for name in ["COPYRIGHT", "LICENSE.LGPL", "LICENSE.CDDL"]
+                }
+                for name, data in files.items():
+                    (source / name).write_bytes(data)
+                output = root / "notices"
+                packager.copy_libraw_notices(output)
+                self.assertEqual(
+                    {p.name: p.read_bytes() for p in (output / "LibRaw").iterdir()}, files
+                )
+
+            manifest = root / "crates/raw/native/libraw/source.txt"
             manifest.parent.mkdir(parents=True)
             with (
                 patch.object(packager, "ROOT", root),
                 patch.dict(packager.os.environ, {}, clear=True),
             ):
-                for digest in ["a" * 64, "b" * 64]:
-                    manifest.write_text(f"upstream={'0' * 64}\npatched={digest}\n")
-                    expected = (
-                        root / f".cache/native-deps/LibRaw-0.22.3-{digest[:12]}-rawspeed-openmp"
+                for prefix in ["0123456789ab", "fedcba987654"]:
+                    manifest.write_text(f"url=https://example/archive\nsha256={prefix}{'0' * 52}\n")
+                    check_notices(
+                        root / f".cache/native-deps/LibRaw-0.22.3-{prefix}-rawspeed-openmp"
                     )
-                    self.assertEqual(packager.libraw_source(), expected)
                 manifest.unlink()
                 with patch.dict(packager.os.environ, {"LIBRAW_SOURCE": str(root / "shared")}):
-                    self.assertEqual(packager.libraw_source(), root / "shared")
+                    check_notices(root / "shared")
 
     def test_rawspeed_notices_keep_the_embedded_database_and_dependency_pins(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -114,31 +128,37 @@ class NoticeCollection(unittest.TestCase):
             with patch.object(packager, "ROOT", root), self.assertRaises(FileNotFoundError):
                 packager.copy_rawspeed_notices(output)
 
-    def test_dht_notices_retain_shader_source_modifications_and_license(self):
+    def test_demosaic_notices_retain_both_shaders_bindings_credits_and_license(self):
+        notices = packager.ROOT / "crates/raw/native/dht"
+        kernels = packager.ROOT / "crates/core/src/photographic/camera/development"
+        sources = [
+            notices / "SOURCES.txt",
+            notices / "README.md",
+            notices / "LICENSE.LGPL-2.1",
+            kernels / "dht.wgsl",
+            kernels / "bayer.rs",
+            kernels / "xtrans.rs",
+            kernels / "xtrans.wgsl",
+        ]
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary)
+            packager.copy_demosaic_notices(output)
+            self.assertEqual(
+                {p.name: p.read_bytes() for p in (output / "Demosaic").iterdir()},
+                {p.name: p.read_bytes() for p in sources},
+            )
+
+    def test_missing_demosaic_source_fails_packaging(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            paths = [
-                "crates/raw/native/dht/README.md",
-                "crates/raw/native/dht/LICENSE.LGPL-2.1",
-                "crates/raw/src/raw/demosaic/dht.wgsl",
-            ]
-            for path in paths:
-                source = root / path
-                source.parent.mkdir(parents=True, exist_ok=True)
-                source.write_bytes(path.encode())
-            output = root / "notices"
-            with patch.object(packager, "ROOT", root):
-                packager.copy_dht_notices(output)
-            self.assertEqual(
-                {p.name for p in (output / "DHT").iterdir()}, {Path(p).name for p in paths}
-            )
-            for path in paths:
-                self.assertEqual(
-                    (output / "DHT" / Path(path).name).read_bytes(), (root / path).read_bytes()
-                )
-            (root / paths[-1]).unlink()
-            with patch.object(packager, "ROOT", root), self.assertRaises(FileNotFoundError):
-                packager.copy_dht_notices(output)
+            manifest = root / "crates/raw/native/dht/SOURCES.txt"
+            manifest.parent.mkdir(parents=True)
+            manifest.write_text("xtrans.wgsl\n")
+            with (
+                patch.object(packager, "ROOT", root),
+                self.assertRaisesRegex(FileNotFoundError, "xtrans.wgsl"),
+            ):
+                packager.copy_demosaic_notices(root / "output")
 
     def test_colour_material_notices_include_the_academy_terms_without_runtime_blobs(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -399,11 +419,13 @@ class RelocatedBundle(unittest.TestCase):
             bundle = root / "Antitone.app"
             binary = bundle / "Contents/MacOS/antitone"
             runtime = bundle / "Contents/Frameworks/libomp.dylib"
-            notice = bundle / "Contents/Resources/Licenses/DINOv2/DINOv2-LICENSE"
+            notices = bundle / "Contents/Resources/Licenses"
+            notice = notices / "DINOv2/DINOv2-LICENSE"
             binary.parent.mkdir(parents=True)
             runtime.parent.mkdir(parents=True)
             notice.parent.mkdir(parents=True)
             notice.write_text("upstream notice fixture")
+            packager.copy_demosaic_notices(notices)
             packager.package_plugin(packager.ROOT, bundle / "Contents/Resources", "1.2.3")
             (root / "runtime.c").write_text("int fixture_value(void) { return 7; }\n")
             (root / "main.c").write_text(
@@ -462,6 +484,15 @@ int main(int argc, char **argv) {
             for path in (runtime, bundle):
                 run("codesign", "--force", "--sign", "-", path)
             packager.verify_bundle(bundle, "1.2.3")
+
+            shaders = notices / "Demosaic"
+            xtrans = shaders / "xtrans.wgsl"
+            original = xtrans.read_bytes()
+            xtrans.write_bytes((shaders / "dht.wgsl").read_bytes())
+            run("codesign", "--force", "--sign", "-", bundle)
+            with self.assertRaisesRegex(RuntimeError, "demosaicing material: xtrans.wgsl"):
+                packager.verify_bundle(bundle, "1.2.3")
+            xtrans.write_bytes(original)
 
             # A valid signature alone cannot establish that the plug-in matches the executable.
             plugin = bundle / "Contents/Resources/Antitone.lrplugin"

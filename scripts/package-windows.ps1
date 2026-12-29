@@ -118,19 +118,16 @@ foreach ($path in @(
 }
 & python (Join-Path $PSScriptRoot 'dng_notices.py') (Join-Path $notices 'DNG-SDK')
 if ($LASTEXITCODE -ne 0) { throw 'Could not collect DNG SDK notices' }
-$rawHashes = Get-Content -Raw (Join-Path $root 'crates/raw/native/libraw/dht-hashes.txt') | ConvertFrom-StringData
 $rawSource = if ($env:LIBRAW_SOURCE) {
     $env:LIBRAW_SOURCE
 } else {
-    Join-Path $root ".cache/native-deps/LibRaw-0.22.3-$($rawHashes.patched.Substring(0, 12))-rawspeed-llvm-x64"
+    $pin = Get-Content -Raw (Join-Path $root 'crates/raw/native/libraw/source.txt') | ConvertFrom-StringData
+    Join-Path $root ".cache/native-deps/LibRaw-0.22.3-$($pin.sha256.Substring(0, 12))-rawspeed-llvm-x64"
 }
 $rawNotices = Join-Path $notices 'LibRaw'
 New-Item -ItemType Directory -Force $rawNotices | Out-Null
 foreach ($name in @('COPYRIGHT', 'LICENSE.LGPL', 'LICENSE.CDDL')) {
     Copy-Item (Join-Path $rawSource $name) (Join-Path $rawNotices $name)
-}
-foreach ($name in @('dht.patch', 'dht-hashes.txt')) {
-    Copy-Item (Join-Path $root "crates/raw/native/libraw/$name") (Join-Path $rawNotices $name)
 }
 $rs = Get-Content -Raw (Join-Path $root 'crates/raw/native/rawspeed/pins.txt') | ConvertFrom-StringData
 $rawspeed = Join-Path $root ".cache/native-deps/rawspeed-$($rs.revision.Substring(0, 12))-windows-x64"
@@ -140,10 +137,12 @@ New-Item -ItemType Directory -Force $rsNotices, $ompNotices | Out-Null
 foreach ($name in @('RawSpeed-LGPL.txt', 'RawSpeed-credits.txt', 'cameras.xml', 'pugixml.txt')) {
     Copy-Item (Join-Path $rawspeed "share/licenses/$name") (Join-Path $rsNotices $name)
 }
-$dhtNotices = Join-Path $notices 'DHT'
-New-Item -ItemType Directory -Force $dhtNotices | Out-Null
-foreach ($path in @('crates/raw/native/dht/README.md', 'crates/raw/native/dht/LICENSE.LGPL-2.1', 'crates/raw/src/raw/demosaic/dht.wgsl')) {
-    Copy-Item (Join-Path $root $path) $dhtNotices
+$demosaicNotices = Join-Path $notices 'Demosaic'
+New-Item -ItemType Directory -Force $demosaicNotices | Out-Null
+$demosaicManifest = 'crates/raw/native/dht/SOURCES.txt'
+$demosaicSources = @($demosaicManifest) + @(Get-Content -LiteralPath (Join-Path $root $demosaicManifest))
+foreach ($path in $demosaicSources) {
+    Copy-Item -LiteralPath (Join-Path $root $path) -Destination $demosaicNotices
 }
 Copy-Item (Join-Path $root 'crates/raw/native/rawspeed/pins.txt') $rsNotices
 Copy-Item (Join-Path $openmp 'share/licenses/LLVM-OpenMP.txt') $ompNotices
@@ -200,6 +199,7 @@ try {
     $files += @(Get-ChildItem -LiteralPath (Join-Path $notices 'DNG-SDK') -Recurse -File | ForEach-Object {
         $_.FullName.Substring($stage.Length + 1)
     })
+    $files += @($demosaicSources | ForEach-Object { Join-Path 'Licenses/Demosaic' (Split-Path -Leaf $_) })
     $files += @($redistributables | ForEach-Object { Split-Path -Leaf $_ })
     foreach ($name in $files) {
         $expected = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $stage $name)).Hash

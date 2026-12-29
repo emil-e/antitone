@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     application::test_support::with_application,
     canvas::Zoom,
-    editor::tests::{developed_fixture, fixture_gpu, fixture_proxy},
+    editor::tests::{captured_fixture, fixture_gpu, fixture_proxy},
     exposure_reference::ReferenceExposure,
     photographic::stages::look::Looks,
     processing::InputSettings,
@@ -12,16 +12,15 @@ use crate::{
 use egui_kittest::TestRenderer;
 use std::time::Duration;
 
-fn prepare(preview: &mut PhotoPreview, source: Arc<DevelopedSource>, executor: &Executor<'_>) {
-    use crate::source::{Development, DevelopmentWhiteBalance, SourceKey};
+fn prepare(preview: &mut PhotoPreview, source: Arc<CapturedSource>, executor: &Executor<'_>) {
+    use crate::source::SourceKey;
 
     let renderer = preview.renderer().unwrap();
     preview.prepare_proxy(
         async move {
-            let development =
-                Development::from_developed(&source, DevelopmentWhiteBalance::AsShot)?;
-            let key = SourceKey::new(source.path(), &development);
-            Ok(fixture_proxy(&renderer, source.camera_proxy()?, &key))
+            let key = SourceKey::new(source.path(), source.info());
+            let pixels = crate::editor::tests::camera_proxy(&source);
+            Ok(Some(fixture_proxy(&renderer, Arc::new(pixels), &key)))
         },
         executor,
     );
@@ -45,10 +44,10 @@ fn two_photographs_share_a_display_but_move_and_zoom_independently() {
     };
     let photos = [8000, 32000].map(|level| {
         let file = crate::raw_fixture::bayer_dng_with_as_shot_samples([1; 3], |_, _| [level; 3]);
-        let source = DevelopedSource::open(file.path(), None).unwrap();
+        let source = CapturedSource::open(file.path()).unwrap();
         let id = project.add_source(Source::new(file.path().into())).unwrap();
         let recipe = project
-            .image_recipe_for_native(id, &source, Some(ReferenceExposure::Recorded(0.)))
+            .image_recipe_for_capture(id, &source, Some(ReferenceExposure::Recorded(0.)))
             .unwrap();
         (
             source,
@@ -176,7 +175,7 @@ fn two_photographs_share_a_display_but_move_and_zoom_independently() {
 #[test]
 fn replacing_a_preview_with_a_queued_proxy_failure_leaves_its_sibling_running() {
     let display = display();
-    let source = developed_fixture();
+    let source = captured_fixture();
     let mut first = display.photo_preview();
     let mut sibling = first.for_visit();
     let (release, gate) = futures_channel::oneshot::channel();

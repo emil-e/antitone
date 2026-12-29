@@ -9,7 +9,8 @@ fn equal_acquired_calculations_share_inspection_work_across_independent_view_han
         let (device, queue, renderer) = context().await;
         let scan = scan();
         let spec =
-            SourceRequest::inspection_fixture(frame(&scan), scan.camera_to_ap1(), None).unwrap();
+            SourceRequest::inspection_fixture(frame(&scan), scan.info().transforms.unity, None)
+                .unwrap();
         let source = PreparedRaster::prefix(&device, &queue, renderer, &scan, None, spec, || false)
             .unwrap()
             .unwrap();
@@ -46,7 +47,8 @@ fn submitted_positive_is_reused_by_an_independent_handle_without_regrading_or_ch
         let (device, queue, renderer) = context().await;
         let scan = scan();
         let matrix = InputSettings::Digital {}
-            .positive_matrix(scan.camera_to_ap1(), None)
+            .interpretation()
+            .camera_matrix(&scan.info().transforms, None)
             .unwrap();
         let input = AuthoredPhotograph::from(Arc::new(
             AuthoredPhotograph::new(
@@ -121,7 +123,8 @@ fn anonymous_supplied_values_with_equal_view_descriptions_do_not_alias_previous_
         let (device, queue, renderer) = context().await;
         let scan = scan();
         let matrix = InputSettings::Digital {}
-            .positive_matrix(scan.camera_to_ap1(), None)
+            .interpretation()
+            .camera_matrix(&scan.info().transforms, None)
             .unwrap();
         let spec =
             SourceRequest::new(frame(&scan), InputSettings::Digital {}, matrix, None).unwrap();
@@ -201,12 +204,13 @@ fn original_adapter_rejects_a_different_capture_even_when_program_and_layout_mat
         let (device, queue, renderer) = context().await;
         let scan = scan();
         let file = crate::dng_fixture::Fixture::default().write();
-        let unrelated = DevelopedSource::open_fixture(file.path(), None).unwrap();
-        let spec = SourceRequest::inspection_fixture(frame(&scan), scan.camera_to_ap1(), None)
-            .unwrap()
-            .with_identity(crate::photographic::camera::identity::Identity::camera(
-                unrelated.identity(),
-            ));
+        let unrelated = CapturedSource::open(file.path()).unwrap();
+        let spec =
+            SourceRequest::inspection_fixture(frame(&scan), scan.info().transforms.unity, None)
+                .unwrap()
+                .with_identity(crate::photographic::camera::identity::Identity::camera(
+                    unrelated.identity(),
+                ));
         let gate = queue.clone();
         let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let observed = count.clone();

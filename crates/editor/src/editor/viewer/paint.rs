@@ -26,12 +26,12 @@ impl SourceViewing {
         input: &InputSettings,
         preview: SourcePreview,
     ) -> Result<ProcessingParameters, Error> {
-        let transform = if input.is_negative() {
-            preview.transform(self.white_balance)
+        let white = if input.is_negative() {
+            self.white_balance
         } else {
-            glam::DMat3::IDENTITY
+            SourceWhiteBalance::AsShot
         };
-        ProcessingParameters::source_preview(self.exposure, transform)
+        ProcessingParameters::source_preview(self.exposure, preview.transform(white))
     }
 }
 

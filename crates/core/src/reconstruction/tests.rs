@@ -3,6 +3,64 @@ use super::*;
 mod regional;
 
 #[test]
+fn view_reductions_fit_both_aligned_inputs_and_area_accumulators_in_portable_bindings() {
+    let source = source(Arc::new(Pixels {
+        domain: Domain {
+            bounds: Some([11, 13, 8632, 5754].into()),
+            grid: Grid::axis_aligned([0.; 2], [1.; 2]),
+        },
+        values: Vec::new(),
+    }));
+    for [width, height] in [[3072, 2048], [724, 481], [512, 341], [135, 90]] {
+        let output = Rect::new([0, 0], [width, height]);
+        let domain = Domain {
+            bounds: Some(output),
+            grid: Grid::axis_aligned(
+                [11., 13.],
+                [8632. / f64::from(width), 5754. / f64::from(height)],
+            ),
+        };
+        let once = reconstruct(source.clone(), domain).unwrap();
+        let tile = Tiling {
+            tile: [width, height],
+        };
+        for unit in once
+            .operation_as::<Reconstruction>()
+            .unwrap()
+            .work_units(output, tile)
+            .unwrap()
+        {
+            assert!(
+                u64::from(unit.width) * u64::from(unit.height) * 32 <= 128 << 20,
+                "oversized one-shot accumulator for {unit:?}"
+            );
+        }
+        let root = reconstruct_tiled(source.clone(), domain).unwrap();
+        let reconstruction = root.operation_as::<Reconstruction>().unwrap();
+        let units = reconstruction.work_units(output, tile).unwrap();
+        let mut count = 0;
+        for unit in units {
+            // The area accumulator holds a pair of vec4s per output, not just the final pixel.
+            assert!(
+                u64::from(unit.width) * u64::from(unit.height) * 32 <= 128 << 20,
+                "oversized accumulator for {unit:?}"
+            );
+            let demand = reconstruction.input_demand(unit).unwrap();
+            let input = reconstruction.covering_slices(demand, [128, 32]).unwrap();
+            assert!(
+                u64::from(input.width) * u64::from(input.height) * 16 <= 128 << 20,
+                "{unit:?} projects to {input:?}"
+            );
+            count += 1;
+        }
+        assert!(
+            count <= 24,
+            "do not replace contributions with tiny output units"
+        );
+    }
+}
+
+#[test]
 fn complete_crop_mask_matches_cell_clipping_across_full_and_partial_rows() {
     let samples: Rect = [5, 7, 107, 89].into();
     let source = source(Arc::new(Pixels {

@@ -177,8 +177,40 @@ impl Allocation {
 
 #[derive(Clone)]
 enum Program {
-    Compute(wgpu::ComputePipeline),
+    Compute {
+        pipeline: wgpu::ComputePipeline,
+        workgroup_size: [u32; 3],
+    },
     Render(wgpu::RenderPipeline),
+}
+
+// wgpu doesn't expose workgroup dimensions on a compiled pipeline. Read the
+// selected entry from the same parsed module we hand to the driver.
+fn compute_workgroup_size(module: &naga::Module, entry: &str) -> Result<[u32; 3], Error> {
+    let point = module
+        .entry_points
+        .iter()
+        .find(|point| point.name == entry && point.stage == naga::ShaderStage::Compute)
+        .ok_or_else(|| Error::Gpu(format!("missing compute entry point {entry}")))?;
+    if point.workgroup_size_overrides.is_none() {
+        return Ok(point.workgroup_size);
+    }
+
+    // Match the pipeline's default compilation options: no supplied constants.
+    let info = naga::valid::Validator::new(
+        naga::valid::ValidationFlags::all(),
+        naga::valid::Capabilities::all(),
+    )
+    .validate(module)
+    .map_err(|error| Error::Gpu(error.to_string()))?;
+    let (resolved, _) = naga::back::pipeline_constants::process_overrides(
+        module,
+        &info,
+        Some((point.stage, entry)),
+        &Default::default(),
+    )
+    .map_err(|error| Error::Gpu(error.to_string()))?;
+    Ok(resolved.entry_points[0].workgroup_size)
 }
 
 type ProgramEntry = Arc<std::sync::OnceLock<Result<Program, Error>>>;
@@ -494,10 +526,17 @@ impl Programs {
             };
             let slot = compilation.entry(&self.compiled, (code.clone(), entry))?;
             compilation.resolve(&slot, || {
+                let parsed = naga::front::wgsl::parse_str(code)
+                    .map_err(|error| Error::Gpu(error.emit_to_string(code)))?;
+                let workgroup_size = if render {
+                    None
+                } else {
+                    Some(compute_workgroup_size(&parsed, entry)?)
+                };
                 let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
                 let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                     label: Some("evaluation contracted GPU code"),
-                    source: wgpu::ShaderSource::Wgsl(code.to_string().into()),
+                    source: wgpu::ShaderSource::Naga(std::borrow::Cow::Owned(parsed)),
                 });
                 let entries = bindings
                     .iter()
@@ -521,7 +560,21 @@ impl Programs {
                     bind_group_layouts: &[Some(&layout)],
                     immediate_size: 0,
                 });
-                let pipeline = if render {
+                let pipeline = if let Some(workgroup_size) = workgroup_size {
+                    let pipeline =
+                        device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                            label: Some(entry),
+                            layout: Some(&layout),
+                            module: &module,
+                            entry_point: Some(entry),
+                            compilation_options: Default::default(),
+                            cache: None,
+                        });
+                    Program::Compute {
+                        pipeline,
+                        workgroup_size,
+                    }
+                } else {
                     Program::Render(device.create_render_pipeline(
                         &wgpu::RenderPipelineDescriptor {
                             label: Some("evaluation value attachment"),
@@ -546,17 +599,6 @@ impl Programs {
                             depth_stencil: None,
                             multisample: Default::default(),
                             multiview_mask: None,
-                            cache: None,
-                        },
-                    ))
-                } else {
-                    Program::Compute(device.create_compute_pipeline(
-                        &wgpu::ComputePipelineDescriptor {
-                            label: Some(entry),
-                            layout: Some(&layout),
-                            module: &module,
-                            entry_point: Some(entry),
-                            compilation_options: Default::default(),
                             cache: None,
                         },
                     ))
@@ -928,6 +970,7 @@ impl Executor {
                     entry,
                     bindings,
                     groups,
+                    sampling_work,
                     initialize,
                     unit_output,
                 } => {
@@ -943,7 +986,11 @@ impl Executor {
                         stats.initialized();
                     }
 
-                    let Program::Compute(pipeline) = self.programs.program(code, entry) else {
+                    let Program::Compute {
+                        pipeline,
+                        workgroup_size,
+                    } = self.programs.program(code, entry)
+                    else {
                         unreachable!()
                     };
                     let layout = pipeline.get_bind_group_layout(0);
@@ -967,7 +1014,10 @@ impl Executor {
                     pass.dispatch_workgroups(groups[0], groups[1], groups[2]);
                     diagnostics::compute_encoded();
 
-                    charge(initialize.or(*unit_output), Cost::dispatch(*groups));
+                    charge(
+                        initialize.or(*unit_output),
+                        Cost::dispatch(*groups, workgroup_size, *sampling_work),
+                    );
                 }
                 Work::Render {
                     program,
@@ -1284,13 +1334,14 @@ impl Executor {
                             image.clone(),
                         ))
                     } else {
-                        let Some(value) = self
-                            .scope
-                            .generated_image(device, key, *layout, true, true)?
-                        else {
-                            continue;
-                        };
-                        value
+                        // A worker can produce independent units into this binding.
+                        // Admit its storage after production, not ahead of the units.
+                        self.scope.generated_image(
+                            device,
+                            key,
+                            *layout,
+                            mode != Materialization::Worker,
+                        )?
                     };
                     if !value.ready() {
                         stats.buffers_allocated(1);
@@ -1756,3 +1807,36 @@ fn bind<'a>(
 
 #[cfg(test)]
 pub(crate) use crate::evaluation_gpu::read_rgba32f as read;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn retention_charges_invocations_of_the_selected_compute_entry() {
+        let module = naga::front::wgsl::parse_str(
+            "
+            const SIDE = 4u * 4u;
+            override DEPTH = 3u;
+            @compute @workgroup_size(1) fn scalar() {}
+            @compute @workgroup_size(SIDE, SIDE) fn square() {}
+            @compute @workgroup_size(SIDE, 2, DEPTH) fn volume() {}
+        ",
+        )
+        .unwrap();
+        let charge = |entry| {
+            Cost::dispatch(
+                [2, 3, 5],
+                compute_workgroup_size(&module, entry).unwrap(),
+                1,
+            )
+        };
+        assert_eq!(
+            charge("square"),
+            Cost::dispatch([30 * 256, 1, 1], [1; 3], 1)
+        );
+        assert_eq!(charge("volume"), Cost::dispatch([30 * 96, 1, 1], [1; 3], 1));
+        assert!(charge("square") > charge("volume"));
+        assert!(charge("volume") > charge("scalar"));
+    }
+}

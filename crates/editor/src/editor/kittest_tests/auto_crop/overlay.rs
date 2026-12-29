@@ -13,7 +13,7 @@ pub(super) fn wait_context(h: &mut Harness<'_, Editor>) {
         };
         !working.updating
             && working.displayed.as_ref().is_some_and(|v| {
-                v.matches_camera(&ready.developed)
+                v.matches_camera(&ready.capture)
                     && v.frame().composition.crop() == Crop::from_region(ready.area())
             })
     });

@@ -184,7 +184,6 @@ impl Photo {
 
 pub(in super::super::super) fn run(
     frames: Vec<FrameInput>,
-    white_balance: [f64; 4],
     workers: &SpatialWorkers,
     checkpoint: &(impl Fn() -> Result<(), String> + Sync),
 ) -> Result<RollRegions, String> {
@@ -227,7 +226,6 @@ pub(in super::super::super) fn run(
         photo.finish(best.base.as_ref(), observation, picture)
     })?;
     Ok(RollRegions {
-        white_balance,
         sources,
         common_size: best.size,
     })

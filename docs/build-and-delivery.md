@@ -6,7 +6,7 @@ The [build and run](build-and-run.md) guide owns prerequisites and commands. Loc
 
 Cargo builds Rust and selects native dependencies. The [`antitone-raw` package](../crates/raw/Cargo.toml) builds the LibRaw bridge and consumes the [`antitone-dng-sdk` package](../crates/dng-sdk/Cargo.toml), which builds its own bridge and invokes CMake/Ninja for the vendored Adobe SDK. The [editor package](../crates/editor/Cargo.toml) enables both acquisition backends and owns the executable's OpenMP runtime lookup and Windows icon. The numerical core builds without native libraries or the desktop stack.
 
-Crate-specific bridges, resources and build inputs live with their crates. The root `native/` holds shared build support, OpenMP pins, the bridge logger and the [highlight repair](../native/raw-development/highlights.h) used by both RAW backends.
+Crate-specific bridges, resources and build inputs live with their crates. The root `native/` holds shared build support, OpenMP pins and the bridge logger.
 
 LibRaw/RawSpeed/pugixml/OpenMP and the [OCIO reference](../crates/ocio-reference/Cargo.toml) use the maintained native setup scripts. Only tests and [authoring/diagnostic tools](../scripts/ocio-tools/Cargo.toml) link OCIO. RawSpeed and its embedded camera database have no runtime resource lookup; Cargo compiles the small C++20 unpack adapter against the installed headers. Their archives are pinned and SHA-256 checked before extraction/building. The SDK is already source in the checkout, with provenance and per-file checksums; its native library is assembled from source libraries rather than an Adobe validator executable's object cache.
 
@@ -18,7 +18,7 @@ The `cargo xtask` setup/check/package sequence below is the macOS workflow. Wind
 
 `setup` checks tools, runs native setup, installs pinned Ruff/clang-format into a local Python environment and installs the revision-pinned WGSL formatter locally through Cargo. `setup-native` stops after native setup; jobs that do not format sources use it. Rustup selects the checked-in Rust toolchain. All generated tools/dependencies stay in ignored storage or Cargo's normal cache; no system installation is performed.
 
-`check` runs authored-source formatting, contributor-tool and package-boundary tests, numerical core tests, standalone RAW development, DNG SDK, GPU runtime and evaluator tests, production editor tests/lints, all-feature reference tests/lints, OCIO tools tests and release-profile composed UI tests. The production package verifies its runtime dependencies separately. No private samples are needed. Ignored photographic/resource diagnostics and explicitly launched native-window exercises remain separate, as described in [development](development.md).
+`check` runs authored-source formatting, contributor-tool and package-boundary tests, numerical core tests, standalone RAW decoding, DNG SDK, GPU runtime and evaluator tests, production editor tests/lints, all-feature reference tests/lints, OCIO tools tests and release-profile composed UI tests. The production package verifies its runtime dependencies separately. No private samples are needed. Ignored photographic/resource diagnostics and explicitly launched native-window exercises remain separate, as described in [development](development.md).
 
 Metal tests require a Metal device. Missing hardware is a verification failure/limit, not a reason to silently skip tests. The automated pipeline does not establish photographic, physical-input, native-window or actual macOS-14 acceptance. Relocated-package smoke checks run the bundled executable without opening an editor window.
 
@@ -52,7 +52,7 @@ CI covers the hardware-independent subset only. The split of responsibility:
 | --- | --- |
 | Authored-source formatting, documentation links, contributor-tool and package-boundary tests | macOS `checks` job, hosted (`cargo xtask tools` first) |
 | Numerical-core tests | macOS `checks` job, hosted |
-| Native setup, RAW development and SDK adapter tests, OCIO tools tests, Lightroom protocol/CLI tests, production and all-features clippy | macOS `editor-checks` job, hosted (Metal-free stages) |
+| Native setup, RAW decoding and SDK adapter tests, OCIO tools tests, Lightroom protocol/CLI tests, production and all-features clippy | macOS `editor-checks` job, hosted (Metal-free stages) |
 | Native setup, package build, relocated ZIP verification and ZIP artifact | macOS `package` job, hosted |
 | Windows formatting, clippy, numerical-core, authored RAW and direct-SDK tests | Windows `lint-and-tests` job, hosted |
 | Windows editor build and portable ZIP artifact | Windows `package` job, hosted |
@@ -72,7 +72,7 @@ The editor checks and package jobs use [sccache](../.github/actions/compiler-cac
 
 Pushing a `v*` tag publishes both platforms: [release.yml](../.github/workflows/release.yml) first validates that the tag matches the version in `crates/editor/Cargo.toml`, then builds macOS ARM64 and Windows x64 in separate jobs. macOS runs native setup, direct-SDK adapter tests, `cargo xtask package` and relocated-package verification; Windows reuses the [Windows workflow](../.github/workflows/windows.yml), including its tests and package smoke checks.
 
-Only after both jobs succeed does [release assembly](../scripts/prepare-release.py) verify the downloaded ZIPs against each platform's SHA-256 manifest and check their integrity. It appends the tag to both published ZIP filenames (for example, `Antitone-macos-arm64-v0.2.0.zip`) and writes a combined `SHA256SUMS` with those names. The release notes link to `SOURCES.md` beside the binary downloads. It identifies the exact Antitone commit (including the vendored SDK, patches and build scripts), the pinned native downloads, the locked Rust sources and the [rebuild instructions](build-and-run.md#rebuild-with-modified-raw-libraries).
+Only after both jobs succeed does [release assembly](../scripts/prepare-release.py) verify the downloaded ZIPs against each platform's SHA-256 manifest and check their integrity. It appends the tag to both published ZIP filenames (for example, `Antitone-macos-arm64-v0.2.0.zip`) and writes a combined `SHA256SUMS` with those names. The release notes link to `SOURCES.md` beside the binary downloads. It identifies the exact Antitone commit (including the vendored SDK, embedded demosaicers and build scripts), the pinned native downloads, the locked Rust sources and the [rebuild instructions](build-and-run.md#rebuild-with-modified-raw-libraries).
 
 Publishing is direct rather than draft because pushing a tag is a deliberate act. Device-dependent suites remain the local pre-merge responsibility. Before tagging, complete the license review and clean-machine acceptance under [before public distribution](#before-public-distribution).
 

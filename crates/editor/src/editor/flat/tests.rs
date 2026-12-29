@@ -161,7 +161,7 @@ fn failed_map_acceptance_restores_transient_edit_without_accepting_document_chan
     let undo = editor
         .history_label(crate::editor::history::Direction::Undo)
         .map(str::to_owned);
-    let pixels = editor.document.view().loaded().unwrap().developed.clone();
+    let pixels = editor.document.view().loaded().unwrap().capture.clone();
     let reference = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
         .join("tests/fixtures/raw/bare-light.dng");
     with_application(editor, |app| {
@@ -184,7 +184,7 @@ fn failed_map_acceptance_restores_transient_edit_without_accepting_document_chan
             assert_eq!(e.document.accepted().project, original);
             assert!(Arc::ptr_eq(
                 &pixels,
-                &e.document.view().loaded().unwrap().developed
+                &e.document.view().loaded().unwrap().capture
             ));
             assert!(!e.document.view().showing_source());
             assert_eq!(
@@ -369,7 +369,7 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
             });
             assert!(app.read(|e| e.document.view().loaded().is_some()));
             let selected = app.read(|e| e.document.view().id());
-            let scan = DevelopedSource::open(&root.join("illuminated-patches.dng"), None).unwrap();
+            let scan = CapturedSource::open(&root.join("illuminated-patches.dng")).unwrap();
             let (rgb, original, selected_layer) = app.update(|e| {
                 e.set_dmin(Some(
                     crate::sampling::camera::reference(
@@ -381,6 +381,8 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
                             width: 32,
                             height: 32,
                         },
+                        e.display.renderer.as_ref().unwrap().evaluation(),
+                        &queue,
                     )
                     .unwrap(),
                 ));

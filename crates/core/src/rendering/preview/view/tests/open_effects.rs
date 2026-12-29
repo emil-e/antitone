@@ -80,7 +80,7 @@ fn native(
     device: &wgpu::Device,
     queue: &crate::gpu::submission::Queue,
     renderer: &crate::render_fixture::RenderFixture,
-    scan: &Arc<crate::scan::DevelopedSource>,
+    scan: &Arc<crate::scan::CapturedSource>,
     stages: Assembly,
 ) -> Vec<[f32; 4]> {
     let area = scan.area();
@@ -143,10 +143,17 @@ fn a_supplied_effect_runs_through_native_regional_and_resident_purposes() {
         ..Default::default()
     }
     .write();
-    let scan = crate::scan::DevelopedSource::open_fixture(file.path(), None).unwrap();
+    let scan = crate::scan::CapturedSource::open(file.path()).unwrap();
     let area = scan.area();
-    let source =
-        crate::scan::ImageSource::new(&scan, InputSettings::Digital {}, None, None).unwrap();
+    let source = crate::scan::ImageSource::new(
+        &scan,
+        InputSettings::Digital {},
+        None,
+        None,
+        renderer.evaluation(),
+        &queue,
+    )
+    .unwrap();
     let scalar = crate::adjustment_layers::GradingPipeline::new(
         Default::default(),
         GradingSnapshot::new(vec![]).unwrap(),
@@ -198,13 +205,11 @@ fn a_supplied_effect_runs_through_native_regional_and_resident_purposes() {
             .into_iter()
             .map(|p| p.as_dvec3())
             .collect();
-        let processing = input(
-            &device,
-            area,
-            InputSettings::Digital {}
-                .positive_matrix(scan.camera_to_ap1(), None)
-                .unwrap(),
-        );
+        let matrix = InputSettings::Digital {}
+            .interpretation()
+            .camera_matrix(&scan.info().transforms, None)
+            .unwrap();
+        let processing = input(&device, area, matrix);
         let regional = crate::refinement::refine(
             &renderer,
             &device,
@@ -226,7 +231,17 @@ fn a_supplied_effect_runs_through_native_regional_and_resident_purposes() {
             max_error(&expected, &actual) < 2e-5,
             "regional supplied composition"
         );
-        let pixels = crate::scan::tile_region(&scan, area, 0, 0, area.width, area.height).unwrap();
+        let pixels = crate::scan::tile_region(
+            &scan,
+            area,
+            0,
+            0,
+            area.width,
+            area.height,
+            renderer.evaluation(),
+            &queue,
+        )
+        .unwrap();
         let resident = pollster::block_on(
             crate::rendering::preview::CameraCalculation::new_continuous_shared(
                 renderer.evaluation().clone(),
@@ -234,9 +249,7 @@ fn a_supplied_effect_runs_through_native_regional_and_resident_purposes() {
                 renderer.drt(target),
                 [area.width, area.height],
                 &pixels,
-                InputSettings::Digital {}
-                    .positive_matrix(scan.camera_to_ap1(), None)
-                    .unwrap(),
+                matrix,
                 Some(
                     SourceGeometry::new(
                         [area.x, area.y, area.width, area.height],

@@ -1,6 +1,5 @@
 use super::*;
 
-#[cfg(feature = "raw")]
 #[test]
 fn production_rectangle_proposal_handles_different_openings_dust_and_ambiguity() {
     for (w, h, left, top, right, bottom) in [

@@ -86,7 +86,7 @@ fn app_filter_is_distinct_from_dependency_filter_and_flush_is_a_barrier() {
     event(
         &session.logger,
         log::Level::Debug,
-        "antitone_raw::raw::demosaic",
+        "antitone_raw::raw::capture",
         "raw_debug",
     );
     event(

@@ -290,7 +290,7 @@ fn repaired_selected_preview_paints_until_the_detailed_view_is_actually_ready() 
                     view.capture()
                         .recipe()
                         .is_some_and(|recipe| recipe.repairs.len() == 1)
-                        && view.matches_camera(&e.document.view().loaded().unwrap().developed)
+                        && view.matches_camera(&e.document.view().loaded().unwrap().capture)
                 })
         });
         h.step();
@@ -633,11 +633,17 @@ fn authored_repair_save_new_open_restores_intent_exact_results_and_looked_view_s
         let scope = scope_binding.view().clone();
         assert!(Arc::ptr_eq(&scope, &view));
         let raw_path = h.read(|editor| editor.document.accepted().source_path(source).unwrap());
-        let scan = DevelopedSource::open(&raw_path, expected.acquisition_wb()).unwrap();
+        let scan = CapturedSource::open(&raw_path).unwrap();
         let recipe = expected
-            .image_recipe_for_native(source, &scan, None)
+            .image_recipe_for_capture(source, &scan, None)
             .unwrap();
-        let input = crate::scan::ImageSource::from_recipe(&scan, &recipe.neutral).unwrap();
+        let input = crate::scan::ImageSource::from_recipe(
+            &scan,
+            &recipe.neutral,
+            fixture_evaluation(),
+            &fixture_gpu().1,
+        )
+        .unwrap();
         let saved_repairs = expected.source(source).unwrap().repairs.repairs();
         let mut distinguishable_from_fallback = false;
         for repair in saved_repairs {

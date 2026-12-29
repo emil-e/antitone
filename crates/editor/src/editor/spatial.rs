@@ -289,7 +289,7 @@ impl State {
             }
         };
         // Editing preserves each registration across Save As. Compare the full roll's
-        // registered files and developments without resolving locators on the UI thread.
+        // registered files and frame geometry without resolving locators on the UI thread.
         let inputs = current.spatial_inputs();
         let published = self
             .store

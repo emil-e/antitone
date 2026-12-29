@@ -1,66 +1,43 @@
-use super::DevelopedSource;
-use antitone_raw::Rect;
+use super::CapturedSource;
+use crate::{FileKey, SourceInfo};
 use glam::DMat3;
 
-/// Reuse key for camera pixels and their sampling basis. Registered RAWs are immutable,
-/// so embedded decoder inputs follow the source locator. The key does not retain pixels.
-#[derive(Clone)]
+/// Registered RAWs are immutable. Retain the sampling frame and unity basis for
+/// compatibility checks without retaining the sensor, profile or sampled pixels.
+#[derive(Clone, Debug, PartialEq)]
 pub struct CameraIdentity {
-    capture: crate::FileKey,
-    white_balance: [f64; 4],
-    lens_correction: bool,
-    area: Rect,
+    file: FileKey,
+    area: [u32; 4],
     matrix: DMat3,
-    scale: f64,
-}
-
-impl PartialEq for CameraIdentity {
-    fn eq(&self, other: &Self) -> bool {
-        self.capture == other.capture
-            && self.white_balance == other.white_balance
-            && self.lens_correction == other.lens_correction
-            && self.area == other.area
-            && self.matrix == other.matrix
-            && self.scale == other.scale
-    }
 }
 
 impl std::hash::Hash for CameraIdentity {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.capture.hash(state);
+        self.file.hash(state);
         self.area.hash(state);
-        self.lens_correction.hash(state);
-        for value in self.white_balance.into_iter().chain([self.scale]) {
-            (if value == 0. { 0. } else { value }).to_bits().hash(state);
-        }
     }
 }
 
 impl CameraIdentity {
     pub fn file(&self) -> &std::path::Path {
-        self.capture.path()
+        self.file.path()
     }
 
-    pub fn matches_development(&self, development: &crate::Development) -> bool {
-        self.white_balance == development.white_balance
-            && self.area == development.layout.active_area.into()
-            && self.matrix.to_cols_array_2d() == development.camera_to_ap1
+    pub fn matches_info(&self, info: &SourceInfo) -> bool {
+        self.area == info.area && self.matrix == info.transforms.unity
     }
 
     pub(super) fn heap_bytes(&self) -> u64 {
-        self.capture.path.capacity() as u64
+        self.file.retained_path_bytes() as u64
     }
 }
 
-impl DevelopedSource {
+impl CapturedSource {
     pub fn identity(&self) -> CameraIdentity {
         CameraIdentity {
-            capture: self.file.clone(),
-            white_balance: self.white_balance,
-            lens_correction: self.metadata().lens_correction_enabled(),
-            area: self.area,
-            matrix: self.camera_to_ap1,
-            scale: self.source_scale,
+            file: self.file().clone(),
+            area: self.info().area,
+            matrix: self.info().transforms.unity,
         }
     }
 }
@@ -68,7 +45,6 @@ impl DevelopedSource {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::SourceProxy;
     use std::sync::Arc;
 
     fn fingerprint(identity: &CameraIdentity) -> u64 {
@@ -80,8 +56,8 @@ mod tests {
 
     #[test]
     fn bayer_identity_is_shared_with_proxies_and_reloads() {
-        let file = crate::raw::fixture::bayer_dng();
-        let other = crate::raw::fixture::bayer_dng();
+        let file = crate::raw_fixture::bayer_dng();
+        let other = crate::raw_fixture::bayer_dng();
         check_reuse(file.path(), other.path());
     }
 
@@ -95,24 +71,22 @@ mod tests {
     }
 
     fn check_reuse(file: &std::path::Path, other: &std::path::Path) {
-        let scan = DevelopedSource::open_fixture(file, Some([1.; 4])).unwrap();
+        let scan = CapturedSource::open(file).unwrap();
         let identity = scan.identity();
-        let native = Arc::downgrade(&scan.raw);
-        let proxy = SourceProxy::from_source(&scan).unwrap();
+        let native = Arc::downgrade(scan.capture());
+        let proxy = crate::pixels::fixture_proxy(scan.clone()).unwrap();
         assert!(proxy.identity() == Some(&identity));
-        let reloaded = DevelopedSource::open_fixture(file, Some([1.; 4])).unwrap();
+        let reloaded = CapturedSource::open(file).unwrap();
         let reloaded_identity = reloaded.identity();
         assert!(identity == reloaded_identity);
         assert_eq!(fingerprint(&identity), fingerprint(&reloaded_identity));
-        let rebalanced = DevelopedSource::open_fixture(file, Some([2., 1., 1., 1.])).unwrap();
-        assert!(
-            identity != rebalanced.identity(),
-            "different development choices cannot reuse the same camera pixels"
-        );
-        let other = DevelopedSource::open_fixture(other, Some([1.; 4])).unwrap();
+        let mut shifted = scan.info().clone();
+        shifted.area[0] += 1;
+        assert!(!identity.matches_info(&shifted));
+        let other = CapturedSource::open(other).unwrap();
         assert!(
             identity != other.identity(),
-            "same development is not the same capture"
+            "same measurements is not the same capture"
         );
         drop(scan);
         assert!(

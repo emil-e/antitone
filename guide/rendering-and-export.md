@@ -20,9 +20,9 @@ values for **35mm** or **Medium format** without turning Grain or Halation on or
 ### LUT
 
 **Load LUT…** imports a creative 3D `.cube` with ACEScct / AP1 input and output.
-Choose a loaded LUT in the menu, or **None** to bypass it. It runs before
-**Reproduction**; you can use either independently. Don't use a display or camera-conversion
-LUT in this slot.
+Choose a loaded LUT in the menu, or **None** to bypass it. The LUT runs after
+**Film texture** and before **Reproduction**. You can use either treatment on its
+own. Don't use a display or camera-conversion LUT in this slot.
 
 ### Reproduction
 
@@ -77,16 +77,22 @@ choice for display-rendered export. It is not your monitor profile.
 
 ## Export
 
-**File → Export…** writes photographs to disk. For a display-rendered export
-to match the preview, use the same target and a display that supports it.
+**File → Export…** applies the selected LUT and Reproduction in every format.
+To export without these treatments, set **LUT** and
+**Reproduction → Process** to **None** in the Rendering panel.
+
+The preview can omit an unavailable treatment with a warning. To export, you
+must first replace or disable that treatment.
 
 ### Choose a format
 
-| Format | Use it for | What it includes |
+To match the preview in JPEG or TIFF, use the same target and a display that supports it.
+
+| Format | Use it for | Output |
 | --- | --- | --- |
-| **JPEG** | Sharing a finished photograph | LUT, reproduction, and display rendering in sRGB or Display P3, with an embedded colour profile |
+| **JPEG** | Sharing a finished photograph | Display rendering in sRGB or Display P3, with an embedded colour profile |
 | **TIFF** | A finished image in lossless 16-bit RGB | Same display rendering, with Rec.2020 PQ HDR also available |
-| **EXR** | Continuing the grade or compositing in a scene-linear workflow | Inversion, grading and film texture in scene-linear AP0; skips LUT, reproduction, and display rendering |
+| **EXR** | Continuing the grade or compositing in a scene-linear workflow | Scene-linear AP0 with the selected treatments, without display rendering |
 
 ### Export dialog
 

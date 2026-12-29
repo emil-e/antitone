@@ -3,8 +3,9 @@ use super::*;
 use crate::evaluation::diagnostics::{Phase, measure};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-// Bound driver/descriptor ownership even when many submissions reuse the same allocations.
-const QUEUED_SUBMISSIONS: usize = 32;
+// Keep enough work in flight to overlap encoding and execution. Each submission
+// can own a whole tile's scratch until completion, even with no image retention.
+pub(super) const QUEUED_SUBMISSIONS: usize = 6;
 
 #[derive(Default)]
 pub(super) struct GpuRun {

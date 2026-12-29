@@ -42,7 +42,6 @@ pub(super) fn declared(editor: &Editor) -> Metadata {
     let metadata = Metadata {
         version: VERSION,
         roll: Some(RollRegions {
-            white_balance: sources[0].input.development.white_balance,
             common_size: CommonSize::fit(&sources),
             sources,
         }),
@@ -164,15 +163,8 @@ fn changed_supporting_geometry_prevents_any_selected_crop_from_being_applied() {
         document.capture_source_files().unwrap();
         peer
     };
-    let (_, development) = crate::source::Development::read_header(
-        &copy,
-        crate::source::DevelopmentRequest::new(crate::source::DevelopmentWhiteBalance::Unity),
-    )
-    .unwrap();
-    editor
-        .document
-        .fixture()
-        .record_development(peer, development);
+    let info = crate::source::SourceInfo::from(&crate::raw::capture::inspect(&copy).unwrap());
+    editor.document.fixture().record_info(peer, info);
     supplied(&mut editor);
     editor.document.roll_selection = Default::default();
     editor.document.roll_selection.reconcile(

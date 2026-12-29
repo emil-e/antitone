@@ -38,7 +38,7 @@ pub(crate) fn evaluate_with(
 #[cfg(all(test, feature = "project", feature = "ocio-reference"))]
 mod tests {
     use super::*;
-    use crate::scan::DevelopedSource;
+    use crate::scan::CapturedSource;
     use crate::{
         processing::{Calibration, FilmBaseline, InputSettings, Pipeline},
         repair::{RepairId, RepairMask, RepairOrigin},
@@ -48,7 +48,10 @@ mod tests {
     #[test]
     fn repair_sampling_sees_factory_normalized_ap1_but_negative_and_native_samples_do_not_change() {
         let file = crate::exposure_fixture::neutral_dng_with_defect(1.3);
-        let scan = DevelopedSource::open_fixture(file.path(), Some([1.; 4])).unwrap();
+        let scan = CapturedSource::open(file.path()).unwrap();
+        let (device, queue) = crate::gpu::test_device();
+        let context = crate::evaluation::Context::new(&device, Default::default());
+        let camera = crate::scan::CameraReference::new(&scan, &context, &queue).unwrap();
         let repair = Repair {
             id: RepairId(1),
             origin: RepairOrigin::Manual,
@@ -60,16 +63,16 @@ mod tests {
         }
         .into();
         let before = evaluate(
-            &ImageSource::new(&scan, &negative, None, None).unwrap(),
+            &ImageSource::new(&scan, &negative, None, None, &context, &queue).unwrap(),
             &repair,
         )
         .unwrap();
-        let samples = scan.pixel(48, 48).unwrap();
+        let samples = camera.sample([48, 48]).unwrap();
         assert!(
-            scan.pixel(16, 16).unwrap().max_element() < samples.min_element() * 0.1,
+            camera.sample([16, 16]).unwrap().max_element() < samples.min_element() * 0.1,
             "fixture must contain an actual sensor defect, not merely a mask"
         );
-        let reference = crate::photo_acquisition::digital_reference(&scan);
+        let reference = crate::photo_acquisition::digital_reference(&scan, &context, &queue);
         assert!(
             matches!(
                 reference,
@@ -79,7 +82,15 @@ mod tests {
         );
         let reference_ev = Some(reference.ev());
         let evaluated = evaluate(
-            &ImageSource::new(&scan, InputSettings::Digital {}, reference_ev, None).unwrap(),
+            &ImageSource::new(
+                &scan,
+                InputSettings::Digital {},
+                reference_ev,
+                None,
+                &context,
+                &queue,
+            )
+            .unwrap(),
             &repair,
         )
         .unwrap();
@@ -96,12 +107,15 @@ mod tests {
         }
         assert_eq!(checked, 169);
         assert_eq!(
-            scan.pixel(48, 48).unwrap(),
+            crate::scan::CameraReference::new(&scan, &context, &queue)
+                .unwrap()
+                .sample([48, 48])
+                .unwrap(),
             samples,
             "normalization must not rewrite native camera samples"
         );
         let after = evaluate(
-            &ImageSource::new(&scan, negative, reference_ev, None).unwrap(),
+            &ImageSource::new(&scan, negative, reference_ev, None, &context, &queue).unwrap(),
             &repair,
         )
         .unwrap();
@@ -113,7 +127,7 @@ mod tests {
             InputSettings::Digital {},
             FilmBaseline::default(),
             InputSettings::Digital {}
-                .positive_matrix(scan.camera_to_ap1(), reference_ev)
+                .positive_matrix(scan.info().transforms.as_shot.unwrap(), reference_ev)
                 .unwrap(),
         )
         .unwrap();

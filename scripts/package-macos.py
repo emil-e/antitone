@@ -130,20 +130,26 @@ def copy_rawspeed_notices(notices):
     copy_notice(pins, notices / "RawSpeed")
 
 
-def libraw_source():
+def copy_libraw_notices(notices):
     if "LIBRAW_SOURCE" in os.environ:
-        return Path(os.environ["LIBRAW_SOURCE"])
-    hashes = read_pins("crates/raw/native/libraw/dht-hashes.txt")
-    return ROOT / f".cache/native-deps/LibRaw-0.22.3-{hashes['patched'][:12]}-rawspeed-openmp"
+        raw = Path(os.environ["LIBRAW_SOURCE"])
+    else:
+        digest = read_pins("crates/raw/native/libraw/source.txt")["sha256"]
+        raw = ROOT / f".cache/native-deps/LibRaw-0.22.3-{digest[:12]}-rawspeed-openmp"
+    for name in ["COPYRIGHT", "LICENSE.LGPL", "LICENSE.CDDL"]:
+        copy_notice(raw / name, notices / "LibRaw")
 
 
-def copy_dht_notices(notices):
-    for path in [
-        "crates/raw/native/dht/README.md",
-        "crates/raw/native/dht/LICENSE.LGPL-2.1",
-        "crates/raw/src/raw/demosaic/dht.wgsl",
-    ]:
-        copy_notice(path, notices / "DHT")
+def demosaic_sources():
+    manifest = ROOT / "crates/raw/native/dht/SOURCES.txt"
+    yield manifest
+    for path in manifest.read_text(encoding="utf-8").splitlines():
+        yield ROOT / path
+
+
+def copy_demosaic_notices(notices):
+    for source in demosaic_sources():
+        copy_notice(source, notices / "Demosaic")
 
 
 def copy_spektrafilm_notices(notices):
@@ -171,13 +177,9 @@ def write_notices(resources):
     copy_spektrafilm_notices(notices)
     copy_monochrome_notices(notices)
     copy_dng_notices(ROOT, notices / "DNG-SDK")
-    raw = libraw_source()
-    for name in ["COPYRIGHT", "LICENSE.LGPL", "LICENSE.CDDL"]:
-        copy_notice(raw / name, notices / "LibRaw")
-    for name in ["dht.patch", "dht-hashes.txt"]:
-        copy_notice(f"crates/raw/native/libraw/{name}", notices / "LibRaw")
+    copy_libraw_notices(notices)
     copy_rawspeed_notices(notices)
-    copy_dht_notices(notices)
+    copy_demosaic_notices(notices)
     copy_notice(openmp_prefix() / "share/licenses/LLVM-OpenMP.txt", notices / "OpenMP")
     copy_notice("crates/dinov2/DINOv2-LICENSE", notices / "DINOv2")
 
@@ -194,8 +196,13 @@ def verify_bundle(bundle, version):
             raise RuntimeError(f"Bundled runtime is missing: {name}")
     if set(frameworks.iterdir()) != {frameworks / name for name in LIBRARIES}:
         raise RuntimeError("Unexpected bundled libraries")
-    if not (bundle / "Contents/Resources/Licenses/DINOv2/DINOv2-LICENSE").is_file():
+    notices = bundle / "Contents/Resources/Licenses"
+    if not (notices / "DINOv2/DINOv2-LICENSE").is_file():
         raise RuntimeError("DINOv2 license is missing")
+    for source in demosaic_sources():
+        packaged = notices / "Demosaic" / source.name
+        if not packaged.is_file() or packaged.read_bytes() != source.read_bytes():
+            raise RuntimeError(f"Missing or mismatched demosaicing material: {source.name}")
     for path in [binary, *(frameworks / n for n in LIBRARIES)]:
         names = dependencies(text("otool", "-L", path))
         if path != binary and names.pop(0) != f"@rpath/{path.name}":

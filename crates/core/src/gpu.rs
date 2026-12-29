@@ -18,8 +18,8 @@ pub fn photographic_limits(supported: wgpu::Limits) -> wgpu::Limits {
     }
 }
 
-#[cfg(test)]
-pub(crate) fn test_device() -> (wgpu::Device, submission::Queue) {
+#[cfg(any(test, feature = "test-fixtures"))]
+pub fn test_device() -> (wgpu::Device, submission::Queue) {
     pollster::block_on(async {
         let adapter = instance()
             .request_adapter(&Default::default())

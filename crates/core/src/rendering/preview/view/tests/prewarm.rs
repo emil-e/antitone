@@ -84,7 +84,7 @@ fn fresh_context_support_can_paint_default_grading_inspection_and_first_active_l
             renderer.clone(),
             &scan,
             None,
-            SourceRequest::new(frame, calibration(), scan.camera_to_ap1(), None).unwrap(),
+            SourceRequest::new(frame, calibration(), scan.info().transforms.unity, None).unwrap(),
             || false,
         )
         .unwrap()
@@ -95,7 +95,7 @@ fn fresh_context_support_can_paint_default_grading_inspection_and_first_active_l
             renderer.clone(),
             &scan,
             None,
-            SourceRequest::inspection_fixture(frame, scan.camera_to_ap1(), None).unwrap(),
+            SourceRequest::inspection_fixture(frame, scan.info().transforms.unity, None).unwrap(),
             || false,
         )
         .unwrap()
@@ -108,7 +108,7 @@ fn fresh_context_support_can_paint_default_grading_inspection_and_first_active_l
             let prefix =
                 PhotographRequest::filtered_fixture(&source.spec, source.definition.clone(), input)
                     .unwrap();
-            let endpoint = crate::photographic::graph::composition::preview::preview_display(
+            let endpoint = crate::photographic::graph::composition::preview::finish_preview(
                 &capture,
                 prefix,
                 renderer.looks(),

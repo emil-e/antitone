@@ -1,6 +1,7 @@
 //! Camera-preview brightness initialization; independent of IO, RAW backends and user grading.
 
 const INVERSE: &[u8; 257 * 4] = include_bytes!("../../../assets/ocio/exposure-neutral-log2.f32");
+pub(crate) const MIN_SAMPLES: usize = 128;
 const QUANTILES: [f64; 5] = [0.2, 0.35, 0.5, 0.65, 0.8];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -53,7 +54,7 @@ pub fn estimate(samples: impl IntoIterator<Item = (f64, f64)>) -> Option<Startin
             preview.push(b);
         }
     }
-    if source.len() < 128 {
+    if source.len() < MIN_SAMPLES {
         return None;
     }
     source.sort_unstable_by(f64::total_cmp);

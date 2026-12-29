@@ -23,6 +23,10 @@ impl Source for Pixels {
     }
 }
 fn request(context: &Context, root: Value) -> Evaluation {
+    retained_request(context, root).without_retention()
+}
+
+fn retained_request(context: &Context, root: Value) -> Evaluation {
     let domain = root.domain();
     context
         .request(
@@ -34,7 +38,6 @@ fn request(context: &Context, root: Value) -> Evaluation {
             Tiling { tile: [8, 4] },
         )
         .unwrap()
-        .without_retention()
 }
 
 #[test]
@@ -159,6 +162,59 @@ fn drawable_encoding_uses_prepared_scratch_and_only_submission_publishes() {
             .collect::<Vec<_>>()
     );
     assert_eq!(reads.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn submitted_resident_draws_respect_result_retention_and_compete_only_once() {
+    let (device, queue) = crate::evaluation::test_device();
+    let bytes = 8 * 4 * 16;
+    let context = Context::new(
+        &device,
+        CachePolicy {
+            generated_bytes: bytes,
+        },
+    );
+    let input = source(Arc::new(Pixels(Arc::default())));
+    let _resident = context
+        .produce_image_on_worker(request(&context, input.clone()), &queue)
+        .unwrap();
+    let draw = |evaluation| {
+        let image = context.record_image(evaluation, vec![]).unwrap();
+        assert!(image.has_pending_work());
+        image
+    };
+    let submit = |image: &RecordedImage| image.submit(&queue, |_| Ok(()), || || {}).unwrap();
+
+    let transient = draw(request(&context, shifted(input.clone(), 1.)));
+    submit(&transient);
+    drop(transient);
+    assert_eq!(context.retained_bytes(), 0);
+
+    let first = draw(retained_request(&context, shifted(input.clone(), 2.)));
+    assert_eq!(context.retained_bytes(), 0);
+    submit(&first);
+    assert_eq!(context.retained_bytes(), bytes);
+
+    let second = draw(retained_request(&context, shifted(input, 3.)));
+    submit(&second);
+    let BufferImage::Produced(result) = second.pixels() else {
+        panic!("expected a named result");
+    };
+    let retained = Arc::downgrade(&result.image);
+    drop(second);
+    submit(&first);
+    assert!(
+        retained.upgrade().is_some(),
+        "redrawing a live image must not evict its replacement"
+    );
+    assert_eq!(context.retained_bytes(), bytes);
+
+    context.set_retention_limit(2 * bytes);
+    submit(&first);
+    drop(first);
+    assert_eq!(context.retained_bytes(), 2 * bytes);
+    context.set_retention_limit(0);
+    assert!(retained.upgrade().is_none());
 }
 
 #[test]

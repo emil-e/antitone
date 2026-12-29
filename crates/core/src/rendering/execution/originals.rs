@@ -5,7 +5,7 @@ use super::{OutputBlock, Request, SampleEncoding};
 use crate::rendering::OutputTarget;
 use crate::rendering::display_pack::{self, Depth, Packer};
 #[cfg(all(test, target_os = "macos"))]
-use crate::scan::DevelopedSource;
+use crate::scan::CapturedSource;
 use crate::{Error, evaluation};
 
 #[cfg(feature = "export")]
@@ -296,7 +296,7 @@ pub(crate) struct Stats {
     pub readback_bytes: u64,
     pub buffer_allocations: u64,
     pub generated_initializations: u64,
-    pub planned_source_layout_changes: u64,
+    pub planned_input_layout_changes: u64,
     pub look_payload_bytes: u64,
 }
 
@@ -371,7 +371,7 @@ pub(crate) fn execute_blocks(
     #[cfg(not(all(test, target_os = "macos")))]
     let stats = Stats::default();
     #[cfg(all(test, target_os = "macos"))]
-    let mut source_layouts = evaluation::SourceLayoutChanges::default();
+    let mut input_layouts = evaluation::InputLayoutChanges::default();
     #[cfg(all(test, target_os = "macos", feature = "export"))]
     let clock = crate::gpu_export::observation_clock::timebase();
     #[cfg(all(test, target_os = "macos", feature = "export"))]
@@ -386,7 +386,7 @@ pub(crate) fn execute_blocks(
             let probe = evaluation::BlockProbe::default();
             #[cfg(all(test, target_os = "macos"))]
             let probe = evaluation::BlockProbe {
-                source_layouts: Some(&mut source_layouts),
+                input_layouts: Some(&mut input_layouts),
                 ..probe
             };
             #[cfg(all(test, target_os = "macos", feature = "export"))]
@@ -463,7 +463,7 @@ pub(crate) fn execute_blocks(
                 stats.submissions += _executed.submissions as u64;
                 stats.buffer_allocations += _executed.buffer_allocations as u64;
                 stats.generated_initializations += _executed.initializations as u64;
-                stats.planned_source_layout_changes = source_layouts.count();
+                stats.planned_input_layout_changes = input_layouts.count();
                 stats.readback_bytes +=
                     u64::from(extent[0]) * u64::from(extent[1]) * reconstruction.bytes_per_pixel();
             }

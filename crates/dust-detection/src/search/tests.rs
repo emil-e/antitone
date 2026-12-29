@@ -68,9 +68,10 @@ fn only_the_representative_mask_groups_and_a_strand_keeps_the_group_visible() {
         &[already_repaired],
         || false,
         |seed| {
-            Ok(fit_defect_mask(area, seed, |p| {
-                if p == [80, 80] { -0.5 } else { 0. }
-            }))
+            fit_defect_mask(area, seed, |region, values| {
+                values[((80 - region.y) * region.width + 80 - region.x) as usize] = -0.5;
+                Ok(())
+            })
         },
     )
     .unwrap();
@@ -177,6 +178,20 @@ fn cancelling_during_a_fit_discards_the_batch() {
     assert_eq!(result.unwrap_err(), "Cancelled");
 }
 
+fn device() -> (Context, Queue) {
+    pollster::block_on(async {
+        let adapter = antitone::gpu::instance()
+            .request_adapter(&Default::default())
+            .await
+            .unwrap();
+        let (device, queue) =
+            antitone::gpu::submission::request_device(&adapter, &Default::default())
+                .await
+                .unwrap();
+        (Context::new(&device, Default::default()), queue)
+    })
+}
+
 #[derive(serde::Deserialize)]
 struct SourceSuggestion {
     point: [u32; 2],
@@ -184,10 +199,12 @@ struct SourceSuggestion {
 }
 
 fn spots_in_source(
-    source: &DevelopedSource,
+    source: &CapturedSource,
+    context: &Context,
+    queue: &Queue,
     composition: Composition,
 ) -> Result<Vec<SourceSuggestion>, String> {
-    let (candidates, _) = nominate(source, composition, || false)?;
+    let candidates = crate::candidates(source, context, queue, corners(composition)?, || false)?;
     let area = source.area();
     Ok(rank(&candidates, MIN_SCORE)
         .into_iter()
@@ -207,13 +224,14 @@ fn native_matches_reference() {
     let crop = std::env::var("ANTITONE_DUST_REFERENCE_CROP")
         .ok()
         .map(|s| serde_json::from_str(&s).unwrap());
-    let source = DevelopedSource::open_fixture(Path::new(&path), Some([1.; 4])).unwrap();
+    let source = CapturedSource::open(Path::new(&path)).unwrap();
+    let (context, queue) = device();
     let composition =
         Composition::with_crop(source.area(), Default::default(), Default::default(), crop)
             .unwrap();
     let expected: Vec<SourceSuggestion> =
         serde_json::from_slice(&std::fs::read(reference).unwrap()).unwrap();
-    let found = spots_in_source(&source, composition).unwrap();
+    let found = spots_in_source(&source, &context, &queue, composition).unwrap();
     assert_eq!(found.len(), expected.len());
     for (rank, (got, want)) in found.iter().zip(expected).enumerate() {
         assert_eq!(got.point, want.point, "rank {rank}");
@@ -232,7 +250,8 @@ fn combined_groups_cover_spot_only_locations_across_sensitivity() {
     let path = std::env::var("ANTITONE_DUST_TEST_RAW").unwrap();
     let frame: [u32; 4] =
         serde_json::from_str(&std::env::var("ANTITONE_TRIAL_WINDOW").unwrap()).unwrap();
-    let source = DevelopedSource::open_fixture(Path::new(&path), Some([1.; 4])).unwrap();
+    let source = CapturedSource::open(Path::new(&path)).unwrap();
+    let (context, queue) = device();
     let composition = Composition::with_crop(
         source.area(),
         Default::default(),
@@ -240,9 +259,9 @@ fn combined_groups_cover_spot_only_locations_across_sensitivity() {
         Some(antitone::crop::Crop::from_region(frame.into())),
     )
     .unwrap();
-    let spots = spots_in_source(&source, composition).unwrap();
+    let spots = spots_in_source(&source, &context, &queue, composition).unwrap();
     let combined = FindDust::new(&ENCODER)
-        .find(&source, composition, &[], || false)
+        .find(&source, &context, &queue, composition, &[], || false)
         .unwrap();
     assert!(spots.iter().any(|p| p.score < CALIBRATED_SCORE));
     for setting in 0..=100 {

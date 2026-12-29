@@ -129,7 +129,7 @@ pub(super) struct Group {
     pub families: Vec<Family>,
 }
 
-/// Bounded camera RGB in source units (65535 nominal white), preserving fractions and headroom.
+/// Bounded camera RGB in units of nominal white, preserving fractions and headroom.
 pub struct Capture {
     pub area: SourceRegion,
     pub size: [u32; 2],

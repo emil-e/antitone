@@ -6,6 +6,9 @@ use std::sync::Arc;
 
 pub(crate) const SOURCE_TILE: [u32; 2] = [512, 128];
 const REGIONAL_SIDE: u32 = 256;
+/// Projected side that leaves room for support and 128×32 alignment in a
+/// portable 128 MiB RGBA32F binding.
+pub(crate) const COALESCED_SPAN: f64 = 2560.;
 
 #[cfg(all(
     test,
@@ -304,20 +307,20 @@ struct Reconstruction {
     support: Option<Support>,
 }
 impl Reconstruction {
-    // Keep fine reuse boundaries for magnified views and integral pans. When
-    // both source spans exceed one cell, amortize planning over larger units.
-    // Limit their projected sides to leave room for the halo and 128×32 slice
-    // alignment within a 128 MiB RGBA32F binding. Stronger reductions use the
-    // regional size and the ordinary device-limited contribution path.
+    // Keep fine reuse boundaries for magnification and integral pans. For
+    // reductions, amortize planning without forcing a large input window to
+    // split into thousands of independent contributions.
     fn unit_side(&self) -> u32 {
         let [x, y] = self.packed.cell_span();
-        if x.min(y) <= 1. {
-            return REGIONAL_SIDE;
+        let limit = ((COALESCED_SPAN / x.max(y)) as u32).max(1);
+        if x.min(y) > 1. {
+            for side in [768, 512] {
+                if side <= limit {
+                    return side;
+                }
+            }
         }
-        [768, 512]
-            .into_iter()
-            .find(|&side| f64::from(side) * x.max(y) <= 2560.)
-            .unwrap_or(REGIONAL_SIDE)
+        REGIONAL_SIDE.min(limit)
     }
 
     #[cfg(test)]
@@ -483,8 +486,11 @@ impl Operation for Reconstruction {
         region: Rect,
         _budget: Tiling,
     ) -> Result<WorkUnits, crate::evaluation::Error> {
-        if self.tiled {
-            region.validate()?;
+        region.validate()?;
+        // A multi-part mean holds two vec4s per output. Even a one-shot
+        // request whose final pixels fit a binding can overflow this scratch.
+        let cells = u64::from(region.width) * u64::from(region.height);
+        if self.tiled || cells > (128 << 20) / 32 {
             let side = i64::from(self.unit_side());
             let first = [
                 i64::from(region.x).div_euclid(side) * side,
@@ -506,7 +512,6 @@ impl Operation for Reconstruction {
                     }),
             ));
         }
-        region.validate()?;
         Ok(Box::new(std::iter::once(region)))
     }
 

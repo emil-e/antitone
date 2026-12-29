@@ -1,4 +1,8 @@
 use super::*;
+use crate::{
+    editor::tests::{fixture_evaluation, fixture_gpu},
+    scan::{CameraReference, CapturedSource},
+};
 use egui_kittest::{
     Harness as EguiHarness, TestRenderer,
     kittest::{NodeT, Queryable},
@@ -268,7 +272,7 @@ fn same_detail(
     shown: &crate::rendering::preview::DisplayFrame,
     previous: &crate::rendering::preview::DisplayFrame,
 ) -> bool {
-    let source = editor.document.view().loaded().unwrap().developed;
+    let source = editor.document.view().loaded().unwrap().capture;
     shown.frame() == previous.frame()
         && shown.matches_camera(&source)
         && previous.matches_camera(&source)
@@ -967,7 +971,8 @@ fn dmin_picker_cancels_or_measures_on_click_release_and_paints_source() {
             assert!(editor.document.view().showing_source());
             assert_eq!(editor.document.view().viewing().exposure, 0.);
         });
-        let metadata = crate::raw::RawFile::open(&fixture).unwrap().metadata();
+        let header = crate::raw::capture::inspect(&fixture).unwrap();
+        let info = crate::source::SourceInfo::from(&header);
         let target = harness.read(|editor| editor.document.target());
         let target_output = display_reference(&harness, target);
         for (source, code) in [(egui::pos2(32., 32.), 3000.), (egui::pos2(96., 32.), 128.)] {
@@ -975,7 +980,7 @@ fn dmin_picker_cancels_or_measures_on_click_release_and_paints_source() {
             let pixel = output.pixels[position.y.floor() as usize * output.size[0] as usize
                 + position.x.floor() as usize];
             // Source inspection bypasses inversion, not ACES or managed presentation encoding.
-            let working = metadata.camera_to_ap1().unwrap() * DVec3::splat(2. * code / 4031.);
+            let working = info.transforms.daylight.unwrap() * DVec3::splat(2. * code / 4031.);
             let linear = target.linear_to_srgb() * target_output(working);
             for c in 0..3 {
                 let value = linear[c].abs();

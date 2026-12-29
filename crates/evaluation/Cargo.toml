@@ -15,7 +15,7 @@ futures-util = { version = "=0.3.34", default-features = false, features = ["std
 log.workspace = true
 naga = { version = "=30.0.1", default-features = false, features = ["wgsl-in", "glsl-in", "wgsl-out"] }
 pollster = "=1.0.1"
-wgpu = { version = "=30.0.1", default-features = false, features = ["std", "wgsl"] }
+wgpu = { version = "=30.0.1", default-features = false, features = ["std", "wgsl", "naga-ir"] }
 
 [dev-dependencies]
 futures-lite = "=2.6.1"

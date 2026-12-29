@@ -101,21 +101,18 @@ fn visible_authored_previews_advance_and_install_without_another_paint() {
 
 #[test]
 fn authored_preview_installs_on_source_axes_before_project_orientation_is_known() {
-    use crate::source::Development;
-
     let mut document = Document::default();
     let path = authored_preview_path();
     let id = document.register(Source::new(path.clone())).unwrap();
-    let expected = crate::photo_acquisition::development_request(&document.project.input);
-    let (_, development) = Development::read_header(&path, expected).unwrap();
-    document.record_development(id, development);
+    let header = crate::raw::capture::inspect(&path).unwrap();
+    document.record_info(id, crate::source::SourceInfo::from(&header));
     let editor = editor(document, None);
     let context = egui::Context::default();
 
     with_application(editor, |app| {
         let without_orientation = |editor: &Editor| {
             let document = editor.document.accepted();
-            assert!(document.known_development(id).is_ok());
+            assert!(document.known_info(id).is_ok());
             let source = document.project.source(id).unwrap();
             assert!(source.orientation.is_none());
             assert!(document.photo_facts(source).initial_orientation().is_none());

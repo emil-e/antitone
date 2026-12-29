@@ -91,7 +91,7 @@ impl Optics {
     pub(super) fn geometry(
         mut self,
         metadata: &Metadata,
-    ) -> Result<Option<(EmbeddedLensGeometry, &'static [u8])>, Error> {
+    ) -> Result<Option<EmbeddedLensGeometry>, Error> {
         let Some(capture) = Capture::identify(
             &metadata.model(),
             [metadata.inset_width, metadata.inset_height],
@@ -102,16 +102,14 @@ impl Optics {
             return Ok(None);
         }
         // Wide-open DX profiles can have large, counteracting terms; keep the narrower FX bound.
-        let (identity, vignette_limit): (&[u8], f64) = match capture {
-            Capture::Fx => (b"nikon-z-fx-optics-v1", 8.),
-            Capture::Dx => (b"nikon-z-dx-optics-v1", 16.),
+        let vignette_limit = match capture {
+            Capture::Fx => 8.,
+            Capture::Dx => 16.,
         };
         self.vignette = self
             .vignette
             .filter(|v| v.low_to_high.iter().all(|c| c.abs() <= vignette_limit));
-        Ok(self
-            .warp(metadata.native_image_area()?)
-            .map(|geometry| (geometry, identity)))
+        Ok(self.warp(metadata.native_image_area()?))
     }
 
     fn warp(self, area: Rect) -> Option<EmbeddedLensGeometry> {
@@ -261,7 +259,7 @@ fn rational(data: &[u8], at: usize) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::raw::RawFile;
+    use crate::raw::{LibRawHandle, capture};
 
     fn ratio(block: &mut [u8], at: usize, n: i32, d: i32) {
         block[at..at + 4].copy_from_slice(&n.to_le_bytes());
@@ -320,7 +318,7 @@ mod tests {
 
     #[test]
     fn nikon_capture_resolves_only_the_selected_raw_directory() {
-        use crate::raw::{EmbeddedOptics, sony_fixture::nikon_tiff_with_ifd_tags};
+        use crate::{raw::EmbeddedOptics, sony_fixture::nikon_tiff_with_ifd_tags};
 
         let valid = (0xc7d5, 7, fixture(3, None));
         let off = (0xc7d5, 7, fixture(0, None));
@@ -330,10 +328,10 @@ mod tests {
             (vec![valid.clone(), valid.clone()], valid, false),
         ] {
             let file = nikon_tiff_with_ifd_tags(raw_tags, &[preview_tag]);
-            let raw = RawFile::open(file.path()).unwrap();
+            let raw = LibRawHandle::open(file.path()).unwrap();
             assert_eq!(raw.metadata.make(), "Nikon");
             assert_eq!(
-                matches!(raw.metadata.optics, Some(EmbeddedOptics::Nikon(_))),
+                matches!(raw.optics, Some(EmbeddedOptics::Nikon(_))),
                 expected,
             );
         }
@@ -427,7 +425,7 @@ mod tests {
     #[test]
     fn nikon_dx_admits_wide_open_shading_and_treats_distortion_and_off_independently() {
         // Native metadata is entirely numeric. Zero supplies the unused fields.
-        let mut metadata = Metadata::from_native(unsafe { std::mem::zeroed() });
+        let mut metadata: Metadata = unsafe { std::mem::zeroed() };
         for (dst, byte) in metadata.model.iter_mut().zip(b"Z 30") {
             *dst = *byte as _;
         }
@@ -441,7 +439,7 @@ mod tests {
         ratio(&mut wide, 20, 12, 1);
         ratio(&mut wide, 96, 1, 8);
         let enabled = Optics::read(&fixture(3, Some(&wide))).unwrap();
-        let (geometry, _) = enabled.geometry(&metadata).unwrap().unwrap();
+        let geometry = enabled.geometry(&metadata).unwrap().unwrap();
         assert_eq!(geometry.original_area(), Rect::from([16, 8, 5568, 3712]));
         assert_ne!(geometry.source_gain(16, 8), 1.);
         assert_ne!(
@@ -450,13 +448,13 @@ mod tests {
         );
 
         let distortion_off = Optics::read(&fixture(0, Some(&wide))).unwrap();
-        let (shading_only, _) = distortion_off.geometry(&metadata).unwrap().unwrap();
+        let shading_only = distortion_off.geometry(&metadata).unwrap().unwrap();
         assert_eq!(shading_only.size(), [5568, 3712]);
         assert_eq!(shading_only.source_gain(16, 8), geometry.source_gain(16, 8));
 
         wide[4] = 2;
         let shading_off = Optics::read(&fixture(3, Some(&wide))).unwrap();
-        let (distortion_only, _) = shading_off.geometry(&metadata).unwrap().unwrap();
+        let distortion_only = shading_off.geometry(&metadata).unwrap().unwrap();
         assert_eq!(distortion_only.source_gain(16, 8), 1.);
         assert_eq!(
             distortion_only.sample_positions(0, 0).unwrap(),
@@ -539,22 +537,19 @@ mod tests {
         let paths: Vec<_> = std::env::split_paths(&paths).collect();
         assert!(!paths.is_empty());
         for path in paths {
-            let raw = RawFile::open(&path).unwrap();
+            let header = capture::inspect(&path).unwrap();
             assert!(
-                raw.metadata.lens_geometry().unwrap().is_none(),
+                header.corrections.reconstructed.is_empty(),
                 "{}",
                 path.display()
             );
-            assert_eq!(
-                raw.metadata.image_area().unwrap(),
-                raw.metadata.native_image_area().unwrap()
-            );
+            assert_eq!(header.developed_area(), header.geometry.crop);
         }
     }
 
     #[test]
     #[ignore = "requires z7.NEF, z9.NEF and zf.NEF from the NX Studio comparison in ANTITONE_NIKON_NX_SAMPLES"]
-    fn real_nikon_linear_development_matches_nx_studio_shading() {
+    fn real_nikon_profile_matches_nx_studio_shading() {
         check_nx_shading(
             "ANTITONE_NIKON_NX_SAMPLES",
             &[("z7.NEF", 0.2166), ("z9.NEF", 0.3327), ("zf.NEF", 0.0835)],
@@ -564,7 +559,7 @@ mod tests {
 
     #[test]
     #[ignore = "requires the four DX NEFs from the NX Studio comparison in ANTITONE_NIKON_DX_NX_SAMPLES"]
-    fn real_nikon_dx_linear_development_matches_nx_studio_shading() {
+    fn real_nikon_dx_profile_matches_nx_studio_shading() {
         // The coarser DX exposure brackets and residual kit-zoom warp broaden the comparison.
         check_nx_shading(
             "ANTITONE_NIKON_DX_NX_SAMPLES",
@@ -586,41 +581,26 @@ mod tests {
         // median correction, measured in the radial bin about 0.775 on the source raster.
         for &(name, expected_ev) in samples {
             let path = root.join(name);
-            let mut raw = RawFile::open(&path).unwrap();
-            let geometry = raw.metadata.lens_geometry().unwrap().unwrap();
+            let raw = LibRawHandle::open(&path).unwrap();
+            let geometry = raw.lens_geometry().unwrap().unwrap();
             let area = geometry.original_area();
             let half = DVec2::new(area.width as f64, area.height as f64) / 2.;
-            let Some(super::super::EmbeddedOptics::Nikon(optics)) = raw.metadata.optics else {
+            let Some(super::super::EmbeddedOptics::Nikon(optics)) = raw.optics else {
                 panic!("expected Nikon optics for {name}");
             };
             let center = DVec2::new(area.x as f64, area.y as f64) + half - DVec2::splat(0.5)
                 + optics.center_shift;
-            let corrected = raw.develop_fixture([1.; 4]).unwrap();
-            let mut baseline = RawFile::open_uncorrected(&path).unwrap();
-            let baseline = baseline.develop_fixture([1.; 4]).unwrap();
+            let [width, height] = geometry.size();
             let mut measured = Vec::new();
             for j in 0..80 {
                 for i in 0..80 {
-                    let x = corrected.width * i / 80;
-                    let y = corrected.height * j / 80;
-                    let point = geometry.sample_positions(x, y).unwrap()[1];
+                    let point = geometry
+                        .sample_positions(width * i / 80, height * j / 80)
+                        .unwrap()[1];
                     let radius = point.distance(center) / half.length();
-                    if (radius - 0.775).abs() > 0.004 {
-                        continue;
-                    }
-                    let mut reference = 0.;
-                    for sy in [point.y.floor() as u32, point.y.floor() as u32 + 1] {
-                        for sx in [point.x.floor() as u32, point.x.floor() as u32 + 1] {
-                            let weight = (1. - (point.x - f64::from(sx)).abs())
-                                * (1. - (point.y - f64::from(sy)).abs());
-                            if weight > 0. {
-                                reference +=
-                                    weight * f64::from(baseline.pixel_samples(sx, sy).unwrap()[1]);
-                            }
-                        }
-                    }
-                    if reference > 64. {
-                        let gain = f64::from(corrected.pixel_samples(x, y).unwrap()[1]) / reference;
+                    if (radius - 0.775).abs() <= 0.004 {
+                        let gain =
+                            geometry.source_gain(point.x.round() as u32, point.y.round() as u32);
                         measured.push(gain.log2());
                     }
                 }
@@ -638,14 +618,19 @@ mod tests {
 
     #[test]
     #[ignore = "requires 3:2 Nikon Z DX NEFs with enabled distortion in ANTITONE_NIKON_Z_DX_SAMPLES (path-separated)"]
-    fn real_nikon_dx_develops_in_the_advertised_corrected_geometry() {
+    fn real_nikon_dx_capture_records_the_advertised_corrected_geometry() {
         let paths = std::env::var_os("ANTITONE_NIKON_Z_DX_SAMPLES").expect("set DX sample paths");
         let paths: Vec<_> = std::env::split_paths(&paths).collect();
         assert!(!paths.is_empty());
         for path in paths {
-            let mut raw = RawFile::open(&path).unwrap();
-            let area = raw.metadata.native_image_area().unwrap();
-            let geometry = raw.metadata.lens_geometry().unwrap().unwrap();
+            let capture = capture::decode(&path).unwrap();
+            let header = capture.header();
+            let area = header.geometry.crop;
+            let [capture::Correction::Radial(geometry)] =
+                header.corrections.reconstructed.as_slice()
+            else {
+                panic!("expected Nikon DX geometry");
+            };
             assert_eq!(geometry.original_area(), area);
             assert_eq!([area.width, area.height], [5568, 3712]);
             let [width, height] = geometry.size();
@@ -655,9 +640,7 @@ mod tests {
                 f64::from(area.y + area.height / 2 - height / 2 + y),
             );
             assert!(geometry.sample_positions(x, y).unwrap()[1].distance(neutral) > 1.);
-            let image = raw.develop_fixture([1.; 4]).unwrap();
-            assert_eq!([image.width, image.height], [width, height]);
-            assert!(image.is_continuous());
+            assert_eq!(header.developed_area(), geometry.output_area());
         }
     }
 
@@ -667,8 +650,8 @@ mod tests {
         let path = std::path::PathBuf::from(
             std::env::var_os("ANTITONE_NIKON_Z_DX_LANDMARK_SAMPLE").expect("set landmark sample"),
         );
-        let raw = RawFile::open(&path).unwrap();
-        let geometry = raw.metadata.lens_geometry().unwrap().unwrap();
+        let raw = LibRawHandle::open(&path).unwrap();
+        let geometry = raw.lens_geometry().unwrap().unwrap();
         let area = geometry.original_area();
         let [width, height] = geometry.size();
         let trim_x = (area.width - width) / 2;
@@ -693,19 +676,19 @@ mod tests {
 
     #[test]
     #[ignore = "requires Nikon FX NEFs with enabled distortion and shading in ANTITONE_NIKON_Z_SAMPLES (path-separated)"]
-    fn real_nikon_z_selected_raw_profile_is_applied_in_development() {
+    fn real_nikon_z_capture_records_the_selected_profile() {
         let paths = std::env::var_os("ANTITONE_NIKON_Z_SAMPLES").expect("set sample paths");
         let paths: Vec<_> = std::env::split_paths(&paths).collect();
         assert!(!paths.is_empty());
         for path in paths {
-            let mut raw = RawFile::open(&path).unwrap();
-            let baseline = RawFile::open_uncorrected(&path).unwrap();
-            let geometry = raw
-                .metadata
-                .lens_geometry()
-                .unwrap()
-                .unwrap_or_else(|| panic!("missing correction: {}", path.display()));
-            let active = baseline.metadata.native_image_area().unwrap();
+            let capture = capture::decode(&path).unwrap();
+            let header = capture.header();
+            let [capture::Correction::Radial(geometry)] =
+                header.corrections.reconstructed.as_slice()
+            else {
+                panic!("missing correction: {}", path.display());
+            };
+            let active = header.geometry.crop;
             assert_eq!(geometry.original_area(), active);
             assert!(
                 geometry.source_gain(active.x, active.y) > 1.,
@@ -725,9 +708,7 @@ mod tests {
                 (g - unwarped).length() > 1.,
                 "select a nontrivial correction"
             );
-            let image = raw.develop_fixture([1.; 4]).unwrap();
-            assert_eq!([image.width, image.height], [width, height]);
-            assert!(image.is_continuous());
+            assert_eq!(header.developed_area(), geometry.output_area());
             eprintln!(
                 "{}: {active:?} -> {width}x{height}, quarter-frame displacement {:.1}px",
                 path.display(),

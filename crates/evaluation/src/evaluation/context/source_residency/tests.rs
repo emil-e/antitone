@@ -35,8 +35,35 @@ fn large_source_admission_counts_bytes_in_the_lossless_upload_format() {
 }
 
 #[test]
+fn upload_admission_measures_demand_in_source_cells() {
+    let region = CellRegion::new([0; 2], [4096, 3072]);
+    let source = ImageLayout {
+        domain: Domain {
+            bounds: Some(region),
+            grid: Grid::axis_aligned([-10., -4.], [2.; 2]),
+        },
+        region,
+        format: ImageFormat::Rgba16Uint,
+        backing: ImageBacking::Texture,
+    };
+    let admits = |width| {
+        admitted(
+            source,
+            Region {
+                bounds: CellRegion::new([0; 2], [width, 6144]),
+                grid: Grid::axis_aligned([-10., -4.], [1.; 2]),
+            },
+            96 << 20,
+        )
+    };
+    assert!(!admits(4094));
+    assert!(admits(4096));
+}
+
+#[test]
 fn upload_footprint_bounds_sheared_demand_and_preserves_edge_extension() {
     let source = CellRegion::new([3, 5], [12, 8]);
+    let grid = Grid::axis_aligned([0.; 2], [1.; 2]);
     let mut demand = Region {
         bounds: CellRegion::new([0, 0], [2, 3]),
         grid: Grid {
@@ -44,13 +71,13 @@ fn upload_footprint_bounds_sheared_demand_and_preserves_edge_extension() {
             ..Grid::axis_aligned([1., 8.], [3., 2.])
         },
     };
-    assert_eq!(clipped_footprint(demand, source), Some(7 * 5));
+    assert_eq!(clipped_footprint(demand, source, grid), Some(7 * 5));
 
     demand.grid.origin = [50., 80.];
-    assert_eq!(clipped_footprint(demand, source), Some(1));
+    assert_eq!(clipped_footprint(demand, source, grid), Some(1));
 
     demand.grid.axes[1] = [1., 0.];
-    assert_eq!(clipped_footprint(demand, source), None);
+    assert_eq!(clipped_footprint(demand, source, grid), None);
 }
 
 struct Samples {

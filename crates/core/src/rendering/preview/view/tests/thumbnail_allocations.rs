@@ -15,11 +15,8 @@ fn deferred_and_worker_rasters_release_pending_inputs_and_produce_identical_pixe
 fn compare_thumbnail_delivery(corrected: bool) -> Vec<[f32; 4]> {
     let path = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
         .join("tests/fixtures/raw/patches.dng");
-    let (header, development) = crate::source::Development::read_header(
-        &path,
-        crate::source::DevelopmentRequest::new(crate::source::DevelopmentWhiteBalance::Unity),
-    )
-    .unwrap();
+    let header = crate::raw::capture::inspect(&path).unwrap();
+    let info = crate::source::SourceInfo::from(&header);
     let mut project = crate::project::Project {
         input: Calibration {
             dmin: DVec3::splat(0.8),
@@ -28,13 +25,15 @@ fn compare_thumbnail_delivery(corrected: bool) -> Vec<[f32; 4]> {
         ..Default::default()
     };
     let mut source = crate::project::Source::new(path);
-    source.orientation = Some(crate::raw::photo_orientation(&header.metadata()).unwrap());
+    source.orientation = Some(
+        crate::raw::photo_orientation_from_libraw_flip(header.capture_flip().unwrap()).unwrap(),
+    );
     let id = project.add_source(source).unwrap();
     project.rendering.grain.enabled = true;
     project.rendering.grain.amount = 0.;
     project.rendering.halation.enabled = true;
-    let mut recipe = project.image_recipe(id, development.into()).unwrap();
-    let area = recipe.neutral.binding.development().layout.active_area;
+    let mut recipe = project.image_recipe(id, info.into()).unwrap();
+    let area = recipe.neutral.binding.info().area;
     if corrected {
         let field = crate::flat_field::FlatField::from_nodes(
             area,
@@ -48,8 +47,8 @@ fn compare_thumbnail_delivery(corrected: bool) -> Vec<[f32; 4]> {
     let size = [128_u32, 96_u32];
     let proxy = crate::scan::SourceProxy::from_cached(
         size,
-        vec![[20000., 30000., 40000., 0.]; (size[0] * size[1]) as usize],
-        glam::DMat3::from_cols_array_2d(&recipe.neutral.binding.development().camera_to_ap1),
+        vec![[0.3, 0.45, 0.6, 0.]; (size[0] * size[1]) as usize],
+        recipe.neutral.binding.info().transforms.unity,
     )
     .unwrap();
     let mut expected = None;

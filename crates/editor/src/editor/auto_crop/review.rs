@@ -4,7 +4,7 @@ use crate::{
     editor::{document::Document, viewer::SelectedPhoto},
     project::{Project, SourceId},
     raw::Rect,
-    source::{Development, FileKey},
+    source::{FileKey, SourceInfo},
     spatial_metadata::Metadata,
 };
 use std::{
@@ -48,10 +48,8 @@ impl Inputs {
             .and_then(|photo| photo.loaded.as_ref());
         loaded.is_none_or(|loaded| {
             self.document
-                .known_development(id)
-                .is_ok_and(|development| {
-                    loaded.development() == &development && loaded.file() == file
-                })
+                .known_info(id)
+                .is_ok_and(|info| loaded.info() == &info && loaded.file() == file)
         })
     }
 
@@ -70,12 +68,15 @@ pub(super) struct Entry {
     pub(super) proposal: Crop,
     pub(super) draft: Option<Crop>,
     pub(super) file: FileKey,
-    pub(super) development: Development,
+    pub(super) info: SourceInfo,
     before: Option<Crop>,
 }
 
 impl Entry {
     pub(super) fn propose(inputs: &Inputs, id: SourceId, margin: f64) -> Result<Self, Error> {
+        if !inputs.document.project.input.capabilities().auto_crop {
+            return Err(Error::UnusableSample("Auto-crop requires a film scan"));
+        }
         let source = inputs.document.project.source(id)?;
         let file = inputs.file(id)?;
         if !inputs.loaded_source_matches(id, &file) {
@@ -88,14 +89,14 @@ impl Entry {
             .spatial
             .source(id)
             .ok_or(Error::UnusableSample("no prepared picture regions"))?;
-        let development = inputs.document.known_development(id)?;
-        if regions.input.development != development || file.path() != regions.input.source_path {
+        let info = inputs.document.known_info(id)?;
+        if regions.input.area != info.area || file.path() != regions.input.source_path {
             return Err(Error::UnusableSample(
                 "shared picture regions are out of date",
             ));
         }
 
-        let active = development.layout.active_area.into();
+        let active = info.area.into();
         let proposal = framing::propose_spatial(regions)?;
         let crop = framing::inward_margin(proposal, active, margin)?;
         Ok(Self {
@@ -104,7 +105,7 @@ impl Entry {
             before: source.crop,
             draft: accepted(crop, active),
             file,
-            development,
+            info,
         })
     }
 
@@ -121,13 +122,13 @@ impl Entry {
                 .is_none_or(|photo| photo.id != self.source || photo.effective_crop == self.before)
             && inputs
                 .document
-                .known_development(self.source)
-                .is_ok_and(|development| development == self.development)
+                .known_info(self.source)
+                .is_ok_and(|info| info == self.info)
     }
 
     pub(super) fn crop(&self) -> Crop {
         self.draft
-            .unwrap_or_else(|| Crop::from_region(self.development.layout.active_area.into()))
+            .unwrap_or_else(|| Crop::from_region(self.info.area.into()))
     }
 
     fn crop_current(&self, inputs: &Inputs) -> bool {
@@ -162,9 +163,7 @@ impl Entry {
             .as_ref()
             .filter(|photo| photo.id == self.source)
             .and_then(|photo| photo.loaded.as_ref())
-            .is_none_or(|loaded| {
-                loaded.file() == &self.file && loaded.development() == &self.development
-            })
+            .is_none_or(|loaded| loaded.file() == &self.file && loaded.info() == &self.info)
     }
 }
 
@@ -227,7 +226,9 @@ impl Draft {
     pub(super) fn belongs_to(&self, inputs: &Inputs) -> bool {
         #[cfg(test)]
         self.validations.set(self.validations.get() + 1);
-        Arc::ptr_eq(&self.spatial, &inputs.spatial) && inputs.spatial_matches()
+        inputs.document.project.input.capabilities().auto_crop
+            && Arc::ptr_eq(&self.spatial, &inputs.spatial)
+            && inputs.spatial_matches()
     }
 
     /// Reuse source validation across paints of the same accepted evidence. Apply checks live inputs.
@@ -286,8 +287,7 @@ impl Draft {
                 )));
             }
             if let Some(crop) = entry.draft {
-                crop.region(entry.development.layout.active_area.into())
-                    .map_err(reject)?;
+                crop.region(entry.info.area.into()).map_err(reject)?;
             }
             let source = candidate.source_mut(entry.source).map_err(reject)?;
             source.crop = entry.draft;
@@ -449,7 +449,7 @@ mod tests {
         let key = SourceKey::for_load(
             path,
             FileKey::from_locator(path),
-            &document.accepted().known_development(target).unwrap(),
+            &document.accepted().known_info(target).unwrap(),
         );
         let selected = SelectedPhoto {
             id: target,

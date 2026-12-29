@@ -1,6 +1,10 @@
-#![cfg(feature = "raw")]
+#![cfg(all(feature = "raw", feature = "gpu"))]
 
-use antitone::scan::DevelopedSource;
+use antitone::{
+    evaluation::Context,
+    gpu::{submission::Queue, test_device},
+    scan::{CameraReference, CapturedSource},
+};
 use std::f64::consts::TAU;
 
 #[path = "../../../tests/support/sony_fixture.rs"]
@@ -40,58 +44,22 @@ fn source(rgb: impl Fn(u32, u32) -> [f64; 3]) -> fixture_path::FixturePath {
     })
 }
 
-#[cfg(feature = "gpu")]
-fn gpu_context() -> &'static (wgpu::Device, antitone::gpu::submission::Queue) {
-    static CONTEXT: std::sync::OnceLock<(wgpu::Device, antitone::gpu::submission::Queue)> =
-        std::sync::OnceLock::new();
-    CONTEXT.get_or_init(|| {
-        pollster::block_on(async {
-            let adapter = antitone::gpu::instance()
-                .request_adapter(&Default::default())
-                .await
-                .unwrap();
-            let limits = adapter.limits();
-            antitone::gpu::submission::request_device(
-                &adapter,
-                &wgpu::DeviceDescriptor {
-                    required_limits: wgpu::Limits {
-                        max_storage_buffers_per_shader_stage: 8,
-                        max_storage_buffer_binding_size: limits.max_storage_buffer_binding_size,
-                        max_buffer_size: limits.max_buffer_size,
-                        ..Default::default()
-                    },
-                    ..Default::default()
-                },
-            )
-            .await
-            .unwrap()
-        })
-    })
-}
-
-fn open(file: &fixture_path::FixturePath) -> std::sync::Arc<DevelopedSource> {
-    #[cfg(feature = "gpu")]
-    let scan = {
-        let (device, queue) = gpu_context();
-        let mut raw = antitone::raw::RawFile::open(file.path()).unwrap();
-        raw.set_bayer(antitone::raw::demosaic::Bayer::Gpu(std::sync::Arc::new(
-            antitone::raw::demosaic::Demosaicer::new(device, queue, 4 << 30),
-        )));
-        std::sync::Arc::new(DevelopedSource::from_raw(raw, Some([1.; 4])).unwrap())
-    };
-    #[cfg(not(feature = "gpu"))]
-    let scan = DevelopedSource::open_fixture(file.path(), Some([1.; 4])).unwrap();
-    #[cfg(feature = "gpu")]
-    assert_eq!(
-        scan.demosaic_backend(),
-        antitone::raw::DemosaicBackend::GpuDht,
-        "photographic checks require consumed GPU output"
+fn open(file: &fixture_path::FixturePath) -> CameraReference<'static> {
+    static GPU: std::sync::OnceLock<(Context, Queue)> = std::sync::OnceLock::new();
+    let (context, queue) = GPU.get_or_init(|| {
+        let (device, queue) = test_device();
+        (Context::new(&device, Default::default()), queue)
+    });
+    let scan = CapturedSource::open(file.path()).unwrap();
+    assert_eq!(scan.area(), [0, 0, 64, 64].into());
+    assert!(
+        scan.capture()
+            .calibration()
+            .levels
+            .iter()
+            .all(|l| l.black == BLACK && l.white == 16383.)
     );
-    assert_eq!(scan.dimensions().unwrap(), (64, 64));
-    assert_eq!(scan.white_balance(), [1.; 4]);
-    assert_eq!(scan.metadata().black, BLACK as u32);
-    assert_eq!(scan.metadata().maximum, 16383);
-    scan
+    CameraReference::new(&scan, context, queue).unwrap()
 }
 
 fn noise(x: u32, y: u32) -> f64 {
@@ -112,11 +80,11 @@ fn weak_blue_reconstruction_does_not_amplify_green_only_noise_into_strong_colour
     let mut green_sites = 0;
     for y in 16..48 {
         for x in 16..48 {
-            let pixel = scan.pixel(x, y).unwrap();
+            let pixel = scan.sample([x, y]).unwrap();
             let c = channel(x, y);
             let expected = rgb(x, y)[c].round() / RANGE;
             assert!(
-                (pixel[c] - expected).abs() <= 1. / 65535. + 2e-8,
+                (pixel[c] - expected).abs() <= expected * f64::from(f32::EPSILON),
                 "measured channel changed at {x},{y}: {pixel:?}"
             );
             blue_error += (pixel.z / (BASE[2] / RANGE) - 1.).powi(2);
@@ -134,13 +102,13 @@ fn weak_blue_reconstruction_does_not_amplify_green_only_noise_into_strong_colour
     assert!(blue_rms <= 1.5 * green_rms, "{blue_rms} vs {green_rms}");
 }
 
-fn amplitude(scan: &DevelopedSource, frequency: f64, c: usize) -> f64 {
+fn amplitude(scan: &CameraReference<'_>, frequency: f64, c: usize) -> f64 {
     let mut sin = 0.;
     let mut cos = 0.;
     for y in 16..48 {
         for x in 16..48 {
             let phase = TAU * frequency * f64::from(x);
-            let value = scan.pixel(x, y).unwrap()[c] / (BASE[c] / RANGE);
+            let value = scan.sample([x, y]).unwrap()[c] / (BASE[c] / RANGE);
             sin += value * phase.sin();
             cos += value * phase.cos();
         }
@@ -182,7 +150,7 @@ fn independently_varying_blue_detail_is_not_suppressed_with_borrowed_green_textu
     let mut leakage = [0.; 2];
     for y in 16..48 {
         for x in 16..48 {
-            let pixel = scan.pixel(x, y).unwrap();
+            let pixel = scan.sample([x, y]).unwrap();
             let phase = TAU * frequency * f64::from(x);
             let blue = pixel.z / (BASE[2] / RANGE);
             sin += blue * phase.sin();
@@ -216,7 +184,7 @@ fn slanted_chromatic_edge_retains_its_independent_red_and_blue_changes() {
     let mut error = [0.; 3];
     for y in 16..48 {
         for x in 16..48 {
-            let actual = scan.pixel(x, y).unwrap();
+            let actual = scan.sample([x, y]).unwrap();
             for c in 0..3 {
                 error[c] += ((actual[c] * RANGE - rgb(x, y)[c]) / BASE[c]).powi(2);
             }
@@ -226,8 +194,8 @@ fn slanted_chromatic_edge_retains_its_independent_red_and_blue_changes() {
         let rms = (squared / 1024.).sqrt();
         assert!(rms < 0.05, "chromatic step reconstruction {c}: {rms}");
     }
-    let left = scan.pixel(16, 32).unwrap();
-    let right = scan.pixel(47, 32).unwrap();
+    let left = scan.sample([16, 32]).unwrap();
+    let right = scan.sample([47, 32]).unwrap();
     assert!(right.x > left.x * 1.5 && right.z < left.z / 1.5);
 }
 
@@ -249,14 +217,9 @@ fn reconstructed_luminance_detail_reaches_original_sample_silver_negative_export
         let light = 1. + 0.25 * (TAU * frequency * f64::from(x)).sin();
         BASE.map(|v| v * light)
     });
-    let scan = open(&file);
-    let (device, queue, renderer) = pollster::block_on(async {
-        let (device, queue) = gpu_context();
-        let renderer = crate::render_fixture::RenderFixture::new(device, queue)
-            .await
-            .unwrap();
-        (device.clone(), queue.clone(), renderer)
-    });
+    let scan = CapturedSource::open(file.path()).unwrap();
+    let (device, queue) = test_device();
+    let renderer = pollster::block_on(render_fixture::RenderFixture::new(&device, &queue)).unwrap();
     let base = DVec3::from_array(BASE) / RANGE;
     let input = NegativeInput {
         characteristic: Characteristic {

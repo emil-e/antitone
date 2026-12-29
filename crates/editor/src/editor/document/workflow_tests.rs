@@ -59,7 +59,7 @@ fn ordinary_photo_loading_retains_the_native_lease_in_the_fresh_document_cache()
             let key = ready.key.clone();
             assert!(Arc::ptr_eq(
                 &e.document.cache.get(&key).unwrap(),
-                &ready.developed
+                &ready.capture
             ));
         });
         drop(snapshot);
@@ -142,7 +142,7 @@ fn import_history_correction_and_new_run_without_backend_or_painting() {
 }
 
 #[test]
-fn input_stage_switch_accepts_intent_and_consumers_acquire_each_photographs_wb() {
+fn input_stage_switch_and_history_apply_each_photographs_transform_to_one_capture() {
     use crate::processing::InputSettings;
     let directory = tempfile::tempdir().unwrap();
     let original = std::fs::read(
@@ -152,11 +152,10 @@ fn input_stage_switch_accepts_intent_and_consumers_acquire_each_photographs_wb()
     .unwrap();
     let red = directory.path().join("red-neutral.dng");
     std::fs::write(&red, super::super::tests::dng_with_red_as_shot(&original)).unwrap();
+    let alternate = crate::scan::CapturedSource::open(&red).unwrap();
     assert_ne!(
-        crate::scan::DevelopedSource::open(&red, None)
-            .unwrap()
-            .white_balance(),
-        crate::source::UNITY_WB
+        alternate.info().transforms.as_shot.unwrap(),
+        alternate.info().transforms.unity
     );
     let scheduler = source_loading::SourceLoader::new();
     with_application(editor(scheduler.clone()), |app| {
@@ -179,7 +178,9 @@ fn input_stage_switch_accepts_intent_and_consumers_acquire_each_photographs_wb()
                 }
             });
             app.run_until(Duration::from_secs(15), |e| {
-                !e.interaction_blocked() && e.document.input_change.is_none()
+                !e.interaction_blocked()
+                    && e.document.input_change.is_none()
+                    && !e.document.view().loading()
             });
             let (snapshot, provider) = app.read(|e| {
                 assert_eq!(e.document.accepted().project.input, target, "{}", e.status);
@@ -191,25 +192,19 @@ fn input_stage_switch_accepts_intent_and_consumers_acquire_each_photographs_wb()
                 (e.document.capture(), e.source_provider().unwrap())
             });
             for id in snapshot.project.source_ids() {
-                let expected = crate::source::Development::read_header(
-                    &snapshot.source_path(id).unwrap(),
-                    crate::photo_acquisition::development_request(&target),
-                )
-                .unwrap()
-                .1;
                 let photo = pollster::block_on(
                     crate::editor::source::acquire(&snapshot, id, provider.clone()).unwrap(),
                 )
                 .unwrap();
-                assert_eq!(
-                    photo.key.development().layout.active_area,
-                    photo.developed.layout().unwrap().active_area
-                );
-                assert_eq!(
-                    photo.key.development().white_balance,
-                    expected.white_balance
-                );
-                assert_eq!(photo.developed.white_balance(), expected.white_balance);
+                assert_eq!(photo.key.info(), photo.capture.info());
+                let transforms = &photo.key.info().transforms;
+                let recipe = snapshot.image_recipe(id).unwrap();
+                let expected = if target.is_negative() {
+                    transforms.unity
+                } else {
+                    transforms.as_shot.unwrap() * photo.reference.unwrap().ev().exp2()
+                };
+                assert_eq!(recipe.neutral.processing_transform().unwrap().1, expected);
             }
             app.read(|e| {
                 assert_eq!(e.document.accepted().project.sources, baseline);
@@ -278,7 +273,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
             );
             let proxy = crate::editor::tests::fixture_proxy(
                 &cold.renderer(preview.queue()),
-                uncorrected.developed.camera_proxy().unwrap(),
+                Arc::new(crate::editor::tests::camera_proxy(&uncorrected.capture)),
                 &uncorrected.key,
             );
             (
@@ -291,6 +286,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
         // before checking that switching to Digital drops the live map.
         app.read(|e| {
             let ready = e.document.view().loaded().unwrap();
+            e.document.view().supply_camera_proxy();
             let preview = e.document.view().preview();
             let proxy = preview.developed_proxy().unwrap();
             let corrected = proxy_pixels(e, &ready, proxy, negative.clone());
@@ -339,6 +335,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
                 e.history_label(history::Direction::Undo),
                 Some("Input stage")
             );
+            e.document.view().supply_camera_proxy();
             let actual = proxy_pixels(
                 e,
                 &e.document.view().loaded().unwrap(),
@@ -433,8 +430,8 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
             .image_recipe_with_reference(
                 source,
                 crate::image_recipe::SourceBinding::from_file(
-                    ready.key.development().clone(),
-                    ready.developed.path(),
+                    ready.key.info().clone(),
+                    ready.capture.path(),
                 ),
                 ready.reference.clone().or(Some(
                     crate::exposure_reference::ReferenceExposure::Unavailable(
@@ -485,7 +482,7 @@ fn failed_open_preserves_the_accepted_document_history_and_pixels() {
             (
                 e.document.accepted().project.clone(),
                 e.visit_lifetime(),
-                e.document.view().loaded().unwrap().developed.clone(),
+                e.document.view().loaded().unwrap().capture.clone(),
                 e.document.cache.clone(),
             )
         });
@@ -499,7 +496,7 @@ fn failed_open_preserves_the_accepted_document_history_and_pixels() {
             assert_eq!(e.document.accepted().project, snapshot);
             assert!(visit.is_live());
             assert!(Arc::ptr_eq(
-                &e.document.view().loaded().unwrap().developed,
+                &e.document.view().loaded().unwrap().capture,
                 &native
             ));
             assert!(Arc::ptr_eq(&store, &e.document.cache));

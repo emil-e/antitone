@@ -18,12 +18,12 @@ pub(in crate::editor) struct Demand {
     pub target: OutputTarget,
     pub view: ViewRequest,
     pub composition: Composition,
-    pub source: Arc<DevelopedSource>,
+    pub source: Arc<CapturedSource>,
 }
 
 impl PartialEq for Demand {
     fn eq(&self, other: &Self) -> bool {
-        self.source.identity() == other.source.identity()
+        self.source.file() == other.source.file()
             && self.view == other.view
             && self.composition == other.composition
             && self.target == other.target

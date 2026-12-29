@@ -16,7 +16,7 @@ fn disk_pixels_are_shared_but_digital_exposure_is_lazy_per_registration() {
     };
     struct Camera {
         backend: Arc<dyn SourceProvider>,
-        developments: AtomicUsize,
+        decodes: AtomicUsize,
         previews: AtomicUsize,
     }
     impl SourceProvider for Camera {
@@ -25,12 +25,12 @@ fn disk_pixels_are_shared_but_digital_exposure_is_lazy_per_registration() {
             key: source::SourceKey,
             priority: source::Priority,
         ) -> source::SourceFuture<'_> {
-            self.developments.fetch_add(1, Ordering::Relaxed);
+            self.decodes.fetch_add(1, Ordering::Relaxed);
             self.backend.load_source(key, priority)
         }
         fn load_preview(&self, key: source::SourceKey) -> source::PreviewFuture<'_> {
             self.previews.fetch_add(1, Ordering::Relaxed);
-            let [_, _, w, h] = key.development().layout.active_area;
+            let [_, _, w, h] = key.info().area;
             let rgb = image::RgbImage::from_pixel(w, h, image::Rgb([89; 3]));
             Box::pin(async move {
                 Ok(Some(Arc::new(
@@ -43,10 +43,10 @@ fn disk_pixels_are_shared_but_digital_exposure_is_lazy_per_registration() {
     let disk = tempfile::tempdir().unwrap();
     let (device, queue) = super::recipe_tests::gpu();
     let display = crate::editor::display::DisplayFixture::for_device(&device);
-    let loader = source_loading::SourceLoader::for_tests();
+    let loader = source_loading::SourceLoader::new();
     let camera = Arc::new(Camera {
         backend: loader.provider(None),
-        developments: 0.into(),
+        decodes: 0.into(),
         previews: 0.into(),
     });
     let visit = |recorded: Option<f64>, grade: bool| {
@@ -103,23 +103,20 @@ fn disk_pixels_are_shared_but_digital_exposure_is_lazy_per_registration() {
         })
     };
     visit(None, false);
-    assert_eq!(camera.developments.load(Ordering::Relaxed), 1);
+    assert_eq!(camera.decodes.load(Ordering::Relaxed), 1);
     assert_eq!(camera.previews.load(Ordering::Relaxed), 0);
     assert_eq!(
         visit(Some(1.75), true),
         Some(ReferenceExposure::Recorded(1.75))
     );
-    assert_eq!(camera.developments.load(Ordering::Relaxed), 1);
+    assert_eq!(camera.decodes.load(Ordering::Relaxed), 1);
     assert_eq!(camera.previews.load(Ordering::Relaxed), 0);
     for registrations in 1..=2 {
         assert!(matches!(
             visit(None, true),
             Some(ReferenceExposure::Matched(_))
         ));
-        assert_eq!(
-            camera.developments.load(Ordering::Relaxed),
-            1 + registrations
-        );
+        assert_eq!(camera.decodes.load(Ordering::Relaxed), 1 + registrations);
         assert_eq!(camera.previews.load(Ordering::Relaxed), registrations);
     }
     loader.close();
@@ -132,10 +129,10 @@ fn cold_positive_captures_resolved_starting_exposure_before_authoring_its_graph(
     document.project.input = crate::processing::InputSettings::Digital {};
     document.import(&[file.path().to_owned()]).unwrap();
     let id = document.project.sources[0].id;
-    let source = document.project.source(id).unwrap().clone();
+    let as_shot = document.known_info(id).unwrap().transforms.as_shot.unwrap();
     let (device, queue) = super::recipe_tests::gpu();
     let loader = source_loading::SourceLoader::new();
-    let thumbnails = Thumbnails::with_developments(
+    let thumbnails = Thumbnails::with_loader(
         device.clone(),
         queue.clone(),
         Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),
@@ -180,12 +177,7 @@ fn cold_positive_captures_resolved_starting_exposure_before_authoring_its_graph(
         assert_eq!(recipe.neutral.starting_exposure(), Some(&reference));
         assert_eq!(
             recipe.neutral.processing_transform().unwrap().1,
-            crate::raw::RawFile::open(&source.path)
-                .unwrap()
-                .metadata()
-                .camera_to_ap1()
-                .unwrap()
-                * ev.exp2(),
+            as_shot * ev.exp2(),
         );
         (
             crate::preview_readback::image_pixels(&device, &queue, &view.texture),
@@ -203,16 +195,14 @@ fn cold_positive_captures_resolved_starting_exposure_before_authoring_its_graph(
 
 #[test]
 fn retained_negative_pixels_do_not_skip_the_first_digital_exposure_binding() {
-    use crate::source::DevelopmentWhiteBalance::AsShot;
-
-    let file = crate::raw_fixture::bayer_dng_with_as_shot([8000, 16000, 24000], [1, 1, 1]);
+    let file = crate::raw_fixture::bayer_dng_with_as_shot([8000, 16000, 24000], [2, 1, 3]);
     let mut document = Document::default();
     document.project.set_dmin(Some([0.8; 3]));
     document.import(&[file.path().to_owned()]).unwrap();
     let id = document.project.sources[0].id;
     let (device, queue) = super::recipe_tests::gpu();
     let loader = source_loading::SourceLoader::new();
-    let thumbnails = Thumbnails::with_developments(
+    let thumbnails = Thumbnails::with_loader(
         device.clone(),
         queue,
         Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),
@@ -242,11 +232,6 @@ fn retained_negative_pixels_do_not_skip_the_first_digital_exposure_binding() {
     let previous = outcome.image.unwrap().unwrap();
 
     document.project.input = crate::processing::InputSettings::Digital {};
-    let scan = DevelopedSource::open(file.path(), None).unwrap();
-    document.record_development(
-        id,
-        crate::source::Development::from_developed(&scan, AsShot).unwrap(),
-    );
     let digital = job(&document);
     assert_eq!(native_key, digital.key.source.store_key().unwrap());
     assert!(
@@ -279,8 +264,8 @@ fn retiring_the_document_releases_retention_while_its_physical_thumbnail_job_fin
     let document = scope.accepted();
     let id = document.project.sources[0].id;
     let source = document.project.source(id).unwrap().clone();
-    let scan = DevelopedSource::open(file.path(), document.project.acquisition_wb()).unwrap();
-    let proxy = Arc::new(Proxy::from_source(&scan).unwrap());
+    let scan = CapturedSource::open(file.path()).unwrap();
+    let proxy = Arc::new(crate::editor::tests::camera_proxy(&scan));
     let pixels = Arc::downgrade(&proxy);
     let cache = Arc::downgrade(&scope.cache);
     let (device, queue) = pollster::block_on(async {
@@ -293,7 +278,7 @@ fn retiring_the_document_releases_retention_while_its_physical_thumbnail_job_fin
             .unwrap()
     });
     let loader = source_loading::SourceLoader::new();
-    let mut thumbnails = Thumbnails::with_developments(
+    let mut thumbnails = Thumbnails::with_loader(
         device.clone(),
         queue,
         Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),
@@ -302,7 +287,7 @@ fn retiring_the_document_releases_retention_while_its_physical_thumbnail_job_fin
     );
     thumbnails = thumbnails.with_sources(scope.cache.clone());
     thumbnails.seed(
-        document.source_key(source.id).unwrap().development(),
+        document.source_key(source.id).unwrap().info(),
         document.file_key(file.path()),
         proxy,
     );
@@ -402,7 +387,7 @@ fn ready_thumbnail_processing_is_serial_and_visible_work_precedes_queued_eager_w
             .unwrap()
     });
     let loader = source_loading::SourceLoader::new();
-    let mut thumbnails = Thumbnails::with_developments(
+    let mut thumbnails = Thumbnails::with_loader(
         device.clone(),
         queue,
         Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),
@@ -413,11 +398,11 @@ fn ready_thumbnail_processing_is_serial_and_visible_work_precedes_queued_eager_w
     thumbnails.sources.set_budget(64 << 20);
     for id in &ids {
         let path = document.source_path(*id).unwrap();
-        let scan = DevelopedSource::open(&path, document.project.acquisition_wb()).unwrap();
+        let scan = CapturedSource::open(&path).unwrap();
         thumbnails.seed(
-            document.source_key(*id).unwrap().development(),
+            document.source_key(*id).unwrap().info(),
             document.file_key(&path),
-            Arc::new(Proxy::from_source(&scan).unwrap()),
+            Arc::new(crate::editor::tests::camera_proxy(&scan)),
         );
     }
     let first = ids[0];

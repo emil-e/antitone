@@ -269,6 +269,7 @@ impl Stored {
         Sampled {
             code: code.into(),
             symbol: "sample_materialized".into(),
+            sampling_work: 1,
             bindings,
         }
     }

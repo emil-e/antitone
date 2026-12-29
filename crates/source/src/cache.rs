@@ -1,6 +1,6 @@
 //! Native pixels, camera proxies and embedded previews share one byte-bounded LRU.
 use super::{CaptureTime, FileKey, SourceKey};
-use crate::{DevelopedSource, Error, SourceProxy, embedded_preview::Preview};
+use crate::{CapturedSource, Error, SourceProxy, embedded_preview::Preview};
 use std::{
     collections::VecDeque,
     sync::{Arc, Mutex, Weak},
@@ -22,13 +22,13 @@ enum Kind {
 
 #[derive(Clone)]
 enum Owned {
-    Native(Arc<DevelopedSource>),
+    Native(Arc<CapturedSource>),
     Proxy(Arc<SourceProxy>),
     Preview(Arc<Preview>),
 }
 
 enum Borrowed {
-    Native(Weak<DevelopedSource>),
+    Native(Weak<CapturedSource>),
     Proxy(Weak<SourceProxy>),
     Preview(Weak<Preview>),
 }
@@ -190,14 +190,9 @@ impl PixelCache {
         }
     }
 
-    /// Return the cached date lookup or read it from the file without admitting development.
+    /// Return the cached date lookup or read it from the file without inspecting the full header.
     pub async fn capture_time(&self, file: FileKey) -> Result<Option<CaptureTime>, Error> {
         self.headers.capture_time(file).await
-    }
-
-    /// Viewing facts retained independently of the camera pixels.
-    pub fn source_viewing(&self, key: &SourceKey) -> Option<crate::SourcePreview> {
-        self.headers.viewing(key)
     }
 
     fn get_resource(&self, key: KeyRef<'_>, kind: Kind) -> Option<Owned> {
@@ -222,7 +217,7 @@ impl PixelCache {
         result
     }
 
-    pub fn get(&self, key: &SourceKey) -> Option<Arc<DevelopedSource>> {
+    pub fn get(&self, key: &SourceKey) -> Option<Arc<CapturedSource>> {
         match self.get_resource(KeyRef::Source(key), Kind::Native)? {
             Owned::Native(source) => Some(source),
             _ => unreachable!(),
@@ -268,47 +263,24 @@ impl PixelCache {
         Ok(())
     }
 
-    /// Unavailable allocation accounting disables admission, not authoritative processing.
     pub fn publish_source(
         &self,
         key: SourceKey,
-        source: Arc<DevelopedSource>,
-    ) -> Result<Option<Arc<DevelopedSource>>, Error> {
+        source: Arc<CapturedSource>,
+    ) -> Result<Arc<CapturedSource>, Error> {
         if !key.matches(&source) {
             return Err(Error::Acquisition(
-                "native source differs from its development key".into(),
+                "capture differs from its source key".into(),
             ));
         }
-
-        self.headers.observe_developed(&key, &source);
-
-        let Some(bytes) = source.retained_bytes() else {
-            return Ok(None);
-        };
-        self.publish(key, source, bytes)
-    }
-
-    /// Explicit nonzero source charges support callers/tests with their own accounting boundary.
-    /// Duplicate completion returns the existing lease.
-    pub fn publish(
-        &self,
-        key: SourceKey,
-        source: Arc<DevelopedSource>,
-        bytes: u64,
-    ) -> Result<Option<Arc<DevelopedSource>>, Error> {
-        if !key.matches(&source) {
-            return Err(Error::Acquisition(
-                "native source differs from its development key".into(),
-            ));
-        }
-
+        self.headers.observe(&source);
+        let bytes = source.retained_bytes();
         match self.publish_resource(
             ResourceKey::Source(Box::new(key)),
             Owned::Native(source),
             bytes,
         )? {
-            Some(Owned::Native(source)) => Ok(Some(source)),
-            None => Ok(None),
+            Owned::Native(source) => Ok(source),
             _ => unreachable!(),
         }
     }
@@ -317,10 +289,10 @@ impl PixelCache {
         &self,
         key: SourceKey,
         proxy: Arc<SourceProxy>,
-    ) -> Result<Option<Arc<SourceProxy>>, Error> {
+    ) -> Result<Arc<SourceProxy>, Error> {
         if !key.matches_proxy(&proxy) {
             return Err(Error::Acquisition(
-                "camera proxy differs from its development key".into(),
+                "camera proxy differs from its source key".into(),
             ));
         }
 
@@ -330,8 +302,7 @@ impl PixelCache {
             Owned::Proxy(proxy),
             bytes,
         )? {
-            Some(Owned::Proxy(proxy)) => Ok(Some(proxy)),
-            None => Ok(None),
+            Owned::Proxy(proxy) => Ok(proxy),
             _ => unreachable!(),
         }
     }
@@ -341,7 +312,7 @@ impl PixelCache {
         key: ResourceKey,
         incoming: Owned,
         bytes: u64,
-    ) -> Result<Option<Owned>, Error> {
+    ) -> Result<Owned, Error> {
         if bytes == 0 {
             return Err(Error::InvalidParameter("source charge must be nonzero"));
         }
@@ -385,7 +356,7 @@ impl PixelCache {
             result
         };
         drop(removed);
-        Ok(Some(result))
+        Ok(result)
     }
 
     fn insert(

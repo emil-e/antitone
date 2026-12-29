@@ -212,22 +212,20 @@ mod tests {
     use crate::{
         coverage::Coverage,
         project::SourceId,
-        scan::DevelopedSource,
-        source::{Development, DevelopmentWhiteBalance, UNITY_WB},
+        scan::CapturedSource,
         spatial_metadata::{Boundary, Input, Region},
     };
     use std::{path::PathBuf, sync::Arc};
 
-    fn review_fixture() -> (Arc<DevelopedSource>, SourceRegions, Areas) {
+    fn review_fixture() -> (Arc<CapturedSource>, SourceRegions, Areas) {
         let path =
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/raw/roll-0.dng");
-        let scan = DevelopedSource::open_fixture(&path, Some(UNITY_WB)).unwrap();
+        let scan = CapturedSource::open(&path).unwrap();
         let mut regions = SourceRegions {
             input: Input {
                 source: SourceId(1),
                 source_path: path,
-                development: Development::from_developed(&scan, DevelopmentWhiteBalance::Unity)
-                    .unwrap(),
+                area: scan.info().area,
                 correction: None,
             },
             picture: Some(Region {
@@ -290,16 +288,20 @@ mod tests {
     fn one_clear_rebate_row_between_strata_can_supply_the_measured_base() {
         let (scan, regions, areas) = review_fixture();
         let area = scan.area();
-        let grid = Arc::new(AnalysisInput::capture(&scan, || false).unwrap().unwrap());
+        let (_device, queue, renderer) = crate::photographic::test_support::render_context();
+        let grid = Arc::new(
+            AnalysisInput::capture(&scan, renderer.evaluation(), &queue, || false)
+                .unwrap()
+                .unwrap(),
+        );
         assert_eq!(grid.size(), [496, 496]);
 
-        let (_device, queue, renderer) = crate::photographic::test_support::render_context();
         let sampler =
             CameraSampler::retained(renderer.evaluation(), &queue, grid.clone(), None).unwrap();
         let measurements = sample_frame(
             &sampler,
             area,
-            scan.camera_to_ap1(),
+            scan.info().transforms.unity,
             &areas,
             Some(&regions),
             &|| false,
@@ -337,7 +339,7 @@ mod tests {
         // A thin strip still contributes when another frame has enough
         // samples by itself. Each original site votes once in the pooled median.
         let peer = FrameMeasurements {
-            camera_to_ap1: scan.camera_to_ap1(),
+            camera_to_ap1: scan.info().transforms.unity,
             rebate: vec![expected * 1.1; 80],
             picture: vec![],
         };
@@ -354,13 +356,15 @@ mod tests {
     fn fit_measures_marginal_densities_at_the_guarded_base_in_each_camera_basis() {
         use crate::processing::{Illumination, NegativeKind, corrected_densities};
         let (scan, _, areas) = review_fixture();
-        let grid = AnalysisInput::capture(&scan, || false).unwrap().unwrap();
         let (_device, queue, renderer) = crate::photographic::test_support::render_context();
+        let grid = AnalysisInput::capture(&scan, renderer.evaluation(), &queue, || false)
+            .unwrap()
+            .unwrap();
         // Roll-0's picture ramp reaches 2048 codes above black. Supply a
         // lower reference so a supported shadow must raise it before the fit.
         let base = DVec3::splat(1800. / 4031.);
         let first = FrameMeasurements {
-            camera_to_ap1: scan.camera_to_ap1(),
+            camera_to_ap1: scan.info().transforms.unity,
             rebate: vec![base; 80],
             picture: vec![base * DVec3::new(0.25, 0.38, 0.43); 512],
         };

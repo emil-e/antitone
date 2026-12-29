@@ -246,7 +246,7 @@ fn warm_physical_view_underlay_keeps_navigation_covered_during_blocked_acquisiti
             let working = &editor.document.view().preview().working;
             let acquired = working.displayed.as_ref().unwrap();
             assert_ne!(acquired.frame(), retained.frame());
-            assert!(acquired.matches_camera(&editor.document.view().loaded().unwrap().developed));
+            assert!(acquired.matches_camera(&editor.document.view().loaded().unwrap().capture));
             assert!(
                 Arc::ptr_eq(acquired, working.regional().unwrap()),
                 "matching detail returns to the no-composition path"

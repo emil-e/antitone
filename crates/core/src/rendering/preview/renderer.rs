@@ -5,7 +5,7 @@ use crate::{
     evaluation::Context,
     gpu::submission::Queue,
     photographic::{
-        graph::composition::preview::Preview,
+        graph::composition::{self, Fidelity, preview::Preview},
         stages::{display_rendering::Targets, flat_field::resources::Cache, look::Looks},
     },
 };
@@ -71,7 +71,7 @@ impl PreviewRenderer {
     /// Compose the captured tool view and return its blocking reconstruction job.
     pub async fn original_view(
         self: &Arc<Self>,
-        source: &Arc<crate::scan::DevelopedSource>,
+        source: &Arc<crate::scan::CapturedSource>,
         capture: &super::PhotographRequest,
         target: crate::rendering::OutputTarget,
         view: super::OriginalViewRequest,
@@ -116,50 +116,59 @@ impl PreviewRenderer {
         })
     }
 
-    /// The processed native raster before display, for original-sample inspection.
-    pub fn processed_originals(
+    /// Original-grid positive after film effects, for tools that adjust exposure
+    /// before the creative treatments.
+    pub fn before_treatments(
         &self,
-        source: &Arc<crate::scan::DevelopedSource>,
+        source: &Arc<crate::scan::CapturedSource>,
         recipe: &crate::image_recipe::ImageRecipe,
     ) -> Result<crate::evaluation::Value, Error> {
-        crate::photographic::graph::composition::native_originals(
-            self.evaluation.device(),
-            &self.corrections,
+        composition::original_grid(
+            &self.limits,
             source,
+            self.corrections.gpu(recipe.neutral.correction())?,
             recipe,
         )
     }
 
-    /// Check what is already known, including projects opened without a device.
-    pub fn display_issue(
-        renderer: Option<&Self>,
-        treatments: &crate::colour_treatments::Treatments,
-    ) -> Option<super::DisplayIssue> {
-        crate::photographic::graph::composition::display_issue(
-            treatments,
-            renderer.map(|renderer| renderer.looks.as_ref()),
-        )
-    }
-
-    /// Source inspection has no display effects. A positive may still show an earlier edit.
-    pub fn preview_issue(&self, frame: &super::DisplayFrame) -> Option<super::DisplayIssue> {
-        Self::display_issue(Some(self), &frame.capture().recipe()?.treatments)
-    }
-
-    pub async fn display_output(
+    /// Original-grid exports require every selected treatment, independently
+    /// of whether the output also needs a display transform.
+    #[cfg(feature = "export")]
+    pub(crate) async fn export_scene(
         &self,
-        image: crate::evaluation::Value,
-        luts: &crate::colour_treatments::Treatments,
-        target: crate::rendering::OutputTarget,
+        source: &Arc<crate::scan::CapturedSource>,
+        recipe: &crate::image_recipe::ImageRecipe,
     ) -> Result<crate::evaluation::Value, Error> {
-        crate::photographic::graph::composition::display(
-            image,
-            luts,
+        composition::finish_photograph(
+            self.before_treatments(source, recipe)?,
+            &recipe.treatments,
             &self.looks,
-            self.targets()?.get(target),
-            crate::photographic::graph::composition::Fidelity::AllowOmissions,
+            Fidelity::RequireAll,
         )
         .await
+    }
+
+    /// Check what is already known, including projects opened without a device.
+    pub fn treatment_issue(
+        renderer: Option<&Self>,
+        treatments: &crate::colour_treatments::Treatments,
+    ) -> Option<super::TreatmentIssue> {
+        composition::treatment_issue(treatments, renderer.map(|renderer| renderer.looks.as_ref()))
+    }
+
+    /// Source inspection has no creative treatments. A positive may still show an earlier edit.
+    pub fn preview_issue(&self, frame: &super::DisplayFrame) -> Option<super::TreatmentIssue> {
+        Self::treatment_issue(Some(self), &frame.capture().recipe()?.treatments)
+    }
+
+    /// Finish a tool-adjusted positive using the same treatment policy as the canvas.
+    pub async fn preview_scene(
+        &self,
+        image: crate::evaluation::Value,
+        treatments: &crate::colour_treatments::Treatments,
+    ) -> Result<crate::evaluation::Value, Error> {
+        composition::finish_photograph(image, treatments, &self.looks, Fidelity::AllowOmissions)
+            .await
     }
 
     /// Complete a background product without involving a desktop paint pass.
@@ -179,11 +188,6 @@ impl PreviewRenderer {
             }
         }
         Ok(!cancelled())
-    }
-
-    #[cfg(feature = "export")]
-    pub(crate) fn display_resources(&self) -> Result<(&Looks, &Targets), Error> {
-        Ok((&self.looks, self.targets()?))
     }
 
     pub fn targets(&self) -> Result<&Arc<Targets>, Error> {
@@ -217,11 +221,10 @@ mod tests {
             Arc::new(Looks::new(&device)),
         );
         let file = crate::raw::fixture::bayer_dng();
-        let developed =
-            Arc::new(crate::scan::DevelopedSource::open_fixture(file.path(), None).unwrap());
+        let raw = crate::scan::CapturedSource::open(file.path()).unwrap();
         let capture = PhotographRequest::inspection(ProcessingParameters::source()).unwrap();
         let view = OriginalViewRequest {
-            area: developed.area(),
+            area: raw.area(),
             output: [16, 16],
             frame: None,
         };
@@ -234,7 +237,7 @@ mod tests {
             scope.spawn(move || {
                 completed
                     .send(pollster::block_on(renderer.original_view(
-                        &developed,
+                        &raw,
                         &capture,
                         OutputTarget::Srgb,
                         view,

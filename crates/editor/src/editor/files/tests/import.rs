@@ -123,7 +123,7 @@ fn duplicate_paths_are_no_ops_even_when_the_original_file_is_now_missing() {
     let before = e.document.accepted().project.clone();
     let key = e.document.accepted().file_key(&photo);
     let view = e.visit_lifetime();
-    let pixels = e.document.view().loaded().unwrap().developed.clone();
+    let pixels = e.document.view().loaded().unwrap().capture.clone();
     std::fs::remove_file(&photo).unwrap();
     with_application(e, |app| {
         app.enter(|e, cx| {
@@ -136,7 +136,7 @@ fn duplicate_paths_are_no_ops_even_when_the_original_file_is_now_missing() {
             assert_eq!(e.document.accepted().file_key(&photo), key);
             assert!(view.is_live());
             assert!(Arc::ptr_eq(
-                &e.document.view().loaded().unwrap().developed,
+                &e.document.view().loaded().unwrap().capture,
                 &pixels
             ));
             assert_eq!(e.status.get(), "Existing status");
@@ -379,11 +379,7 @@ fn loading_completion_before_import_publication_keeps_matching_viewing_metadata(
     let ready = e.document.view().take_loaded().unwrap();
     let id = e.document.view().id().unwrap();
     let white = crate::raw::SourceWhiteBalance::AsShot;
-    let expected = ready
-        .developed
-        .metadata()
-        .source_preview(ready.developed.white_balance())
-        .transform(white);
+    let expected = ready.capture.info().viewing().transform(white);
     assert_ne!(
         expected,
         glam::DMat3::IDENTITY,
@@ -448,8 +444,8 @@ fn loading_completion_before_import_publication_keeps_matching_viewing_metadata(
                 e.document
                     .source_preview(e.document.accepted().project.source(id).unwrap())
                     .transform(white),
-                glam::DMat3::IDENTITY,
-                "a changed development must not reuse viewing facts from another basis"
+                expected,
+                "switching interpretation preserves inspection transforms"
             );
             e.document.install(original);
             assert_eq!(

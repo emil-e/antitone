@@ -152,15 +152,11 @@ fn explicit_digital_switch_prepares_reused_negative_pixels_before_ready() {
             !editor.interaction_blocked()
                 && editor.document.view().preview().working.support_ready()
         });
-        let (selected, native, development) = h.read(|editor| {
+        let (selected, native, capture_key) = h.read(|editor| {
             assert!(editor.document.accepted().project.input.is_negative());
             let ready = editor.document.view().loaded().unwrap();
             assert!(ready.reference.is_none());
-            (
-                editor.document.view().id(),
-                ready.developed,
-                ready.key.development().clone(),
-            )
+            (editor.document.view().id(), ready.capture, ready.key)
         });
         h.enter(|editor, cx| editor.add_raws(vec![second], cx));
         wait_for(&mut h, |editor| {
@@ -172,7 +168,7 @@ fn explicit_digital_switch_prepares_reused_negative_pixels_before_ready() {
             assert_eq!(editor.document.view().id(), selected);
             let ready = editor.document.view().loaded().unwrap();
             assert!(ready.reference.is_none());
-            assert!(Arc::ptr_eq(&native, &ready.developed));
+            assert!(Arc::ptr_eq(&native, &ready.capture));
         });
 
         stage(&mut h, "Conversion");
@@ -199,20 +195,13 @@ fn explicit_digital_switch_prepares_reused_negative_pixels_before_ready() {
             );
             assert_eq!(editor.document.view().id(), selected);
             let ready = editor.document.view().loaded().unwrap();
-            use crate::{source::DevelopmentWhiteBalance, source::SourceKey};
-            assert_eq!(development.mode, DevelopmentWhiteBalance::Unity);
             assert_eq!(
-                ready.key.development().mode,
-                DevelopmentWhiteBalance::AsShot
-            );
-            assert_eq!(
-                SourceKey::new(first.path(), ready.key.development()),
-                SourceKey::new(first.path(), &development),
-                "identical physical development remains reusable across the two policies"
+                ready.key, capture_key,
+                "changing interpretation must keep the original capture key"
             );
             assert!(
-                Arc::ptr_eq(&native, &ready.developed),
-                "the selected pixels must not be redeveloped"
+                Arc::ptr_eq(&native, &ready.capture),
+                "Digital must meter the same selected capture"
             );
             let reference = ready
                 .reference

@@ -35,6 +35,7 @@ fn main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
 pub(crate) struct Sampled {
     pub code: Arc<str>,
     pub symbol: String,
+    pub sampling_work: u64,
     pub bindings: Vec<(u32, Binding)>,
 }
 
@@ -70,6 +71,7 @@ fn sample_buffer(p: vec2i) -> vec4f {
             .replace("vec4f", ty)
             .into(),
             symbol: "sample_buffer".into(),
+            sampling_work: 1,
             bindings: vec![(32, pixels), (33, parameters)],
         }
     }
@@ -144,7 +146,13 @@ fn sample_main(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups
             ));
         }
         bindings.extend([(21, Binding::Write(output.resource)), (22, parameters)]);
-        fragment.compute(code, "sample_main", bindings, output.cells());
+        fragment.compute_sampled(
+            code,
+            "sample_main",
+            bindings,
+            output.cells(),
+            self.sampling_work,
+        );
         Ok(())
     }
 }

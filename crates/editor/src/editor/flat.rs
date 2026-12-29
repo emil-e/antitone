@@ -14,10 +14,11 @@ use crate::{
     coverage::Coverage,
     flat_field::{FlatFieldSettings, reference as reference_field},
     geometry::Composition,
+    photographic::camera::camera_source,
     raw::Rect,
     rendering::preview::{PhotographRequest, PreviewRenderer},
-    scan::DevelopedSource,
-    source::{DevelopmentRequest, DevelopmentWhiteBalance, InspectionRequest, Priority},
+    scan::CapturedSource,
+    source::{InspectionRequest, Priority},
     viewport::Viewport,
 };
 use canvas::area::{AreaChange, AreaDrag, AreaView, Selection};
@@ -444,7 +445,16 @@ impl tool::Tool for FlatTool {
         let Some(changes) = self.changes.upgrade() else {
             return Finish;
         };
-        let measurement = estimate(reference.source.clone(), reference.path.clone(), region);
+        let Some(display) = self.view.renderer() else {
+            cx.status("Reference services unavailable");
+            return Stay;
+        };
+        let measurement = estimate(
+            reference.source.clone(),
+            reference.path.clone(),
+            region,
+            display,
+        );
         match changes.start(measurement, self.cache.clone(), cx) {
             Ok(()) | Err(Error::Cancelled) => Finish,
             Err(error) => {
@@ -456,15 +466,22 @@ impl tool::Tool for FlatTool {
 }
 
 async fn estimate(
-    source: Arc<DevelopedSource>,
+    source: Arc<CapturedSource>,
     path: PathBuf,
     region: Rect,
+    display: Arc<PreviewRenderer>,
 ) -> Result<Option<FlatFieldSettings>, String> {
     let map = crate::background::run(move |stop| {
         if stop.is_cancelled() {
             return Err(Error::Cancelled);
         }
-        reference_field::estimate(&source, region)
+        reference_field::estimate_from_light(
+            display.evaluation(),
+            display.queue(),
+            camera_source(&source)?,
+            region,
+            || stop.is_cancelled(),
+        )
     })
     .await
     .map_err(|_| "Reference estimation worker panicked".to_owned())?
@@ -542,8 +559,7 @@ async fn preview(
     acquisition: crate::acquisition::Acquisition,
     display: Arc<PreviewRenderer>,
 ) -> Result<(canvas::ReferenceImage, Option<Rect>), String> {
-    let development = DevelopmentRequest::new(DevelopmentWhiteBalance::Unity);
-    let request = InspectionRequest::capture(path.clone(), development)
+    let request = InspectionRequest::capture(path.clone())
         .await
         .map_err(|error| error.to_string())?;
     let sources = &acquisition.photos.sources;
@@ -557,12 +573,23 @@ async fn preview(
         .await
         .map_err(|error| format!("{}: {error}", path.display()))?;
 
+    if !key.matches(&source) {
+        return Err("The reference differs from the inspected source".into());
+    }
     let scan = source.clone();
+    let context = display.evaluation().clone();
+    let queue = display.queue().clone();
     let region = crate::background::run(move |stop| {
         if stop.is_cancelled() {
             return Err(Error::Cancelled);
         }
-        reference_field::suggest_region(&scan)
+        reference_field::suggest_from_light(
+            &context,
+            &queue,
+            camera_source(&scan)?,
+            scan.info().transforms.unity,
+            || stop.is_cancelled(),
+        )
     })
     .await
     .map_err(|_| "Reference support worker panicked".to_owned())?

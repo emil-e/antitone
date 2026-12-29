@@ -1,6 +1,6 @@
 # Frontier print response
 
-**Frontier Standard** and **Soft** take graded AP1 after interpretation and film texture. The [provider](../../crates/core/src/colour_treatments/frontier.rs) prepares the entire treatment as a creative LUT. Both banks use the original Fujifilm photographic colour rendering into printer drive, with a reconstructed conversion from that drive to the AP1 output carrier. Standard and Soft are Antitone names for two negative banks.
+**Frontier Standard** and **Soft** take graded AP1 after film texture and any imported LUT. The [provider](../../crates/core/src/colour_treatments/frontier.rs) prepares the entire treatment as a creative LUT. Both banks use the original Fujifilm photographic colour rendering into printer drive, with a reconstructed conversion from that drive to the AP1 output carrier. Standard and Soft are Antitone names for two negative banks.
 
 ## Shared scanner
 
@@ -56,4 +56,4 @@ The command checks source digests, requires a fresh destination and compares the
 
 ## Preparation and saved projects
 
-[Shared preparation](../../crates/core/src/colour_treatments/authoring.rs) samples the complete process into a 65³ ACEScct/AP1 creative LUT with [smooth RGB input coordinates](../../docs/colour-and-output.md#colour-treatments-precede-output-rendering). Interpolation approximates the analytic response, especially at weak-record transitions and on strongly signed colours. [Projects](../../docs/projects.md#save-colour-treatment-choices) store the variant and optional stock ID. All providers use the same GPU tetrahedral operation, followed by ordinary [selected-output ACES](../../docs/colour-and-output.md#colour-treatments-precede-output-rendering). [Controls](../../tests/fixtures/frontier/README.md) distinguish source-model correspondence, creative-cube execution and standalone LUT storage.
+[Shared preparation](../../crates/core/src/colour_treatments/authoring.rs) samples the complete process into a 65³ ACEScct/AP1 creative LUT with [smooth RGB input coordinates](../../docs/colour-and-output.md#colour-treatments-precede-output-rendering). Interpolation approximates the analytic response, especially at weak-record transitions and on strongly signed colours. [Projects](../../docs/projects.md#save-colour-treatment-choices) store the variant and optional stock ID. All providers share the GPU tetrahedral operation, independent of [display rendering](../../docs/colour-and-output.md#render-for-a-declared-target). [Controls](../../tests/fixtures/frontier/README.md) distinguish source-model correspondence, creative-cube execution and standalone LUT storage.

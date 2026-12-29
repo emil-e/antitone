@@ -38,18 +38,11 @@ fn approved(document: &Document) -> analysis::Approved {
 }
 
 fn add_review_photo(editor: &mut Editor, source: Source) -> SourceId {
-    let development = editor
-        .document
-        .view()
-        .loaded()
-        .unwrap()
-        .key
-        .development()
-        .clone();
+    let info = editor.document.view().loaded().unwrap().key.info().clone();
     editor
         .document
         .fixture()
-        .register_resolved(source, development)
+        .register_resolved(source, info)
         .unwrap()
 }
 
@@ -269,18 +262,11 @@ fn unavailable_analysis_device_tears_down_review_and_restore_working_photo() {
             layers
                 .edit(layers.records()[0].id, |layer| layer.grade.exposure = 1.7)
                 .unwrap();
-            let development = editor
-                .document
-                .view()
-                .loaded()
-                .unwrap()
-                .key
-                .development()
-                .clone();
+            let info = editor.document.view().loaded().unwrap().key.info().clone();
             let other = editor
                 .document
                 .fixture()
-                .register_resolved(other, development)
+                .register_resolved(other, info)
                 .unwrap();
             editor.select_roll_photo(1, egui::Modifiers::COMMAND, cx);
             prepared(editor, cx);
@@ -289,7 +275,7 @@ fn unavailable_analysis_device_tears_down_review_and_restore_working_photo() {
 
             let ready = NativePhoto {
                 reference: None,
-                developed: crate::editor::tests::developed_fixture(),
+                capture: crate::editor::tests::captured_fixture(),
                 key: editor.document.accepted().source_key(other).unwrap(),
             };
             crate::editor::source::testing::complete(editor, Ok(ready));

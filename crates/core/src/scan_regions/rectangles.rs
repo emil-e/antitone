@@ -338,7 +338,7 @@ fn weak_border(
 }
 
 impl RollModel {
-    /// Measurements must contain unmodified camera codes from the same native development,
+    /// Measurements must contain unmodified light from the same capture,
     /// sampled at equal or higher resolution than the retained capture.
     pub fn areas(
         &self,

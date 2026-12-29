@@ -78,7 +78,7 @@ impl PartialEq for ImageStorage {
 impl Eq for ImageStorage {}
 pub struct ImageValue {
     pub(super) storage: ImageStorage,
-    pub(super) density: std::sync::OnceLock<u64>,
+    pub(super) estimate: std::sync::OnceLock<super::cost::Estimate>,
 }
 impl std::fmt::Debug for ImageValue {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -98,7 +98,7 @@ impl ImageValue {
     fn stored(storage: ImageStorage) -> Arc<Self> {
         Arc::new(Self {
             storage,
-            density: Default::default(),
+            estimate: Default::default(),
         })
     }
     pub fn texture(texture: wgpu::Texture) -> Arc<Self> {
@@ -224,9 +224,9 @@ impl BufferImage {
         }))
     }
 
-    pub(crate) fn submitted(&self, scope: &Materializations) {
+    pub(crate) fn submitted(&self, scope: &Materializations, retain: bool) {
         if let Self::Produced(image) = self {
-            scope.publish(image, false);
+            scope.publish(image, retain);
         }
     }
 }
@@ -637,7 +637,10 @@ impl Materializations {
         if !entry.retain {
             entry.lease = None;
         } else if entry.lease.is_none() {
-            entry.lease = self.reserve(entries, bytes, entry.priority.is_none());
+            // Keep a convenient assembly in spare space, but don't evict the
+            // independently reusable images that supplied it to make room.
+            let assembled = matches!(image.estimate.get(), Some(super::cost::Estimate::Assembled));
+            entry.lease = self.reserve(entries, bytes, entry.priority.is_none() && !assembled);
         }
         entry.retained = entry.lease.as_ref().map(|_| image.clone());
         entries.push_back(entry);
@@ -919,9 +922,8 @@ impl Materializations {
         device: &wgpu::Device,
         key: &RetainedKey,
         layout: ImageLayout,
-        retain: bool,
-        required: bool,
-    ) -> Result<Option<Arc<cache::RetainedBuffer>>, Error> {
+        reserve: bool,
+    ) -> Result<Arc<cache::RetainedBuffer>, Error> {
         let descriptor = layout;
         let bytes = layout.bytes();
         let mut entries = self.0.entries.lock().unwrap();
@@ -943,10 +945,8 @@ impl Materializations {
                         image,
                     )))
                 });
-            if let Some(resource) = &resource {
-                entry.initializer = Some(Arc::downgrade(resource));
-            }
-            if resource.is_some() {
+            if let Some(resource) = resource {
+                entry.initializer = Some(Arc::downgrade(&resource));
                 return Ok(resource);
             }
         }
@@ -955,15 +955,12 @@ impl Materializations {
             .any(|(_, entry)| entry.descriptor.downcast_ref::<ImageLayout>() == Some(&descriptor));
         // The matching image request owns its final allocation and retention choice.
         // Its internal initializer is not an additional cache result.
-        let retain = retain && !pending;
-        let lease = if !retain {
-            None
-        } else {
+        let retain = !pending;
+        let lease = if retain && reserve {
             self.reserve(&mut entries, bytes, true)
+        } else {
+            None
         };
-        if lease.is_none() && !required {
-            return Ok(None);
-        }
         let image = ImageValue::new(device.try_create_buffer(&wgpu::BufferDescriptor {
             label: Some("evaluation generated value"),
             size: bytes,
@@ -1018,7 +1015,7 @@ impl Materializations {
         {
             entry.initializer = Some(Arc::downgrade(&resource));
         }
-        Ok(Some(resource))
+        Ok(resource)
     }
 }
 

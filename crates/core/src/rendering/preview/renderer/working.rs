@@ -4,7 +4,7 @@ use crate::rendering::preview::{
     DisplayFrame, PhotographRequest,
     view::{PreparedRaster, rendering},
 };
-use crate::{Error, frame_raster::FrameRaster, rendering::OutputTarget, scan::DevelopedSource};
+use crate::{Error, frame_raster::FrameRaster, rendering::OutputTarget, scan::CapturedSource};
 use futures_util::{
     FutureExt,
     future::{BoxFuture, Shared},
@@ -33,7 +33,7 @@ pub struct ViewImages {
 impl PreviewRenderer {
     pub fn working_view(
         self: &Arc<Self>,
-        source: &Arc<DevelopedSource>,
+        source: &Arc<CapturedSource>,
         capture: &PhotographRequest,
         frame: FrameRaster,
         target: OutputTarget,
@@ -65,7 +65,7 @@ impl PreviewRenderer {
     /// acquiring or producing inputs for a second grid.
     pub async fn regrade_view(
         &self,
-        source: &Arc<DevelopedSource>,
+        source: &Arc<CapturedSource>,
         capture: &PhotographRequest,
         frame: FrameRaster,
         target: OutputTarget,

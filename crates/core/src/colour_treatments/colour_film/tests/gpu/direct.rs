@@ -135,13 +135,8 @@ fn direct_paper_gpu_output_matches_the_accepted_bake() {
             lut: None,
             reproduction: Some(Arc::new(asset)),
         };
-        let image = crate::photographic::graph::display_output(
-            input.clone(),
-            &chain,
-            renderer.looks(),
-            target,
-        )
-        .unwrap();
+        let scene = renderer.looks().apply(input.clone(), &chain).unwrap();
+        let image = target.apply(scene).unwrap();
         let baked = read(image);
         let expected = &probes.papers[paper.id()].display_p3_lab;
         assert_eq!(expected.len(), probe_count);

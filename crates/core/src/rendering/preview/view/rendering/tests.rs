@@ -182,7 +182,7 @@ fn live_view_buffers_are_reused_without_retaining_unused_source_inputs() {
         .unwrap();
         let target = crate::rendering::OutputTarget::Srgb;
         let endpoint = pollster::block_on(
-            crate::photographic::graph::composition::preview::preview_display(
+            crate::photographic::graph::composition::preview::finish_preview(
                 &capture,
                 product.definition.clone(),
                 renderer.looks(),

@@ -380,9 +380,9 @@ fn impossible_stroke_is_rejected_whole_without_changing_existing_repairs() {
                 height: 96,
             };
             let mut ready = e.document.view().loaded_mut().unwrap();
-            let mut development = ready.key.development().clone();
-            development.layout.active_area = [active.x, active.y, active.width, active.height];
-            ready.key = crate::source::SourceKey::new(ready.key.path(), &development);
+            let mut info = ready.key.info().clone();
+            info.area = [active.x, active.y, active.width, active.height];
+            ready.key = crate::source::SourceKey::new(ready.key.path(), &info);
             drop(ready);
 
             let before = e.history_snapshot();
@@ -670,7 +670,11 @@ fn graph_completion_keeps_photo_basis_and_does_not_invalidate_an_independent_ref
     let recipe = capture(&e);
     let photo = e.source_context().unwrap();
     let scan = photo.source.clone();
-    let input = crate::scan::ImageSource::from_recipe(&scan, &recipe.neutral).unwrap();
+
+    let gpu = e.gpu.clone().unwrap();
+    let input =
+        crate::scan::ImageSource::from_recipe(&scan, &recipe.neutral, &gpu.evaluation, &gpu.queue)
+            .unwrap();
     let expected = recipe
         .repairs
         .iter()
@@ -683,9 +687,17 @@ fn graph_completion_keeps_photo_basis_and_does_not_invalidate_an_independent_ref
         .collect::<Vec<_>>();
     let other = super::super::super::tests::authored_fixture(&["bare-light.dng"]);
     let reference = other.document.view().take_loaded().unwrap();
-    let reference_scan = reference.developed.clone();
+    let reference_scan = reference.capture.clone();
     let reference_scan_reference = reference.reference.clone();
-    assert!(crate::scan::ImageSource::from_recipe(&reference_scan, &recipe.neutral).is_err());
+    assert!(
+        crate::scan::ImageSource::from_recipe(
+            &reference_scan,
+            &recipe.neutral,
+            &gpu.evaluation,
+            &gpu.queue
+        )
+        .is_err()
+    );
     let wrong_source = crate::scan::ImageSource::new(
         &reference_scan,
         recipe.neutral.input(),
@@ -693,6 +705,8 @@ fn graph_completion_keeps_photo_basis_and_does_not_invalidate_an_independent_ref
             .as_ref()
             .map(|reference| reference.ev()),
         None,
+        &gpu.evaluation,
+        &gpu.queue,
     )
     .unwrap();
     let uncorrected = photo.source.clone();
@@ -704,6 +718,8 @@ fn graph_completion_keeps_photo_basis_and_does_not_invalidate_an_independent_ref
             .as_ref()
             .map(|reference| reference.ev()),
         None,
+        &gpu.evaluation,
+        &gpu.queue,
     )
     .unwrap();
     for (repair, expected) in recipe.repairs.iter().zip(&expected) {
@@ -718,7 +734,6 @@ fn graph_completion_keeps_photo_basis_and_does_not_invalidate_an_independent_ref
             );
         }
     }
-    let gpu = e.gpu.clone().unwrap();
     let field = e.correction().gpu().unwrap();
     let hold = crate::background::testing::pause();
     with_application(e, |app| {
@@ -856,7 +871,7 @@ fn navigation_discards_the_unfinished_stroke_and_returning_can_start_a_new_one()
             assert!(e.document.accepted().repairs(other).is_none());
             assert!(!Arc::ptr_eq(
                 &captured,
-                &e.document.view().loaded().unwrap().developed
+                &e.document.view().loaded().unwrap().capture
             ));
         });
         let index = app.read(|e| {

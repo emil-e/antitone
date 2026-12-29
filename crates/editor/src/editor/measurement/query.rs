@@ -9,15 +9,13 @@ use crate::evaluation::Tiling;
 use crate::evaluation::Value;
 use crate::photographic::graph::camera_light;
 use crate::photographic::stages::flat_field::GpuFlatField;
-use crate::scan::DevelopedSource;
+use crate::scan::CapturedSource;
 use glam::DVec3;
 use std::sync::Arc;
 
-pub(in crate::editor) const FORWARD_RESIDUAL_FLOOR: f64 = 16. * f32::EPSILON as f64;
-
 pub(in crate::editor) struct Samples<'a> {
     gpu: &'a GpuHandles,
-    developed: &'a DevelopedSource,
+    capture: &'a CapturedSource,
     pub(in crate::editor) source: Value,
     field: Option<Arc<GpuFlatField>>,
     coverage: Coverage,
@@ -26,7 +24,7 @@ pub(in crate::editor) struct Samples<'a> {
 impl<'a> Samples<'a> {
     pub(in crate::editor) fn new(
         gpu: &'a GpuHandles,
-        developed: &'a Arc<DevelopedSource>,
+        capture: &'a CapturedSource,
         field: Option<Arc<GpuFlatField>>,
         coverage: Coverage,
         cancelled: &dyn Fn() -> bool,
@@ -35,13 +33,13 @@ impl<'a> Samples<'a> {
             return Err(Error::Cancelled);
         }
 
-        coverage.bounds(developed.area())?;
+        coverage.bounds(capture.area())?;
 
-        let source = crate::photographic::camera::camera_source(developed)?;
+        let source = crate::photographic::camera::camera_source(capture)?;
 
         Ok(Self {
             gpu,
-            developed,
+            capture,
             source,
             field,
             coverage,
@@ -58,7 +56,7 @@ impl<'a> Samples<'a> {
             image,
             Region {
                 bounds: antitone::geometry::cell_region(
-                    self.coverage.bounds(self.developed.area())?,
+                    self.coverage.bounds(self.capture.area())?,
                 )?,
                 grid: Grid::axis_aligned([0.; 2], [1.; 2]),
             },
@@ -97,7 +95,7 @@ impl<'a> Samples<'a> {
         &self,
         recipe: &crate::image_recipe::ImageRecipe,
     ) -> Result<Value, Error> {
-        recipe.neutral.require_source(self.developed)?;
+        recipe.neutral.require_source(self.capture)?;
         crate::photographic::graph::measured_baseline(
             self.source.clone(),
             self.field.clone(),
@@ -110,7 +108,7 @@ impl<'a> Samples<'a> {
         limits: &wgpu::Limits,
         recipe: &crate::image_recipe::ImageRecipe,
     ) -> Result<Value, Error> {
-        recipe.neutral.require_source(self.developed)?;
+        recipe.neutral.require_source(self.capture)?;
         crate::photographic::graph::measured_grade(
             limits,
             self.source.clone(),
@@ -164,7 +162,7 @@ mod tests {
         let file = crate::raw_fixture::bayer_dng_with_rgb([65535; 3]);
         let editor = crate::editor::tests::authored_fixture(&[file.path().to_str().unwrap()]);
         let gpu = editor.gpu.as_ref().unwrap();
-        let source = &editor.document.view().loaded().unwrap().developed;
+        let source = &editor.document.view().loaded().unwrap().capture;
         let coverage = Coverage::rectangle(source.area());
         let samples = Samples::new(gpu, source, None, coverage, &|| false).unwrap();
         assert_eq!(

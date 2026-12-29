@@ -82,6 +82,7 @@ pub(crate) fn present_sized(
         ],
         groups: [size[0].div_ceil(8), size[1].div_ceil(8), 1],
         initialize: None,
+        sampling_work: 1,
         unit_output: None,
     });
     context

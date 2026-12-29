@@ -51,8 +51,8 @@ impl evaluation::Source for CorrectedSites {
         for y in region.y..region.y + region.height {
             let point = self.points[y as usize];
             let rgb = point.as_vec3();
-            // The field-corrected samples can exceed the development ceiling.
-            if !rgb.is_finite() || point.min_element() < 0. {
+            // Density handles nonpositive light after the material's channel combination.
+            if !rgb.is_finite() {
                 return Err(Error::InvalidParameter(
                     "analysis corrected camera samples exceed the f32 domain",
                 )

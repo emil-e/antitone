@@ -2,7 +2,6 @@
 
 pub(crate) use crate::scan::SourceProxy as Proxy;
 use crate::{
-    Error,
     acquisition::Acquisition,
     project::SourceId,
     rendering::OutputTarget,
@@ -16,10 +15,10 @@ use std::{
 pub(crate) mod lru;
 mod worker;
 use lru::Cache;
+#[cfg(test)]
+pub(crate) use worker::Submission;
 pub(crate) use worker::Worker;
 pub(crate) use worker::{Job, Outcome, Services, Stopped};
-#[cfg(test)]
-pub(crate) use worker::{Submission, prepare_proxy};
 
 pub(crate) struct Thumbnail {
     pub product: Arc<Product>,
@@ -271,33 +270,27 @@ impl Processed {
 pub(crate) struct ThumbnailSourceKey {
     pub(crate) id: SourceId,
     pub(crate) facts: Arc<crate::photo_acquisition::PhotoFacts>,
-    pub(crate) mode: crate::source::DevelopmentWhiteBalance,
 }
 
 // A header becoming available does not change the identity of an outstanding request.
 impl PartialEq for ThumbnailSourceKey {
     fn eq(&self, other: &Self) -> bool {
-        self.id == other.id && self.facts.file == other.facts.file && self.mode == other.mode
+        self.id == other.id && self.facts.file == other.facts.file
     }
 }
 
 impl ThumbnailSourceKey {
-    pub(crate) fn development(&self) -> Result<&crate::source::Development, Error> {
-        self.facts.development(self.mode)
-    }
-
     #[cfg(test)]
-    pub(crate) fn set_test_development(&mut self, development: crate::source::Development) {
-        self.mode = development.mode;
+    pub(crate) fn set_test_info(&mut self, info: crate::source::SourceInfo) {
         self.facts = Arc::new(crate::photo_acquisition::PhotoFacts::new(
             self.facts.file.clone(),
             None,
         ));
-        self.facts.bind(development).unwrap();
+        self.facts.bind(info).unwrap();
     }
 
     pub(crate) fn store_key_at(&self, path: &Path) -> Option<NativeKey> {
-        self.facts.known_key(path, self.mode).ok()
+        self.facts.known_key(path).ok()
     }
 
     pub(crate) fn store_key(&self) -> Option<NativeKey> {
@@ -305,13 +298,13 @@ impl ThumbnailSourceKey {
     }
 
     pub(crate) fn same_raster(&self, other: &Self) -> bool {
-        self.id == other.id
-            && self.facts.file == other.facts.file
+        self == other
             && self
-                .development()
+                .facts
+                .info()
                 .ok()
-                .zip(other.development().ok())
-                .is_some_and(|(a, b)| a.layout.active_area == b.layout.active_area)
+                .zip(other.facts.info().ok())
+                .is_some_and(|(a, b)| a.area == b.area)
     }
 
     pub(crate) fn same_pixels(&self, other: &Self) -> bool {
@@ -421,11 +414,10 @@ impl ImageKey {
     pub(crate) fn estimated_product_bytes(&self) -> usize {
         let size = self
             .source
-            .development()
+            .facts
+            .info()
             .ok()
-            .and_then(|development| {
-                Proxy::dimensions_for(development.layout.active_area.into()).ok()
-            })
+            .and_then(|info| Proxy::dimensions_for(info.area.into()).ok())
             .unwrap_or([Proxy::MAX_EDGE; 2]);
         self.storage_bytes() + Product::raster_bytes(size, self.version.recipe().is_some())
     }

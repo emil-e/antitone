@@ -643,7 +643,10 @@ fn synthetic_view_sampling_quality() {
 #[test]
 #[ignore = "private read-only Sony patches; numerical approximation comparison, not photographic acceptance"]
 fn raw_view_sampling_quality() {
-    let (scan, calibration) = crate::raw_test_support::train_raw::load();
+    let (device, queue) = crate::gpu::test_device();
+    let context = crate::evaluation::Context::new(&device, Default::default());
+    let (scan, calibration) = crate::raw_test_support::train_raw::load(&context, &queue);
+    let light = crate::photographic::camera::camera_source(&scan).unwrap();
     for (name, offset) in [
         ("centre", [0i32, 0]),
         ("left", [-1800, 0]),
@@ -655,19 +658,24 @@ fn raw_view_sampling_quality() {
             width: 64,
             height: 48,
         };
+        let samples = crate::photographic::camera::read(
+            &context,
+            &queue,
+            light.clone(),
+            area,
+            [area.width, area.height],
+            || false,
+        )
+        .unwrap();
         for corrected in [false, true] {
-            let camera = (area.y..area.y + area.height)
-                .flat_map(|y| {
-                    (area.x..area.x + area.width)
-                        .map(|x| scan.pixel(x, y).unwrap())
-                        .collect::<Vec<_>>()
-                })
-                .collect();
             let source = Source {
                 area,
-                camera,
+                camera: samples
+                    .iter()
+                    .map(|&[r, g, b, _]| DVec3::new(r.into(), g.into(), b.into()))
+                    .collect(),
                 calibration,
-                matrix: scan.camera_to_ap1(),
+                matrix: scan.info().transforms.unity,
             };
             let source = if corrected {
                 source.corrected()

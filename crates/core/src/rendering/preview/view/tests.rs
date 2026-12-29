@@ -71,11 +71,10 @@ async fn test_device() -> (wgpu::Device, crate::gpu::submission::Queue) {
     .unwrap()
 }
 
-fn scan() -> Arc<DevelopedSource> {
-    DevelopedSource::open_fixture(
+fn scan() -> Arc<CapturedSource> {
+    CapturedSource::open(
         &std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("tests/fixtures/raw/patches.dng"),
-        None,
     )
     .unwrap()
 }
@@ -97,7 +96,7 @@ pub(super) fn negative(gamma: f64) -> InputSettings {
     .into()
 }
 
-fn frame(scan: &DevelopedSource) -> FrameRaster {
+fn frame(scan: &CapturedSource) -> FrameRaster {
     FrameRaster::full(
         Composition::new(scan.area(), Default::default(), Default::default()).unwrap(),
     )
@@ -109,8 +108,10 @@ fn processing_input(
     input: impl Into<crate::processing::InputInterpretation>,
     roll: FilmBaseline,
     photo: GradeSettings,
-    scan: &DevelopedSource,
+    scan: &CapturedSource,
 ) -> AuthoredPhotograph {
+    let input = input.into();
+    let matrix = input.camera_matrix(&scan.info().transforms, None).unwrap();
     crate::photographic::test_inputs::AuthoredPhotograph::new(
         &device.limits(),
         input,
@@ -119,7 +120,7 @@ fn processing_input(
             photo,
         )])
         .unwrap(),
-        scan.camera_to_ap1(),
+        matrix,
         scan.area(),
     )
     .map(Arc::new)
@@ -182,13 +183,13 @@ fn native_graph_identity_captures_source_response_correction_and_grid() {
         let scan = scan();
         let frame = frame(&scan);
         let settings = negative(0.6);
-        let native = |scan: &Arc<DevelopedSource>, frame, settings: &InputSettings, field| {
+        let native = |scan: &Arc<CapturedSource>, frame, settings: &InputSettings, field| {
             let input = AuthoredPhotograph::new(
                 &device.limits(),
                 settings,
                 FilmBaseline::default(),
                 GradingSnapshot::new(Vec::new()).unwrap(),
-                scan.camera_to_ap1(),
+                scan.info().transforms.unity,
                 scan.area(),
             )
             .unwrap();
@@ -225,7 +226,7 @@ fn native_graph_identity_captures_source_response_correction_and_grid() {
         }
         assert!(!original.same_definition(&native(&scan, frame, &calibration_changed, None)));
         let file = crate::dng_fixture::Fixture::default().write();
-        let unrelated = DevelopedSource::open_fixture(file.path(), None).unwrap();
+        let unrelated = CapturedSource::open(file.path()).unwrap();
         assert!(!original.same_definition(&native(&unrelated, frame, &settings, None)));
         let finer = FrameRaster {
             output: frame.output.map(|n| n * 2),
@@ -300,7 +301,7 @@ fn physical_view_acquisition_and_publication_preserve_original_reference_and_tar
                 frame(&scan)
             };
             let roll = FilmBaseline::default();
-            let spec = SourceRequest::new(frame, cal, scan.camera_to_ap1(), field).unwrap();
+            let spec = SourceRequest::new(frame, cal, scan.info().transforms.unity, field).unwrap();
             let source = PreparedRaster::prefix(
                 &device,
                 &queue,

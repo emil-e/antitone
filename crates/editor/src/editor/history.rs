@@ -161,7 +161,7 @@ impl Editor {
                     .map(|source| source.id)
             });
         let stage_changed = before.input.is_negative() != project.input.is_negative();
-        self.reconcile_source_visit(selected, cx);
+        self.reconcile_source_visit(selected, stage_changed, cx);
         if stage_changed {
             self.retire_input_mode();
         }

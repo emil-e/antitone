@@ -41,13 +41,14 @@ fn resident_acquisition_inverts_before_fractional_coverage_with_rounded_proxy_di
                 gamma_balance: Default::default(),
             },
         };
-        // With an identity camera, the offline RGB fit maps log10(52428 / 256)
-        // OD in blue to [-0.03324461, -0.09729953, 2.09676590]. Apply the K
-        // pair with (10^D - 1) / ISO divisor on nonnegative records.
+        // The offline narrowband unit-blue probe (tests/support/negative_response.rs)
+        // times log10(52428 / 256), then the S4 record fit, gives densities
+        // [0.01383891, -0.10080616, 1.60939912]. Clamp negative records to zero,
+        // apply (10^D - 1) / ISO divisor, then the study's record-to-AP1 matrix.
         let dense = DVec3::new(
-            0.03833685875569812,
-            -0.020831238972958497,
-            2.128807315499486,
+            -0.010005745733542048,
+            -0.12589066341958266,
+            2.312526325550099,
         );
         for (region, expected) in [
             (area, dense * 16. / 31.),
@@ -102,7 +103,7 @@ fn digital_source_marks_neutral_coverage() {
         };
         let composition = Composition::new(area, Default::default(), Default::default()).unwrap();
         let frame = FrameRaster::full(composition).unwrap();
-        let pixels = vec![[4000., 5000., 6000., 0.]; 32];
+        let pixels = vec![[0.06, 0.075, 0.09, 0.]; 32];
         let source = ProcessingSource::new_continuous(
             &device,
             &pixels,
@@ -255,7 +256,7 @@ fn straightening_preserves_coverage_with_rounded_proxy_dimensions() {
             height: 4000,
         };
         let size = [31, 21];
-        let pixels = vec![[12000., 12000., 12000., 0.]; (size[0] * size[1]) as usize];
+        let pixels = vec![[0.18, 0.18, 0.18, 0.]; (size[0] * size[1]) as usize];
         let source = ProcessingSource::new_continuous(
             &device,
             &pixels,
@@ -287,10 +288,7 @@ fn straightening_preserves_coverage_with_rounded_proxy_dimensions() {
             let values = read(&device, &queue, composed.pixels());
             assert_eq!(values.len(), (size[0] * size[1]) as usize);
             for pixel in values {
-                assert!(
-                    (pixel[0] - 12000. / 65535.).abs() < 2e-5,
-                    "angle={degrees}: {pixel:?}"
-                );
+                assert!((pixel[0] - 0.18).abs() < 2e-5, "angle={degrees}: {pixel:?}");
                 assert_eq!(pixel[3] as u32 & 8, 8);
             }
         }
@@ -307,9 +305,9 @@ fn crops_sample_both_source_halves_with_a_nonzero_active_origin() {
         for _y in 0..height {
             for x in 0..width {
                 pixels.push(if x < 4 {
-                    [40000., 40000., 40000., 0.]
+                    [0.6, 0.6, 0.6, 0.]
                 } else {
-                    [400., 400., 400., 0.]
+                    [0.006, 0.006, 0.006, 0.]
                 });
             }
         }
@@ -328,7 +326,7 @@ fn crops_sample_both_source_halves_with_a_nonzero_active_origin() {
         .unwrap();
 
         let source = Arc::new(source);
-        for (offset, code) in [(0, 40000.), (4, 400.)] {
+        for (offset, light) in [(0, 0.6), (4, 0.006)] {
             let composition = Composition::with_crop(
                 area,
                 Default::default(),
@@ -355,7 +353,7 @@ fn crops_sample_both_source_halves_with_a_nonzero_active_origin() {
             let values = read(&device, &queue, composed.pixels());
             for pixel in values {
                 assert!(
-                    (pixel[0] - code / 65535.).abs() < 1e-6,
+                    (pixel[0] - light).abs() < 1e-6,
                     "offset={offset}: {pixel:?}"
                 );
                 assert_eq!(pixel[3] as u32 & 8, 8);
@@ -365,7 +363,7 @@ fn crops_sample_both_source_halves_with_a_nonzero_active_origin() {
 }
 
 #[test]
-fn digital_original_and_navigation_positive_share_restored_neutral_exposure_and_headroom() {
+fn digital_original_and_navigation_positive_share_as_shot_exposure_and_headroom() {
     pollster::block_on(async {
         let (device, queue, renderer) = context().await;
         for (rgb, ev) in [
@@ -373,14 +371,8 @@ fn digital_original_and_navigation_positive_share_restored_neutral_exposure_and_
             ([64000; 3], 0.),
             ([2949, 11796, 5898], -14.),
         ] {
-            let file = crate::raw::fixture::bayer_dng_with_rgb(rgb);
-            let scan = std::sync::Arc::new(
-                DevelopedSource::from_fixture(
-                    crate::raw::RawFile::open_uncorrected(file.path()).unwrap(),
-                    Some([4., 1., 2., 1.]),
-                )
-                .unwrap(),
-            );
+            let file = crate::raw::fixture::bayer_dng_with_as_shot(rgb, [4, 1, 2]);
+            let scan = CapturedSource::open(file.path()).unwrap();
             let scan_reference = (ev != 0.).then_some({
                 crate::exposure_reference::ReferenceExposure::Matched(
                     crate::exposure_reference::StartingExposure {
@@ -391,14 +383,9 @@ fn digital_original_and_navigation_positive_share_restored_neutral_exposure_and_
                 )
             });
             let gain = ev.exp2();
-            let expected = scan.camera_to_ap1()
-                * gain
-                * DVec3::new(
-                    4. * f64::from(rgb[0]),
-                    f64::from(rgb[1]),
-                    2. * f64::from(rgb[2]),
-                )
-                / 65535.;
+            let as_shot = scan.info().transforms.as_shot.unwrap();
+            let camera_light = DVec3::from_array(rgb.map(f64::from)) / 65535.;
+            let expected = as_shot * camera_light * gain;
             if rgb[0] == 64000 {
                 assert!(expected.max_element() > 1.);
             }
@@ -411,8 +398,9 @@ fn digital_original_and_navigation_positive_share_restored_neutral_exposure_and_
                 },
                 crate::grade::GradingSnapshot::new(Vec::new()).unwrap(),
                 InputSettings::Digital {}
-                    .positive_matrix(
-                        scan.camera_to_ap1(),
+                    .interpretation()
+                    .camera_matrix(
+                        &scan.info().transforms,
                         scan_reference.as_ref().map(|reference| reference.ev()),
                     )
                     .unwrap(),
@@ -424,15 +412,16 @@ fn digital_original_and_navigation_positive_share_restored_neutral_exposure_and_
                 .original_neutral(
                     crate::photographic::camera::camera_source(&scan).unwrap(),
                     None,
-                    scan.camera_to_ap1(),
+                    scan.info().transforms.unity,
                 )
                 .unwrap();
-            let proxy = crate::scan::SourceProxy::from_source(&scan).unwrap();
+            let proxy =
+                crate::photographic::camera::proxy(renderer.evaluation(), &queue, &scan).unwrap();
             let camera = crate::rendering::preview::GpuSourceProxy::fixture(
                 &device,
                 &queue,
                 &proxy,
-                scan.layout().unwrap().active_area,
+                scan.info().area,
             )
             .unwrap();
             let mut presentation = frame(&scan);
@@ -441,7 +430,7 @@ fn digital_original_and_navigation_positive_share_restored_neutral_exposure_and_
                 .proxy_prefix(&camera.source, None, presentation)
                 .unwrap();
             let processed = capture
-                .proxy_processed(&device.limits(), &camera.source, None, presentation)
+                .proxy_view(&device.limits(), &camera.source, None, presentation)
                 .unwrap();
             assert!(
                 processed
@@ -449,13 +438,15 @@ fn digital_original_and_navigation_positive_share_restored_neutral_exposure_and_
                     .unwrap()
                     .is_some()
             );
-            // 11796 is halfway between binary16 codes 11792 and 11800;
-            // ties round to 11792. The highlight fixture is exactly representable.
-            let proxy_expected = if rgb[0] == 2949 {
-                scan.camera_to_ap1() * gain * DVec3::splat(11792.) / 65535.
+            // In normalized binary16 the near-neutral green rounds to 1475/8192,
+            // with red and blue one quarter and one half of it. The highlight rounds
+            // to 1000/1024 in every channel. White balance follows proxy reduction.
+            let rounded = if rgb[0] == 2949 {
+                DVec3::new(0.25, 1., 0.5) * (1475. / 8192.)
             } else {
-                expected
+                DVec3::splat(1000. / 1024.)
             };
+            let proxy_expected = as_shot * rounded * gain;
             for (image, expected) in [
                 (original, expected),
                 (baseline, proxy_expected),

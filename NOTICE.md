@@ -10,7 +10,7 @@ Antitone's original code is licensed under GPL-3.0-only; see `LICENSE`. Earlier 
 - This software is based in part on the work of the Independent JPEG Group.
 - XMP includes the RSA Data Security, Inc. MD5 Message-Digest Algorithm and UUID support with their retained notices.
 - LibRaw 0.22.3: dual LGPL/CDDL licensing. Original copyright and license files accompany packages.
-- GPU DHT shader: derived from Anton Petrusevich's DHT, copyright 2013, with LGPL 2.1 selected. Source, modifications and license are retained in [`dht.wgsl`](crates/raw/src/raw/demosaic/dht.wgsl) and [its provenance and license](crates/raw/native/dht/README.md); packages include these materials.
+- GPU demosaicing: [Bayer DHT](crates/core/src/photographic/camera/development/dht.wgsl) (copyright 2013 Anton Petrusevich) and [Frank Markesteijn’s X-Trans algorithm](crates/core/src/photographic/camera/development/xtrans.wgsl) (copyright 2019–2025 LibRaw LLC, incorporating `dcraw.c`, copyright 1997–2018 Dave Coffin). Antitone uses these LibRaw ports under LGPL 2.1. Packages include the sources, [credits and modifications](crates/raw/native/dht/README.md) and [license](crates/raw/native/dht/LICENSE.LGPL-2.1) in `Licenses/Demosaic/`.
 - RawSpeed, revision [`804ae3bcc70c`](https://github.com/darktable-org/rawspeed/tree/804ae3bcc70c9362518dab8a039310d26516af1d): LGPL; original license and credits accompany packages. The embedded camera database is retained unmodified under CC BY-SA 3.0, with attribution to RawSpeed contributors and its original license declaration.
 - pugixml 1.15: MIT, copyright Arseny Kapoulkine; the original license accompanies packages.
 - LLVM OpenMP 22.1.8: the original LLVM OpenMP license accompanies the bundled runtime.
@@ -28,4 +28,4 @@ Antitone's original code is licensed under GPL-3.0-only; see `LICENSE`. Earlier 
 
 ## Local packages versus public releases
 
-LibRaw and RawSpeed are statically linked, and the LGPL DHT shader is embedded. The notices in local packages identify the components and their licenses; for binary redistribution, see the [release source materials](docs/build-and-delivery.md#releasing-a-tag) and [instructions for rebuilding with modified RAW libraries](docs/build-and-run.md#rebuild-with-modified-raw-libraries).
+LibRaw and RawSpeed are statically linked, and both demosaicing shaders are embedded. Before binary redistribution, review corresponding-source and relinking obligations against the [release source materials](docs/build-and-delivery.md#releasing-a-tag) and [instructions for rebuilding with modified RAW libraries](docs/build-and-run.md#rebuild-with-modified-raw-libraries).

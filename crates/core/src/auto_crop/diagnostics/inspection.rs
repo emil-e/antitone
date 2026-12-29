@@ -1,6 +1,9 @@
-//! Original, uncorrected camera-code windows. This path never requests crop predictions.
+//! Original, uncorrected camera-light windows. This path never requests crop predictions.
 use super::*;
-use crate::{raw::RawFile, rendering::OutputTarget, scan::DevelopedSource, source::FileKey};
+use crate::{
+    evaluation::Context, gpu::submission::Queue, photographic::camera, rendering::OutputTarget,
+    scan::CapturedSource, source::FileKey,
+};
 use image::{Rgb, RgbImage};
 
 struct Original {
@@ -27,26 +30,39 @@ impl Original {
     }
 }
 
-fn verify_development(expected: [u32; 4], scan: &DevelopedSource) -> Result<()> {
-    if SourceRegion::from(expected) != scan.area() {
-        return Err("original development differs from the recorded source".into());
-    }
+fn write_window(
+    scan: &CapturedSource,
+    region: SourceRegion,
+    prefix: &Path,
+    context: &Context,
+    queue: &Queue,
+) -> Result<()> {
+    let image = camera::read(
+        context,
+        queue,
+        camera::camera_source(scan)?,
+        region,
+        [region.width, region.height],
+        || false,
+    )?;
+    let (bytes, display) = window_pixels(region, &image)?;
+    fs::write(prefix.with_extension("rgb32f"), bytes)?;
+    display.save(prefix.with_extension("png"))?;
     Ok(())
 }
 
-fn write_window(scan: &DevelopedSource, region: SourceRegion, prefix: &Path) -> Result<()> {
-    let image = scan.camera_image()?;
-    let mut bytes = Vec::with_capacity(region.width as usize * region.height as usize * 6);
+fn window_pixels(region: SourceRegion, image: &[[f32; 4]]) -> Result<(Vec<u8>, RgbImage)> {
+    let mut bytes = Vec::with_capacity(region.width as usize * region.height as usize * 12);
     let mut display = RgbImage::new(region.width * 4, region.height * 4);
     for y in 0..region.height {
         for x in 0..region.width {
-            let code = image.pixel_codes(region.x + x, region.y + y)?;
+            let light = image[(y * region.width + x) as usize];
             let mut encoded = [0; 3];
             for channel in 0..3 {
-                bytes.extend_from_slice(&code[channel].to_le_bytes());
-                encoded[channel] = (OutputTarget::Srgb.encode(f64::from(code[channel]) / 65535.)?
-                    * 255.)
-                    .round() as u8;
+                bytes.extend_from_slice(&light[channel].to_le_bytes());
+                encoded[channel] =
+                    (OutputTarget::Srgb.encode(f64::from(light[channel]).clamp(0., 1.))? * 255.)
+                        .round() as u8;
             }
             for dy in 0..4 {
                 for dx in 0..4 {
@@ -55,9 +71,14 @@ fn write_window(scan: &DevelopedSource, region: SourceRegion, prefix: &Path) -> 
             }
         }
     }
-    fs::write(prefix.with_extension("rgb16"), bytes)?;
-    display.save(prefix.with_extension("png"))?;
-    Ok(())
+    Ok((bytes, display))
+}
+
+#[test]
+fn only_the_inspection_png_clips_signed_and_over_white_light() {
+    let (bytes, display) = window_pixels([11, 13, 1, 1].into(), &[[-0.125, 0.5, 1.5, 0.]]).unwrap();
+    assert_eq!(bytes, [-0.125f32, 0.5, 1.5].map(f32::to_le_bytes).concat());
+    assert!(display.pixels().all(|pixel| pixel.0 == [0, 188, 255]));
 }
 
 fn capture(
@@ -66,6 +87,8 @@ fn capture(
     raw_root: &Path,
     out: &Path,
     monitor: &crate::cache_observation::Monitor,
+    context: &Context,
+    queue: &Queue,
 ) -> Result<()> {
     // Validate every requested path before creating output or opening a native source.
     let mut originals = vec![];
@@ -91,16 +114,16 @@ fn capture(
     for (case_index, (case, original)) in cases.iter().zip(&originals).enumerate() {
         checkpoint()?;
         original.verify()?;
-        let wb = case.project.acquisition_wb();
         let scan = monitor.phase("crop-quality-original", || {
-            let raw =
-                RawFile::open_with_wb(original.captured.path(), wb).map_err(|e| e.to_string())?;
-            crate::cache_observation::source_bound(&raw.metadata())?;
-            DevelopedSource::from_fixture(raw, wb).map_err(|e| e.to_string())
+            let path = original.captured.path();
+            let header = crate::raw::capture::inspect(path).map_err(|e| e.to_string())?;
+            crate::cache_observation::source_bound(&header)?;
+            CapturedSource::open(path).map_err(|e| e.to_string())
         })?;
         checkpoint()?;
-        verify_development(case.spec.active_area, &scan)?;
-        let wb = scan.white_balance();
+        if SourceRegion::from(case.spec.active_area) != scan.area() {
+            return Err("original frame differs from the recorded source".into());
+        }
         let mut windows = vec![];
         for (index, &window) in case.spec.windows.iter().enumerate() {
             let region: SourceRegion = window.into();
@@ -109,15 +132,14 @@ fn capture(
                 "case-{case_index}-source-{}-window-{index}",
                 case.spec.source.0
             );
-            write_window(&scan, region, &out.join(&filename))?;
-            windows.push(json!({"source_region":window,"rgb16":format!("{filename}.rgb16"),"png":format!("{filename}.png")}));
+            write_window(&scan, region, &out.join(&filename), context, queue)?;
+            windows.push(json!({"source_region":window,"rgb32f":format!("{filename}.rgb32f"),"png":format!("{filename}.png")}));
         }
         reports.push(json!({
             "project":case.project_path,
             "source":case.spec.source,
             "source_locator":original.locator,
             "captured_path":original.captured.path(),
-            "white_balance":wb,
             "windows":windows,
         }));
     }
@@ -129,8 +151,8 @@ fn capture(
     let report = json!({
         "prediction_free":true,
         "inputs":inputs.0,
-        "display":"4x nearest neighbour; sRGB transfer on camera channels only, unity exposure, no colour matrix, inversion, correction, repairs, grading or detector overlays. PNG is a viewing aid, not a rendered photograph.",
-        "rgb16":"Little-endian interleaved camera RGB16, original source orientation and pixel centres region origin + index + 0.5; no complete-original Rust copy.",
+        "display":"4x nearest neighbour; clip to [0,1] and apply sRGB transfer on camera channels only, unity exposure, no colour matrix, inversion, correction, repairs, grading or detector overlays. PNG is a viewing aid, not a rendered photograph.",
+        "rgb32f":"Little-endian interleaved unbalanced camera RGB f32 (nominal white 1), original source orientation and pixel centres region origin + index + 0.5; no complete-original Rust copy.",
         "cases":reports,
     });
     fs::write(
@@ -191,8 +213,10 @@ fn capture_original_crop_windows() -> Result<()> {
     let mut inputs = Inputs::default();
     let (cases, _) = load(&manifest, &mut inputs)?;
     let out = output()?;
-    crate::cache_observation::with_monitor(|monitor, _, _| {
-        capture(&cases, &inputs, &raw_root, &out, monitor).map_err(|e| e.to_string())
+    crate::cache_observation::with_monitor(|monitor, device, queue| {
+        let context = Context::new(device, Default::default());
+        capture(&cases, &inputs, &raw_root, &out, monitor, &context, queue)
+            .map_err(|e| e.to_string())
     })?;
     Ok(())
 }

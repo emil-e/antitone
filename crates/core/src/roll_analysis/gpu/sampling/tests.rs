@@ -54,7 +54,8 @@ fn variable_field(a: SourceRegion) -> Arc<crate::flat_field::FlatField> {
 fn cached_camera_sampling_preserves_original_correction_coordinates_and_omits_reference_exposure() {
     let (_device, queue, renderer) = crate::photographic::test_support::render_context();
     let file = crate::raw::fixture::bayer_dng_with_rgb([6000, 12000, 9000]);
-    let scan = DevelopedSource::open_fixture(file.path(), None).unwrap();
+    let scan = CapturedSource::open(file.path()).unwrap();
+    let raw = crate::scan::CameraReference::new(&scan, renderer.evaluation(), &queue).unwrap();
     let a = scan.area();
     let scan_field = Some(variable_field(a));
     let positive = crate::scan::ImageSource::new(
@@ -62,14 +63,18 @@ fn cached_camera_sampling_preserves_original_correction_coordinates_and_omits_re
         crate::processing::InputSettings::Digital {},
         Some(8.),
         scan_field.clone(),
+        renderer.evaluation(),
+        &queue,
     )
     .unwrap();
     let point = [a.x + 24, a.y + 24];
-    let unscaled =
-        crate::flat_field::sample_camera_light(&scan, scan_field.as_deref(), point).unwrap();
+    let unscaled = raw.corrected(scan_field.as_deref(), point).unwrap();
     assert!(
         positive.sample(point).unwrap().abs().max_element()
-            > 100. * (scan.camera_to_ap1() * unscaled).abs().max_element(),
+            > 100.
+                * (scan.info().transforms.unity * unscaled)
+                    .abs()
+                    .max_element(),
         "a Digital baseline would substantially change these camera samples",
     );
     let sampler =
@@ -83,17 +88,13 @@ fn cached_camera_sampling_preserves_original_correction_coordinates_and_omits_re
     assert_eq!(actual.len(), expected_points.len());
     let mut coordinate_control: f64 = 0.;
     for (actual, [x, y]) in actual.iter().zip(expected_points) {
-        let expected =
-            crate::flat_field::sample_camera_light(&scan, scan_field.as_deref(), [x, y]).unwrap();
+        let expected = raw.corrected(scan_field.as_deref(), [x, y]).unwrap();
         assert!((*actual - expected).abs().max_element() < 2e-6 * expected.abs().max_element());
         coordinate_control = coordinate_control.max(
             (expected
-                - crate::flat_field::sample_camera_light(
-                    &scan,
-                    scan_field.as_deref(),
-                    [x - 8, y - 8],
-                )
-                .unwrap())
+                - raw
+                    .corrected(scan_field.as_deref(), [x - 8, y - 8])
+                    .unwrap())
             .abs()
             .max_element(),
         );
@@ -111,7 +112,8 @@ fn cached_camera_sampling_preserves_original_correction_coordinates_and_omits_re
 fn rebate_sampling_uses_corrected_original_sites_in_order() {
     let (_device, queue, renderer) = crate::photographic::test_support::render_context();
     let file = crate::raw::fixture::bayer_dng_with_rgb([6000, 12000, 9000]);
-    let scan = DevelopedSource::open_fixture(file.path(), None).unwrap();
+    let scan = CapturedSource::open(file.path()).unwrap();
+    let raw = crate::scan::CameraReference::new(&scan, renderer.evaluation(), &queue).unwrap();
     let area = scan.area();
     let field = variable_field(area);
     let sampler =
@@ -122,12 +124,9 @@ fn rebate_sampling_uses_corrected_original_sites_in_order() {
         .unwrap();
     assert_eq!(samples.len(), area.width as usize);
     for (column, measured) in samples.into_iter().enumerate() {
-        let expected = crate::flat_field::sample_camera_light(
-            &scan,
-            Some(&field),
-            [area.x + column as u32, area.y + 1],
-        )
-        .unwrap();
+        let expected = raw
+            .corrected(Some(&field), [area.x + column as u32, area.y + 1])
+            .unwrap();
         assert!((measured - expected).abs().max_element() < 2e-6 * expected.abs().max_element());
     }
 }
@@ -139,14 +138,16 @@ fn direct_photo_grid_readback_matches_the_ungraded_scalar_positive() {
         env!("CARGO_MANIFEST_DIR"),
         "/../../tests/fixtures/raw/roll-0.dng"
     ));
-    let developed = DevelopedSource::open_fixture(path, None).unwrap();
-    let (statistical, photo) = AnalysisInput::capture_with_photo_grid(&developed, || false)
-        .unwrap()
-        .unwrap();
+    let capture = CapturedSource::open(path).unwrap();
+    let raw = crate::scan::CameraReference::new(&capture, renderer.evaluation(), &queue).unwrap();
+    let (statistical, photo) =
+        AnalysisInput::capture_with_photo_grid(&capture, renderer.evaluation(), &queue, || false)
+            .unwrap()
+            .unwrap();
     assert_eq!(photo.size().into_iter().max(), Some(384));
     assert_ne!(photo.size(), statistical.size());
-    let field = variable_field(developed.area());
-    let matrix = developed.camera_to_ap1();
+    let field = variable_field(capture.area());
+    let matrix = capture.info().transforms.unity;
     let mut negative = NegativeInput::from(crate::processing::Calibration {
         dmin: DVec3::new(0.82, 0.86, 0.85),
     });
@@ -181,8 +182,7 @@ fn direct_photo_grid_readback_matches_the_ungraded_scalar_positive() {
     assert_eq!(actual.len(), (width * height) as usize);
     for (i, &pixel) in actual.iter().enumerate().step_by(131) {
         let point = photo.position(i).unwrap();
-        let camera =
-            crate::flat_field::sample_camera_light(&developed, Some(&field), point).unwrap();
+        let camera = raw.corrected(Some(&field), point).unwrap();
         let expected = reference.apply(camera, point).unwrap().rgb;
         assert!(
             (pixel - expected).abs().max_element() < 4e-5 * expected.abs().max_element().max(1.),
@@ -195,7 +195,7 @@ fn direct_photo_grid_readback_matches_the_ungraded_scalar_positive() {
 fn roll_sampling_rejects_an_oversized_request_even_if_no_sites_would_pass() {
     let (_device, queue, renderer) = crate::photographic::test_support::render_context();
     let file = crate::raw::fixture::bayer_dng_with_rgb([6000, 12000, 9000]);
-    let source = DevelopedSource::open_fixture(file.path(), None).unwrap();
+    let source = CapturedSource::open(file.path()).unwrap();
     let sampler = CameraSampler::new(renderer.evaluation(), &queue, &source, None).unwrap();
     let area = source.area();
     let limit = crate::roll_analysis::MAX_SAMPLES_PER_FRAME;
@@ -221,7 +221,7 @@ fn roll_sampling_rejects_an_oversized_request_even_if_no_sites_would_pass() {
 fn gathered_work_reads_only_selected_cached_centres_after_the_original_is_released() {
     let (_device, queue, renderer) = crate::photographic::test_support::render_context();
     let file = crate::raw::fixture::bayer_dng_with_rgb([6000, 12000, 9000]);
-    let scan = DevelopedSource::open_fixture(file.path(), None).unwrap();
+    let scan = CapturedSource::open(file.path()).unwrap();
     let weak = Arc::downgrade(&scan);
     let sampler = CameraSampler::new(renderer.evaluation(), &queue, &scan, None).unwrap();
     drop(scan);
@@ -265,7 +265,8 @@ fn gathered_work_reads_only_selected_cached_centres_after_the_original_is_releas
 fn flat_corrected_camera_samples_are_kept_even_with_very_low_signal() {
     let (_device, queue, renderer) = crate::photographic::test_support::render_context();
     let file = crate::raw::fixture::bayer_dng_with_rgb([2; 3]);
-    let scan = DevelopedSource::open_fixture(file.path(), None).unwrap();
+    let scan = CapturedSource::open(file.path()).unwrap();
+    let raw = crate::scan::CameraReference::new(&scan, renderer.evaluation(), &queue).unwrap();
     let a = scan.area();
     let scan_field = Some(Arc::new(
         crate::flat_field::FlatField::from_nodes(
@@ -290,9 +291,7 @@ fn flat_corrected_camera_samples_are_kept_even_with_very_low_signal() {
     let points = positions(a, area, area.x, 16);
     let expected: Vec<_> = points
         .iter()
-        .map(|&[x, y]| {
-            crate::flat_field::sample_camera_light(&scan, scan_field.as_deref(), [x, y]).unwrap()
-        })
+        .map(|&[x, y]| raw.corrected(scan_field.as_deref(), [x, y]).unwrap())
         .collect();
     assert!(expected.iter().any(|p| p.min_element() < 1. / 65535.));
     assert!(expected.iter().any(|p| p.min_element() > 1. / 65535.));
@@ -307,14 +306,20 @@ fn one_cached_payload_supports_changed_regions_and_correction_without_original_p
     let (_device, queue, renderer) = crate::photographic::test_support::render_context();
     for rgb in [[6000, 12000, 9000], [2; 3], [65535; 3]] {
         let file = crate::raw::fixture::bayer_dng_with_rgb(rgb);
-        let scan = DevelopedSource::open_fixture(file.path(), None).unwrap();
+        let scan = CapturedSource::open(file.path()).unwrap();
         let a = scan.area();
         let weak = Arc::downgrade(&scan);
-        let input = Arc::new(AnalysisInput::capture(&scan, || false).unwrap().unwrap());
+        let input = Arc::new(
+            AnalysisInput::capture(&scan, renderer.evaluation(), &queue, || false)
+                .unwrap()
+                .unwrap(),
+        );
         let bytes = input.retained_bytes();
         drop(scan);
         assert!(weak.upgrade().is_none());
-        let reference = DevelopedSource::open_fixture(file.path(), None).unwrap();
+        let reference = CapturedSource::open(file.path()).unwrap();
+        let raw =
+            crate::scan::CameraReference::new(&reference, renderer.evaluation(), &queue).unwrap();
         for field in [None, Some(variable_field(a))] {
             let reference_field = field.clone();
             let sampler =
@@ -328,14 +333,7 @@ fn one_cached_payload_supports_changed_regions_and_correction_without_original_p
                     .unwrap();
                 let expected: Vec<_> = positions(a, a, minimum_x, 16)
                     .iter()
-                    .map(|&[x, y]| {
-                        crate::flat_field::sample_camera_light(
-                            &reference,
-                            reference_field.as_deref(),
-                            [x, y],
-                        )
-                        .unwrap()
-                    })
+                    .map(|&[x, y]| raw.corrected(reference_field.as_deref(), [x, y]).unwrap())
                     .collect();
                 assert_eq!(actual.len(), expected.len());
                 for (actual, expected) in actual.iter().zip(expected) {
@@ -360,7 +358,7 @@ fn one_cached_payload_supports_changed_regions_and_correction_without_original_p
 fn native_white_remains_usable_evidence() {
     let (_device, queue, renderer) = crate::photographic::test_support::render_context();
     let file = crate::raw::fixture::bayer_dng_with_rgb([65535; 3]);
-    let scan = DevelopedSource::open_fixture(file.path(), None).unwrap();
+    let scan = CapturedSource::open(file.path()).unwrap();
     let sampler = CameraSampler::new(renderer.evaluation(), &queue, &scan, None).unwrap();
     let actual = sampler
         .sample(scan.area(), 1, |_| true, || false)

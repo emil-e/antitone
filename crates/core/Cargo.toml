@@ -57,6 +57,7 @@ burn-onnx = { workspace = true, optional = true }
 sha2 = { workspace = true, optional = true }
 
 [features]
+test-fixtures = []
 photo-inference = ["dep:antitone-dinov2", "dep:burn", "dep:burn-store", "dep:burn-onnx", "dep:sha2"]
 logging = ["dep:serde_json", "dep:tempfile"]
 project = ["antitone-source/metadata", "dep:serde", "dep:serde_json", "dep:tempfile", "dep:blake3", "dep:base64", "dep:flate2", "dep:libc", "dep:rayon", "glam/serde"]
@@ -66,10 +67,10 @@ render = ["dep:lcms2"]
 # Comparison tests opt in to the dev-dependency’s native bridge.
 ocio-reference = ["render", "antitone-ocio-reference/native"]
 export = ["render", "dep:tiff", "dep:exr", "dep:image", "dep:tempfile", "dep:libc", "dep:half", "dep:rayon"]
-gpu = ["dep:antitone-evaluation", "dep:antitone-gpu", "antitone-source/gpu", "dep:blocking", "dep:event-listener", "dep:naga", "dep:wgpu", "dep:ash", "dep:pollster", "dep:bytemuck", "dep:objc2-metal", "dep:blake3", "dep:futures-channel", "dep:futures-util", "dep:futures-lite", "glam/bytemuck"]
+gpu = ["dep:antitone-evaluation", "dep:antitone-gpu", "dep:blocking", "dep:event-listener", "dep:naga", "dep:wgpu", "dep:ash", "dep:pollster", "dep:bytemuck", "dep:objc2-metal", "dep:blake3", "dep:futures-channel", "dep:futures-util", "dep:futures-lite", "glam/bytemuck"]
 
 [dev-dependencies]
-antitone-source = { path = "../source", default-features = false, features = ["test-fixtures"] }
+antitone = { path = ".", default-features = false, features = ["test-fixtures"] }
 serde_json = { version = "=1.0.151", features = ["float_roundtrip"] }
 antitone-ocio-reference.workspace = true
 tempfile.workspace = true

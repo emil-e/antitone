@@ -3,9 +3,9 @@
 use super::{Editor, history};
 use crate::{
     Error,
-    photo_acquisition::{PhotoFacts, development_request},
+    photo_acquisition::PhotoFacts,
     project::{Project, Save, Source, SourceId},
-    source::{Development, FileKey, SourceKey},
+    source::{FileKey, SourceInfo, SourceKey},
 };
 
 use std::{
@@ -18,7 +18,6 @@ impl crate::thumbnails::ThumbnailSourceKey {
         Self {
             id: source.id,
             facts: document.photo_facts(source),
-            mode: crate::photo_acquisition::development_request(&document.project.input).mode,
         }
     }
 }
@@ -53,7 +52,7 @@ pub(super) fn registered_recipe(
 ) -> Result<crate::image_recipe::ImageRecipe> {
     project.image_recipe_with_reference(
         source,
-        facts.binding(development_request(&project.input).mode)?,
+        facts.binding()?,
         facts.reference.get().cloned(),
         facts.initial_orientation(),
     )
@@ -141,26 +140,16 @@ impl Document {
     /// Geometry for test fixtures, including explicitly inspected cold RAWs.
     pub(super) fn fixture_area(&self, id: SourceId) -> [u32; 4] {
         let facts = self.photo_facts(self.project.source(id).unwrap());
-        let mode = development_request(&self.project.input).mode;
-        let alternate = if self.project.input.is_negative() {
-            crate::source::DevelopmentWhiteBalance::AsShot
-        } else {
-            crate::source::DevelopmentWhiteBalance::Unity
+        if let Ok(info) = facts.info() {
+            return info.area;
+        }
+        let photos = crate::photo_acquisition::Photos {
+            sources: crate::source::SourceLoader::new().provider(None),
         };
-        facts
-            .development(mode)
-            .or_else(|_| facts.development(alternate))
-            .map(|value| value.layout.active_area)
-            .unwrap_or_else(|_| {
-                let photos = crate::photo_acquisition::Photos {
-                    sources: crate::source::SourceLoader::new().provider(None),
-                };
-                pollster::block_on(photos.source_key(facts.file.path(), &facts, mode))
-                    .unwrap()
-                    .development()
-                    .layout
-                    .active_area
-            })
+        pollster::block_on(photos.source_key(facts.file.path(), &facts))
+            .unwrap()
+            .info()
+            .area
     }
 
     pub(super) fn inspect_fixture(
@@ -169,29 +158,17 @@ impl Document {
         sources: Arc<dyn crate::source::SourceProvider>,
     ) {
         let facts = self.photo_facts(self.project.source(id).unwrap());
-        pollster::block_on(crate::photo_acquisition::Photos { sources }.source_key(
-            &self.source_path(id).unwrap(),
-            &facts,
-            development_request(&self.project.input).mode,
-        ))
+        pollster::block_on(
+            crate::photo_acquisition::Photos { sources }
+                .source_key(&self.source_path(id).unwrap(), &facts),
+        )
         .unwrap();
     }
 
-    /// Register a fixture with its declared development.
-    pub fn register_with_development(
-        &mut self,
-        mut source: Source,
-        area: [u32; 4],
-        white_balance: [f64; 4],
-    ) -> Result<SourceId> {
+    pub fn register_fixture(&mut self, mut source: Source, area: [u32; 4]) -> Result<SourceId> {
         source.orientation.get_or_insert_default();
-        let development = crate::source::Development::synthetic(
-            crate::photo_acquisition::development_request(&self.project.input).mode,
-            white_balance,
-            area,
-            glam::DMat3::IDENTITY.to_cols_array_2d(),
-        );
-        self.register_resolved(source, development)
+        let info = SourceInfo::synthetic(area, glam::DMat3::IDENTITY.to_cols_array_2d());
+        self.register_resolved(source, info)
     }
 }
 
@@ -234,18 +211,13 @@ impl Document {
             .unwrap_or_default()
     }
 
-    pub(super) fn known_development(&self, id: SourceId) -> Result<Development> {
-        self.photo_facts(self.project.source(id)?)
-            .development(development_request(&self.project.input).mode)
-            .cloned()
+    pub(super) fn known_info(&self, id: SourceId) -> Result<SourceInfo> {
+        self.photo_facts(self.project.source(id)?).info().cloned()
     }
 
     pub(super) fn source_key(&self, id: SourceId) -> Result<SourceKey> {
         let facts = self.photo_facts(self.project.source(id)?);
-        facts.known_key(
-            &self.source_path(id)?,
-            development_request(&self.project.input).mode,
-        )
+        facts.known_key(&self.source_path(id)?)
     }
 
     pub(super) fn capture_source_files(&mut self) -> Result<()> {
@@ -336,10 +308,7 @@ impl Document {
                 Some(crate::spatial_metadata::Input {
                     source: source.id,
                     source_path: facts.file.path().to_path_buf(),
-                    development: facts
-                        .development(development_request(&self.project.input).mode)
-                        .ok()?
-                        .clone(),
+                    area: facts.info().ok()?.area,
                     correction: None,
                 })
             })
@@ -388,11 +357,8 @@ impl Document {
     pub fn import(&mut self, paths: &[PathBuf]) -> Result<()> {
         for path in paths {
             if self.find_source(path).is_none() {
-                let (photo, development, _) = open_source(
-                    path,
-                    crate::photo_acquisition::development_request(&self.project.input),
-                )?;
-                self.register_resolved(photo, development)?;
+                let (photo, info) = open_source(path)?;
+                self.register_resolved(photo, info)?;
             }
         }
         Ok(())
@@ -424,36 +390,20 @@ impl Document {
     }
 
     #[cfg(test)]
-    pub fn register_resolved(
-        &mut self,
-        source: Source,
-        development: Development,
-    ) -> Result<SourceId> {
+    pub fn register_resolved(&mut self, source: Source, info: SourceInfo) -> Result<SourceId> {
         let id = self.register(source)?;
-        self.record_development(id, development);
+        self.photo_facts(self.project.source(id)?).bind(info)?;
         Ok(id)
     }
 
     #[cfg(test)]
-    pub(super) fn record_development(
-        &mut self,
-        source: SourceId,
-        development: crate::source::Development,
-    ) {
+    pub(super) fn record_info(&mut self, source: SourceId, info: SourceInfo) {
         let previous = self.photo_facts(self.project.source(source).unwrap());
         let facts = PhotoFacts::new(previous.file.clone(), None);
         if let Some(reference) = previous.reference.get() {
             facts.reference.set(reference.clone()).unwrap();
         }
-        use crate::source::DevelopmentWhiteBalance::{AsShot, Unity};
-        for mode in [Unity, AsShot] {
-            if mode != development.mode
-                && let Ok(value) = previous.development(mode)
-            {
-                facts.bind(value.clone()).unwrap();
-            }
-        }
-        facts.bind(development).unwrap();
+        facts.bind(info).unwrap();
         self.source_files.insert(
             source,
             (
@@ -606,24 +556,24 @@ fn rebase_relative(path: &Path, old_parent: &Path, new_parent: &Path) -> Result<
 }
 
 #[cfg(test)]
-pub(super) fn open_source(
-    path: &Path,
-    request: crate::source::DevelopmentRequest,
-) -> Result<(Source, Development, crate::raw::RawFile)> {
+pub(super) fn open_source(path: &Path) -> Result<(Source, SourceInfo)> {
+    use crate::source::{InspectionRequest, SourceLoader, SourceProvider};
+
     let path = absolute(path)?;
-    let (header, development) = Development::read_header(&path, request)
+    let request = InspectionRequest::new(path.clone(), FileKey::new(&path));
+    let header = pollster::block_on(SourceLoader::new().inspect(request))
         .map_err(|error| failure(format!("{}: {error}", path.display())))?;
     let mut source = Source::new(path);
-    source.orientation = Some(crate::raw::photo_orientation(&header.metadata())?);
-    Ok((source, development, header))
+    let info = header.key().info().clone();
+    source.orientation = Some(crate::raw::photo_orientation_from_libraw_flip(
+        header.capture_flip?,
+    )?);
+    Ok((source, info))
 }
 
 #[cfg(test)]
-pub(super) fn read_source(
-    path: &Path,
-    request: crate::source::DevelopmentRequest,
-) -> Result<Source> {
-    open_source(path, request).map(|(source, _, _)| source)
+pub(super) fn read_source(path: &Path) -> Result<Source> {
+    open_source(path).map(|(source, _)| source)
 }
 
 #[cfg(test)]

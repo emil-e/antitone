@@ -32,7 +32,7 @@ fn weight_images_preserve_original_coordinates_for_identity_controls_and_disable
     };
     let samples = Samples::new(
         gpu,
-        &ready.developed,
+        &ready.capture,
         None,
         Coverage::rectangle(patch),
         &|| false,
@@ -207,15 +207,18 @@ fn white_balance_queries_include_black_camera_samples_in_a_usable_patch() {
             &input,
             available.map(|reference| reference.ev()),
             None,
+            &gpu.evaluation,
+            &gpu.queue,
         )
         .unwrap();
+        let camera = crate::scan::CameraReference::new(&scan, &gpu.evaluation, &gpu.queue).unwrap();
         let mut working_sum = DVec3::ZERO;
         let mut lit_sum = DVec3::ZERO;
         let mut black = false;
-        for (point @ [x, y], area) in coverage.pixels(scan.area()).unwrap() {
+        for (point, area) in coverage.pixels(scan.area()).unwrap() {
             let rgb = sampled.sample(point).unwrap() * area;
             working_sum += rgb;
-            if scan.pixel(x, y).unwrap() == DVec3::ZERO {
+            if camera.sample(point).unwrap() == DVec3::ZERO {
                 black = true;
             } else {
                 lit_sum += rgb;
@@ -295,6 +298,8 @@ fn white_balance_queries_keep_signed_working_light_and_recorded_hdr_exposure() {
             InputSettings::Digital {},
             scan_reference.as_ref().map(|reference| reference.ev()),
             None,
+            &gpu.evaluation,
+            &gpu.queue,
         )
         .unwrap()
         .sample([area.x + 16, area.y + 16])

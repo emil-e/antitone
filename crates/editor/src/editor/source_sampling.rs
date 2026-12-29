@@ -1,13 +1,13 @@
 //! Document-owned source sample grids for region detection and fitting.
-use super::Document;
+use super::{Document, GpuHandles};
 use crate::{
     Error, background,
     cancellation::Cancellation,
     geometry::Orientation,
-    photo_acquisition::{PhotoFacts, Photos, development_request},
+    photo_acquisition::{PhotoFacts, Photos},
     project::SourceId,
-    scan::{AnalysisInput, DevelopedSource},
-    source::{DevelopmentWhiteBalance, Priority, SourceKey, SourceProvider},
+    scan::{AnalysisInput, CapturedSource},
+    source::{Priority, SourceKey, SourceProvider},
 };
 use futures_util::{
     FutureExt,
@@ -29,17 +29,12 @@ pub(super) struct SourceSamples {
 
 struct Slot {
     facts: Arc<PhotoFacts>,
-    mode: DevelopmentWhiteBalance,
     samples: Option<SourceSamples>,
 }
 
 impl Slot {
     fn accepts(&self, key: &SourceKey) -> bool {
-        &self.facts.file == key.file()
-            && self
-                .facts
-                .development(self.mode)
-                .is_ok_and(|basis| basis.same_pixels(key.development()))
+        &self.facts.file == key.file() && self.facts.info().is_ok_and(|info| info == key.info())
     }
 }
 
@@ -50,11 +45,6 @@ struct State {
     slots: HashMap<SourceId, Slot>,
     // Only waiters own live work. Dropping the last one retires its provider demand.
     pending: Vec<(SourceKey, WeakShared<LoadSamples>)>,
-}
-
-enum Sampling {
-    Ready(SourceSamples),
-    Pending(Shared<LoadSamples>),
 }
 
 impl State {
@@ -68,13 +58,10 @@ impl State {
 
     fn request(
         &mut self,
-        id: SourceId,
         key: &SourceKey,
         provider: Arc<dyn SourceProvider>,
-    ) -> Sampling {
-        if let Some(samples) = self.get(id, key) {
-            return Sampling::Ready(samples.clone());
-        }
+        gpu: Option<GpuHandles>,
+    ) -> Shared<LoadSamples> {
         self.pending
             .retain(|(_, flight)| flight.upgrade().is_some());
         if let Some(flight) = self
@@ -83,32 +70,47 @@ impl State {
             .find(|(known, _)| known == key)
             .and_then(|(_, flight)| flight.upgrade())
         {
-            return Sampling::Pending(flight);
+            return flight;
         }
-        let flight = load_samples(key.clone(), provider).boxed().shared();
+        let flight = load_samples(key.clone(), provider, gpu).boxed().shared();
         self.pending
             .push((key.clone(), flight.downgrade().expect("new sample capture")));
-        Sampling::Pending(flight)
+        flight
     }
 }
 
-pub(super) struct SamplingInputs(Arc<Mutex<State>>);
+pub(super) struct SamplingInputs {
+    state: Arc<Mutex<State>>,
+    gpu: Arc<Mutex<Option<GpuHandles>>>,
+}
 
 impl SamplingInputs {
-    pub fn for_document(document: &Document) -> Self {
-        let inputs = Self(Arc::default());
+    pub fn for_document(document: &Document, gpu: Option<GpuHandles>) -> Self {
+        let inputs = Self {
+            state: Arc::default(),
+            gpu: Arc::new(Mutex::new(gpu)),
+        };
         inputs.retain(document);
         inputs
     }
 
+    pub fn set_gpu(&self, gpu: Option<GpuHandles>) {
+        *self.gpu.lock().unwrap() = gpu;
+    }
+
+    #[cfg(test)]
+    pub fn fixture(document: &Document) -> Self {
+        Self::for_document(document, Some(fixture_gpu()))
+    }
+
     pub fn access(&self) -> Sampler {
         Sampler {
-            retained: Arc::downgrade(&self.0),
+            retained: Arc::downgrade(&self.state),
+            gpu: self.gpu.clone(),
         }
     }
 
     pub fn retain(&self, document: &Document) {
-        let mode = development_request(&document.project.input).mode;
         let mut live: HashMap<_, _> = document
             .project
             .sources
@@ -118,14 +120,13 @@ impl SamplingInputs {
                     source.id,
                     Slot {
                         facts: document.photo_facts(source),
-                        mode,
                         samples: None,
                     },
                 )
             })
             .collect();
 
-        let mut state = self.0.lock().unwrap();
+        let mut state = self.state.lock().unwrap();
         for (id, slot) in &mut live {
             let previous = state
                 .slots
@@ -138,7 +139,7 @@ impl SamplingInputs {
 
     #[cfg(test)]
     pub fn get(&self, id: SourceId, key: &SourceKey) -> Option<Arc<AnalysisInput>> {
-        Some(self.0.lock().unwrap().get(id, key)?.grid.clone())
+        Some(self.state.lock().unwrap().get(id, key)?.grid.clone())
     }
 
     #[cfg(test)]
@@ -156,14 +157,14 @@ impl SamplingInputs {
 
     #[cfg(test)]
     pub fn evict_all(&self) {
-        for slot in self.0.lock().unwrap().slots.values_mut() {
+        for slot in self.state.lock().unwrap().slots.values_mut() {
             slot.samples = None;
         }
     }
 
     #[cfg(test)]
     pub fn retained_bytes(&self) -> u64 {
-        let state = self.0.lock().unwrap();
+        let state = self.state.lock().unwrap();
         let mut seen = std::collections::HashSet::new();
         state
             .slots
@@ -178,9 +179,27 @@ impl SamplingInputs {
 
 /// A captured caller can supply valid samples even if its document stops retaining them.
 #[derive(Clone)]
-#[cfg_attr(test, derive(Default))]
 pub(super) struct Sampler {
     retained: Weak<Mutex<State>>,
+    gpu: Arc<Mutex<Option<GpuHandles>>>,
+}
+
+#[cfg(test)]
+fn fixture_gpu() -> GpuHandles {
+    GpuHandles {
+        evaluation: super::tests::fixture_evaluation().clone(),
+        queue: super::tests::fixture_gpu().1.clone(),
+    }
+}
+
+#[cfg(test)]
+impl Default for Sampler {
+    fn default() -> Self {
+        Self {
+            retained: Weak::new(),
+            gpu: Arc::new(Mutex::new(Some(fixture_gpu()))),
+        }
+    }
 }
 
 impl Sampler {
@@ -194,8 +213,8 @@ impl Sampler {
         if cancelled.is_cancelled() {
             return Ok(None);
         }
+        let gpu = self.gpu.lock().unwrap().clone();
         let facts = document.photo_facts(document.project.source(id)?);
-        let mode = development_request(&document.project.input).mode;
         let photos = Photos { sources };
         let key = futures_lite::future::or(
             async {
@@ -204,7 +223,7 @@ impl Sampler {
             },
             async {
                 photos
-                    .source_key(&document.source_path(id)?, &facts, mode)
+                    .source_key(&document.source_path(id)?, &facts)
                     .await
                     .map(Some)
             },
@@ -213,34 +232,37 @@ impl Sampler {
         let Some(key) = key else {
             return Ok(None);
         };
-        let request = match self.retained.upgrade() {
-            Some(retained) => retained.lock().unwrap().request(id, &key, photos.sources),
-            None => Sampling::Pending(load_samples(key.clone(), photos.sources).boxed().shared()),
-        };
-        match request {
-            Sampling::Ready(samples) => {
-                if samples.grid.area() != key.development().layout.active_area.into() {
+        let flight = if let Some(retained) = self.retained.upgrade() {
+            let mut state = retained.lock().unwrap();
+            if let Some(samples) = state.get(id, &key) {
+                if samples.grid.area() != key.info().area.into() {
                     return Err(Error::InvalidParameter(
                         "captured sample grid differs from source",
                     ));
                 }
-                Ok((!cancelled.is_cancelled()).then_some(SourceSamples { key, ..samples }))
+                return Ok((!cancelled.is_cancelled()).then(|| SourceSamples {
+                    key,
+                    ..samples.clone()
+                }));
             }
-            Sampling::Pending(flight) => {
-                // Keep the flight joinable until the first live waiter publishes its grids.
-                let samples = futures_lite::future::or(
-                    async {
-                        cancelled.wait().await;
-                        Ok(None)
-                    },
-                    flight.clone(),
-                )
-                .await?;
-                Ok(samples
-                    .filter(|_| !cancelled.is_cancelled())
-                    .map(|samples| self.record(id, SourceSamples { key, ..samples })))
-            }
-        }
+            state.request(&key, photos.sources, gpu)
+        } else {
+            load_samples(key.clone(), photos.sources, gpu)
+                .boxed()
+                .shared()
+        };
+        // Keep the flight joinable until the first live waiter publishes its grids.
+        let samples = futures_lite::future::or(
+            async {
+                cancelled.wait().await;
+                Ok(None)
+            },
+            flight.clone(),
+        )
+        .await?;
+        Ok(samples
+            .filter(|_| !cancelled.is_cancelled())
+            .map(|samples| self.record(id, SourceSamples { key, ..samples })))
     }
 
     fn record(&self, id: SourceId, samples: SourceSamples) -> SourceSamples {
@@ -275,18 +297,21 @@ impl Sampler {
 async fn load_samples(
     key: SourceKey,
     provider: Arc<dyn SourceProvider>,
+    gpu: Option<GpuHandles>,
 ) -> Result<Option<SourceSamples>, Error> {
+    let gpu = gpu.ok_or_else(|| Error::Gpu("GPU resources unavailable for analysis".into()))?;
     let native = provider
         .load_source(key.clone(), Priority::Foreground)
         .await?;
     if !key.matches(&native) {
         return Err(Error::Project(
-            "sample source differs from requested development".into(),
+            "sample source differs from requested capture".into(),
         ));
     }
     capture_grids(
         key,
         native,
+        gpu,
         #[cfg(test)]
         |_| {},
     )
@@ -295,14 +320,17 @@ async fn load_samples(
 
 async fn capture_grids(
     key: SourceKey,
-    native: Arc<DevelopedSource>,
+    native: Arc<CapturedSource>,
+    gpu: GpuHandles,
     #[cfg(test)] entering: impl FnOnce(&Cancellation) + Send + 'static,
 ) -> Result<Option<SourceSamples>, Error> {
     background::run(move |stop| {
         #[cfg(test)]
         entering(&stop);
         let Some((grid, photo_grid)) =
-            AnalysisInput::capture_with_photo_grid(&native, || stop.is_cancelled())?
+            AnalysisInput::capture_with_photo_grid(&native, &gpu.evaluation, &gpu.queue, || {
+                stop.is_cancelled()
+            })?
         else {
             return Ok(None);
         };
@@ -310,7 +338,10 @@ async fn capture_grids(
             key,
             grid,
             photo_grid,
-            capture_orientation: crate::raw::photo_orientation(&native.metadata()).ok(),
+            capture_orientation: native
+                .capture_flip()
+                .ok()
+                .and_then(|flip| crate::raw::photo_orientation_from_libraw_flip(flip).ok()),
         }))
     })
     .await

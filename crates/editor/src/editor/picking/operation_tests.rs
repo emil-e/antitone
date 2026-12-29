@@ -85,7 +85,15 @@ fn an_unlisted_caller_awaits_the_whole_interaction_and_receives_its_own_value_ty
     let editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
     let requested = region(&editor);
     let source = editor.source_context().unwrap().source;
-    let expected = crate::sampling::camera::reference_coverage(&source, None, requested).unwrap();
+    let gpu = editor.gpu.clone().unwrap();
+    let expected = crate::sampling::camera::reference_coverage(
+        &source,
+        None,
+        requested,
+        &gpu.evaluation,
+        &gpu.queue,
+    )
+    .unwrap();
     let before = editor.document.accepted().project.clone();
     let image = editor.source_context().unwrap().source;
     let called = Arc::new(AtomicBool::new(false));
@@ -98,7 +106,13 @@ fn an_unlisted_caller_awaits_the_whole_interaction_and_receives_its_own_value_ty
                 sampled.store(true, Ordering::Relaxed);
                 let bounds = region.exact_rectangle(image.area()).unwrap();
                 Ok(Statistics {
-                    mean: crate::sampling::camera::reference_coverage(&image, None, region)?,
+                    mean: crate::sampling::camera::reference_coverage(
+                        &image,
+                        None,
+                        region,
+                        &gpu.evaluation,
+                        &gpu.queue,
+                    )?,
                     area: bounds.width * bounds.height,
                 })
             },
@@ -364,6 +378,7 @@ fn retirement_withdraws_running_work_without_releasing_its_physical_inputs() {
         editor.document.cache.set_budget(0);
         let image = editor.source_context().unwrap().source;
         let source = Arc::downgrade(&image);
+        let gpu = editor.gpu.clone().unwrap();
         let before = editor.document.accepted().project.clone();
         let gate = testing::Gate::install(&mut editor);
         let resumed = Rc::new(Cell::new(false));
@@ -381,7 +396,13 @@ fn retirement_withdraws_running_work_without_releasing_its_physical_inputs() {
                     });
                     let value = measurement::run(&ui, "Held measurement", async move {
                         measurement::query(gate, move |_| {
-                            crate::sampling::camera::reference_coverage(&image, None, region)
+                            crate::sampling::camera::reference_coverage(
+                                &image,
+                                None,
+                                region,
+                                &gpu.evaluation,
+                                &gpu.queue,
+                            )
                         })
                         .await
                     })

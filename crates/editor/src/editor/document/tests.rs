@@ -3,15 +3,14 @@ use crate::{
     color::Balance,
     grade::GradeSettings,
     repair::{RepairId, RepairMask, RepairOrigin},
-    scan::DevelopedSource,
-    source::{DevelopmentRequest, DevelopmentWhiteBalance},
+    scan::CapturedSource,
 };
 
 mod admission;
 
-fn acquired_source(document: &Document, id: SourceId) -> Arc<crate::scan::DevelopedSource> {
-    let loader = crate::source::SourceLoader::for_tests();
-    let scan = crate::editor::prepare_source(document, id, &loader, None).developed;
+fn acquired_source(document: &Document, id: SourceId) -> Arc<crate::scan::CapturedSource> {
+    let loader = crate::source::SourceLoader::new();
+    let scan = crate::editor::prepare_source(document, id, &loader, None).capture;
     loader.close();
     scan
 }
@@ -123,7 +122,7 @@ fn fixture(directory: &Path) -> Document {
         let path = directory.join(name);
         std::fs::write(&path, b"fixture source bytes").unwrap();
         document
-            .register_with_development(
+            .register_fixture(
                 Source {
                     starting_ev: None,
 
@@ -138,7 +137,6 @@ fn fixture(directory: &Path) -> Document {
                     crop: None,
                 },
                 [0, 0, 900, 600],
-                [1.; 4],
             )
             .unwrap();
     }
@@ -174,7 +172,7 @@ fn a_working_project_captures_the_requested_photo_without_selection_or_a_viewer(
 }
 
 #[test]
-fn stage_wb_policy_selects_unity_for_negative_and_as_shot_for_digital() {
+fn one_capture_supports_unity_for_negative_and_as_shot_for_digital() {
     let original = std::fs::read(
         Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("tests/fixtures/raw/patches.dng"),
@@ -183,30 +181,37 @@ fn stage_wb_policy_selects_unity_for_negative_and_as_shot_for_digital() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("red-neutral.dng");
     std::fs::write(&path, super::super::tests::dng_with_red_as_shot(&original)).unwrap();
-    for (input, expected) in [
-        (
-            crate::processing::InputSettings::default(),
-            crate::source::UNITY_WB,
-        ),
-        (
-            crate::processing::InputSettings::Digital {},
-            [2., 1., 1., 1.],
-        ),
-    ] {
-        let mut document = Document {
-            project: Project {
-                input,
-                ..Default::default()
-            }
-            .into(),
-            ..Default::default()
-        };
-        document.import(std::slice::from_ref(&path)).unwrap();
-        assert_eq!(
-            acquired_source(&document, document.project.sources[0].id).white_balance(),
-            expected
-        );
-    }
+    let mut document = Document::default();
+    document.import(std::slice::from_ref(&path)).unwrap();
+    let id = document.project.sources[0].id;
+    let key = document.source_key(id).unwrap();
+    let transforms = &key.info().transforms;
+    let shot = transforms.as_shot.unwrap();
+    assert_ne!(shot, transforms.unity);
+    assert_eq!(
+        document
+            .image_recipe(id)
+            .unwrap()
+            .neutral
+            .processing_transform()
+            .unwrap()
+            .1,
+        transforms.unity
+    );
+
+    document.project.input = crate::processing::InputSettings::Digital {};
+    let scan = acquired_source(&document, id);
+    assert_eq!(
+        scan.capture().header().colour.capture_balance(),
+        Some([2., 1., 1.])
+    );
+    assert_eq!(document.source_key(id).unwrap(), key);
+    let digital = document.image_recipe(id).unwrap();
+    let gain = digital.neutral.starting_exposure().unwrap().ev().exp2();
+    assert_eq!(
+        digital.neutral.processing_transform().unwrap().1,
+        shot * gain
+    );
 }
 
 #[test]
@@ -230,8 +235,8 @@ fn source_viewing_metadata_is_rebuilt_lazily_after_open_and_save_as() {
         .unwrap();
     let document: crate::editor::document_scope::DocumentScope = document.into();
     let id = document.accepted().project.sources[0].id;
-    assert!(document.accepted().known_development(id).is_err());
-    let loader = crate::source::SourceLoader::for_tests();
+    assert!(document.accepted().known_info(id).is_err());
+    let loader = crate::source::SourceLoader::new();
     let sources = loader.provider(Some(document.cache.clone()));
     document.accepted().inspect_fixture(id, sources.clone());
     let preview = document.source_preview(document.accepted().project.source(id).unwrap());
@@ -253,16 +258,22 @@ fn source_viewing_metadata_is_rebuilt_lazily_after_open_and_save_as() {
         .save(&other_directory.join("second.antitone"), Save::New)
         .unwrap();
     let reopened = Document::open(other.path.as_ref().unwrap()).unwrap();
-    for document in [opened, other, reopened] {
-        let document: crate::editor::document_scope::DocumentScope = document.into();
-        let accepted = document.accepted().project.clone();
+    // Save As keeps the same registration. Inspecting either snapshot can
+    // populate viewing metadata for both; reopening starts a new registration.
+    let documents =
+        [opened, other, reopened].map(crate::editor::document_scope::DocumentScope::from);
+    for document in &documents {
+        assert!(document.accepted().known_info(id).is_err());
         assert_eq!(
             document
                 .source_preview(document.accepted().project.source(id).unwrap())
                 .transform(SourceWhiteBalance::AsShot),
             glam::DMat3::IDENTITY
         );
-        let loader = crate::source::SourceLoader::for_tests();
+    }
+    for document in documents {
+        let accepted = document.accepted().project.clone();
+        let loader = crate::source::SourceLoader::new();
         crate::editor::prepare_source(
             &document.accepted(),
             id,
@@ -280,7 +291,7 @@ fn source_viewing_metadata_is_rebuilt_lazily_after_open_and_save_as() {
 }
 
 #[test]
-fn mixed_as_shot_wb_preserves_negative_and_unity_development() {
+fn mixed_as_shot_wb_preserves_negative_and_a_common_unity_basis() {
     let original = std::fs::read(
         Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("tests/fixtures/raw/patches.dng"),
@@ -295,13 +306,13 @@ fn mixed_as_shot_wb_preserves_negative_and_unity_development() {
     document.import(&[first, red]).unwrap();
     assert!(document.project.input.is_negative());
     assert_eq!(document.project.sources.len(), 2);
-    assert!(document.project.sources.iter().all(|source| {
-        acquired_source(&document, source.id).white_balance() == crate::source::UNITY_WB
-    }));
+    let [a, b] = [0, 1].map(|index| acquired_source(&document, document.project.sources[index].id));
+    assert_ne!(a.info().transforms.as_shot, b.info().transforms.as_shot);
+    assert_eq!(a.info().transforms.unity, b.info().transforms.unity);
 }
 
 #[test]
-fn stage_redevelopment_redevelops_ordered_sources_and_reimport_registers_new_records() {
+fn switching_stage_keeps_ordered_sources_and_reimport_registers_new_records() {
     let original = std::fs::read(
         Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("tests/fixtures/raw/patches.dng"),
@@ -345,10 +356,8 @@ fn stage_redevelopment_redevelops_ordered_sources_and_reimport_registers_new_rec
     });
     let active = document.project.sources[0].id;
     assert_eq!(
-        acquired_source(&document, active).white_balance(),
-        DevelopedSource::open_fixture(&first, None)
-            .unwrap()
-            .white_balance()
+        acquired_source(&document, active).info(),
+        CapturedSource::open(&first).unwrap().info()
     );
 
     document.import(std::slice::from_ref(&removed)).unwrap();
@@ -357,14 +366,7 @@ fn stage_redevelopment_redevelops_ordered_sources_and_reimport_registers_new_rec
     assert!(document.project.contains_source(readded));
     assert_eq!(
         document.fixture_area(readded),
-        crate::source::Development::read_header(
-            &removed,
-            DevelopmentRequest::new(DevelopmentWhiteBalance::AsShot)
-        )
-        .unwrap()
-        .1
-        .layout
-        .active_area
+        CapturedSource::open(&removed).unwrap().info().area
     );
 }
 
@@ -455,15 +457,9 @@ fn cold_reopen_acquires_wb_for_the_saved_input() {
         super::super::tests::dng_with_red_as_shot(&original),
     )
     .unwrap();
-    for (index, (input, expected)) in [
-        (
-            crate::processing::InputSettings::default(),
-            crate::source::UNITY_WB,
-        ),
-        (
-            crate::processing::InputSettings::Digital {},
-            [2., 1., 1., 1.],
-        ),
+    for (index, input) in [
+        crate::processing::InputSettings::default(),
+        crate::processing::InputSettings::Digital {},
     ]
     .into_iter()
     .enumerate()
@@ -481,7 +477,14 @@ fn cold_reopen_acquires_wb_for_the_saved_input() {
         assert_eq!(opened.project, saved.project);
         assert_eq!(opened.project.input, input);
         let scan = acquired_source(&opened, opened.project.sources[0].id);
-        assert_eq!(scan.white_balance(), expected);
+        let recipe = opened.image_recipe(opened.project.sources[0].id).unwrap();
+        let transforms = &scan.info().transforms;
+        let expected = if input.is_negative() {
+            transforms.unity
+        } else {
+            transforms.as_shot.unwrap() * recipe.neutral.starting_exposure().unwrap().ev().exp2()
+        };
+        assert_eq!(recipe.neutral.processing_transform().unwrap().1, expected);
     }
 }
 
@@ -826,7 +829,7 @@ fn oriented_imports_seed_the_photo_composition_setting() {
 }
 
 #[test]
-fn mixed_import_preserves_negative_and_unity_developments_independently_of_batching() {
+fn mixed_import_preserves_negative_and_unity_transforms_independently_of_batching() {
     let directory = tempfile::tempdir().unwrap();
     let original = std::fs::read(
         Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
@@ -854,24 +857,15 @@ fn mixed_import_preserves_negative_and_unity_developments_independently_of_batch
             .copy_from_slice(b"Modified Bayer patches");
     }
     std::fs::write(&other_camera, different_camera).unwrap();
-    let expected_wb = DevelopedSource::open_fixture(&second, None)
-        .unwrap()
-        .white_balance();
+    let original = CapturedSource::open(&first).unwrap();
+    let alternate = CapturedSource::open(&second).unwrap();
     assert_ne!(
-        expected_wb,
-        DevelopedSource::open_fixture(&first, None)
-            .unwrap()
-            .white_balance()
+        original.info().transforms.as_shot,
+        alternate.info().transforms.as_shot
     );
     assert_ne!(
-        crate::raw::RawFile::open(&first)
-            .unwrap()
-            .metadata()
-            .camera_model(),
-        crate::raw::RawFile::open(&other_camera)
-            .unwrap()
-            .metadata()
-            .camera_model()
+        original.camera_model(),
+        CapturedSource::open(&other_camera).unwrap().camera_model()
     );
 
     for paths in [
@@ -884,17 +878,20 @@ fn mixed_import_preserves_negative_and_unity_developments_independently_of_batch
         assert_eq!(document.project.sources.len(), 3);
         let second_id = document.find_source(&second).unwrap();
         assert_eq!(
-            acquired_source(&document, second_id).white_balance(),
-            crate::source::UNITY_WB
+            acquired_source(&document, second_id)
+                .info()
+                .transforms
+                .unity,
+            original.info().transforms.unity
         );
     }
-    // Import in a separate batch preserves the existing source development.
+    // Import in a separate batch preserves the original binding.
     let mut existing = Document::default();
     existing.import(std::slice::from_ref(&first)).unwrap();
     assert!(existing.project.input.is_negative());
     assert_eq!(
-        acquired_source(&existing, existing.project.sources[0].id).white_balance(),
-        crate::source::UNITY_WB
+        acquired_source(&existing, existing.project.sources[0].id).info(),
+        original.info()
     );
     existing
         .import(std::slice::from_ref(&other_camera))
@@ -903,14 +900,7 @@ fn mixed_import_preserves_negative_and_unity_developments_independently_of_batch
     for source in &existing.project.sources {
         assert_eq!(
             existing.fixture_area(source.id),
-            crate::source::Development::read_header(
-                &source.path,
-                DevelopmentRequest::new(DevelopmentWhiteBalance::Unity)
-            )
-            .unwrap()
-            .1
-            .layout
-            .active_area,
+            CapturedSource::open(&source.path).unwrap().info().area,
             "{}",
             source.path.display()
         );
@@ -931,14 +921,7 @@ fn mixed_import_preserves_negative_and_unity_developments_independently_of_batch
     for source in &readded.project.sources {
         assert_eq!(
             readded.fixture_area(source.id),
-            crate::source::Development::read_header(
-                &source.path,
-                DevelopmentRequest::new(DevelopmentWhiteBalance::Unity)
-            )
-            .unwrap()
-            .1
-            .layout
-            .active_area,
+            CapturedSource::open(&source.path).unwrap().info().area,
             "{}",
             source.path.display()
         );
@@ -1014,27 +997,22 @@ fn mixed_matrix_import_preserves_authored_settings_in_each_batch_order() {
                     .unwrap()
                     .neutral
                     .binding
-                    .development()
-                    .camera_to_ap1,
+                    .info()
+                    .transforms
+                    .unity,
                 document
                     .image_recipe(document.project.sources[1].id)
                     .unwrap()
                     .neutral
                     .binding
-                    .development()
-                    .camera_to_ap1
+                    .info()
+                    .transforms
+                    .unity
             );
             for source in &document.project.sources {
                 assert_eq!(
                     document.fixture_area(source.id),
-                    crate::source::Development::read_header(
-                        &source.path,
-                        DevelopmentRequest::new(DevelopmentWhiteBalance::Unity),
-                    )
-                    .unwrap()
-                    .1
-                    .layout
-                    .active_area
+                    CapturedSource::open(&source.path).unwrap().info().area
                 );
             }
         }

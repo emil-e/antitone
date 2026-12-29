@@ -4,7 +4,7 @@ use crate::{
     Error,
     geometry::SourceRegion,
     repair::{Ap1, BaseImage},
-    scan::DevelopedSource,
+    scan::CapturedSource,
 };
 use std::sync::Arc;
 use {crate::evaluation, crate::photographic::stages::flat_field::GpuFlatField};
@@ -31,15 +31,11 @@ impl<'a> Source<'a> {
         field: Option<Arc<GpuFlatField>>,
         context: &'a evaluation::Context,
         gpu: &'a crate::gpu::submission::Queue,
-        developed: &Arc<DevelopedSource>,
+        capture: &CapturedSource,
         recipe: &crate::image_recipe::ImageRecipe,
     ) -> Result<Self, Error> {
-        recipe.neutral.require_source(developed)?;
-        let unrepaired = crate::photographic::graph::composition::original_unrepaired(
-            crate::photographic::camera::camera_source(developed)?,
-            field,
-            recipe,
-        )?;
+        let unrepaired =
+            crate::photographic::graph::composition::donor_input(capture, field, recipe)?;
         Self::from_image(context, gpu, unrepaired)
     }
 

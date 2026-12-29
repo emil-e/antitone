@@ -77,13 +77,23 @@ fn pixels(
 fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changing_prefixes() {
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let file = crate::raw::fixture::bayer_dng_with_rgb([2949, 11796, 5898]);
-    let scan = crate::scan::DevelopedSource::open_fixture(file.path(), None).unwrap();
+    let scan = crate::scan::CapturedSource::open(file.path()).unwrap();
     let mut project = Project {
         input: crate::processing::InputSettings::Digital {},
         ..Default::default()
     };
     project.rendering.grain.enabled = false;
     project.rendering.halation.enabled = false;
+    // Swapping red and blue does not commute with the channel offsets in Suffix.
+    let nodes = (0..8)
+        .map(|i| [(i >> 2) as f32, ((i >> 1) & 1) as f32, (i & 1) as f32])
+        .collect();
+    let swap = crate::colour_treatments::Lut3D::new(2, [0.; 3], [1.; 3], nodes).unwrap();
+    let lut = Arc::new(crate::colour_treatments::LutAsset::new(
+        "Swap red and blue".into(),
+        Arc::new(swap),
+    ));
+    project.rendering.lut = Some(lut.clone());
     let id = project
         .add_source(Source {
             id: SourceId(0),
@@ -102,18 +112,18 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
         })
         .unwrap(),
     );
-    let recipe = project.image_recipe_for_native(id, &scan, None).unwrap();
+    let recipe = project.image_recipe_for_capture(id, &scan, None).unwrap();
     recipe.neutral.require_source(&scan).unwrap();
     let recipe = Arc::new(recipe);
     let capture = PhotographRequest::Recipe(recipe.clone());
-    let codes = crate::photographic::camera::camera_source(&scan).unwrap();
+    let light = crate::photographic::camera::camera_source(&scan).unwrap();
     let limits = device.limits();
-    let proxy = crate::scan::SourceProxy::from_source(&scan).unwrap();
+    let proxy = crate::photographic::camera::proxy(renderer.evaluation(), &queue, &scan).unwrap();
     let camera = crate::rendering::preview::GpuSourceProxy::fixture(
         &device,
         &queue,
         &proxy,
-        scan.layout().unwrap().active_area,
+        scan.info().area,
     )
     .unwrap();
     let mut frame = crate::frame_raster::FrameRaster::full(recipe.composition).unwrap();
@@ -121,23 +131,18 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
     let mut view = frame;
     view.output = [32, 24];
     let spatial = SourceRequest::for_frame(view).unwrap();
-    let roll = || {
-        Grading::baseline_image(
-            original_neutral(codes.clone(), None, &recipe)?,
-            recipe.baseline,
-        )
-    };
+    let roll = || measured_baseline(light.clone(), None, &recipe);
     let roll_before = roll().unwrap();
-    let native = processed_originals(&limits, codes.clone(), None, &recipe).unwrap();
+    let original = original_grid(&limits, &scan, None, &recipe).unwrap();
     let corrections =
         Arc::new(crate::photographic::stages::flat_field::resources::Cache::new(&device));
-    let physical = preview(&limits, None, &scan, &recipe, view).unwrap();
-    let thumbnail = thumbnail(&limits, &camera.source, None, &recipe, frame).unwrap();
+    let physical = original_view(&limits, &scan, None, &recipe, view).unwrap();
+    let thumbnail = proxy_view(&limits, &camera.source, None, &recipe, frame).unwrap();
     let navigation = capture
-        .proxy_processed(&limits, &camera.source, None, view)
+        .proxy_view(&limits, &camera.source, None, view)
         .unwrap();
     let resident = capture
-        .resident_processed(&device.limits(), &camera.source, proxy.dimensions(), None)
+        .proxy_grid(&device.limits(), &camera.source, proxy.dimensions(), None)
         .unwrap();
     let target = OutputTarget::Srgb;
     let display = Some(target);
@@ -151,20 +156,19 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
         |image| Suffix.compose(image),
         || {
             assert!(roll_before.same_definition(&roll().unwrap()));
-            let processed = processed_originals(&limits, codes.clone(), None, &recipe).unwrap();
+            let scene = pollster::block_on(finish_photograph(
+                original_grid(&limits, &scan, None, &recipe).unwrap(),
+                &recipe.treatments,
+                renderer.looks(),
+                Fidelity::RequireAll,
+            ))
+            .unwrap();
             vec![
-                ("scene export", native.clone(), processed.clone(), None),
+                ("scene export", original.clone(), scene.clone(), None),
                 (
                     "display export",
-                    native,
-                    pollster::block_on(super::super::display(
-                        processed,
-                        &recipe.treatments,
-                        &renderer.looks,
-                        renderer.drt.get(target),
-                        super::super::Fidelity::RequireAll,
-                    ))
-                    .unwrap(),
+                    original,
+                    renderer.drt.get(target).apply(scene).unwrap(),
                     display,
                 ),
                 (
@@ -210,8 +214,8 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
             ]
         },
     );
-    // This checks routing and placement relative to grading, not the DRT's numerical accuracy.
-    // Expected photographic input is the unmodified purpose's output; the added arithmetic is independent.
+    // Check placement between grading and the LUT, not interpolation or DRT accuracy.
+    let chain = Some(lut).into();
     for (name, baseline, actual, reference) in authored {
         let before = pixels(&renderer, &queue, baseline.clone());
         let changed = before
@@ -225,7 +229,9 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
                 ]
             })
             .collect();
-        let expected = evaluation::source(Arc::new(Pixels(baseline.domain(), changed)));
+        let changed = evaluation::source(Arc::new(Pixels(baseline.domain(), changed)));
+        let expected = renderer.looks.apply(changed, &chain).unwrap();
+        let baseline = renderer.looks.apply(baseline, &chain).unwrap();
         let (expected, plain) = match reference {
             Some(target) => {
                 let drt = renderer.drt.get(target);
@@ -253,9 +259,9 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
     }
 }
 
-struct NoisyCodes(evaluation::CellRegion);
+struct NoisyLight(evaluation::CellRegion);
 
-impl evaluation::Source for NoisyCodes {
+impl evaluation::Source for NoisyLight {
     fn identity(&self) -> Option<evaluation::RetainedKey> {
         Some(evaluation::RetainedKey::new((
             "denoise routing fixture",
@@ -274,13 +280,13 @@ impl evaluation::Source for NoisyCodes {
         Ok((region.y..region.bottom())
             .flat_map(|y| {
                 (region.x..region.right()).map(move |x| {
-                    let code = 24000. + 160. * crate::photographic::test_inputs::noise(x, y);
+                    let light = 0.365 + 0.0025 * crate::photographic::test_inputs::noise(x, y);
                     let stain = if (5..10).contains(&x) && (4..9).contains(&y) {
-                        2000.
+                        0.03
                     } else {
                         0.
                     };
-                    [code + stain, code + stain, code + stain, 0.]
+                    [light + stain, light + stain, light + stain, 0.]
                 })
             })
             .collect())
@@ -302,8 +308,40 @@ fn noisy_negative() -> (Value, ImageRecipe) {
     project.grade.exposure = 0.37;
     let mut recipe = fixture_recipe_in(&project, id, area);
     recipe.denoise = Some(INTERPOLATED);
-    let codes = evaluation::source(Arc::new(NoisyCodes(area.try_into().unwrap())));
-    (codes, recipe)
+    let light = evaluation::source(Arc::new(NoisyLight(area.try_into().unwrap())));
+    (light, recipe)
+}
+
+#[test]
+fn measurements_keep_the_photographic_grade_but_skip_denoise_and_film_effects() {
+    let (light, mut recipe) = noisy_negative();
+    let limits = wgpu::Limits::default();
+    recipe.baseline.exposure = 1.;
+    recipe.halation.enabled = true;
+    recipe.halation.strength = 0.4;
+    let baseline = measured_baseline(light.clone(), None, &recipe).unwrap();
+    let graded = measured_grade(&limits, light.clone(), None, &recipe).unwrap();
+    assert!(!baseline.same_definition(&graded), "active Project grade");
+
+    let finished = original_grid_from_light(&limits, light.clone(), None, &recipe).unwrap();
+    recipe.denoise = None;
+    let noisy = original_grid_from_light(&limits, light.clone(), None, &recipe).unwrap();
+    assert!(!finished.same_definition(&noisy), "active noise reduction");
+    assert!(!graded.same_definition(&noisy), "active film effects");
+    assert!(noisy.ancestors().any(|node| node.same_definition(&graded)));
+    assert!(
+        graded
+            .ancestors()
+            .any(|node| node.same_definition(&baseline))
+    );
+
+    // Invalid downstream settings must not gate either measurement.
+    recipe.halation.size = 0.;
+    assert!(original_grid_from_light(&limits, light.clone(), None, &recipe).is_err());
+    assert!(
+        graded.same_definition(&measured_grade(&limits, light.clone(), None, &recipe).unwrap())
+    );
+    assert!(baseline.same_definition(&measured_baseline(light, None, &recipe).unwrap()));
 }
 
 fn check_denoise_reuse<const N: usize>(
@@ -357,11 +395,11 @@ fn check_denoise_reuse<const N: usize>(
 #[test]
 fn denoised_view_pixels_are_independent_of_cache_state() {
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
-    let (codes, recipe) = noisy_negative();
+    let (light, recipe) = noisy_negative();
     let frame = FrameRaster::full(recipe.composition).unwrap();
-    let neutral = original_neutral(codes.clone(), None, &recipe).unwrap();
+    let neutral = original_repaired(light.clone(), None, &recipe).unwrap();
     let input = reconstruct_for_denoise(neutral, frame).unwrap();
-    let view = physical_view(&device.limits(), codes, None, &recipe, frame).unwrap();
+    let view = physical_view(&device.limits(), light, None, &recipe, frame).unwrap();
     let scope = renderer.evaluation().materializations();
     let bounds = view.domain().finite().unwrap();
     check_denoise_reuse(&renderer, &queue, input, view, |_, view| {
@@ -377,9 +415,9 @@ fn denoised_exr_samples_are_independent_of_cache_state() {
     use crate::gpu_export::{self, Request};
 
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
-    let (codes, recipe) = noisy_negative();
-    let input = original_neutral(codes.clone(), None, &recipe).unwrap();
-    let definition = processed_originals(&device.limits(), codes, None, &recipe).unwrap();
+    let (light, recipe) = noisy_negative();
+    let input = original_repaired(light.clone(), None, &recipe).unwrap();
+    let definition = original_grid_from_light(&device.limits(), light, None, &recipe).unwrap();
     let directory = tempfile::tempdir().unwrap();
     let plan = Plan::new(
         RenderTarget::SceneLinearAp0,
@@ -420,16 +458,11 @@ fn reduced_negative_detail_denoises_after_reconstruction_and_export_before_it() 
             [48, 0],
         )
         .unwrap();
-    let codes = evaluation::source(Arc::new(NoisyCodes(area.try_into().unwrap())));
+    let light = evaluation::source(Arc::new(NoisyLight(area.try_into().unwrap())));
     let recipe = |project: &Project| {
         let mut recipe = project.fixture_recipe(id, area.into()).unwrap();
-        recipe.neutral.binding = crate::source::Development::synthetic(
-            crate::photo_acquisition::development_request(&project.input).mode,
-            [1.; 4],
-            area,
-            DMat3::IDENTITY.to_cols_array_2d(),
-        )
-        .into();
+        recipe.neutral.binding =
+            crate::source::SourceInfo::synthetic(area, DMat3::IDENTITY.to_cols_array_2d()).into();
         recipe
     };
     for input in [
@@ -451,8 +484,9 @@ fn reduced_negative_detail_denoises_after_reconstruction_and_export_before_it() 
         };
         let mut frame = FrameRaster::full(off.composition).unwrap();
         frame.output = [48, 16];
-        let view = |recipe| physical_view(&limits, codes.clone(), None, recipe, frame).unwrap();
-        let export = |recipe| processed_originals(&limits, codes.clone(), None, recipe).unwrap();
+        let view = |recipe| physical_view(&limits, light.clone(), None, recipe, frame).unwrap();
+        let export =
+            |recipe| original_grid_from_light(&limits, light.clone(), None, recipe).unwrap();
         let InputSettings::Film {
             noise_reduction, ..
         } = &mut project.input
@@ -468,9 +502,9 @@ fn reduced_negative_detail_denoises_after_reconstruction_and_export_before_it() 
         };
         *noise_reduction = settings;
         let on = recipe(&project);
-        let repaired = original_neutral(codes.clone(), None, &on).unwrap();
+        let repaired = original_repaired(light.clone(), None, &on).unwrap();
         let denoised = denoise::apply(repaired.clone(), settings).unwrap();
-        assert!(repaired.same_definition(&original_neutral(codes.clone(), None, &off).unwrap()));
+        assert!(repaired.same_definition(&original_repaired(light.clone(), None, &off).unwrap()));
         let sharp_originals = export(&on);
         assert!(
             sharp_originals
@@ -504,7 +538,7 @@ fn reduced_negative_detail_denoises_after_reconstruction_and_export_before_it() 
         assert!(contrast(&reduced) < 0.5 * contrast(&unfiltered));
         let full = physical_view(
             &limits,
-            codes.clone(),
+            light.clone(),
             None,
             &on,
             FrameRaster::full(on.composition).unwrap(),
@@ -529,7 +563,7 @@ fn magnified_detail_enlarges_the_denoised_source_pixels() {
         dmin: DVec3::splat(0.8),
     }));
     let area = [0, 0, 96, 32];
-    let codes = evaluation::source(Arc::new(NoisyCodes(area.try_into().unwrap())));
+    let light = evaluation::source(Arc::new(NoisyLight(area.try_into().unwrap())));
     let off = project.fixture_recipe(id, area.into()).unwrap();
     let on = ImageRecipe {
         denoise: Some(FilmNoiseReduction {
@@ -539,7 +573,7 @@ fn magnified_detail_enlarges_the_denoised_source_pixels() {
         }),
         ..off.clone()
     };
-    let originals = processed_originals(&limits, codes.clone(), None, &on).unwrap();
+    let originals = original_grid_from_light(&limits, light.clone(), None, &on).unwrap();
     for side in [32, 16, 12] {
         let frame = FrameRaster::new(
             on.composition,
@@ -556,7 +590,7 @@ fn magnified_detail_enlarges_the_denoised_source_pixels() {
             )
         };
         let preview =
-            |recipe| render(physical_view(&limits, codes.clone(), None, recipe, frame).unwrap());
+            |recipe| render(physical_view(&limits, light.clone(), None, recipe, frame).unwrap());
         // With neutral grading, magnification should agree with enlarging
         // the original-grid export, including fractional pixel footprints.
         let expected = render(reconstruct_neutral(originals.clone(), frame).unwrap());
@@ -603,7 +637,7 @@ fn detail_denoise_keeps_its_source_lattice_across_effect_edits_and_integer_pans(
     *noise_reduction = settings;
     let area = [0, 0, 96, 32];
     let recipe = project.fixture_recipe(id, area.into()).unwrap();
-    let codes = evaluation::source(Arc::new(NoisyCodes(area.try_into().unwrap())));
+    let light = evaluation::source(Arc::new(NoisyLight(area.try_into().unwrap())));
     let at = |offset: f64| {
         FrameRaster::new(
             recipe.composition,
@@ -614,9 +648,9 @@ fn detail_denoise_keeps_its_source_lattice_across_effect_edits_and_integer_pans(
         .unwrap()
     };
     let view = |recipe, frame| {
-        physical_view(&device.limits(), codes.clone(), None, recipe, frame).unwrap()
+        physical_view(&device.limits(), light.clone(), None, recipe, frame).unwrap()
     };
-    let repaired = original_neutral(codes.clone(), None, &recipe).unwrap();
+    let repaired = original_repaired(light.clone(), None, &recipe).unwrap();
     let reconstructed = reconstruct_for_denoise(repaired.clone(), at(0.)).unwrap();
     assert_eq!(
         reconstructed.domain().finite().unwrap(),

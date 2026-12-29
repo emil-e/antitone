@@ -5,8 +5,11 @@ use crate::processing::{InputInterpretation, InputSettings};
 use crate::source::{FileKey, PixelCache};
 
 fn estimate(samples: &[[f32; 4]], preview: &Preview) -> ReferenceExposure {
-    estimate_grid([96, 64], glam::DMat3::IDENTITY, preview, |[x, y]| {
-        Ok(samples[(y * 96 + x) as usize])
+    estimate_grid([96, 64], glam::DMat3::IDENTITY, preview, || {
+        Ok(|[x, y]: [u32; 2]| {
+            let [r, g, b, _] = samples[(y * 96 + x) as usize].map(f64::from);
+            Ok(glam::DVec3::new(r, g, b))
+        })
     })
     .unwrap()
 }
@@ -16,10 +19,7 @@ fn estimate(samples: &[[f32; 4]], preview: &Preview) -> ReferenceExposure {
 fn a_native_lease_and_embedded_reference_suffice_without_any_thumbnail_or_retention() {
     use crate::{
         photo_acquisition::{PhotoFacts, Photos},
-        source::{
-            Development, DevelopmentWhiteBalance, PreviewFuture, Priority, SourceFuture, SourceKey,
-            SourceProvider,
-        },
+        source::{PreviewFuture, Priority, SourceFuture, SourceKey, SourceProvider},
     };
     use futures_lite::future::block_on;
 
@@ -33,12 +33,12 @@ fn a_native_lease_and_embedded_reference_suffice_without_any_thumbnail_or_retent
         }
     }
     let file = crate::raw::fixture::bayer_dng();
-    let source = DevelopedSource::open_fixture(file.path(), None).unwrap();
-    let development =
-        Development::from_developed(&source, DevelopmentWhiteBalance::AsShot).unwrap();
-    let key = SourceKey::new(file.path(), &development);
+    let (device, queue) = crate::gpu::test_device();
+    let context = Context::new(&device, Default::default());
+    let source = CapturedSource::open(file.path()).unwrap();
+    let key = SourceKey::new(file.path(), source.info());
     let facts = || Arc::new(PhotoFacts::new(key.file().clone(), None));
-    let (w, h) = source.preview_dimensions(256).unwrap();
+    let [w, h] = crate::photographic::camera::measurement::size(source.area());
     let preview = Arc::new(Preview::from_srgb(
         image::RgbImage::from_pixel(w, h, image::Rgb([89; 3])),
         0,
@@ -48,7 +48,7 @@ fn a_native_lease_and_embedded_reference_suffice_without_any_thumbnail_or_retent
             Photos {
                 sources: Arc::new(Embedded(reference)),
             }
-            .starting_exposure(&key, facts, lease, Priority::Visible)
+            .starting_exposure(&key, facts, lease, Priority::Visible, &context, &queue)
             .await
             .unwrap()
         })
@@ -75,7 +75,7 @@ fn a_native_lease_and_embedded_reference_suffice_without_any_thumbnail_or_retent
 }
 
 fn flat(width: u32, height: u32) -> Vec<[f32; 4]> {
-    vec![[0.18 * 65535., 0.18 * 65535., 0.18 * 65535., 0.]; (width * height) as usize]
+    vec![[0.18, 0.18, 0.18, 0.]; (width * height) as usize]
 }
 
 #[test]
@@ -113,7 +113,7 @@ fn positive_low_signal_matches_the_same_preview_without_a_decoder_precision_thre
             *value *= 2_f32.powi(-16);
         }
     }
-    assert!(dim[0][0] < 1.);
+    assert!(dim[0][0] < 1. / 65535.);
     let ReferenceExposure::Matched(normal) = estimate(&normal, &reference) else {
         panic!("normal positive control must meter");
     };
@@ -140,16 +140,13 @@ fn binding_acquired_exposure_preserves_the_recipe_and_prefers_its_supplied_value
             spread: 0.,
         })
     };
-    let wb = Some([1.; 4]);
-    let raw = crate::raw::RawFile::open_with_wb(file.path(), wb).unwrap();
-    let developed = Arc::new(DevelopedSource::from_fixture(raw, wb).unwrap());
+    let source = CapturedSource::open(file.path()).unwrap();
     let available = reference(-2.);
     let mut project = Project {
         input: InputSettings::Digital {},
         ..Default::default()
     };
-    let metadata = developed.metadata();
-    let source = crate::project::Source {
+    let record = crate::project::Source {
         starting_ev: None,
 
         id: crate::project::SourceId(0),
@@ -157,10 +154,12 @@ fn binding_acquired_exposure_preserves_the_recipe_and_prefers_its_supplied_value
 
         adjustment_layers: Some(crate::project::AdjustmentLayers::with_default_global()),
         repairs: Default::default(),
-        orientation: Some(crate::raw::photo_orientation(&metadata).unwrap()),
+        orientation: Some(
+            crate::raw::photo_orientation_from_libraw_flip(source.capture_flip().unwrap()).unwrap(),
+        ),
         crop: None,
     };
-    let id = project.add_source(source).unwrap();
+    let id = project.add_source(record).unwrap();
 
     for (recorded, expected_ev) in [
         (None, -2.),
@@ -171,15 +170,18 @@ fn binding_acquired_exposure_preserves_the_recipe_and_prefers_its_supplied_value
         ),
     ] {
         let authored = project
-            .image_recipe_for_native(id, &developed, recorded.clone())
+            .image_recipe_for_capture(id, &source, recorded.clone())
             .unwrap();
         let bound = authored
-            .with_acquired_reference(&developed, Some(&available))
+            .with_acquired_reference(&source, Some(&available))
             .unwrap();
         assert_eq!(bound.neutral.starting_exposure().unwrap().ev(), expected_ev);
         let (input, matrix) = bound.neutral.processing_transform().unwrap();
         assert_eq!(input, InputInterpretation::Digital);
-        assert_eq!(matrix, developed.camera_to_ap1() * expected_ev.exp2());
+        assert_eq!(
+            matrix,
+            source.info().transforms.as_shot.unwrap() * expected_ev.exp2()
+        );
         assert_eq!(authored.neutral.starting_exposure().cloned(), recorded);
         assert_eq!(available.ev(), -2.);
     }
@@ -198,17 +200,12 @@ fn control(desired: f64, adobe: bool) -> (Vec<[f32; 4]>, Preview) {
             } else {
                 0.04 + x as f64 * 0.001 + y as f64 * 0.002
             };
-            pixels.push([
-                (value * 65535.) as f32,
-                (value * 65535.) as f32,
-                (value * 65535.) as f32,
-                0.,
-            ]);
+            pixels.push([value as f32, value as f32, value as f32, 0.]);
         }
     }
     let source = pixels
         .iter()
-        .map(|p| glam::DVec3::splat(f64::from(p[0]) / 65535. * desired.exp2()))
+        .map(|p| glam::DVec3::splat(f64::from(p[0]) * desired.exp2()))
         .collect::<Vec<_>>();
     let rendered = CpuRenderer::new(OutputTarget::Srgb)
         .unwrap()
@@ -289,7 +286,7 @@ fn a_recorded_unavailable_baseline_is_not_replaced_when_preview_support_improves
     ));
     let recorded = ReferenceExposure::Unavailable(Unavailable::NoUsablePreview);
     let memo = OnceLock::from(recorded.clone());
-    meter(&memo, Ok(Some(preview)), |_| panic!("already resolved"));
+    meter(&memo, Ok(Some(preview)), |_| panic!("already resolved")).unwrap();
     assert_eq!(memo.get(), Some(&recorded));
 }
 
@@ -310,7 +307,8 @@ fn source_exposure_survives_pixel_eviction_and_does_not_re_meter_a_later_proxy()
     let memo = OnceLock::new();
     meter(&memo, Ok(store.get_preview(&file)), |preview| {
         Ok(estimate(&data, preview))
-    });
+    })
+    .unwrap();
     let initial = memo.get().unwrap().clone();
     assert!((initial.ev() - 0.7).abs() < 0.025);
     store.set_budget(0);
@@ -320,10 +318,25 @@ fn source_exposure_survives_pixel_eviction_and_does_not_re_meter_a_later_proxy()
         &memo,
         Err("recorded exposure must not be recalculated".into()),
         |preview| Ok(estimate(&changed, preview)),
-    );
+    )
+    .unwrap();
     assert_eq!(memo.get(), Some(&initial));
     assert_eq!(
         std::fs::read(path.path()).unwrap(),
         b"not a RAW: repeated extraction must not occur"
     );
+}
+
+#[test]
+fn an_interrupted_meter_does_not_consume_the_registrations_only_measurement() {
+    let memo = OnceLock::new();
+    let preview = Arc::new(Preview::from_srgb(image::RgbImage::new(96, 64), 0));
+    let interrupted = meter(&memo, Ok(Some(preview.clone())), |_| Err(Error::Cancelled));
+    assert_eq!(interrupted, Err(Error::Cancelled));
+    assert!(memo.get().is_none());
+    let resolved = meter(&memo, Ok(Some(preview)), |_| {
+        Ok(ReferenceExposure::Recorded(1.))
+    })
+    .unwrap();
+    assert_eq!(resolved.ev(), 1.);
 }

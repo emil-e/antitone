@@ -26,7 +26,7 @@ fn cost_and_retirement(with_underlay: bool) {
         let (device, queue, renderer) = context().await;
         let compositor = ViewCompositor::new(&device).await.unwrap();
         let (scan, cal) = if std::env::var_os("ANTITONE_SCREEN_RAW").is_some() {
-            crate::raw_test_support::train_raw::load()
+            crate::raw_test_support::train_raw::load(renderer.evaluation(), &queue)
         } else {
             (scan(), calibration())
         };
@@ -74,7 +74,7 @@ fn cost_and_retirement(with_underlay: bool) {
             native()
         );
         let start = Instant::now();
-        let spec = SourceRequest::new(frame, cal, scan.camera_to_ap1(), field).unwrap();
+        let spec = SourceRequest::new(frame, cal, scan.info().transforms.unity, field).unwrap();
         let specs = if with_underlay {
             vec![spec.clone(), spec.underlay().unwrap()]
         } else {

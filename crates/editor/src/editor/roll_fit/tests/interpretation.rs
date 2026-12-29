@@ -1,27 +1,27 @@
 use super::*;
 
+fn uninspected(request: &Request) -> Document {
+    let mut document = Document::default();
+    for source in &request.document.project.sources {
+        assert_eq!(document.register(source.clone()).unwrap(), source.id);
+    }
+    document.project.input = request.document.project.input.clone();
+    document
+}
+
 #[test]
-fn cold_fit_acquires_unresolved_interpretations_before_computation_and_needs_no_loader_afterward() {
+fn cold_fit_acquires_capture_facts_before_computation_and_needs_no_loader_afterward() {
     use std::sync::atomic::Ordering;
     let (mut request, _directory, device, queue) = request();
-    let paths: Vec<_> = request
-        .document
-        .project
-        .source_ids()
-        .map(|id| request.document.source_path(id).unwrap())
-        .collect();
-    let mut document = Document::default();
-    document.project.input = InputSettings::Digital {};
-    document.import(&paths).unwrap();
-    document.project.input = request.document.project.input.clone();
+    let expected = request.document.clone();
+    let mut document = uninspected(&request);
     let before = document.project.clone();
     for id in document.project.source_ids() {
         assert!(document.image_recipe(id).is_err());
     }
     document.spatial_metadata = Arc::new(testing::AuthoredRebate::Roll.metadata(&request.document));
     request.document = document;
-    request.areas = approved(&request.document);
-    let (loader, developments) = observed();
+    let (loader, loads) = observed();
     let resources = Resources {
         sources: loader.provider(),
         sampling_inputs: Default::default(),
@@ -30,7 +30,7 @@ fn cold_fit_acquires_unresolved_interpretations_before_computation_and_needs_no_
         renderers: Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),
     };
     let fit = resources.fit(request.clone(), None).unwrap();
-    assert_eq!(developments.load(Ordering::Relaxed), 2);
+    assert_eq!(loads.load(Ordering::Relaxed), 2);
     assert_eq!(fit.capture.request.document.project, before);
     for id in before.source_ids() {
         assert_eq!(
@@ -41,9 +41,8 @@ fn cold_fit_acquires_unresolved_interpretations_before_computation_and_needs_no_
                 .unwrap()
                 .neutral
                 .binding
-                .development()
-                .white_balance,
-            crate::source::UNITY_WB
+                .info(),
+            &expected.known_info(id).unwrap()
         );
     }
     loader.close();
@@ -51,7 +50,7 @@ fn cold_fit_acquires_unresolved_interpretations_before_computation_and_needs_no_
         resources.fit(request.clone(), None).is_err(),
         "without retained sample grids the closed loader must prevent a fresh acquisition"
     );
-    let requests_before_fit = developments.load(Ordering::Relaxed);
+    let requests_before_fit = loads.load(Ordering::Relaxed);
     assert_eq!(
         requests_before_fit, 3,
         "the fresh fit attempted its first source before failing"
@@ -70,7 +69,7 @@ fn cold_fit_acquires_unresolved_interpretations_before_computation_and_needs_no_
             .all(|value| (value - 3000. / 4031.).abs() <= 2. / 65535.)
     );
 
-    assert_eq!(developments.load(Ordering::Relaxed), requests_before_fit);
+    assert_eq!(loads.load(Ordering::Relaxed), requests_before_fit);
     assert_eq!(request.document.project, before);
 }
 
@@ -78,24 +77,11 @@ fn cold_fit_acquires_unresolved_interpretations_before_computation_and_needs_no_
 fn acquired_rasters_establish_facts_before_matching_captured_region_evidence() {
     use std::sync::atomic::Ordering;
     let (mut request, _directory, device, queue) = request();
-    let paths: Vec<_> = request
-        .document
-        .project
-        .source_ids()
-        .map(|id| request.document.source_path(id).unwrap())
-        .collect();
-    let mut document = Document::default();
-    document.project.input = InputSettings::Digital {};
-    document.import(&paths).unwrap();
-    document.project.input = request.document.project.input.clone();
+    let mut document = uninspected(&request);
     let before = document.project.clone();
-    let (loader, developments) = observed();
-    assert!(
-        document
-            .known_development(document.project.sources[0].id)
-            .is_err()
-    );
-    let retained = crate::editor::source_sampling::SamplingInputs::for_document(&document);
+    let (loader, loads) = observed();
+    assert!(document.known_info(document.project.sources[0].id).is_err());
+    let retained = crate::editor::source_sampling::SamplingInputs::fixture(&document);
     let prepared = pollster::block_on(crate::editor::spatial::preparation::prepare(
         Arc::new(document.clone()),
         loader.provider(),
@@ -123,7 +109,7 @@ fn acquired_rasters_establish_facts_before_matching_captured_region_evidence() {
         renderers: Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),
     };
     let mut fit = resources.fit(request.clone(), None).unwrap();
-    assert_eq!(developments.load(Ordering::Relaxed), 2);
+    assert_eq!(loads.load(Ordering::Relaxed), 2);
     let document = &mut Arc::make_mut(&mut fit.capture.request).document;
     document.spatial_metadata = Arc::new(testing::AuthoredRebate::Roll.metadata(document));
     let outcome = pollster::block_on(fit.run_for_test(Cancellation::default(), |_, _| {}))
@@ -131,11 +117,11 @@ fn acquired_rasters_establish_facts_before_matching_captured_region_evidence() {
         .unwrap();
     assert_eq!(outcome.frames, 2);
     assert_eq!(request.document.project, before);
-    assert_eq!(developments.load(Ordering::Relaxed), 2);
+    assert_eq!(loads.load(Ordering::Relaxed), 2);
 }
 
 #[test]
-fn fitting_uses_each_acquired_camera_mapping_across_development_modes_and_correction() {
+fn fitting_uses_each_acquired_camera_mapping_across_capture_whites_and_correction() {
     for (corrected, mixed_matrices) in [(false, false), (true, false), (false, true), (true, true)]
     {
         let (mut request, directory, device, queue) = request();
@@ -194,7 +180,8 @@ fn fitting_uses_each_acquired_camera_mapping_across_development_modes_and_correc
         let mut scope: DocumentScope = document.into();
         let scheduler = source_loading::SourceLoader::new();
         let sources = scheduler.provider(None);
-        let sampling_inputs = scope.sampling_inputs.access();
+        let retained = crate::editor::source_sampling::SamplingInputs::fixture(&scope.accepted());
+        let sampling_inputs = retained.access();
         let document = scope.accepted();
         let mut acquired_matrices = Vec::new();
         for id in document.project.source_ids() {
@@ -202,7 +189,7 @@ fn fitting_uses_each_acquired_camera_mapping_across_development_modes_and_correc
                 crate::editor::source::acquire(&document, id, sources.clone()).unwrap(),
             )
             .unwrap();
-            let matrix = photo.developed.camera_to_ap1();
+            let matrix = photo.capture.info().transforms.unity;
             let samples = pollster::block_on(sampling_inputs.acquire(
                 &document,
                 id,
@@ -211,24 +198,15 @@ fn fitting_uses_each_acquired_camera_mapping_across_development_modes_and_correc
             ))
             .unwrap()
             .unwrap();
-            assert_eq!(
-                samples.key.development().white_balance,
-                crate::source::UNITY_WB
-            );
-            assert_eq!(
-                matrix,
-                glam::DMat3::from_cols_array_2d(&samples.key.development().camera_to_ap1),
-            );
+            assert_eq!(samples.key.info(), photo.capture.info());
+            assert_eq!(matrix, samples.key.info().transforms.unity);
             acquired_matrices.push(matrix);
             assert_eq!(&samples.key, &document.source_key(id).unwrap());
         }
         assert_eq!(acquired_matrices[0] != acquired_matrices[1], mixed_matrices);
         for (id, matrix) in document.project.source_ids().zip(&acquired_matrices) {
-            let resolved = document.known_development(id).unwrap();
-            assert_eq!(
-                glam::DMat3::from_cols_array_2d(&resolved.camera_to_ap1),
-                *matrix,
-            );
+            let resolved = document.known_info(id).unwrap();
+            assert_eq!(resolved.transforms.unity, *matrix);
         }
         if corrected {
             let map = Arc::new(

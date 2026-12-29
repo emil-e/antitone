@@ -14,10 +14,9 @@ mod inputs;
 
 fn fixture() -> (Editor, Demand) {
     let editor = crate::editor::tests::authored_fixture(&[]);
-    let scan = DevelopedSource::open(
+    let scan = CapturedSource::open(
         &std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("tests/fixtures/raw/patches.dng"),
-        Some([1.; 4]),
     )
     .unwrap();
     let composition =
@@ -796,7 +795,7 @@ fn ordinary_canvas_during_save_keeps_acquisition_and_tracks_current_demand() {
                 .wanted
                 .clone()
                 .unwrap();
-            assert!(requested.pixels.identity() == input.identity());
+            assert!(requested.pixels.file() == input.file());
             assert!(requested.capture.is_inspection());
             requested
         });

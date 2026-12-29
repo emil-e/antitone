@@ -1,7 +1,7 @@
 use super::*;
 use crate::photographic::parameters::ProcessingParameters;
 use crate::rendering::OutputTarget;
-use crate::scan::DevelopedSource;
+use crate::scan::CapturedSource;
 #[cfg(feature = "ocio-reference")]
 use crate::{
     adjustment_layers::{AdjustmentLayer, GradingPipeline},
@@ -89,7 +89,7 @@ fn regional_cancellation_observes_the_actual_submission_boundary_without_finishi
         ..Default::default()
     }
     .write();
-    let scan = DevelopedSource::open_fixture(file.path(), None).unwrap();
+    let scan = CapturedSource::open(file.path()).unwrap();
     let generation = Arc::new(AtomicU64::new(7));
     let count = Arc::new(AtomicUsize::new(0));
     let gate = queue.clone();
@@ -164,7 +164,7 @@ fn reference_output_larger_than_a_storage_binding_keeps_its_full_grid_and_places
         ..Default::default()
     }
     .write();
-    let scan = DevelopedSource::open_fixture(file.path(), None).unwrap();
+    let scan = CapturedSource::open(file.path()).unwrap();
     let composition =
         crate::geometry::Composition::new(scan.area(), Default::default(), Default::default())
             .unwrap();
@@ -250,7 +250,7 @@ fn regional_original_grade_gaussian_and_display_precede_rotated_reconstruction_a
         ..Default::default()
     }
     .write();
-    let scan = DevelopedSource::open_fixture(file.path(), None).unwrap();
+    let scan = CapturedSource::open(file.path()).unwrap();
     let a = scan.area();
     let composition = Composition::with_crop(
         a,
@@ -294,8 +294,15 @@ fn regional_original_grade_gaussian_and_display_precede_rotated_reconstruction_a
         ..Default::default()
     })])
     .unwrap();
-    let source =
-        crate::scan::ImageSource::new(&scan, InputSettings::Digital {}, None, None).unwrap();
+    let source = crate::scan::ImageSource::new(
+        &scan,
+        InputSettings::Digital {},
+        None,
+        None,
+        renderer.evaluation(),
+        &queue,
+    )
+    .unwrap();
     let gpu = Arc::new(
         AuthoredPhotograph::new(
             &device.limits(),
@@ -303,7 +310,7 @@ fn regional_original_grade_gaussian_and_display_precede_rotated_reconstruction_a
             roll,
             layers.clone(),
             InputSettings::Digital {}
-                .positive_matrix(scan.camera_to_ap1(), None)
+                .positive_matrix(scan.info().transforms.as_shot.unwrap(), None)
                 .unwrap(),
             a,
         )

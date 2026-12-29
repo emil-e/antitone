@@ -128,6 +128,126 @@ impl Source for Ramp {
     }
 }
 
+#[test]
+fn composed_raster_kernels_share_private_state_and_publish_only_the_result() {
+    // Each pass adds the pixel to its right, consuming one column of support.
+    struct PairSum;
+    impl value::GpuRasterKernel for PairSum {
+        fn lower(
+            &self,
+            fragment: &mut Fragment,
+            inputs: &[PlannedImage],
+            output: PlannedImage,
+        ) -> Result<(), Error> {
+            let input = inputs[0];
+            assert_eq!(input.region.width, output.region.width + 1);
+            let shape = fragment.uniform(&[output.region.width, output.region.height]);
+            fragment.compute(
+                r#"@group(0) @binding(0) var<storage, read> src: array<vec4f>;
+                   @group(0) @binding(1) var<storage, read_write> dst: array<vec4f>;
+                   @group(0) @binding(2) var<uniform> size: vec2u;
+                   @compute @workgroup_size(64) fn sum(@builtin(global_invocation_id) id: vec3u) {
+                       if id.x >= size.x * size.y { return; }
+                       let i = id.x + id.x / size.x;
+                       dst[id.x] = src[i] + src[i + 1u];
+                   }"#,
+                "sum",
+                vec![
+                    (0, Binding::Read(input.resource)),
+                    (1, Binding::Write(output.resource)),
+                    (2, shape),
+                ],
+                output.region.width * output.region.height,
+            );
+            Ok(())
+        }
+    }
+
+    struct TwoPass;
+    impl Operation for TwoPass {
+        fn key(&self) -> Option<RetainedKey> {
+            Some(RetainedKey::new("two horizontal pair sums"))
+        }
+        fn access(&self) -> value::Access {
+            value::Access::Neighborhood
+        }
+        fn reads(&self, output: CellRegion) -> Result<Vec<Read>, Error> {
+            Ok(vec![Read::new(
+                0,
+                CellRegion {
+                    width: output.width + 2,
+                    ..output
+                },
+            )])
+        }
+        fn calculation(
+            self: Arc<Self>,
+            inputs: &[Value],
+            domain: Domain,
+            output: CellRegion,
+            _: Tiling,
+        ) -> Result<Option<value::Calculation>, Error> {
+            let mut input =
+                value::Calculation::input(inputs[0].request(self.reads(output)?[0].region)?);
+            for width in [output.width + 1, output.width] {
+                input = value::Calculation::new(
+                    domain,
+                    CellRegion { width, ..output },
+                    vec![input],
+                    value::Operation::gpu_raster(PairSum),
+                )?;
+            }
+            Ok(Some(input))
+        }
+    }
+
+    let (device, queue) = test_device();
+    let bounds = CellRegion::new([7, 2], [23, 5]);
+    let tiling = Tiling { tile: [23, 5] };
+    let root = Value::from_operation(Ramp.domain(), [source(Arc::new(Ramp))], TwoPass);
+    let unit = unit::plan(&root, bounds, tiling).unwrap();
+    assert_eq!(unit.inputs.len(), 1);
+    let UnitWork::Gpu(gpu) = unit.work else {
+        panic!("expected GPU work")
+    };
+    assert_eq!(gpu.state, [24 * 5 * 16]);
+    let context = Context::new(&device, CachePolicy::default());
+    let scope = context.materializations();
+    let acquire = || {
+        let query = context
+            .request(
+                root.clone(),
+                Region {
+                    bounds,
+                    grid: root.domain().grid,
+                },
+                tiling,
+            )
+            .unwrap();
+        pollster::block_on(
+            context
+                .materialize(
+                    &queue,
+                    &scope,
+                    query,
+                    ImageFormat::Rgba32Float,
+                    ImageBacking::Buffer,
+                )
+                .unwrap(),
+        )
+        .unwrap()
+    };
+    let image = acquire();
+    let actual = read_buffer(&device, &queue, image.as_buffer().unwrap());
+    assert_eq!(actual.len(), 23 * 5);
+    for (i, pixel) in actual.iter().enumerate() {
+        let x = (7 + i % 23) as f32;
+        let y = (2 + i / 23) as f32;
+        assert_eq!(*pixel, [4. * (x + 1.), 4. * y, 0., 0.]);
+    }
+    assert!(Arc::ptr_eq(&image.image, &acquire().image));
+}
+
 struct Triple;
 impl Operation for Triple {
     fn key(&self) -> Option<RetainedKey> {

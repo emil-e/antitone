@@ -1,21 +1,20 @@
 use super::meter;
+use crate::source::{PixelCache, SourceKey};
 use crate::{
     exposure_reference::{ReferenceExposure, StartingExposure},
     processing::InputSettings,
-    raw::{RawFile, fixture},
-    scan::DevelopedSource,
-    source::Development,
-};
-use crate::{
-    scan::SourceProxy,
-    source::{PixelCache, SourceKey},
+    raw::fixture,
+    scan::CapturedSource,
 };
 use std::sync::Arc;
 use std::sync::OnceLock;
 
-fn matrix(source: &DevelopedSource, reference: &ReferenceExposure) -> glam::DMat3 {
+fn matrix(source: &CapturedSource, reference: &ReferenceExposure) -> glam::DMat3 {
     InputSettings::Digital {}
-        .positive_matrix(source.camera_to_ap1(), Some(reference.ev()))
+        .positive_matrix(
+            source.info().transforms.as_shot.unwrap(),
+            Some(reference.ev()),
+        )
         .unwrap()
 }
 
@@ -30,19 +29,12 @@ fn matched(ev: f64) -> ReferenceExposure {
 #[test]
 fn independent_exposure_values_share_the_same_cached_native_and_proxy_pixels() {
     let file = fixture::bayer_dng();
-    let scan = Arc::new(
-        DevelopedSource::from_fixture(
-            RawFile::open_uncorrected(file.path()).unwrap(),
-            Some([1.; 4]),
-        )
-        .unwrap(),
-    );
+    let scan = CapturedSource::open(file.path()).unwrap();
     let original = scan.clone();
-    let pixels = Arc::new(SourceProxy::from_source(&scan).unwrap());
-    let development =
-        Development::from_developed(&original, crate::source::DevelopmentWhiteBalance::AsShot)
-            .unwrap();
-    let key = SourceKey::capture(file.path(), &development).unwrap();
+    let (device, queue) = crate::gpu::test_device();
+    let context = crate::evaluation::Context::new(&device, Default::default());
+    let pixels = Arc::new(crate::photographic::camera::proxy(&context, &queue, &scan).unwrap());
+    let key = SourceKey::new(file.path(), original.info());
     let cache = Arc::new(PixelCache::new(64 << 20));
     cache.publish_source(key.clone(), original.clone()).unwrap();
     cache.publish_proxy(key.clone(), pixels.clone()).unwrap();
@@ -55,12 +47,16 @@ fn independent_exposure_values_share_the_same_cached_native_and_proxy_pixels() {
         assert!(Arc::ptr_eq(&proxy, &pixels));
         let exposure = meter(reference, Ok(None), |_| {
             panic!("recorded exposure needs no sampling")
-        });
-        assert_eq!(matrix(&photo, &exposure), scan.camera_to_ap1() * gain);
+        })
+        .unwrap();
+        assert_eq!(
+            matrix(&photo, &exposure),
+            scan.info().transforms.as_shot.unwrap() * gain
+        );
     }
     assert_eq!(
         matrix(&scan, first.get().unwrap()),
-        scan.camera_to_ap1() * 2.,
+        scan.info().transforms.as_shot.unwrap() * 2.,
         "a later interpretation cannot alter an earlier consumer"
     );
 }
@@ -68,13 +64,7 @@ fn independent_exposure_values_share_the_same_cached_native_and_proxy_pixels() {
 #[test]
 fn recorded_exposure_outlives_its_cache_without_retaining_optional_pixels() {
     let file = fixture::bayer_dng();
-    let scan = Arc::new(
-        DevelopedSource::from_fixture(
-            RawFile::open_uncorrected(file.path()).unwrap(),
-            Some([1.; 4]),
-        )
-        .unwrap(),
-    );
+    let scan = CapturedSource::open(file.path()).unwrap();
     let reference = OnceLock::new();
     reference.set(matched(1.75)).unwrap();
     let owner = Arc::new(PixelCache::new(0));
@@ -82,41 +72,38 @@ fn recorded_exposure_outlives_its_cache_without_retaining_optional_pixels() {
     drop(owner);
     assert!(weak.upgrade().is_none());
 
-    let exposure = meter(&reference, Ok(None), |_| panic!("no samples needed"));
+    let exposure = meter(&reference, Ok(None), |_| panic!("no samples needed")).unwrap();
     assert_eq!(
         matrix(&scan, &exposure),
-        scan.camera_to_ap1() * 1.75_f64.exp2()
+        scan.info().transforms.as_shot.unwrap() * 1.75_f64.exp2()
     );
 }
 
 #[cfg(feature = "gpu")]
 #[test]
 fn an_interpreted_pixel_lease_remains_discoverable_across_cache_scopes() {
-    use crate::source::{
-        DevelopmentRequest, DevelopmentWhiteBalance, FileKey, InspectionRequest, Priority,
-        SourceLoader,
-    };
+    use crate::source::{FileKey, InspectionRequest, Priority, SourceLoader};
     use futures_lite::future::block_on;
 
     let file = fixture::bayer_dng();
-    let loader = SourceLoader::for_tests();
+    let loader = SourceLoader::new();
     let provider = loader.provider(Some(Arc::new(PixelCache::new(0))));
-    let request = InspectionRequest::new(
-        file.path().to_owned(),
-        FileKey::new(file.path()),
-        DevelopmentRequest::new(DevelopmentWhiteBalance::AsShot),
-    );
+    let request = InspectionRequest::new(file.path().to_owned(), FileKey::new(file.path()));
     let key = block_on(provider.inspect(request)).unwrap().into_key();
     let facts = Arc::new(crate::photo_acquisition::PhotoFacts::new(
         key.file().clone(),
         None,
     ));
+    let (device, queue) = crate::gpu::test_device();
+    let context = crate::evaluation::Context::new(&device, Default::default());
     let photo = block_on(
         crate::photo_acquisition::Photos { sources: provider }.acquire(
             file.path().into(),
             facts,
             &InputSettings::Digital {},
             None,
+            &context,
+            &queue,
         ),
     )
     .unwrap();
@@ -125,7 +112,7 @@ fn an_interpreted_pixel_lease_remains_discoverable_across_cache_scopes() {
     let next_provider = loader.provider(Some(Arc::new(PixelCache::new(0))));
     let next = block_on(next_provider.load_source(key, Priority::Foreground)).unwrap();
     assert!(
-        Arc::ptr_eq(&photo.developed, &next),
+        Arc::ptr_eq(&photo.capture, &next),
         "live interpreted pixels avoid another decode across scopes"
     );
 }

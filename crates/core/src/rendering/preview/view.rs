@@ -37,7 +37,7 @@ use crate::photographic::test_inputs::AuthoredPhotograph;
     feature = "project",
     feature = "render"
 ))]
-use crate::scan::DevelopedSource;
+use crate::scan::CapturedSource;
 use crate::{
     frame_raster::FrameRaster,
     geometry::TextureMapping,
@@ -180,7 +180,7 @@ impl DisplayFrame {
         self.capture() == capture
     }
 
-    pub fn matches_camera(&self, source: &crate::scan::DevelopedSource) -> bool {
+    pub fn matches_camera(&self, source: &crate::scan::CapturedSource) -> bool {
         self.spec.identity
             == crate::photographic::camera::identity::Identity::camera(source.identity())
     }
@@ -335,7 +335,7 @@ impl DisplayFrame {
             .as_ref()
             .expect("authored view fixture");
         let endpoint = pollster::block_on(
-            crate::photographic::graph::composition::preview::preview_display(
+            crate::photographic::graph::composition::preview::finish_preview(
                 &capture,
                 product.definition.clone(),
                 looks,

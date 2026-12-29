@@ -3,7 +3,7 @@ use crate::rendering::preview::{
     DisplayFrame, PhotographRequest, PreparedView, PreviewRenderer, ViewCompositor, ViewImages,
     ViewWork,
 };
-use crate::{Error, frame_raster::FrameRaster, rendering::OutputTarget, scan::DevelopedSource};
+use crate::{Error, frame_raster::FrameRaster, rendering::OutputTarget, scan::CapturedSource};
 
 mod navigation;
 use futures_util::{
@@ -30,7 +30,7 @@ type Rendering = Shared<BoxFuture<'static, Result<ViewWork, Error>>>;
 pub(in crate::editor) struct Demand {
     pub frame: FrameRaster,
     pub fit_output: [u32; 2],
-    pub pixels: Arc<DevelopedSource>,
+    pub pixels: Arc<CapturedSource>,
     pub capture: PhotographRequest,
     pub target: OutputTarget,
     rendering: OnceLock<Rendering>,
@@ -50,7 +50,7 @@ impl Clone for Demand {
 
 impl Demand {
     pub(in crate::editor) fn new(
-        pixels: Arc<DevelopedSource>,
+        pixels: Arc<CapturedSource>,
         frame: FrameRaster,
         fit_output: [u32; 2],
         capture: PhotographRequest,
@@ -78,7 +78,7 @@ impl Demand {
 
     pub(in crate::editor) fn same_calculation(&self, other: &Self) -> bool {
         std::ptr::eq(self, other)
-            || self.pixels.identity() == other.pixels.identity()
+            || self.pixels.file() == other.pixels.file()
                 && self.same_layout(other)
                 && self.capture == other.capture
                 && self.target == other.target
@@ -89,7 +89,7 @@ impl Demand {
     }
 
     pub(in crate::editor) fn same_source(&self, other: &Self) -> bool {
-        self.pixels.identity() == other.pixels.identity()
+        self.pixels.file() == other.pixels.file()
             && self.capture.is_inspection() == other.capture.is_inspection()
     }
 }
@@ -352,7 +352,7 @@ impl WorkingView {
     }
 
     #[cfg(test)]
-    pub(in crate::editor) fn requested_source(&self) -> Option<&Arc<DevelopedSource>> {
+    pub(in crate::editor) fn requested_source(&self) -> Option<&Arc<CapturedSource>> {
         self.wanted.as_ref().map(|wanted| &wanted.pixels)
     }
 

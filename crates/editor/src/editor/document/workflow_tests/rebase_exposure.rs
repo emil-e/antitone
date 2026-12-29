@@ -36,13 +36,11 @@ fn range_stack(document: &mut Document, id: crate::project::SourceId) {
     let source = document.project.source_mut(id).unwrap();
     source.adjustment_layers = Some(layers);
     // Isolate packed conversion admission from the bounded shader's exposure arithmetic.
-    let development = crate::source::Development::synthetic(
-        crate::source::DevelopmentWhiteBalance::AsShot,
-        [1.; 4],
+    let info = crate::source::SourceInfo::synthetic(
         area,
         (glam::DMat3::IDENTITY * 1e38).to_cols_array_2d(),
     );
-    document.record_development(id, development);
+    document.record_info(id, info);
     assert!((1e38_f64 as f32).is_finite());
     assert!(!((1e38_f64 * 3_f64.exp2()) as f32).is_finite());
 }
@@ -76,7 +74,7 @@ fn opening_without_saved_exposure_is_independent_of_the_previous_documents_refer
                 app.read(|e| {
                     let ready = e.document.view().loaded().expect("opened source");
                     values.push(ready.reference.as_ref().unwrap().clone());
-                    leases.push(ready.developed.clone());
+                    leases.push(ready.capture.clone());
                 });
             }
         });

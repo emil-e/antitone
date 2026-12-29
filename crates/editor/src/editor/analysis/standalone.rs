@@ -59,7 +59,7 @@ fn one_manual_picture_area_survives_browsing_and_fits_the_roll_in_one_edit() {
         };
         photo.adjustment_layers = Some(AdjustmentLayers::with_global(grade).unwrap());
     }
-    let samples = SamplingInputs::for_document(&document);
+    let samples = SamplingInputs::fixture(&document);
     let editing = Editing::new(document).unwrap();
     let before = editing.accepted();
     let first = before.project.sources[0].id;
@@ -157,7 +157,7 @@ fn one_manual_picture_area_survives_browsing_and_fits_the_roll_in_one_edit() {
                     .any(|s| matches!(s.shape, egui::Shape::Callback(_)))
             );
             offscreen.render(&ctx, &output).unwrap();
-            let camera = browsing.current().loaded().unwrap().developed;
+            let camera = browsing.current().loaded().unwrap().capture;
             painted
                 .view()
                 .matches_camera(&camera)

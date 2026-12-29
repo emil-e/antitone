@@ -5,23 +5,10 @@ mod working_precision;
 use antitone::{
     adjustment_layers::AdjustmentLayerPipeline,
     export::{ExrPrecision, Overwrite},
-    grade::GradingSnapshot,
     processing::{Calibration, InputSettings},
     rendering::OutputTarget,
 };
 use tiff::decoder::{Decoder, DecodingResult};
-
-// The sole changed red site is one original code above black. A uniform half-gain
-// puts its developed value below the original quantum without making it capture-black.
-// The sensor's (24, 24) is (18, 20) after the authored active-area offset (6, 4).
-fn camera_pixel(x: u32, y: u32) -> DVec3 {
-    let tent = f64::from(2_u32.saturating_sub(x.abs_diff(18)))
-        * f64::from(2_u32.saturating_sub(y.abs_diff(20)))
-        / 4.;
-    let rgb = DVec3::new(0.125 - 0.5 * 1023. / 4096. * tent, 0.1875, 0.25);
-    // The shared continuous-camera ABI carries f32 camera-code units.
-    (rgb * 65535.).as_vec3().as_dvec3() / 65535.
-}
 
 fn tiff_pixels(path: &Path) -> Vec<u16> {
     let mut decoder = Decoder::new(std::fs::File::open(path).unwrap()).unwrap();
@@ -39,7 +26,7 @@ fn cold_sdk_project_exports_reopen_as_scalar_corresponding_tiff_and_ap0_exr() {
     };
     fixture.lists[1].push(Opcode::gain(0.5, 1));
     let file = fixture.write();
-    let scan = DevelopedSource::open(file.path(), None).unwrap();
+    let header = capture::inspect(file.path()).unwrap();
     let calibration = Calibration {
         dmin: DVec3::splat(0.75),
     };
@@ -51,70 +38,49 @@ fn cold_sdk_project_exports_reopen_as_scalar_corresponding_tiff_and_ap0_exr() {
     let directory = tempfile::tempdir().unwrap();
     let project_path = directory.path().join("sdk.antitone");
     project.save(&project_path, Save::New).unwrap();
-    drop(scan);
     let loaded = Project::load(&project_path).unwrap();
     serde_json::to_value(&loaded).unwrap();
     let source = loaded.source(id).unwrap();
-    let scan = DevelopedSource::open(&source.path, loaded.acquisition_wb()).unwrap();
-    let development = Development::from_developed(
-        &scan,
-        antitone::photo_acquisition::development_request(&loaded.input).mode,
-    )
-    .unwrap();
-
-    assert_eq!(development.white_balance, [1.; 4]);
-    assert_eq!(development.layout, scan.layout().unwrap());
-    assert_eq!(
-        development.camera_to_ap1,
-        scan.camera_to_ap1().to_cols_array_2d()
-    );
-    for y in scan.area().y..scan.area().y + scan.area().height {
-        for x in scan.area().x..scan.area().x + scan.area().width {
+    let scan = CapturedSource::open(&source.path).unwrap();
+    assert_eq!(SourceInfo::from(&header), *scan.info());
+    let (device, queue) = test_device();
+    let renderer =
+        pollster::block_on(crate::render_fixture::RenderFixture::new(&device, &queue)).unwrap();
+    let camera = CameraReference::new(&scan, renderer.evaluation(), &queue).unwrap();
+    // One red site (24,24) is one code above black, then halved by list 2.
+    // The active origin is (6,4); test the measured channel, independently
+    // of how the neighbouring sites are reconstructed.
+    let area = scan.area();
+    for y in area.y..area.y + area.height {
+        for x in area.x..area.x + area.width {
+            let channel = [0, 1, 1, 2][((y % 2) * 2 + x % 2) as usize];
+            let signal = if [x, y] == [18, 20] {
+                1.
+            } else {
+                f64::from(fixture.signal[channel])
+            };
+            let actual = camera.sample([x, y]).unwrap();
             assert_eq!(
-                scan.pixel(x, y).unwrap(),
-                camera_pixel(x, y),
-                "source at ({x}, {y})"
+                actual[channel],
+                0.5 * signal / 4096.,
+                "measured site ({x}, {y})"
             );
         }
     }
+
     let calibration = loaded.calibration().unwrap().unwrap();
-    let grade = GradingSnapshot::new(
-        std::iter::once(antitone::adjustment_layers::AdjustmentLayer::global(
-            source.adjustment_layers.as_ref().unwrap().records()[0]
-                .adjustment
-                .grade,
-        ))
-        .chain(Vec::new())
-        .collect(),
-    )
-    .unwrap();
-    let composition = loaded
-        .image_recipe_for_native(id, &scan, None)
-        .unwrap()
-        .composition;
+    let recipe = loaded.image_recipe_for_capture(id, &scan, None).unwrap();
+    let composition = recipe.composition;
+    let grade = recipe.grade;
     let oracle_input = InputSettings::negative(calibration);
     let oracle = AdjustmentLayerPipeline::new(
         oracle_input,
-        loaded.input.film_baseline(),
+        recipe.baseline,
         grade.clone(),
-        scan.camera_to_ap1(),
+        scan.info().transforms.unity,
     )
     .unwrap();
-    let (device, queue, renderer) = pollster::block_on(async {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::METAL,
-            ..wgpu::InstanceDescriptor::new_without_display_handle()
-        });
-        let adapter = instance.request_adapter(&Default::default()).await.unwrap();
-        let (device, queue) =
-            antitone::gpu::submission::request_device(&adapter, &Default::default())
-                .await
-                .unwrap();
-        let renderer = crate::render_fixture::RenderFixture::new(&device, &queue)
-            .await
-            .unwrap();
-        (device, queue, renderer)
-    });
+    let expected_pixel = |x, y| oracle.apply(camera.sample([x, y])?, [x, y]).map(|p| p.rgb);
     for (extension, format) in [
         ("tif", Format::Tiff(OutputTarget::Srgb)),
         ("exr", Format::Exr(ExrPrecision::Full)),
@@ -130,7 +96,7 @@ fn cold_sdk_project_exports_reopen_as_scalar_corresponding_tiff_and_ap0_exr() {
                 reference_ev: None,
                 field: None,
                 input: InputSettings::negative(calibration),
-                baseline: loaded.input.film_baseline(),
+                baseline: recipe.baseline,
                 grade: grade.clone(),
                 repairs: &[],
                 composition,
@@ -149,7 +115,7 @@ fn cold_sdk_project_exports_reopen_as_scalar_corresponding_tiff_and_ap0_exr() {
                     composition,
                     target,
                     Overwrite::Refuse,
-                    |x, y| oracle.apply(camera_pixel(x, y), [x, y]).map(|p| p.rgb),
+                    expected_pixel,
                 )
                 .unwrap();
                 let actual = tiff_pixels(&actual_path);
@@ -164,7 +130,7 @@ fn cold_sdk_project_exports_reopen_as_scalar_corresponding_tiff_and_ap0_exr() {
                     composition,
                     precision,
                     Overwrite::Refuse,
-                    |x, y| oracle.apply(camera_pixel(x, y), [x, y]).map(|p| p.rgb),
+                    expected_pixel,
                 )
                 .unwrap();
                 let actual = read_first_flat_layer_from_file(&actual_path).unwrap();

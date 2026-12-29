@@ -15,7 +15,7 @@ use crate::{
             ViewCompositor,
         },
     },
-    scan::DevelopedSource,
+    scan::CapturedSource,
     viewport::ImageView,
 };
 use std::sync::Arc;
@@ -25,7 +25,7 @@ mod tests;
 
 /// A cached upload may be available before native acquisition finishes.
 pub(in crate::editor) struct Pixels<'a> {
-    pub native: Option<&'a Arc<DevelopedSource>>,
+    pub native: Option<&'a Arc<CapturedSource>>,
     pub cached: Option<&'a Arc<GpuSourceProxy>>,
 }
 
@@ -100,7 +100,7 @@ impl Display {
     }
 }
 
-/// A ready visit can still draw a reduced preview derived from its native pixels.
+/// A ready visit can still draw a reduced preview if a cache hit arrives late.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::editor) enum PaintStage {
     CachedProxy,
@@ -140,7 +140,7 @@ pub(in crate::editor) struct PhotoPreview {
     pub(in crate::editor) presentation: Result<Presentation, Error>,
     pub working: WorkingView,
     pub fallback: fallback::Preview,
-    proxy: Option<Task<Result<Arc<GpuSourceProxy>, Error>>>,
+    proxy: Option<Task<Result<Option<Arc<GpuSourceProxy>>, Error>>>,
     #[cfg(test)]
     pub proxy_gate: Option<futures_channel::oneshot::Receiver<Result<(), Error>>>,
 }
@@ -182,7 +182,7 @@ impl PhotoPreview {
     }
 
     pub(in crate::editor) fn developed_proxy(&self) -> Option<&Arc<GpuSourceProxy>> {
-        self.proxy.as_ref()?.get()?.as_ref().ok()
+        self.proxy.as_ref()?.get()?.as_ref().ok()?.as_ref()
     }
 
     pub(in crate::editor) fn proxy_error(&self) -> Option<&Error> {
@@ -190,7 +190,7 @@ impl PhotoPreview {
     }
 
     pub(in crate::editor) fn set_proxy(&mut self, proxy: Arc<GpuSourceProxy>) {
-        self.proxy = Some(Task::completed(Ok(proxy)));
+        self.proxy = Some(Task::completed(Ok(Some(proxy))));
     }
 
     pub(in crate::editor) fn updating(&self, displayed: bool) -> bool {
@@ -214,7 +214,7 @@ impl PhotoPreview {
 
     pub(in crate::editor) fn prepare_proxy<'scope>(
         &mut self,
-        upload: impl Future<Output = Result<Arc<GpuSourceProxy>, Error>> + 'scope,
+        upload: impl Future<Output = Result<Option<Arc<GpuSourceProxy>>, Error>> + 'scope,
         executor: &Executor<'scope>,
     ) {
         #[cfg(test)]

@@ -1,5 +1,4 @@
 use super::*;
-use glam::DMat3;
 
 mod rendering;
 
@@ -21,7 +20,7 @@ fn assert_crop_patch_pixels(harness: &mut Harness<'_, Editor>, capture: &RefCell
                         editor.document.accepted().project.input.clone(),
                         editor.document.accepted().project.input.film_baseline(),
                         layers,
-                        DMat3::from_cols_array_2d(&ready.key.development().camera_to_ap1),
+                        ready.key.info().transforms.unity,
                     )
                 })
                 .unwrap(),
@@ -460,7 +459,7 @@ fn crop_preview_keeps_original_coordinate_repairs_through_rotation_and_resize() 
                             e.document.accepted().project.input.clone(),
                             e.document.accepted().project.input.film_baseline(),
                             layers,
-                            ready.developed.camera_to_ap1(),
+                            ready.key.info().transforms.unity,
                         )
                     })
                     .unwrap(),

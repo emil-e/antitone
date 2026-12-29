@@ -44,11 +44,10 @@ impl CpuKernel for ObserveKernel {
 #[test]
 fn export_cancellation_reaches_the_real_healer_after_its_inputs_arrive_and_preserves_the_destination()
  {
-    let (device, queue, renderer) = super::super::super::tests::context();
-    let scan = DevelopedSource::open_fixture(
+    let (_, queue, renderer) = super::super::super::tests::context();
+    let scan = CapturedSource::open(
         &Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("tests/fixtures/raw/patches.dng"),
-        None,
     )
     .unwrap();
     let (mut project, id) = fixture(&scan);
@@ -68,11 +67,11 @@ fn export_cancellation_reaches_the_real_healer_after_its_inputs_arrive_and_prese
             [-32, 0],
         )
         .unwrap();
-    let recipe = project.image_recipe_for_native(id, &scan, None).unwrap();
+    let recipe = project.image_recipe_for_capture(id, &scan, None).unwrap();
     recipe.neutral.require_source(&scan).unwrap();
     let observation = Arc::new(Observation::default());
     let observed = observation.clone();
-    let photograph =
+    let definition =
         crate::photographic::stages::healing::operation::kernel_observation::while_authoring(
             move |kernel| {
                 Arc::new(ObserveKernel {
@@ -81,8 +80,7 @@ fn export_cancellation_reaches_the_real_healer_after_its_inputs_arrive_and_prese
                 })
             },
             || {
-                crate::photographic::graph::authoring::PhotographTaps::from_recipe(
-                    &device.limits(),
+                crate::photographic::graph::composition::original_repaired(
                     camera_source(&scan).unwrap(),
                     None,
                     &recipe,
@@ -90,7 +88,6 @@ fn export_cancellation_reaches_the_real_healer_after_its_inputs_arrive_and_prese
             },
         )
         .unwrap();
-    let definition = photograph.neutral;
     assert!(
         !observation.entered.load(Ordering::Acquire),
         "description must not start the observed healer"

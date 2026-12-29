@@ -1,6 +1,4 @@
-use crate::{
-    Error, evaluation::*, photographic::graph::display_output, photographic::stages::look,
-};
+use crate::{Error, evaluation::*, photographic::stages::look};
 use crate::{
     colour_treatments::{Lut3D, LutAsset},
     rendering::OutputTarget,
@@ -16,7 +14,8 @@ fn render_reference(
     luts: &crate::colour_treatments::LutChain,
     destination: &wgpu::Texture,
 ) -> Result<crate::rendering::recorded_image::Texture, Error> {
-    let endpoint = display_output(definition, luts, &renderer.looks, renderer.drt.get(target))?;
+    let scene = renderer.looks.apply(definition, luts)?;
+    let endpoint = renderer.drt.get(target).apply(scene)?;
     crate::rendering::recorded_image::Texture::new(
         renderer.evaluation(),
         device,
@@ -517,13 +516,11 @@ fn compare_sample_flags(look: Arc<LutAsset>) {
         for selected in [None, Some(&look)] {
             let (definition, argument) = supplied(&source, [5, 1, 8, 0]);
             let domain = definition.domain();
-            let image = display_output(
-                definition,
-                &(selected).cloned().into(),
-                &renderer.looks,
-                renderer.drt.get(target),
-            )
-            .unwrap();
+            let scene = renderer
+                .looks
+                .apply(definition, &selected.cloned().into())
+                .unwrap();
+            let image = renderer.drt.get(target).apply(scene).unwrap();
             let context = renderer.evaluation();
             let request = context
                 .request(
@@ -706,7 +703,9 @@ fn named_look_values_keep_logical_identity_and_reuse_cached_pixels() {
         };
         let output = texture(&device, [1, 1], wgpu::TextureFormat::Rgba32Float);
         let explicit = texture(&device, [1, 1], wgpu::TextureFormat::Rgba32Float);
-        let readout = display_output(input, &selected, &renderer.looks, display).unwrap();
+        let readout = display
+            .apply(renderer.looks.apply(input, &selected).unwrap())
+            .unwrap();
         assert!(
             readout.same_definition(&displayed),
             "a physical attachment is separate from the reusable displayed calculation"

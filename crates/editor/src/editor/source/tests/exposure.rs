@@ -63,7 +63,7 @@ fn digital_acquisition_resolves_before_ready_reuses_cached_source_and_leaves_oth
     };
     let photo = load(&document);
     assert!(document.cache.get_preview(photo.key.file()).is_some());
-    let source = photo.developed;
+    let source = photo.capture;
     let reference = photo
         .reference
         .as_ref()
@@ -82,7 +82,7 @@ fn digital_acquisition_resolves_before_ready_reuses_cached_source_and_leaves_oth
         .unwrap();
     assert!(document.cache.get(&key).is_none());
     let again = load(&document);
-    assert!(Arc::ptr_eq(&source, &again.developed));
+    assert!(Arc::ptr_eq(&source, &again.capture));
     assert_eq!(requests.load(Ordering::SeqCst), 1);
     document
         .fixture()
@@ -179,8 +179,11 @@ fn offscreen_known_reference_is_captured_without_rejecting_extreme_grades_or_rea
         &loader,
         Some(editor.document.cache.clone()),
     )
-    .developed
-    .camera_to_ap1();
+    .capture
+    .info()
+    .transforms
+    .as_shot
+    .unwrap();
     loader.close();
     // Completed derived metadata must suffice even with no offscreen pixels or readable file.
     editor.document.cache.set_budget(0);
@@ -336,13 +339,11 @@ fn save_and_open_preserve_restored_normalization_without_admitting_rendering() {
         document.capture().save(&path, Save::New).unwrap();
         if reference_ev < 0. {
             let mut opened = Document::open(&path).unwrap();
-            let development = crate::source::Development::synthetic(
-                crate::source::DevelopmentWhiteBalance::AsShot,
-                [1.; 4],
+            let info = crate::source::SourceInfo::synthetic(
                 accepted.fixture_area(id),
                 (glam::DMat3::IDENTITY * 1e38).to_cols_array_2d(),
             );
-            opened.record_development(id, development);
+            opened.record_info(id, info);
             crate::editor::tests::photograph(&opened, id, &Default::default())
                 .expect("attenuation must remain available to rendering admission");
             assert_eq!(
@@ -357,13 +358,11 @@ fn save_and_open_preserve_restored_normalization_without_admitting_rendering() {
             saved.save(&path, Save::Replace).unwrap();
             let mut opened =
                 Document::open(&path).expect("rendering range must not restrict metadata Open");
-            let development = crate::source::Development::synthetic(
-                crate::source::DevelopmentWhiteBalance::AsShot,
-                [1.; 4],
+            let info = crate::source::SourceInfo::synthetic(
                 accepted.fixture_area(id),
                 (glam::DMat3::IDENTITY * 1e38).to_cols_array_2d(),
             );
-            opened.record_development(id, development);
+            opened.record_info(id, info);
             assert!(
                 crate::editor::tests::photograph(&opened, id, &Default::default()).is_err(),
                 "restored amplification must still reject unsafe rendering"

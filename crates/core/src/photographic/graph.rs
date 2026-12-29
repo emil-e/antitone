@@ -37,8 +37,6 @@ mod output_tests;
     feature = "render"
 ))]
 pub(crate) mod test_effects;
-#[cfg(feature = "render")]
-pub use composition::display_output;
 pub use composition::original_image;
 #[cfg(all(
     feature = "gpu",
@@ -170,7 +168,7 @@ pub fn camera_light(source: Value, field: Option<Arc<GpuFlatField>>) -> Result<V
     }
 
     validate_camera_range(glam::DMat3::IDENTITY, field.as_deref(), true)?;
-    Ok(camera_image(source, field, Mapping::Originals))
+    camera_image(source, field, Mapping::Originals)
 }
 
 #[cfg(all(feature = "render", feature = "raw", feature = "project"))]

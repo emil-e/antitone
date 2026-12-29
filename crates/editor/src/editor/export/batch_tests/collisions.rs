@@ -75,7 +75,7 @@ fn completed_photos_release_their_originals_before_the_batch_finishes() {
     let Input::Ready(first) = &request.photos[0].input else {
         panic!("first photo must have a captured ready lease");
     };
-    let first = Arc::downgrade(first);
+    let first = Arc::downgrade(first.capture.capture());
     let services = editor.output_services().unwrap();
     drop(editor);
     let mut checked = false;

@@ -1,4 +1,9 @@
-#![cfg(all(feature = "raw", feature = "export", feature = "ocio-reference"))]
+#![cfg(all(
+    feature = "raw",
+    feature = "gpu",
+    feature = "export",
+    feature = "ocio-reference"
+))]
 
 #[path = "../../../tests/support/ocio.rs"]
 mod ocio;
@@ -9,30 +14,45 @@ use antitone::{
     color::ap1_to_ap0,
     export::{self, ExrPrecision, ImageSize, Overwrite},
     flat_field::reference as reference_field,
+    photographic::camera::camera_source,
     processing::{Calibration, FilmBaseline, InputSettings, Pipeline},
     profiles,
     raw::Rect,
     rendering::OutputTarget,
-    scan::DevelopedSource,
+    scan::{CameraReference, CapturedSource},
 };
 use glam::DVec3;
-use std::{path::Path, sync::Arc, time::Instant};
+use std::{path::Path, time::Instant};
 
 #[test]
 #[ignore = "full-size read-only local RAW export acceptance; run explicitly in release"]
 fn corrected_full_size_tiff_and_ap0_exr_reopen() {
     let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
-    let reference =
-        DevelopedSource::open_fixture(&root.join("samples/DSC01739.ARW"), None).unwrap();
-    let support = reference_field::suggest_region(&reference)
+    let (device, queue) = pollster::block_on(async {
+        let adapter = antitone::gpu::instance()
+            .request_adapter(&Default::default())
+            .await
+            .unwrap();
+        antitone::gpu::submission::request_device(&adapter, &Default::default())
+            .await
+            .unwrap()
+    });
+    let context = antitone::evaluation::Context::new(&device, Default::default());
+    let map = {
+        let reference = CapturedSource::open(&root.join("samples/DSC01739.ARW")).unwrap();
+        let light = camera_source(&reference).unwrap();
+        let support = reference_field::suggest_from_light(
+            &context,
+            &queue,
+            light.clone(),
+            reference.info().transforms.unity,
+            || false,
+        )
         .unwrap()
         .unwrap();
-    let map = Arc::new(reference_field::estimate(&reference, support).unwrap());
-    let scan = DevelopedSource::open_fixture(
-        &root.join("samples/DSC01737.ARW"),
-        Some(reference.white_balance()),
-    )
-    .unwrap();
+        reference_field::estimate_from_light(&context, &queue, light, support, || false).unwrap()
+    };
+    let scan = CapturedSource::open(&root.join("samples/DSC01737.ARW")).unwrap();
     let a = scan.area();
     // This diagnostic base exercises signed/HDR export rather than calibrating the film.
     let dmin = antitone::sampling::camera::reference(
@@ -44,6 +64,8 @@ fn corrected_full_size_tiff_and_ap0_exr_reopen() {
             width: 256,
             height: 256,
         },
+        &context,
+        &queue,
     )
     .unwrap();
     let calibration = Calibration { dmin }.validate().unwrap();
@@ -52,18 +74,15 @@ fn corrected_full_size_tiff_and_ap0_exr_reopen() {
         ..FilmBaseline::default()
     };
     let input = InputSettings::negative(calibration);
-    let pipeline = Pipeline::new(input, roll, scan.camera_to_ap1()).unwrap();
+    let pipeline = Pipeline::new(input, roll, scan.info().transforms.unity).unwrap();
+    let light = CameraReference::new(&scan, &context, &queue).unwrap();
     let size = ImageSize {
         width: a.width,
         height: a.height,
     };
     let pixel = |x, y| {
         pipeline
-            .apply(antitone::flat_field::sample_camera_light(
-                &scan,
-                Some(&map),
-                [a.x + x, a.y + y],
-            )?)
+            .apply(light.corrected(Some(&map), [a.x + x, a.y + y])?)
             .map(|p| p.rgb)
     };
     let positions: Vec<_> = (0..13)

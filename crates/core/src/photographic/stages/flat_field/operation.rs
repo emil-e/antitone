@@ -1,8 +1,11 @@
-//! Camera-light normalization and source-coordinate illumination correction.
+//! Source-coordinate illumination correction of linear camera light.
 
 use super::{GpuFlatField, shader};
 use crate::{
-    evaluation::*,
+    Error,
+    evaluation::{
+        CellRegion, Domain, Function, Operation, Read, RetainedKey, Tiling, Value, value,
+    },
     photographic::camera::{Mapping, SourceGeometry},
 };
 use std::{
@@ -10,94 +13,93 @@ use std::{
     sync::Arc,
 };
 
-pub(crate) fn apply(source: Value, field: Option<Arc<GpuFlatField>>, mapping: Mapping) -> Value {
-    Value::from_operation(
-        source.domain(),
-        Some(source),
-        ScanCorrection { field, mapping },
-    )
-}
-
-pub(crate) struct ScanCorrection {
-    pub field: Option<Arc<GpuFlatField>>,
-    pub mapping: Mapping,
-}
-
 #[derive(Debug, PartialEq)]
 pub(crate) struct CorrectionIdentity {
-    pub field: Option<Arc<crate::flat_field::FlatField>>,
-    original_mapping: bool,
+    pub field: Arc<crate::flat_field::FlatField>,
     geometry: Option<SourceGeometry>,
 }
 
 impl Hash for CorrectionIdentity {
     fn hash<H: Hasher>(&self, state: &mut H) {
         // Map dimensions locate candidates without reading the gain table.
-        self.field
-            .as_ref()
-            .map(|field| (field.area(), field.size()))
-            .hash(state);
-        self.original_mapping.hash(state);
+        (self.field.area(), self.field.size()).hash(state);
         self.geometry.hash(state);
     }
 }
 
+pub(crate) fn apply(
+    source: Value,
+    field: Option<Arc<GpuFlatField>>,
+    mapping: Mapping,
+) -> Result<Value, Error> {
+    let Some(field) = field else {
+        return Ok(source);
+    };
+    let geometry = match mapping {
+        Mapping::Originals => None,
+        Mapping::Resident(Some(geometry)) => Some(geometry),
+        Mapping::Resident(None) => {
+            return Err(Error::InvalidParameter(
+                "corrected source requires geometry",
+            ));
+        }
+    };
+    Ok(Value::from_operation(
+        source.domain(),
+        [source],
+        ScanCorrection { field, geometry },
+    ))
+}
+
+// The live graph keeps the shared upload available to other consumers. Retained
+// image keys describe the numeric field without owning that device allocation.
+pub(crate) struct ScanCorrection {
+    field: Arc<GpuFlatField>,
+    geometry: Option<SourceGeometry>,
+}
+
 impl ScanCorrection {
     fn identity(&self) -> CorrectionIdentity {
-        let (original_mapping, geometry) = match self.mapping {
-            Mapping::Originals => (true, None),
-            Mapping::Resident(geometry) => (false, geometry),
-        };
         CorrectionIdentity {
-            field: self.field.as_ref().map(|field| field.field().clone()),
-            original_mapping,
-            geometry,
+            field: self.field.field().clone(),
+            geometry: self.geometry,
         }
     }
 }
+
 impl Operation for ScanCorrection {
     fn key(&self) -> Option<RetainedKey> {
         Some(RetainedKey::new(self.identity()))
     }
+
     fn reads(&self, region: CellRegion) -> Result<Vec<Read>, crate::evaluation::Error> {
         Ok(vec![Read::new(0, region)])
     }
+
     fn calculation(
-        self: std::sync::Arc<Self>,
-        inputs: &[crate::evaluation::value::Value],
+        self: Arc<Self>,
+        inputs: &[Value],
         domain: Domain,
         output: CellRegion,
-        _budget: crate::evaluation::Tiling,
-    ) -> Result<Option<crate::evaluation::value::Calculation>, crate::evaluation::Error> {
-        let inputs = crate::evaluation::value::Calculation::references(inputs);
-        let code = [shader().as_str(), include_str!("apply.wgsl")].join("\n");
-        let entry = match self.mapping {
-            Mapping::Originals => "original_light",
-            Mapping::Resident(_) => "resident_light",
+        _: Tiling,
+    ) -> Result<Option<value::Calculation>, crate::evaluation::Error> {
+        let entry = if self.geometry.is_some() {
+            "resident_light"
+        } else {
+            "original_light"
         };
-        let function = GpuFlatField::bind(
-            self.field.as_deref(),
-            self.mapping,
-            Function::new(code, entry),
-        )?;
-        let Function {
-            bindings,
-            symbol,
-            code,
-        } = function;
-        value::Calculation::new(
-            domain,
-            output,
-            vec![inputs[0].request(output)?],
-            value::Operation::new(
-                "camera illumination v1",
-                self.identity(),
-                code,
-                symbol,
-                value::Access::Pointwise,
-            )
-            .with_bindings(bindings),
+        let code = [shader().as_str(), include_str!("apply.wgsl")].join("\n");
+        let function = self.field.bind(self.geometry, Function::new(code, entry));
+        let operation = value::Operation::new(
+            "camera illumination",
+            self.identity(),
+            function.code,
+            function.symbol,
+            value::Access::Pointwise,
         )
-        .map(Some)
+        .with_bindings(function.bindings);
+        let inputs = value::Calculation::references(inputs);
+        value::Calculation::new(domain, output, vec![inputs[0].request(output)?], operation)
+            .map(Some)
     }
 }

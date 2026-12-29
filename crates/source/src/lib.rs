@@ -8,7 +8,6 @@ pub use sample_grid::SampleGrid;
 
 /// Continuous-source admission envelope, covering the full signed Sony shading table (< 2^8).
 pub const MAX_SOURCE_GAIN: f64 = 256.;
-pub const MAX_CAMERA_SOURCE_CODE: f32 = 65535. * MAX_SOURCE_GAIN as f32;
 
 #[cfg(feature = "native")]
 pub mod raw;
@@ -24,13 +23,8 @@ pub use identity::SourceFile;
 mod capture_time;
 #[cfg(feature = "metadata")]
 pub use capture_time::CaptureTime;
-#[cfg(feature = "metadata")]
-mod development;
-#[cfg(feature = "metadata")]
-pub use development::{
-    Development, DevelopmentRequest, DevelopmentWhiteBalance, SourceLayout, UNITY_WB,
-    validate_white_balance,
-};
+mod info;
+pub use info::SourceInfo;
 
 #[cfg(feature = "native")]
 mod cache;
@@ -67,8 +61,6 @@ mod sony_fixture;
 mod source_preview;
 #[cfg(feature = "native")]
 pub mod source_proxies;
-#[cfg(feature = "native")]
-mod transmission;
 
 #[cfg(feature = "native")]
 pub use cache::{Charges, PixelCache};
@@ -79,7 +71,7 @@ pub use key::SourceKey;
 #[cfg(feature = "native")]
 pub use loader::{Priority, SourceLoader};
 #[cfg(feature = "native")]
-pub use pixels::{CameraGrid, CameraIdentity, DevelopedSource, ProxyStorageIdentity, SourceProxy};
+pub use pixels::{CameraIdentity, CapturedSource, ProxyStorageIdentity, SourceProxy};
 #[cfg(feature = "native")]
 use preview::PreviewLoader;
 #[cfg(feature = "native")]
@@ -96,16 +88,16 @@ use futures_util::future::BoxFuture;
 #[cfg(feature = "native")]
 pub type PreviewResult = Result<Option<std::sync::Arc<embedded_preview::Preview>>, String>;
 
-/// Keep an already acquired development available to the caller without requiring
+/// Keep an already acquired capture available to the caller without requiring
 /// another decode when optional retention is disabled. A cache hit needs no lease.
 #[cfg(feature = "native")]
 pub struct ProxyLoad {
     pub lookup: source_proxies::Lookup,
     pub pixels: std::sync::Arc<SourceProxy>,
-    pub developed: Option<std::sync::Arc<DevelopedSource>>,
+    pub capture: Option<std::sync::Arc<CapturedSource>>,
 }
 
-/// Acquire RAW headers, native pixels and embedded camera previews. Dropping a future
+/// Acquire RAW headers, sensor samples and embedded camera previews. Dropping a future
 /// retires that request; a native call in progress keeps its inputs until it finishes.
 /// [SourceProxies] acquires sampled camera RGB separately from these source leases.
 #[cfg(feature = "native")]
@@ -119,10 +111,6 @@ pub trait SourceProvider: Send + Sync {
 
     fn load_source(&self, key: SourceKey, priority: Priority) -> SourceFuture<'_>;
 
-    fn known_viewing(&self, _key: &SourceKey) -> Option<SourcePreview> {
-        None
-    }
-
     fn load_preview(&self, key: SourceKey) -> PreviewFuture<'_> {
         Box::pin(async move { provider::preview(&PreviewLoader::default(), key).await })
     }
@@ -130,7 +118,7 @@ pub trait SourceProvider: Send + Sync {
 
 #[cfg(feature = "native")]
 pub type SourceFuture<'a> =
-    BoxFuture<'a, Result<std::sync::Arc<crate::DevelopedSource>, crate::Error>>;
+    BoxFuture<'a, Result<std::sync::Arc<crate::CapturedSource>, crate::Error>>;
 #[cfg(feature = "native")]
 pub type PreviewFuture<'a> = BoxFuture<'a, PreviewResult>;
 

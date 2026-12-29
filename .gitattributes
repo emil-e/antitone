@@ -1,5 +1,4 @@
 # Pinned corrections need LF; empty unified-diff context lines contain a significant space.
-/crates/raw/native/libraw/*.patch text eol=lf whitespace=-blank-at-eol
 
 # Preserve the exact bytes of inference graphs and their export sources.
 /crates/dinov2/model/*.onnx binary

@@ -14,25 +14,29 @@ This is scan correction, not film-base calibration, dust removal or a colour gra
 
 ## Choose the illuminated support
 
-Use **Choose reference…** in Roll's **Flat-field correction** section to select a reference and adjust the illuminated area, then Apply or Cancel. Once accepted, the section shows the reference filename and **Bypass in preview**. Reset removes the map from the project.
+Use **Choose reference…** in Conversion’s **Flat-field correction** section to select a reference and adjust the illuminated area, then Apply or Cancel. Once accepted, the section shows the reference filename and **Bypass in preview**. Reset removes the map from the project.
 
-Setup measures the RAW in source coordinates with unity white balance and automatic embedded lens development. It can reuse compatible developed pixels from a filmstrip photo without reading or initializing that photo’s settings. Viewing white balance and exposure affect only the preview. Adjust the suggested rectangle to exclude the holder and other unsuitable content while keeping the image centre inside it.
+Setup can reuse a filmstrip photo’s capture without initializing that photo’s settings. It evaluates [unbalanced camera light](processing.md#start-with-the-cameras-measurements) after embedded corrections but before any measured flat field. Viewing WB, exposure and preview resolution do not affect the measurement.
 
-The estimator fits a smooth illumination surface per camera channel and corrects the field to match the centre. Each channel has unity gain at the centre, preserving its brightness and colour. Capture the reference without clipping: saturation erases the illumination differences needed for correction. For useful correction, match the reference's lighting, aperture, focus and positioning to the photographs being corrected. Developed values above one after embedded shading are valid headroom, not evidence of capture clipping.
+[Reference measurement](../crates/core/src/flat_field/reference.rs) proposes a rectangle from luminance in the unity camera-to-AP1 basis. Exclude the holder and other unsuitable content while keeping the developed frame’s centre inside the rectangle.
+
+The estimator divides the selection into equal-area cells. Each camera channel’s mean must be positive in every cell. The estimator fits smooth surfaces to the log means and normalizes the interpolated gains to unity at the frame centre, preserving its brightness and colour even for an off-centre selection.
+
+Match the scans’ lighting, aperture, focus and positioning. Avoid clipping: saturation erases illumination differences. Values above one after embedded shading can be valid headroom.
 
 The workspace supplies the chosen path. [Flat-field](../crates/editor/src/editor/flat.rs) installs a reference tool with its own acquisition, viewport and area selection. The tool reads viewing white balance and exposure through a Viewer handle, but uses the reference’s own camera metadata and [works on an empty roll](../crates/editor/src/editor/flat/standalone.rs). Browsing leaves the reference in place; Cancel or replacement discards it.
 
-Apply captures the prepared uncorrected source and rectangle, then closes the tool immediately. The document’s Flat-field component holds a [project edit](../crates/editor/src/editor/editing/session.rs) while it estimates the map and prepares its GPU copy. Only then does it commit the correction and record history. Reset uses the same edit path. Failure preserves the previous correction and working photo, with [acknowledged feedback](editor.md#dialogs-return-answers-to-their-workflows).
+Apply takes the reference capture and an integer source rectangle, then closes the tool immediately. The document’s Flat-field component holds a [project edit](../crates/editor/src/editor/editing/session.rs) while it estimates the map and prepares its GPU copy. Only then does it commit the correction and record history. Reset uses the same edit path. Failure preserves the previous correction and working photo, with [acknowledged feedback](editor.md#dialogs-return-answers-to-their-workflows).
 
 Map preparation depends on the map and GPU limits. Photographic consumers check their captured source identity, geometry and numerical execution when using it. The reference filename is descriptive provenance.
 
 ## Apply gains before inversion
 
-The rectangle limits measurement, not correction. Antitone applies the map across the whole scan at original developed-source pixel centres. Inside the rectangle it interpolates the measured gains. Beyond each edge the gain follows the local slope, gradually levelling off to avoid a visible step or an unbounded correction. At corners both slopes contribute. The extension is limited to one stop per channel relative to the nearest edge or corner. Include as much clean illumination as possible to minimise reliance on extrapolation.
+The rectangle limits measurement, not correction. On the original grid, Antitone applies the map across the whole scan at developed pixel centres. Inside the rectangle it interpolates the measured gains. Beyond each edge the gain follows the local slope, gradually levelling off to avoid a visible step or an unbounded correction. At corners both slopes contribute. The extension is limited to one stop per channel relative to the nearest edge or corner. Include as much clean illumination as possible to minimise reliance on extrapolation.
 
 Correction belongs in camera RGB because it compensates the light measured by the scan; inversion is nonlinear, so a gain applied afterward to the positive would mean something different. Crop, turn and straightening do not relocate the illumination pattern in source coordinates, and the retained camera source is unchanged by illumination gains.
 
-Sony embedded shading/geometric development and DNG SDK opcodes run before measured correction. The map therefore estimates residual setup illumination in developed-source coordinates. Reopening reuses the accepted numeric map with the current decoder. Capture the reference with matching optics and illumination, and remeasure when the physical setup changes.
+For each [proxy cell](geometry.md#process-before-averaging), the [correction stage](../crates/core/src/photographic/stages/flat_field/apply.wgsl) multiplies the mean camera RGB by the gains at the original pixel nearest the cell centre. Use original-grid measurements for calibration. Remeasure the field when the physical setup changes.
 
 ## Correction and measurements
 
@@ -50,6 +54,6 @@ Importing or removing the reference as a photo is independent of correction. Swi
 
 ## Working on this area
 
-[Reference measurement](../crates/core/src/flat_field/reference.rs) reads uncorrected developed pixels for support and gain estimation. The [flat-field model](../crates/core/src/flat_field.rs) fits and interpolates the gain map; the [correction stage](../crates/core/src/photographic/stages/flat_field.rs) owns the prepared gain map and its application to camera light. Correction and grading share [source-coordinate mapping](../crates/core/src/photographic/camera/coordinates.rs). [Editor correction](../crates/editor/src/editor/flat.rs) connects reference interaction to document acceptance; [Film input settings](../crates/core/src/processing.rs) own the saved correction, and the flat-field model validates its map on load.
+The [flat-field model](../crates/core/src/flat_field.rs) fits and interpolates the gain map; the [correction stage](../crates/core/src/photographic/stages/flat_field.rs) owns the prepared gain map and its application to camera light. Correction and grading share [source-coordinate mapping](../crates/core/src/photographic/camera/coordinates.rs). [Editor correction](../crates/editor/src/editor/flat.rs) connects reference interaction to document acceptance; [Film input settings](../crates/core/src/processing.rs) own the saved correction, and the flat-field model validates its map on load.
 
 Start with [project tests](../crates/core/tests/flat_field_project.rs), [export tests](../crates/core/tests/flat_field_export.rs) and [editor tests](../crates/editor/src/editor/flat/tests.rs). [Diagnostics](diagnostics.md#flat-field-correction) provides sample-dependent exercises.

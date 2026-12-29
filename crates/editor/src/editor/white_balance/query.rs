@@ -3,8 +3,7 @@
 use super::*;
 use crate::photographic::stages::flat_field::GpuFlatField;
 use crate::{
-    editor::measurement::query::{FORWARD_RESIDUAL_FLOOR, Samples},
-    grade::GradeSettings,
+    editor::measurement::query::Samples, grade::GradeSettings,
     photographic::stages::grading::Grading,
 };
 use glam::DVec3;
@@ -15,7 +14,7 @@ mod tests;
 
 pub(super) fn baseline(
     gpu: &GpuHandles,
-    source: &Arc<DevelopedSource>,
+    source: &CapturedSource,
     reference: Option<&ReferenceExposure>,
     field: Option<Arc<GpuFlatField>>,
     coverage: Coverage,
@@ -34,7 +33,7 @@ pub(super) fn baseline(
 
 pub(super) fn layer(
     gpu: &GpuHandles,
-    source: &Arc<DevelopedSource>,
+    source: &CapturedSource,
     reference: Option<&ReferenceExposure>,
     field: Option<Arc<GpuFlatField>>,
     coverage: Coverage,
@@ -93,9 +92,10 @@ pub(super) fn layer(
             Ok(crate::color::opponent_coordinates((white / response).ln()))
         },
         Balance::default(),
-        // Packed parameters and evaluated pixels are f32. Below this chromatic residual the
-        // forward model can plateau even while the f64 solver continues proposing steps.
-        FORWARD_RESIDUAL_FLOOR,
+        // Packed parameters and evaluated pixels are f32. Allow rounding in the
+        // forward model, accounting for up to 1.97× amplification of opponent
+        // residuals into AP1 channel differences relative to green near neutral.
+        8. * f32::EPSILON as f64,
     );
 
     if cancelled() {

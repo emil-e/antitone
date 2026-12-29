@@ -4,13 +4,13 @@ use crate::{
     cancellation::Cancellation,
     export::{FileFormat, Overwrite, Plan},
     image_recipe::ImageRecipe,
-    photo_acquisition::Photos,
-    scan::DevelopedSource,
+    photo_acquisition::{NativePhoto, Photos},
+    scan::CapturedSource,
 };
 use std::{collections::HashSet, ops::ControlFlow, path::Path};
 
 pub(super) struct PhotoRequest {
-    pub source: Arc<DevelopedSource>,
+    pub source: Arc<CapturedSource>,
     pub path: PathBuf,
     pub plan: Plan,
     pub recipe: ImageRecipe,
@@ -161,27 +161,33 @@ impl Services {
         };
         let prepare = async {
             let source = photo.project.source(photo.id)?;
-            let pixels = match photo.input {
-                Input::Ready(pixels) => pixels,
+            let backend = self.sources.clone();
+            let sources = match photo.source_cache.upgrade() {
+                Some(cache) => cache.provider_without_pixel_retention(backend),
+                None => backend,
+            };
+            let photos = Photos { sources };
+            let mut native = match photo.input {
+                Input::Ready(native) => *native,
                 Input::Acquire(locator) => {
-                    let backend = self.sources.clone();
-                    let sources = match photo.source_cache.upgrade() {
-                        Some(cache) => cache.provider_without_pixel_retention(backend),
-                        None => backend,
-                    };
-                    let native = Photos { sources }
-                        .acquire(
-                            locator,
-                            photo.facts.clone(),
-                            &photo.project.input,
-                            source.orientation,
-                        )
-                        .await?;
-                    native.developed
+                    photos
+                        .capture(locator, photo.facts.clone(), source.orientation)
+                        .await?
                 }
             };
+            // A capture from a Film visit may not have been metered for Digital yet.
+            if !photo.project.input.is_negative() {
+                native
+                    .ensure_reference(
+                        &photos,
+                        photo.facts.clone(),
+                        self.display.evaluation(),
+                        self.display.queue(),
+                    )
+                    .await?;
+            }
             let recipe = document::registered_recipe(&photo.project, source, &photo.facts)?;
-            Ok::<_, Error>((pixels, recipe))
+            Ok::<_, Error>((native.capture, recipe))
         };
         let (input, recipe) = match futures_lite::future::or(
             async {
@@ -384,7 +390,7 @@ pub(super) enum Collision {
 }
 
 pub(super) enum Input {
-    Ready(Arc<DevelopedSource>),
+    Ready(Box<NativePhoto>),
     Acquire(PathBuf),
 }
 
@@ -403,12 +409,11 @@ pub(super) struct Photo {
 #[cfg(test)]
 impl Photo {
     pub(in crate::editor) fn test_recipe(&self) -> Result<ImageRecipe, Error> {
-        let mode = crate::photo_acquisition::development_request(&self.project.input).mode;
-        if self.facts.development(mode).is_err() {
+        if self.facts.info().is_err() {
             let photos = Photos {
                 sources: crate::source::SourceLoader::new().provider(None),
             };
-            pollster::block_on(photos.source_key(self.facts.file.path(), &self.facts, mode))?;
+            pollster::block_on(photos.source_key(self.facts.file.path(), &self.facts))?;
         }
         document::registered_recipe(&self.project, self.project.source(self.id)?, &self.facts)
     }
@@ -604,11 +609,7 @@ impl Editor {
         if ids.is_empty() {
             return Err(Error::InvalidParameter("no photos selected for export"));
         }
-        if matches!(
-            options.plan.target(),
-            crate::export::RenderTarget::Display(_)
-        ) && let Some(issue) = self.project_display_issue()
-        {
+        if let Some(issue) = self.project_treatment_issue() {
             return Err(Error::Export(format!(
                 "{}: {} Change or reset the unavailable effect before exporting.",
                 issue.summary(),
@@ -678,13 +679,10 @@ impl Editor {
         let ready = self.document.view().loaded().filter(|ready| {
             self.document.view().id() == Some(id)
                 && ready.key.path() == locator
-                && ready.key.file() == &facts.file
-                && facts
-                    .development(crate::photo_acquisition::development_request(&project.input).mode)
-                    .is_ok_and(|expected| expected == ready.key.development())
+                && facts.known_key(&locator).is_ok_and(|key| key == ready.key)
         });
         let input = match ready {
-            Some(ready) => Input::Ready(ready.developed),
+            Some(ready) => Input::Ready(Box::new(ready)),
             None => Input::Acquire(locator),
         };
         Ok(Photo {

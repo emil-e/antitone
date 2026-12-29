@@ -603,6 +603,8 @@ pub enum Work {
         entry: &'static str,
         bindings: Vec<(u32, Binding)>,
         groups: [u32; 3],
+        /// Declared sampling work per invocation, for retention cost only.
+        sampling_work: u64,
         initialize: Option<Resource>,
         /// The enclosing recorded unit, including phases that write only private state.
         /// Unlike an initializer this conveys no permission to skip work.
@@ -616,24 +618,6 @@ pub enum Work {
 }
 
 impl Work {
-    pub(crate) fn linear(
-        code: impl Into<Arc<str>>,
-        entry: &'static str,
-        bindings: Vec<(u32, Binding)>,
-        cells: u32,
-    ) -> Self {
-        let groups = cells.div_ceil(64);
-        let width = groups.min(wgpu::Limits::default().max_compute_workgroups_per_dimension);
-        Self::Compute {
-            code: code.into(),
-            entry,
-            bindings,
-            groups: [width, groups.div_ceil(width.max(1)), 1],
-            initialize: None,
-            unit_output: None,
-        }
-    }
-
     pub fn resources(&self) -> Vec<Resource> {
         match self {
             Self::Upload { output, .. } | Self::Produce { output, .. } => vec![output.resource],
@@ -719,6 +703,17 @@ impl Fragment {
         bindings: Vec<(u32, Binding)>,
         cells: u32,
     ) {
+        self.compute_sampled(code, entry, bindings, cells, 1);
+    }
+
+    pub(super) fn compute_sampled(
+        &mut self,
+        code: impl Into<Arc<str>>,
+        entry: &'static str,
+        bindings: Vec<(u32, Binding)>,
+        cells: u32,
+        sampling_work: u64,
+    ) {
         let initialize = bindings.iter().find_map(|(_, binding)| match binding {
             Binding::Write(resource)
                 if matches!(self.resources[resource.0], Storage::Image { .. }) =>
@@ -727,13 +722,16 @@ impl Fragment {
             }
             _ => None,
         });
-        let mut work = Work::linear(code, entry, bindings, cells);
-        if let Work::Compute {
-            initialize: target, ..
-        } = &mut work
-        {
-            *target = initialize;
-        }
-        self.work.push(work);
+        let groups = cells.div_ceil(64);
+        let width = groups.min(wgpu::Limits::default().max_compute_workgroups_per_dimension);
+        self.work.push(Work::Compute {
+            code: code.into(),
+            entry,
+            bindings,
+            groups: [width, groups.div_ceil(width.max(1)), 1],
+            sampling_work,
+            initialize,
+            unit_output: None,
+        });
     }
 }

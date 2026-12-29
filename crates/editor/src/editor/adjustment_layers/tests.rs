@@ -175,14 +175,7 @@ fn film_seed_routing_uses_source_identity_not_visit_identity() {
             .clone();
         other.id = SourceId(0);
         other.path = "another-film-seed.ARW".into();
-        let development = editor
-            .document
-            .view()
-            .loaded()
-            .unwrap()
-            .key
-            .development()
-            .clone();
+        let development = editor.document.view().loaded().unwrap().key.info().clone();
         let other = editor
             .document
             .fixture()

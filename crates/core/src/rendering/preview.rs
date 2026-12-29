@@ -18,7 +18,7 @@ mod view;
 
 #[cfg(all(feature = "raw", feature = "project"))]
 pub use crate::{
-    photographic::graph::{composition::DisplayIssue, request::PhotographRequest},
+    photographic::graph::{composition::TreatmentIssue, request::PhotographRequest},
     refinement::ViewRequest as OriginalViewRequest,
 };
 pub use calculation::{CameraCalculation, PreparedCamera};

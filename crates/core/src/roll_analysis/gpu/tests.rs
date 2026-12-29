@@ -25,6 +25,7 @@ fn response_batches_keep_frame_and_site_order_hdr_values_and_reuse_parameterized
         DVec3::new(0.018, 0.006, 0.003),
         DVec3::splat(2.),
         DVec3::ZERO,
+        DVec3::new(-0.002, 0.008, 0.04),
     ];
     let points: Vec<_> = (0..70_003)
         .map(|index| kinds[index % kinds.len()].as_vec3().as_dvec3())

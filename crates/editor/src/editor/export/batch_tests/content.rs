@@ -94,40 +94,78 @@ fn digital_batch_reuses_ready_exposure_and_resolves_an_unvisited_photo_with_froz
     }
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn digital_export_meters_an_existing_film_capture_without_reloading_it() {
+    use crate::editor::{source::provider_fixture::ProviderFixture, tests::authored_fixture};
+
+    let file = crate::exposure_fixture::neutral_dng(1.3);
+    let editor = authored_fixture(&[]);
+    let mut editor = complete_document_operation(editor, Duration::from_secs(30), |editor, cx| {
+        editor.add_raws(vec![file.path().to_owned()], cx);
+    });
+    let visit = editor.document.view().loaded().unwrap();
+    assert!(visit.reference.is_none());
+
+    // Capture Digital intent before another visit or thumbnail has performed metering.
+    editor.document.fixture().project.input = crate::processing::InputSettings::Digital {};
+    let directory = tempfile::tempdir().unwrap();
+    let mut settings = draft(directory.path());
+    settings.precision = ExrPrecision::Full;
+    let request = editor.capture_export(&settings).unwrap();
+    let Input::Ready(ready) = &request.photos[0].input else {
+        panic!("the loaded capture should survive a change of interpretation");
+    };
+    assert!(Arc::ptr_eq(&ready.capture, &visit.capture));
+    let mut services = editor.output_services().unwrap();
+    services.sources = ProviderFixture::observing(services.sources, |_, _| {
+        panic!("metering should use the existing sensor data");
+    });
+    drop(editor);
+    drop(visit);
+    let summary =
+        pollster::block_on(services.export_batch(request, Cancellation::default(), |_, _| {}));
+    let [Outcome::Exported(path)] = summary.outcomes.as_slice() else {
+        panic!("{}", summary.text());
+    };
+    let expected = 6000. / 65535. * 1.3_f64.exp2();
+    assert!((center_pixel(path) / expected - 1.).abs().max_element() < 0.05);
+}
+
 #[test]
 fn cold_batch_pixels_match_each_sources_accepted_grade_not_active_or_later_settings() {
     let mut editor = fixture();
     let directory = tempfile::tempdir().unwrap();
     let project = editor.document.accepted().project.clone();
-    let wb = project.acquisition_wb();
+    let renderer = editor.display.renderer.as_ref().unwrap();
     let calibration = project.calibration().unwrap().unwrap();
     let mut scans = Vec::new();
     let mut grades = Vec::new();
     for id in project.source_ids() {
-        // Independent source loading and scalar processing: no export request,
-        // active visit or production GPU output supplies the expected pixels.
-        let scan = crate::scan::DevelopedSource::open(
-            &editor.document.accepted().source_path(id).unwrap(),
-            wb,
-        )
-        .unwrap();
+        // Grade an independently loaded camera-light sample, without using
+        // the visit, captured export request or rendered output.
+        let scan =
+            crate::scan::CapturedSource::open(&editor.document.accepted().source_path(id).unwrap())
+                .unwrap();
         grades.push(project.source(id).unwrap().grade_snapshot());
-        scans.push(scan);
+        let camera =
+            crate::scan::CameraReference::new(&scan, renderer.evaluation(), renderer.queue())
+                .unwrap();
+        scans.push((
+            scan.info().transforms.unity,
+            camera.sample([200, 200]).unwrap(),
+        ));
     }
     let scalar = |source: usize, grade: usize| {
-        let scan = &scans[source];
+        let (matrix, sample) = scans[source];
         let pipeline = crate::adjustment_layers::AdjustmentLayerPipeline::new(
             (calibration).validate().unwrap(),
             project.input.film_baseline(),
             grades[grade].clone(),
-            scan.camera_to_ap1(),
+            matrix,
         )
         .unwrap();
-        crate::color::ap1_to_ap0()
-            * pipeline
-                .apply(scan.pixel(200, 200).unwrap(), [200, 200])
-                .unwrap()
-                .rgb
+        crate::color::ap1_to_ap0() * pipeline.apply(sample, [200, 200]).unwrap().rgb
     };
     let expected = [scalar(0, 0), scalar(1, 1)];
     for wrong in [scalar(0, 1), scalar(1, 0)] {

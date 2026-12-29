@@ -111,7 +111,7 @@ fn region_acquisition_and_review_do_not_require_unrelated_look_device_admission(
     );
     let before = document.project.clone();
     let (loader, count) = observed();
-    let retained = crate::editor::source_sampling::SamplingInputs::for_document(&document);
+    let retained = crate::editor::source_sampling::SamplingInputs::fixture(&document);
     let sampler = retained.access();
     let prepared = pollster::block_on(crate::editor::spatial::preparation::prepare(
         Arc::new(document.clone()),

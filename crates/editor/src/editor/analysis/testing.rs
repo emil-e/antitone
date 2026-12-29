@@ -78,7 +78,7 @@ impl AuthoredRebate {
         assert_eq!(inputs.len(), document.project.sources.len());
         let mut sources = Vec::with_capacity(inputs.len());
         for input in inputs {
-            let [x, y, w, h] = input.development.layout.active_area;
+            let [x, y, w, h] = input.area;
             let [width, height] = [w / 8, h / 8];
             let mut cells = String::new();
             for row in 0..height {
@@ -128,7 +128,6 @@ impl AuthoredRebate {
         }
         let metadata = Metadata {
             roll: Some(RollRegions {
-                white_balance: sources[0].input.development.white_balance,
                 common_size: CommonSize::fit(&sources),
                 sources,
             }),

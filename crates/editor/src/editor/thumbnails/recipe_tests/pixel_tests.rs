@@ -97,15 +97,15 @@ fn navigation_reuses_retained_camera_arguments_for_native_and_downstream_edits()
     let mut thumbnails = Thumbnails::with_provider(&device, &queue, &renderers, None, provider);
     let mut document = tests::fixture();
     let id = document.project.sources[0].id;
-    let mut development = document
-        .image_recipe(id)
-        .unwrap()
-        .neutral
-        .binding
-        .development()
-        .clone();
-    development.mode = crate::source::DevelopmentWhiteBalance::AsShot;
-    document.record_development(id, development);
+    let as_shot = DMat3::from_cols(
+        DVec3::new(1.25, 0.25, 0.),
+        DVec3::new(0.375, 1., 0.),
+        DVec3::new(0., 0., 1.5),
+    );
+    let mut info = document.known_info(id).unwrap();
+    info.transforms.as_shot = Some(as_shot);
+    document.record_info(id, info);
+
     document.project.set_dmin(Some([0.8; 3]));
     document
         .exposure_slot(id)
@@ -166,24 +166,26 @@ fn navigation_reuses_retained_camera_arguments_for_native_and_downstream_edits()
     assert_eq!(layers.records()[1].adjustment.grade.exposure, -0.7);
     document.project.source_mut(id).unwrap().adjustment_layers = Some(layers);
     let size = [8, 6];
+    // Exactly representable in a binary16 proxy. The off-diagonal capture
+    // transform makes clipping the signed red sample visible even after display.
     let pixels = (0..size[1])
         .flat_map(|y| {
             (0..size[0]).map(move |x| {
                 [
-                    if x == 0 && y == 0 {
-                        0.
-                    } else {
-                        5000.25 + x as f32 * 1000.
+                    match (x, y) {
+                        (0, 0) => 0.,
+                        (0, 1) => -1. / 64.,
+                        _ => (5. + x as f32) / 64.,
                     },
-                    7000.5 + y as f32 * 1300.,
-                    9000.75 + (x + y) as f32 * 350.,
+                    (7. + y as f32 * 1.25) / 64.,
+                    (9. + (x + y) as f32 * 0.375) / 64.,
                     0.,
                 ]
             })
         })
         .collect::<Vec<_>>();
     thumbnails.seed(
-        document.source_key(id).unwrap().development(),
+        document.source_key(id).unwrap().info(),
         FileKey::new(&document.source_path(id).unwrap()),
         Arc::new(Proxy::from_cached([size[0], size[1]], pixels.clone(), DMat3::IDENTITY).unwrap()),
     );
@@ -221,14 +223,18 @@ fn navigation_reuses_retained_camera_arguments_for_native_and_downstream_edits()
         changed_gamma,
         crate::processing::InputSettings::Digital {},
     ] {
+        let basis = if input.is_negative() {
+            DMat3::IDENTITY
+        } else {
+            as_shot
+        };
         document.project.input = input;
         for target in [OutputTarget::DisplayP3, OutputTarget::Srgb] {
             for selected in [None, Some(look.clone())] {
                 document.project.rendering.lut = selected.clone();
                 let recipe = document.image_recipe(id).unwrap();
                 let pipeline =
-                    Pipeline::new(recipe.neutral.input(), recipe.baseline, DMat3::IDENTITY)
-                        .unwrap();
+                    Pipeline::new(recipe.neutral.input(), recipe.baseline, basis).unwrap();
                 let layers = &recipe.grade;
                 let expected = pixels
                     .iter()
@@ -240,7 +246,7 @@ fn navigation_reuses_retained_camera_arguments_for_native_and_downstream_edits()
                             (f64::from(x) + 0.5) * 900. / f64::from(size[0]),
                             (f64::from(y) + 0.5) * 600. / f64::from(size[1]),
                         ]);
-                        let camera = DVec3::new(p[0] as f64, p[1] as f64, p[2] as f64) / 65535.;
+                        let camera = DVec3::new(p[0] as f64, p[1] as f64, p[2] as f64);
                         let rgb = layers
                             .apply(pipeline.apply(camera).unwrap(), point)
                             .unwrap()

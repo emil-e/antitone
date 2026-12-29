@@ -22,6 +22,7 @@ fn crop_accepts_a_handle_drag_while_the_first_image_is_pending() {
         });
         let acquisition = crate::background::testing::pause();
         let proxy = h.update(|editor| {
+            editor.document.view().supply_camera_proxy();
             let mut preview = editor.document.view().preview_mut();
             preview.clear();
             preview.fallback.hold_next_delivery()
@@ -82,6 +83,7 @@ fn opening_crop_from_zoomed_detail_does_not_stretch_cropped_coverage_over_the_ma
         });
 
         let admission = crate::background::testing::pause();
+        h.read(|editor| editor.document.view().supply_camera_proxy());
         h.get_by_label("Crop & straighten").click();
         h.step();
         for failed in [false, true] {
@@ -161,6 +163,7 @@ fn proxy_then_rendering(repaired: bool) {
         h.try_run_realtime().unwrap();
         let acquisition = crate::background::testing::pause();
         h.update(|editor| {
+            editor.document.view().supply_camera_proxy();
             if repaired {
                 let id = editor.document.view().id().unwrap();
                 editor

@@ -2,9 +2,11 @@
 use crate::{
     Error,
     embedded_preview::Preview,
+    evaluation::Context,
     exposure_reference::{self, ReferenceExposure, UnavailableReference as Unavailable},
+    gpu::submission::Queue,
     processing::exposure_multiplier,
-    scan::DevelopedSource,
+    scan::CapturedSource,
     source::PreviewResult,
 };
 use std::sync::{Arc, OnceLock};
@@ -17,8 +19,10 @@ impl super::Photos {
         &self,
         key: &crate::source::SourceKey,
         facts: Arc<super::PhotoFacts>,
-        mut developed: Option<Arc<DevelopedSource>>,
+        mut capture: Option<Arc<CapturedSource>>,
         priority: crate::source::Priority,
+        context: &Context,
+        queue: &Queue,
     ) -> Result<ReferenceExposure, Error> {
         if let Some(value) = facts.reference.get() {
             return Ok(value.clone());
@@ -28,30 +32,30 @@ impl super::Photos {
             return Ok(value.clone());
         }
         if matches!(preview, Ok(Some(_))) {
-            if developed.is_none() {
-                developed = Some(self.sources.load_source(key.clone(), priority).await?);
+            if capture.is_none() {
+                capture = Some(self.sources.load_source(key.clone(), priority).await?);
             }
-            if developed
-                .as_ref()
-                .is_some_and(|source| !key.matches(source))
-            {
+            if capture.as_ref().is_some_and(|source| !key.matches(source)) {
                 return Err(Error::Project(
-                    "metering source differs from requested development".into(),
+                    "metering source differs from registered capture".into(),
                 ));
             }
         }
-        crate::background::run(move |_| {
+        let context = context.clone();
+        let queue = queue.clone();
+        crate::background::run(move |stop| {
+            // A thumbnail and a viewer may reach the same registration together.
+            // A cancelled read must not publish an unavailable exposure for the next waiter.
+            let _guard = facts.metering.lock().unwrap();
             meter(&facts.reference, preview, |preview| {
-                measure(
-                    developed
-                        .as_deref()
-                        .expect("embedded preview has native samples"),
-                    preview,
-                )
+                let source = capture
+                    .as_deref()
+                    .expect("a comparable preview has a capture");
+                measure(source, preview, &context, &queue, || stop.is_cancelled())
             })
         })
         .await
-        .map_err(|_| Error::UnusableSample("source preparation panicked"))
+        .map_err(|_| Error::UnusableSample("source preparation panicked"))?
     }
 }
 
@@ -59,43 +63,32 @@ fn meter(
     reference: &OnceLock<ReferenceExposure>,
     preview: PreviewResult,
     sample: impl FnOnce(&Preview) -> Result<ReferenceExposure, Error>,
-) -> ReferenceExposure {
-    reference.get_or_init(|| resolve(preview, sample)).clone()
-}
-
-fn resolve(
-    preview: PreviewResult,
-    sample: impl FnOnce(&Preview) -> Result<ReferenceExposure, Error>,
-) -> ReferenceExposure {
-    let preview = match preview {
-        Ok(Some(preview)) => preview,
-        Ok(None) => return ReferenceExposure::Unavailable(Unavailable::NoUsablePreview),
+) -> Result<ReferenceExposure, Error> {
+    if let Some(value) = reference.get() {
+        return Ok(value.clone());
+    }
+    let value = match preview {
+        Ok(Some(preview)) => sample(&preview)?,
+        Ok(None) => ReferenceExposure::Unavailable(Unavailable::NoUsablePreview),
         Err(reason) => {
             log::debug!(reason = reason.as_str(); "digital_preview_reference_unavailable");
-            return ReferenceExposure::Unavailable(Unavailable::ReadFailed);
-        }
-    };
-    match sample(&preview) {
-        Ok(value) => value,
-        Err(reason) => {
-            log::debug!(reason = reason.to_string().as_str(); "digital_reference_sampling_unavailable");
             ReferenceExposure::Unavailable(Unavailable::ReadFailed)
         }
-    }
+    };
+    Ok(reference.get_or_init(|| value).clone())
 }
 
-#[cfg(all(
-    test,
-    any(all(feature = "gpu", feature = "render"), feature = "ocio-reference")
-))]
-pub(crate) fn digital_reference(source: &DevelopedSource) -> ReferenceExposure {
-    let development = crate::source::Development::from_developed(
-        source,
-        crate::source::DevelopmentWhiteBalance::AsShot,
-    )
-    .unwrap();
-    let preview = crate::embedded_preview::read(source.path(), &development);
-    resolve(preview, |preview| measure(source, preview))
+#[cfg(all(test, feature = "render"))]
+pub(crate) fn digital_reference(
+    source: &CapturedSource,
+    context: &Context,
+    queue: &Queue,
+) -> ReferenceExposure {
+    let preview = crate::embedded_preview::read(source.path(), source.info());
+    meter(&OnceLock::new(), preview, |preview| {
+        measure(source, preview, context, queue, || false)
+    })
+    .unwrap()
 }
 
 #[cfg(test)]
@@ -106,22 +99,61 @@ mod tests;
 #[cfg(all(test, feature = "ocio-reference"))]
 mod photographic;
 
-fn measure(source: &DevelopedSource, preview: &Preview) -> Result<ReferenceExposure, Error> {
-    // The metering lattice fixes the positions and averaging footprints independently
-    // of display resolution. Only read the cells used in the luminance comparison.
-    let size = source.preview_dimensions(256)?.into();
-    let grid = source.camera_grid(size, 4)?;
-    estimate_grid(size, source.camera_to_ap1(), preview, |cell| {
-        Ok(grid.sample(cell)?)
+fn measure(
+    source: &CapturedSource,
+    preview: &Preview,
+    context: &Context,
+    queue: &Queue,
+    cancelled: impl Fn() -> bool,
+) -> Result<ReferenceExposure, Error> {
+    let matrix = source
+        .info()
+        .transforms
+        .as_shot
+        .ok_or(Error::UnusableSample(
+            "Digital requires an as-shot camera white",
+        ))?;
+    measure_digital(
+        context,
+        queue,
+        crate::photographic::camera::camera_source(source)?,
+        matrix,
+        preview,
+        cancelled,
+    )
+}
+
+/// Meter as-shot AP1 against a comparable embedded preview, before any grade.
+/// The camera value is shared with rendering; the meter owns only the reduced grid.
+#[cfg(feature = "gpu")]
+pub fn measure_digital(
+    context: &crate::evaluation::Context,
+    queue: &crate::gpu::submission::Queue,
+    light: crate::evaluation::Value,
+    as_shot_to_ap1: glam::DMat3,
+    preview: &Preview,
+    cancelled: impl Fn() -> bool,
+) -> Result<ReferenceExposure, Error> {
+    use crate::photographic::camera::measurement;
+
+    crate::source::validate_camera_matrix(as_shot_to_ap1)?;
+    let area = crate::geometry::source_region(light.domain().finite()?)?;
+    let size = measurement::size(area);
+    estimate_grid(size, as_shot_to_ap1, preview, || {
+        let grid = measurement::read(context, queue, light, area, cancelled)?;
+        Ok(move |[x, y]: [u32; 2]| Ok(grid[(y * size[0] + x) as usize]))
     })
 }
 
-fn estimate_grid(
+fn estimate_grid<F>(
     [width_cells, height_cells]: [u32; 2],
     matrix: glam::DMat3,
     preview: &Preview,
-    sample: impl Fn([u32; 2]) -> Result<[f32; 4], Error>,
-) -> Result<ReferenceExposure, Error> {
+    prepare: impl FnOnce() -> Result<F, Error>,
+) -> Result<ReferenceExposure, Error>
+where
+    F: Fn([u32; 2]) -> Result<glam::DVec3, Error>,
+{
     let unavailable = |reason| Ok(ReferenceExposure::Unavailable(reason));
     let native = match preview.capture_flip {
         0 | 3 => [width_cells, height_cells],
@@ -134,6 +166,10 @@ fn estimate_grid(
     };
     let grid = [width.min(native[0]), height.min(native[1])]
         .map(|side| ((f64::from(side) * 0.8).floor() as u32).clamp(1, 64));
+    if ((grid[0] * grid[1]) as usize) < exposure_reference::MIN_SAMPLES {
+        return unavailable(Unavailable::InsufficientSamples);
+    }
+    let sample = prepare()?;
     let weights = crate::color::AP1_TO_XYZ.transpose().y_axis;
     let samples = (0..grid[1])
         .flat_map(|y| (0..grid[0]).map(move |x| (x, y)))
@@ -147,15 +183,10 @@ fn estimate_grid(
                 6 => (v, 1. - u),
                 _ => unreachable!(),
             };
-            let pixel = sample([
+            let camera = sample([
                 (sx * f64::from(width_cells)) as u32,
                 (sy * f64::from(height_cells)) as u32,
             ])?;
-            let camera = glam::DVec3::new(
-                f64::from(pixel[0]),
-                f64::from(pixel[1]),
-                f64::from(pixel[2]),
-            ) / 65535.;
             let raw_y = weights.dot(matrix * camera);
             let rgb = preview
                 .rgb

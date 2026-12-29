@@ -1,20 +1,29 @@
 #![cfg(all(feature = "raw", any(target_os = "macos", target_os = "windows")))]
 
-#[cfg(all(feature = "export", feature = "ocio-reference"))]
+#[cfg(all(feature = "gpu", feature = "export", feature = "ocio-reference"))]
 #[path = "../../../tests/support/ocio.rs"]
 mod ocio;
-#[cfg(all(feature = "export", feature = "ocio-reference"))]
+#[cfg(all(feature = "gpu", feature = "export", feature = "ocio-reference"))]
 #[path = "../../../tests/support/reference_export.rs"]
 mod reference_export;
+#[cfg(feature = "gpu")]
 use antitone::{
-    geometry::SourceRaster,
-    raw::{DevelopmentPriority, RawFile, Rect},
-    scan::DevelopedSource,
+    evaluation::Context,
+    gpu::{submission::Queue, test_device},
+    photographic::camera,
+    sampling::camera::reference,
+    scan::CapturedSource,
 };
-use glam::{DMat3, DVec3};
+use antitone::{
+    raw::{
+        Rect,
+        capture::{self, Samples},
+    },
+    source::SourceInfo,
+};
+use glam::DVec3;
 use std::{fs, path::PathBuf};
 
-const WB: [f64; 4] = [1.; 4];
 const PATCHES: [[u16; 3]; 12] = [
     [3000, 3000, 3000],
     [128, 128, 128],
@@ -36,69 +45,58 @@ fn fixture() -> PathBuf {
 }
 
 #[test]
-fn authored_dng_metadata_and_complete_camera_rgb_survive_development() {
+fn authored_dng_inspection_and_decode_preserve_sensor_measurements() {
     let path = fixture();
     let original = fs::read(&path).unwrap();
-    let mut raw = RawFile::open_uncorrected(&path).unwrap();
-    let metadata = raw.metadata();
-    assert_eq!(metadata.make(), "Antitone");
-    assert_eq!(metadata.model(), "Authored Bayer patches");
-    assert_eq!((metadata.raw_width, metadata.raw_height), (256, 192));
-    assert_eq!(
-        (
-            metadata.width,
-            metadata.height,
-            metadata.raw_bps,
-            metadata.colors
-        ),
-        (256, 192, 16, 3)
-    );
-    assert_eq!((metadata.black, metadata.maximum), (64, 4095));
-    assert_eq!(metadata.cblack, [0; 4]);
-    assert_eq!(&metadata.cam_mul[..3], &[1.; 3]);
-    assert!(
-        (metadata.camera_to_srgb() - DMat3::IDENTITY)
-            .to_cols_array()
-            .iter()
-            .all(|v| v.abs() < 2e-6)
-    );
-    assert!(metadata.camera_to_ap1().unwrap().determinant().abs() > 0.1);
-    // Explicit roll-fixed WB is a supported API; DNG's unused fourth metadata gain is zero.
-    let developed = raw.develop_fixture(WB).unwrap();
-    let mut codes = Vec::new();
-    for y in 0..192 {
-        for x in 0..256 {
-            codes.push(developed.pixel_codes(x, y).unwrap());
-        }
+    let header = capture::inspect(&path).unwrap();
+    assert_eq!(header.make, "Antitone");
+    assert_eq!(header.model, "Authored Bayer patches");
+    assert_eq!(header.geometry.raster, [256, 192]);
+    assert_eq!(header.geometry.active, Rect::from([0, 0, 256, 192]));
+    assert_eq!(header.geometry.crop, Rect::from([8, 8, 240, 176]));
+    assert_eq!(header.colour.capture_balance(), Some([1.; 3]));
+
+    let capture = capture::decode(&path).unwrap();
+    assert_eq!(capture.header().geometry, header.geometry);
+    let info = SourceInfo::from(&header);
+    assert_eq!(SourceInfo::from(capture.header()), info);
+    let matrix = info.transforms.unity;
+    assert!(matrix.determinant().abs() > 0.1);
+    assert!((matrix * DVec3::ONE - DVec3::ONE).abs().max_element() < 2e-6);
+    let levels = &capture.calibration().levels;
+    assert!(!levels.is_empty());
+    assert!(levels.iter().all(|l| (l.black, l.white) == (64., 4095.)));
+
+    let Samples::Mosaic { sites, pattern } = capture.samples() else {
+        panic!("authored RGGB must remain a mosaic")
+    };
+    assert_eq!(pattern.period(), 2);
+    assert_eq!(sites.len(), 256 * 192);
+    // Compare every recorded code, including the margins outside the default crop.
+    let strip = &original[original.len() - sites.len() * 2..];
+    for (i, &code) in strip.as_chunks::<2>().0.iter().enumerate() {
+        assert_eq!(sites[i], u16::from_le_bytes(code));
     }
-    assert_eq!(std::mem::size_of_val(codes.as_slice()), 256 * 192 * 8);
     for (index, patch) in PATCHES.iter().enumerate() {
-        let p = developed
-            .pixel((index % 4) as u32 * 64 + 32, (index / 4) as u32 * 64 + 32)
-            .unwrap();
-        let expected = DVec3::new(patch[0] as f64, patch[1] as f64, patch[2] as f64) / 4031.;
-        assert!(
-            (p - expected).abs().max_element() <= 2. / 65535.,
-            "{index}: {p:?} != {expected:?}"
-        );
-    }
-    // Reopen with the background policy rather than reusing the cached camera image.
-    let mut background = RawFile::open_uncorrected(&path).unwrap();
-    background.set_development_priority(DevelopmentPriority::Background);
-    let repeated = background.develop_fixture(WB).unwrap();
-    for y in 0..192 {
-        for x in 0..256 {
-            assert_eq!(
-                repeated.pixel_codes(x, y).unwrap(),
-                codes[(y * 256 + x) as usize]
-            );
+        for (dx, dy, channel) in [(0, 0, 0), (1, 0, 1), (0, 1, 1), (1, 1, 2)] {
+            let x = index % 4 * 64 + 32 + dx;
+            let y = index / 4 * 64 + 32 + dy;
+            assert_eq!(pattern.at(x as u32, y as u32).channel(), channel);
+            assert_eq!(sites[y * 256 + x], patch[channel] + 64);
         }
     }
-    assert_eq!(fs::read(&path).unwrap(), original);
+    assert_eq!(fs::read(path).unwrap(), original);
 }
 
+#[cfg(feature = "gpu")]
+fn gpu() -> (Context, Queue) {
+    let (device, queue) = test_device();
+    (Context::new(&device, Default::default()), queue)
+}
+
+#[cfg(feature = "gpu")]
 #[test]
-fn authored_dng_automatic_wb_uses_nonunity_as_shot_gains_without_rewriting_metadata() {
+fn authored_dng_as_shot_metadata_changes_interpretation_not_unclipped_camera_light() {
     let mut bytes = fs::read(fixture()).unwrap();
     let ifd = u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize;
     let count = u16::from_le_bytes(bytes[ifd..ifd + 2].try_into().unwrap()) as usize;
@@ -112,165 +110,97 @@ fn authored_dng_automatic_wb_uses_nonunity_as_shot_gains_without_rewriting_metad
     );
     let offset = u32::from_le_bytes(bytes[neutral + 8..neutral + 12].try_into().unwrap()) as usize;
     assert_eq!(&bytes[offset..offset + 8], &[1, 0, 0, 0, 1, 0, 0, 0]);
-    // Red's declared neutral becomes 1/2, so automatic WB must differ from unity.
+    // Red's declared neutral becomes 1/2, so viewing must compensate for it.
     bytes[offset + 4..offset + 8].copy_from_slice(&2u32.to_le_bytes());
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("nonunity-as-shot.dng");
     fs::write(&path, &bytes).unwrap();
 
-    let mut raw = RawFile::open(&path).unwrap();
-    let as_shot = [2., 1., 1., 1.];
-    assert_eq!(raw.metadata().cam_mul, [2., 1., 1., 0.]);
-    assert_eq!(raw.metadata().as_shot_wb(), as_shot);
-    raw.develop_fixture(as_shot).unwrap();
-    assert_eq!(raw.metadata().cam_mul, [2., 1., 1., 0.]);
-    let automatic = DevelopedSource::open_fixture(&path, None).unwrap();
-    let explicit = DevelopedSource::open_fixture(&path, Some(as_shot)).unwrap();
-    let unity = DevelopedSource::open_fixture(&path, Some(WB)).unwrap();
-    assert_eq!(automatic.white_balance(), as_shot);
-    let automatic_pixels = automatic.preview_source(1024).unwrap();
-    assert_eq!(automatic_pixels, explicit.preview_source(1024).unwrap());
-    assert_ne!(automatic_pixels, unity.preview_source(1024).unwrap());
-}
+    let scan = CapturedSource::open(&path).unwrap();
+    let neutral = DVec3::new(0.5, 1., 1.);
+    let transforms = scan.info().transforms;
+    let viewed = transforms.as_shot.unwrap() * neutral;
+    assert!((viewed - DVec3::splat(viewed.y)).abs().max_element() < 2e-6);
+    assert_ne!(transforms.as_shot.unwrap(), transforms.unity);
 
-#[test]
-fn authored_dng_explicit_wb_overrides_as_shot_with_the_backend_sample_scale() {
-    let path = fixture();
-    let mut raw = RawFile::open(&path).unwrap();
-    let automatic = DevelopedSource::open_fixture(&path, None).unwrap();
-    // LibRaw divides these gains by their maximum (2); source light restores that
-    // factor relative to green (1). SDK development already uses the source scale.
-    let (custom, native_to_source) = match automatic.demosaic_backend() {
-        antitone::raw::DemosaicBackend::DngSdk => ([2., 1., 1.5, 1.], 1.),
-        _ => ([2., 1., 1.5, 0.75], 2.),
-    };
-    let custom_scan = DevelopedSource::open_fixture(&path, Some(custom)).unwrap();
-    assert_eq!(custom_scan.white_balance(), custom);
-    let direct = raw.develop_fixture(custom).unwrap();
-    for [x, y] in [[32, 32], [224, 32], [32, 96], [96, 96]] {
-        assert_eq!(
-            custom_scan.pixel(x, y).unwrap(),
-            direct.pixel(x, y).unwrap() * native_to_source
-        );
-        assert_ne!(
-            custom_scan.pixel(x, y).unwrap(),
-            automatic.pixel(x, y).unwrap()
-        );
-    }
-}
-
-#[test]
-fn authored_dng_invalid_explicit_wb_rejects_without_replacing_the_last_developed_image() {
-    let path = fixture();
-    let mut raw = RawFile::open(&path).unwrap();
-    let pixels = |raw: &RawFile| {
-        let image = raw.camera_image().unwrap();
-        let mut pixels = Vec::new();
-        for y in 0..image.height {
-            for x in 0..image.width {
-                pixels.push(image.pixel_samples(x, y).unwrap());
-            }
-        }
-        pixels
-    };
-    raw.develop_fixture(WB).unwrap();
-    let before = pixels(&raw);
-    for channel in 0..4 {
-        for value in [0., -1., f64::NAN, f64::INFINITY, f64::MAX] {
-            let mut invalid = WB;
-            invalid[channel] = value;
-            assert!(raw.develop_fixture(invalid).is_err());
-            assert!(
-                pixels(&raw) == before,
-                "invalid gain {value} in channel {channel} changed the developed image"
-            );
-        }
-    }
-    assert!(DevelopedSource::open_fixture(&path, Some([1., 1., 1., 0.])).is_err());
-}
-
-#[test]
-fn authored_dng_scan_keeps_crop_proxy_centres_and_original_reference_values() {
-    let scan = DevelopedSource::open_fixture(&fixture(), Some(WB)).unwrap();
-    assert_eq!(scan.dimensions().unwrap(), (256, 192));
-    assert_eq!(
-        scan.area(),
-        Rect {
-            x: 8,
-            y: 8,
-            width: 240,
-            height: 176
-        }
-    );
-    let (w, h, codes) = scan.preview_source(60).unwrap();
-    assert_eq!((w, h), (60, 44));
-    assert_eq!(scan.preview_source(60).unwrap(), (w, h, codes.clone()));
-    let raster = SourceRaster::new(scan.area(), [w, h]).unwrap();
-    for y in 0..h {
-        for x in 0..w {
-            let [sx, sy] = raster.source_pixel([x, y]).unwrap();
-            assert_eq!([sx, sy], [8 + 4 * x + 2, 8 + 4 * y + 2]);
-            let expected = DVec3::new(
-                codes[(y * w + x) as usize][0] as f64,
-                codes[(y * w + x) as usize][1] as f64,
-                codes[(y * w + x) as usize][2] as f64,
-            ) / 65535.;
-            assert_eq!(scan.pixel(sx, sy).unwrap(), expected);
-        }
-    }
-    let patch = Rect {
-        x: 16,
-        y: 16,
-        width: 32,
-        height: 32,
-    };
-    let mean = antitone::sampling::camera::reference(&scan, None, patch).unwrap();
-    assert!((mean - DVec3::splat(3000. / 4031.)).abs().max_element() <= 2. / 65535.);
-    assert_eq!(
-        antitone::sampling::camera::reference(&scan, None, patch).unwrap(),
-        mean
-    );
-    assert!(
-        antitone::sampling::camera::reference(
-            &scan,
-            None,
-            Rect {
-                x: 256,
-                y: 0,
-                width: 32,
-                height: 32
-            }
+    let (context, queue) = gpu();
+    let originals = |scan: &CapturedSource| {
+        let area = scan.area();
+        camera::read(
+            &context,
+            &queue,
+            camera::camera_source(scan).unwrap(),
+            area,
+            [area.width, area.height],
+            || false,
         )
-        .is_err()
-    );
-    assert_eq!(
-        antitone::sampling::camera::reference(&scan, None, patch).unwrap(),
-        mean
-    );
-    assert_eq!(scan.preview_source(60).unwrap(), (w, h, codes));
+        .unwrap()
+    };
+    let unmodified = CapturedSource::open(&fixture()).unwrap();
+    assert_eq!(originals(&scan), originals(&unmodified));
+    assert_eq!(fs::read(path).unwrap(), bytes);
 }
 
+#[cfg(feature = "gpu")]
 #[test]
-fn authored_raw_uses_measured_dmin_and_keeps_libraw_matrix_agreement() {
+fn authored_dng_originals_and_area_means_follow_the_offset_crop() {
+    let scan = CapturedSource::open(&fixture()).unwrap();
+    let area = scan.area();
+    assert_eq!(area, Rect::from([8, 8, 240, 176]));
+    let (context, queue) = gpu();
+    let light = camera::camera_source(&scan).unwrap();
+    let read = |size| camera::read(&context, &queue, light.clone(), area, size, || false).unwrap();
+    let pixels = read([240, 176]);
+    assert_eq!(pixels.len(), 240 * 176);
+    let pixel = |x: usize, y: usize| {
+        let [r, g, b, _] = pixels[y * 240 + x].map(f64::from);
+        DVec3::new(r, g, b)
+    };
+    for (index, patch) in PATCHES.iter().enumerate() {
+        let p = pixel(index % 4 * 64 + 24, index / 4 * 64 + 24);
+        let expected = DVec3::from_array(patch.map(f64::from)) / 4031.;
+        assert!(
+            (p - expected).abs().max_element() < 1e-6,
+            "{index}: {p:?} != {expected:?}"
+        );
+    }
+
+    // Every reduced pixel covers a disjoint 4x4 box, including boxes on the ramps.
+    let reduced = read([60, 44]);
+    assert_eq!(reduced.len(), 60 * 44);
+    for (i, &[r, g, b, _]) in reduced.iter().enumerate() {
+        let mut sum = DVec3::ZERO;
+        for dy in 0..4 {
+            for dx in 0..4 {
+                sum += pixel(4 * (i % 60) + dx, 4 * (i / 60) + dy);
+            }
+        }
+        let mean = DVec3::new(r.into(), g.into(), b.into());
+        assert!((mean - sum / 16.).abs().max_element() < 1e-6, "box {i}");
+    }
+    let measure = |region| reference(&scan, None, region, &context, &queue);
+    let patch = Rect::from([24, 24, 16, 16]);
+    let mean = measure(patch).unwrap();
+    assert!((mean - DVec3::splat(3000. / 4031.)).abs().max_element() < 1e-6);
+    assert!(measure(Rect::from([7, 8, 1, 1])).is_err());
+    assert_eq!(measure(patch).unwrap(), mean);
+    assert_eq!(read([60, 44]), reduced);
+}
+
+#[cfg(feature = "gpu")]
+#[test]
+fn authored_negative_uses_measured_film_base_and_dense_light() {
     use antitone::processing::{Calibration, Characteristic, InputPipeline, NegativeInput};
-    let scan = DevelopedSource::open_fixture(&fixture(), None).unwrap();
+    let scan = CapturedSource::open(&fixture()).unwrap();
+    let (context, queue) = gpu();
+    let measure = |area: [u32; 4]| reference(&scan, None, area.into(), &context, &queue).unwrap();
     let calibration = Calibration {
-        dmin: antitone::sampling::camera::reference(
-            &scan,
-            None,
-            Rect {
-                x: 16,
-                y: 16,
-                width: 32,
-                height: 32,
-            },
-        )
-        .unwrap(),
+        dmin: measure([24, 24, 16, 16]),
     }
     .validate()
     .unwrap();
-    let dense =
-        antitone::sampling::camera::reference(&scan, None, [80, 16, 32, 32].into()).unwrap();
+    let dense = measure([88, 24, 16, 16]);
+    assert!((dense - DVec3::splat(128. / 4031.)).abs().max_element() < 1e-6);
     assert!(dense.cmplt(calibration.dmin * 10_f64.powf(-0.15)).all());
     for gamma in [0.1, 0.65, 1., 3.] {
         let inversion = InputPipeline::new(
@@ -282,7 +212,7 @@ fn authored_raw_uses_measured_dmin_and_keeps_libraw_matrix_agreement() {
                 },
                 kind: Default::default(),
             },
-            scan.camera_to_ap1(),
+            scan.info().transforms.unity,
         )
         .unwrap();
         assert!(
@@ -300,38 +230,9 @@ fn authored_raw_uses_measured_dmin_and_keeps_libraw_matrix_agreement() {
         let dense = inversion.apply(dense).unwrap();
         assert!(dense.rgb.is_finite() && dense.rgb.cmpgt(speed_point.rgb).all());
     }
-    let mut raw = RawFile::open_uncorrected(&fixture()).unwrap();
-    let matrix = raw.metadata().camera_to_srgb();
-    let area = raw.metadata().image_area().unwrap();
-    let image = raw.develop_fixture(WB).unwrap();
-    let mut points = Vec::new();
-    for y in area.y..area.y + area.height {
-        for x in area.x..area.x + area.width {
-            if (x - area.x).is_multiple_of(32) && (y - area.y).is_multiple_of(32) {
-                let camera = image.pixel(x, y).unwrap();
-                points.push((x, y, matrix * camera));
-            }
-        }
-    }
-    let reference = raw.develop_srgb_reference(WB).unwrap();
-    let mut compared = 0;
-    for (x, y, expected) in points {
-        if expected.min_element() < 0. || expected.max_element() > 1. {
-            continue;
-        }
-        assert!(
-            (reference.pixel(x, y).unwrap() - expected)
-                .abs()
-                .max_element()
-                <= 2. / 65535.
-        );
-        compared += 1;
-    }
-    // The diagnostic permits an empty eligible grid; this fixture must actually exercise it.
-    assert!(compared > 0);
 }
 
-#[cfg(any(feature = "export", feature = "project"))]
+#[cfg(feature = "gpu")]
 #[test]
 fn authored_measurements_accept_sensor_white_but_reject_unusable_black_without_mutation() {
     let original = fs::read(fixture()).unwrap();
@@ -343,7 +244,8 @@ fn authored_measurements_accept_sensor_white_but_reject_unusable_black_without_m
         .unwrap();
     let offset = u32::from_le_bytes(original[strip + 8..strip + 12].try_into().unwrap()) as usize;
     let directory = tempfile::tempdir().unwrap();
-    for code in [4095u16, 64u16] {
+    let (context, queue) = gpu();
+    for code in [4095u16, 64u16, 32u16] {
         let mut bytes = original.clone();
         for y in 16..48 {
             for x in 16..48 {
@@ -353,48 +255,50 @@ fn authored_measurements_accept_sensor_white_but_reject_unusable_black_without_m
         }
         let path = directory.path().join(format!("{code}.dng"));
         fs::write(&path, &bytes).unwrap();
-        let scan = DevelopedSource::open_fixture(&path, None).unwrap();
-        let before = scan.preview_source(60).unwrap();
+        let scan = CapturedSource::open(&path).unwrap();
+        let proxy = || camera::proxy(&context, &queue, &scan).unwrap().expand();
+        let before = proxy();
         let inner = Rect::from([24, 24, 16, 16]);
-        let measured = antitone::sampling::camera::reference(&scan, None, inner);
+        let measured = reference(&scan, None, inner, &context, &queue);
+        let sample = antitone::scan::CameraReference::new(&scan, &context, &queue)
+            .unwrap()
+            .sample([32, 32])
+            .unwrap();
+        let expected = (f64::from(code) - 64.) / 4031.;
+        assert!(
+            (sample - DVec3::splat(expected)).abs().max_element() < 1e-6,
+            "{sample:?}"
+        );
         if code == 4095 {
-            assert!((measured.unwrap() - DVec3::ONE).abs().max_element() <= 2. / 65535.);
+            assert!((measured.unwrap() - DVec3::ONE).abs().max_element() < 1e-6);
         } else {
             assert!(matches!(measured, Err(antitone::Error::UnusableSample(_))));
         }
-        assert_eq!(scan.preview_source(60).unwrap(), before);
+        assert_eq!(proxy(), before);
         assert_eq!(fs::read(path).unwrap(), bytes);
     }
     assert_eq!(fs::read(fixture()).unwrap(), original);
 }
 
-#[cfg(all(feature = "export", feature = "ocio-reference"))]
+#[cfg(all(feature = "gpu", feature = "export", feature = "ocio-reference"))]
 fn authored_export_image() -> (antitone::export::ImageSize, Vec<DVec3>) {
     use antitone::{
         export::ImageSize,
         processing::{Calibration, InputSettings, Pipeline},
     };
-    let scan = DevelopedSource::open_fixture(&fixture(), Some(WB)).unwrap();
+    let scan = CapturedSource::open(&fixture()).unwrap();
+    let (context, queue) = gpu();
+    let camera = antitone::scan::CameraReference::new(&scan, &context, &queue).unwrap();
     let calibration = Calibration {
-        dmin: antitone::sampling::camera::reference(
-            &scan,
-            None,
-            Rect {
-                x: 16,
-                y: 16,
-                width: 32,
-                height: 32,
-            },
-        )
-        .unwrap(),
+        dmin: reference(&scan, None, [24, 24, 16, 16].into(), &context, &queue).unwrap(),
     };
     let roll = antitone::processing::FilmBaseline::default();
     let input = InputSettings::negative(calibration);
-    let pipeline = Pipeline::new(input, roll, scan.camera_to_ap1()).unwrap();
+    let pipeline = Pipeline::new(input, roll, scan.info().transforms.unity).unwrap();
     let mut working = Vec::new();
     for y in scan.area().y..scan.area().y + scan.area().height {
         for x in scan.area().x..scan.area().x + scan.area().width {
-            working.push(pipeline.apply(scan.pixel(x, y).unwrap()).unwrap().rgb);
+            working.push(pipeline.apply(camera.sample([x, y]).unwrap()).unwrap().rgb);
         }
     }
     assert!(working.iter().any(|v| v.max_element() > 1.));
@@ -409,7 +313,7 @@ fn authored_export_image() -> (antitone::export::ImageSize, Vec<DVec3>) {
     (size, working)
 }
 
-#[cfg(all(feature = "export", feature = "ocio-reference"))]
+#[cfg(all(feature = "gpu", feature = "export", feature = "ocio-reference"))]
 #[test]
 fn authored_dng_negative_exports_reopen_as_rgb16_tiff_and_ap0_exr() {
     use crate::ocio::CpuRenderer;
@@ -486,7 +390,12 @@ fn authored_dng_negative_exports_reopen_as_rgb16_tiff_and_ap0_exr() {
     }
 }
 
-#[cfg(all(feature = "export", feature = "ocio-reference", target_os = "macos"))]
+#[cfg(all(
+    feature = "gpu",
+    feature = "export",
+    feature = "ocio-reference",
+    target_os = "macos"
+))]
 #[test]
 #[ignore = "independent macOS ImageIO reference; compiles with Apple Clang"]
 fn authored_dng_tiffs_reopen_with_independent_imageio_storage_and_profiles() {

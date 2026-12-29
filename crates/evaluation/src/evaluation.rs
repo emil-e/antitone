@@ -42,7 +42,7 @@ pub(crate) use crate::numeric_fixture;
 pub(crate) use cache::RetainedBuffer;
 pub use cache::RetainedKey;
 pub use context::RecordedImage;
-pub use context::{BlockProbe, SourceLayoutChanges, Traversal};
+pub use context::{BlockProbe, InputLayoutChanges, Traversal};
 pub use context::{CachePolicy, Context, Evaluation, Region};
 #[cfg(test)]
 pub(crate) use context::{Production, Worker};

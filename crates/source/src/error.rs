@@ -23,7 +23,7 @@ impl std::fmt::Display for Error {
         match self {
             Self::InvalidParameter(message) => write!(f, "Invalid parameter: {message}"),
             Self::NumericalOverflow => f.write_str("Processing exceeded the finite numeric range"),
-            Self::Raw(message) => write!(f, "RAW development: {message}"),
+            Self::Raw(message) => write!(f, "RAW capture: {message}"),
             Self::Unavailable(message) => f.write_str(message),
             Self::Acquisition(message) => write!(f, "Source acquisition: {message}"),
         }

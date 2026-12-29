@@ -125,7 +125,7 @@ fn check() -> Result {
         "--package",
         "antitone-raw",
         "--features",
-        "dng-sdk,gpu",
+        "dng-sdk",
     ])?;
     cargo(&[
         "test",
@@ -133,7 +133,7 @@ fn check() -> Result {
         "--package",
         "antitone-source",
         "--features",
-        "dng-sdk,gpu",
+        "dng-sdk",
     ])?;
     cargo(&["test", "--locked", "--package", "antitone-gpu"])?;
     cargo(&["test", "--locked", "--package", "antitone-evaluation"])?;

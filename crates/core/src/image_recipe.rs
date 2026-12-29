@@ -8,32 +8,30 @@ use crate::{
     processing::{Calibration, FilmBaseline, FilmNoiseReduction, InputInterpretation, Negative},
     project::{Project, Source, SourceId},
     repair::Repair,
-    source::Development,
+    source::SourceInfo,
 };
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
 };
 
-pub(crate) mod quality;
-
 /// Immutable decoder facts for a recipe. Supplied pixels do not need a file identity.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SourceBinding {
-    development: Development,
+    info: SourceInfo,
     file: Option<PathBuf>,
 }
 
 impl SourceBinding {
-    pub fn from_file(development: Development, file: &Path) -> Self {
+    pub fn from_file(info: SourceInfo, file: &Path) -> Self {
         Self {
-            development,
+            info,
             file: Some(file.to_owned()),
         }
     }
 
-    pub fn development(&self) -> &Development {
-        &self.development
+    pub fn info(&self) -> &SourceInfo {
+        &self.info
     }
 
     pub fn matches_file(&self, path: &Path) -> bool {
@@ -41,12 +39,9 @@ impl SourceBinding {
     }
 }
 
-impl From<Development> for SourceBinding {
-    fn from(development: Development) -> Self {
-        Self {
-            development,
-            file: None,
-        }
+impl From<SourceInfo> for SourceBinding {
+    fn from(info: SourceInfo) -> Self {
+        Self { info, file: None }
     }
 }
 
@@ -123,23 +118,17 @@ impl SourceRecipe {
         }
     }
 
-    /// Check the acquired camera basis against the recipe's registered development and input.
     #[cfg(feature = "raw")]
-    pub fn require_source(&self, source: &crate::scan::DevelopedSource) -> Result<(), Error> {
-        crate::photo_acquisition::require_compatible_white_balance(
-            crate::photo_acquisition::development_request(self.input()),
-            source.white_balance(),
-        )?;
+    pub fn require_source(&self, source: &crate::scan::CapturedSource) -> Result<(), Error> {
         let binding = &self.binding;
         if !binding.matches_file(source.path()) {
             return Err(Error::Raw(
                 "captured recipe belongs to a different source file".into(),
             ));
         }
-        let expected = binding.development();
-        if &Development::from_developed(source, expected.mode)? != expected {
+        if binding.info() != source.info() {
             return Err(Error::Raw(
-                "captured recipe differs from developed source".into(),
+                "captured recipe differs from captured source".into(),
             ));
         }
         Ok(())
@@ -176,8 +165,8 @@ impl SourceRecipe {
     pub fn processing_transform(&self) -> Result<(InputInterpretation, glam::DMat3), Error> {
         self.require_starting_exposure()?;
         let input = self.input();
-        let matrix = input.positive_matrix(
-            glam::DMat3::from_cols_array_2d(&self.binding.development().camera_to_ap1),
+        let matrix = input.camera_matrix(
+            &self.binding.info().transforms,
             self.starting_exposure().map(|reference| reference.ev()),
         )?;
         Ok((input, matrix))
@@ -189,7 +178,7 @@ impl ImageRecipe {
     #[cfg(feature = "raw")]
     pub fn with_acquired_reference(
         &self,
-        source: &crate::scan::DevelopedSource,
+        source: &crate::scan::CapturedSource,
         available: Option<&crate::exposure_reference::ReferenceExposure>,
     ) -> Result<Self, Error> {
         self.neutral.require_source(source)?;
@@ -204,28 +193,25 @@ impl ImageRecipe {
 }
 
 impl Project {
-    /// Bind accepted edits to an explicitly supplied development.
+    /// Bind accepted edits to the original source frame and colour transforms.
     pub fn image_recipe(&self, id: SourceId, binding: SourceBinding) -> Result<ImageRecipe, Error> {
         let source = self.source(id)?;
         self.image_recipe_with_reference(source, binding, None, None)
     }
 
     #[cfg(feature = "raw")]
-    pub fn image_recipe_for_native(
+    pub fn image_recipe_for_capture(
         &self,
         id: SourceId,
-        pixels: &crate::scan::DevelopedSource,
+        pixels: &crate::scan::CapturedSource,
         reference: Option<crate::exposure_reference::ReferenceExposure>,
     ) -> Result<ImageRecipe, Error> {
         let source = self.source(id)?;
-        let development = Development::from_developed(
-            pixels,
-            crate::photo_acquisition::development_request(&self.input).mode,
-        )?;
-        let binding = SourceBinding::from_file(development, pixels.path());
-        let orientation = source
-            .orientation
-            .or_else(|| crate::raw::photo_orientation(&pixels.metadata()).ok());
+        let binding = SourceBinding::from_file(pixels.info().clone(), pixels.path());
+        let orientation = pixels
+            .capture_flip()
+            .ok()
+            .and_then(|flip| crate::raw::photo_orientation_from_libraw_flip(flip).ok());
         self.image_recipe_with_reference(source, binding, reference, orientation)
     }
 
@@ -236,7 +222,7 @@ impl Project {
         reference: Option<crate::exposure_reference::ReferenceExposure>,
         orientation: Option<Orientation>,
     ) -> Result<ImageRecipe, Error> {
-        let active_area = binding.development().layout.active_area.into();
+        let active_area = binding.info().area.into();
         source.repairs.require_area(active_area)?;
         let orientation = crate::project::require_orientation(source.orientation, orientation)?;
         let reference = source

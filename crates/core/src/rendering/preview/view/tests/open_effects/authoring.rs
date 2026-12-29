@@ -18,7 +18,7 @@ fn parameterized_definitions_reach_native_regional_resident_and_physical_consume
         ..Default::default()
     }
     .write();
-    let scan = crate::scan::DevelopedSource::open_fixture(file.path(), None).unwrap();
+    let scan = crate::scan::CapturedSource::open(file.path()).unwrap();
     let area = scan.area();
     let pipeline = {
         let curve = SignedCurve::new(1.2, 0.15).unwrap();
@@ -32,8 +32,15 @@ fn parameterized_definitions_reach_native_regional_resident_and_physical_consume
             Ok(image)
         })
     };
-    let source =
-        crate::scan::ImageSource::new(&scan, InputSettings::Digital {}, None, None).unwrap();
+    let source = crate::scan::ImageSource::new(
+        &scan,
+        InputSettings::Digital {},
+        None,
+        None,
+        renderer.evaluation(),
+        &queue,
+    )
+    .unwrap();
     let scalar = crate::adjustment_layers::GradingPipeline::new(
         Default::default(),
         GradingSnapshot::new(vec![]).unwrap(),
@@ -86,15 +93,22 @@ fn parameterized_definitions_reach_native_regional_resident_and_physical_consume
         max_error(&expected, &only_curve) > 0.01,
         "the marked cell must expose omitted convolution independently of the curve"
     );
-    let camera = crate::scan::tile_region(&scan, area, 0, 0, area.width, area.height).unwrap();
-    let processing = input(
-        &device,
+    let camera = crate::scan::tile_region(
+        &scan,
         area,
-        InputSettings::Digital {}
-            .positive_matrix(scan.camera_to_ap1(), None)
-            .unwrap(),
+        0,
+        0,
+        area.width,
+        area.height,
+        renderer.evaluation(),
+        &queue,
     )
-    .with_definition(pipeline.clone());
+    .unwrap();
+    let matrix = InputSettings::Digital {}
+        .interpretation()
+        .camera_matrix(&scan.info().transforms, None)
+        .unwrap();
+    let processing = input(&device, area, matrix).with_definition(pipeline.clone());
     let frame =
         FrameRaster::full(Composition::new(area, Default::default(), Default::default()).unwrap())
             .unwrap();
@@ -106,16 +120,9 @@ fn parameterized_definitions_reach_native_regional_resident_and_physical_consume
         &scan,
         None,
         vec![
-            SourceRequest::new(
-                frame,
-                InputSettings::Digital {},
-                InputSettings::Digital {}
-                    .positive_matrix(scan.camera_to_ap1(), None)
-                    .unwrap(),
-                None,
-            )
-            .unwrap()
-            .with_margin(1),
+            SourceRequest::new(frame, InputSettings::Digital {}, matrix, None)
+                .unwrap()
+                .with_margin(1),
         ],
         || false,
     )
@@ -160,9 +167,7 @@ fn parameterized_definitions_reach_native_regional_resident_and_physical_consume
                 renderer.drt(target),
                 [area.width, area.height],
                 &camera,
-                InputSettings::Digital {}
-                    .positive_matrix(scan.camera_to_ap1(), None)
-                    .unwrap(),
+                matrix,
                 Some(
                     SourceGeometry::new(
                         [area.x, area.y, area.width, area.height],

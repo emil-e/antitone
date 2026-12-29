@@ -135,7 +135,7 @@ impl CameraCalculation {
         .await
     }
 
-    /// Continuous-camera counterpart to [`Self::new_shared`].
+    /// Upload signed camera light in units of nominal sensor white.
     pub async fn new_continuous_shared(
         evaluation: evaluation::Context,
         looks: Arc<Looks>,
@@ -263,13 +263,13 @@ impl CameraCalculation {
         if let Some(camera) = camera.as_ref().filter(|camera| camera.domain() == domain) {
             return Ok(camera.clone());
         }
-        let captured = resident::codes(&self.source, raster)?;
+        let captured = resident::camera_light(&self.source, raster)?;
         *camera = Some(captured.clone());
         Ok(captured)
     }
     /// Select target-linear output for an explicitly requested photographic prefix.
     pub fn output(&self, prefix: Value, luts: &LutChain) -> Result<Value, Error> {
-        crate::photographic::graph::display_output(prefix, luts, &self.looks, &self.transform)
+        self.transform.apply(self.looks.apply(prefix, luts)?)
     }
 
     /// Author a calculation over this image's declared camera cells.
@@ -360,12 +360,7 @@ impl CameraCalculation {
         } else {
             self.inspection(input.packed_parameters()?, input.field.clone())?
         };
-        crate::photographic::graph::display_output(
-            image,
-            input.luts(),
-            &self.looks,
-            &self.transform,
-        )
+        self.output(image, input.luts())
     }
 
     pub(crate) fn prepared_definition(&self) -> Option<Value> {

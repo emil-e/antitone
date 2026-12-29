@@ -362,7 +362,7 @@ fn same_visit_replay_leaves_the_current_source_toggle_alone() {
         let mut editor = controller();
         let before = editor.history_snapshot();
         let visit = editor.visit_lifetime();
-        let pixels = editor.document.view().loaded().unwrap().developed.clone();
+        let pixels = editor.document.view().loaded().unwrap().capture.clone();
         editor
             .document
             .fixture()
@@ -384,7 +384,7 @@ fn same_visit_replay_leaves_the_current_source_toggle_alone() {
         );
         assert!(visit.is_live());
         assert!(Arc::ptr_eq(
-            &editor.document.view().loaded().unwrap().developed,
+            &editor.document.view().loaded().unwrap().capture,
             &pixels,
         ));
 
@@ -398,7 +398,7 @@ fn same_visit_replay_leaves_the_current_source_toggle_alone() {
         );
         assert!(visit.is_live());
         assert!(Arc::ptr_eq(
-            &editor.document.view().loaded().unwrap().developed,
+            &editor.document.view().loaded().unwrap().capture,
             &pixels,
         ));
     }
@@ -473,10 +473,7 @@ fn save_as_keeps_removed_source_identity_available_to_the_undo_snapshot() {
     assert_eq!(restored, identity);
     let loader = crate::source::SourceLoader::new();
     let acquired = crate::editor::prepare_source(&document, removed, &loader, None);
-    assert_eq!(
-        acquired.key.development().layout.active_area,
-        document.fixture_area(removed)
-    );
+    assert_eq!(acquired.key.info().area, document.fixture_area(removed));
     loader.close();
 }
 
@@ -910,27 +907,23 @@ fn restoration_is_immediate_without_services_and_does_not_change_when_facts_reso
     for resolved in [false, true] {
         let raw = crate::raw_fixture::bayer_dng_with_as_shot([1800, 2200, 2800], [2, 1, 3]);
         let mut state = Document::default();
-        state.import(&[raw.path().into()]).unwrap();
+        state
+            .import_with_progress(&[raw.path().into()], &Default::default(), |_, _| {})
+            .unwrap();
         state.project.input = InputSettings::Digital {};
         let id = state.project.sources[0].id;
         let mut editor = crate::editor::tests::fixture();
         editor.document = state.into();
         editor.document.view().set_id(Some(id));
         assert!(editor.source_backend.is_none() && editor.source_loader.is_none());
-        assert!(editor.document.accepted().known_development(id).is_err());
+        assert!(editor.document.accepted().known_info(id).is_err());
         if resolved {
             let loader = crate::source::SourceLoader::new();
-            assert!(
-                pollster::block_on(editor.document.sampling_inputs.access().acquire(
-                    &editor.document.accepted(),
-                    id,
-                    Arc::new(loader.clone()),
-                    &Default::default(),
-                ))
-                .unwrap()
-                .is_some()
-            );
-            assert!(editor.document.accepted().known_development(id).is_ok());
+            editor
+                .document
+                .accepted()
+                .inspect_fixture(id, loader.provider(None));
+            assert!(editor.document.accepted().known_info(id).is_ok());
             loader.close();
         }
         let before = editor.history_snapshot();
@@ -986,14 +979,23 @@ fn grading_history_retains_lazy_camera_rasters_without_snapshotting_initializati
     use crate::{processing::InputSettings, source::SourceLoader};
     let raw = crate::raw_fixture::bayer_dng_with_as_shot([1800, 2200, 2800], [2, 1, 3]);
     let mut state = Document::default();
-    state.import(&[raw.path().into()]).unwrap();
+    state
+        .import_with_progress(&[raw.path().into()], &Default::default(), |_, _| {})
+        .unwrap();
     state.project.input = InputSettings::Digital {};
     let id = state.project.sources[0].id;
     let mut editor = crate::editor::tests::fixture();
     editor.document = state.into();
     let registered = editor.document.accepted().project.clone();
-    assert!(editor.document.accepted().known_development(id).is_err());
+    assert!(editor.document.accepted().known_info(id).is_err());
     let loader = SourceLoader::new();
+    editor
+        .document
+        .sampling_inputs
+        .set_gpu(Some(crate::editor::GpuHandles {
+            evaluation: crate::editor::tests::fixture_evaluation().clone(),
+            queue: crate::editor::tests::fixture_gpu().1.clone(),
+        }));
     let samples = pollster::block_on(editor.document.sampling_inputs.access().acquire(
         &editor.document.accepted(),
         id,

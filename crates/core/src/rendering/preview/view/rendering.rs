@@ -64,7 +64,7 @@ impl Request {
 
     pub(crate) async fn photograph(
         context: Context,
-        developed: &Arc<crate::scan::DevelopedSource>,
+        raw: &Arc<crate::scan::CapturedSource>,
         preview: Preview<'_>,
         capture: &PhotographRequest,
         frame: FrameRaster,
@@ -77,9 +77,9 @@ impl Request {
         let mut requests = Vec::new();
         for raster in std::iter::once(frame).chain(partial.then_some(fit)) {
             let spec = SourceRequest::for_frame(raster)?.with_identity(
-                crate::photographic::camera::identity::Identity::camera(developed.identity()),
+                crate::photographic::camera::identity::Identity::camera(raw.identity()),
             );
-            let definition = preview.working(capture, developed, &spec).await?;
+            let definition = preview.working(capture, raw, &spec).await?;
             requests.push(ImageRequest::new(definition, spec)?);
         }
         Ok(Self::new(context, requests))

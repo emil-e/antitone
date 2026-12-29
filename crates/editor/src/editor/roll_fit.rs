@@ -221,9 +221,7 @@ impl CapturedRoll {
                 return Ok(None);
             };
             frames.push(FitFrame {
-                camera_to_ap1: glam::DMat3::from_cols_array_2d(
-                    &samples.key.development().camera_to_ap1,
-                ),
+                camera_to_ap1: samples.key.info().transforms.unity,
                 key: samples.key,
                 grid: samples.grid,
                 photo_grid: samples.photo_grid,

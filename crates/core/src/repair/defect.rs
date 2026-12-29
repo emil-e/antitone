@@ -10,15 +10,19 @@ const BACKGROUND_RADIUS: usize = 12;
 /// Start at the reviewed source pixel. Read beyond the thumbnail only in the
 /// directions where the component still needs context. The mask is returned
 /// whole, never clipped to a read window or split into independent donors.
-pub fn fit_defect_mask(
+/// Each read supplies row-major log camera light; a failed read is distinct
+/// from a successfully inspected seed with no bounded mask.
+pub fn fit_defect_mask<E>(
     source: SourceRegion,
     seed: [u32; 2],
-    mut log_light: impl FnMut([u32; 2]) -> f32,
-) -> Option<RepairMask> {
-    source.validate().ok()?;
+    mut read: impl FnMut(SourceRegion, &mut [f32]) -> Result<(), E>,
+) -> Result<Option<RepairMask>, E> {
     let [x, y] = seed;
-    if !(source.x..source.right()).contains(&x) || !(source.y..source.bottom()).contains(&y) {
-        return None;
+    if source.validate().is_err()
+        || !(source.x..source.right()).contains(&x)
+        || !(source.y..source.bottom()).contains(&y)
+    {
+        return Ok(None);
     }
     let mut left = x.saturating_sub(96).max(source.x);
     let mut top = y.saturating_sub(96).max(source.y);
@@ -30,17 +34,16 @@ pub fn fit_defect_mask(
         // Bound temporary inspection, separately from the healer's tighter
         // budget on the final, tightly cropped mask and its donor context.
         if u64::from(w) * u64::from(h) > 1024 * 1024 {
-            return None;
+            return Ok(None);
         }
-        let mut pixels = Vec::with_capacity(w as usize * h as usize);
-        for row in top..bottom {
-            for col in left..right {
-                pixels.push(log_light([col, row]));
-            }
-        }
+        let mut pixels = vec![0.; w as usize * h as usize];
         let region = SourceRegion::from([left, top, w, h]);
-        match fit_window(region, &pixels, seed)? {
-            Window::Closed(mask) => return Some(mask),
+        read(region, &mut pixels)?;
+        let Some(window) = fit_window(region, &pixels, seed) else {
+            return Ok(None);
+        };
+        match window {
+            Window::Closed(mask) => return Ok(Some(mask)),
             Window::Open {
                 west,
                 north,
@@ -52,7 +55,7 @@ pub fn fit_defect_mask(
                     || (east && right == source.right())
                     || (south && bottom == source.bottom())
                 {
-                    return None;
+                    return Ok(None);
                 }
                 if west {
                     left = left.saturating_sub(w / 2 + 1).max(source.x);
@@ -194,10 +197,44 @@ mod tests {
         height: 65,
     };
 
+    fn fit_defect_mask(
+        region: SourceRegion,
+        seed: [u32; 2],
+        light: impl Fn([u32; 2]) -> f32,
+    ) -> Option<RepairMask> {
+        super::fit_defect_mask(region, seed, |window, values| {
+            for (i, pixel) in values.iter_mut().enumerate() {
+                *pixel = light([
+                    window.x + i as u32 % window.width,
+                    window.y + i as u32 / window.width,
+                ]);
+            }
+            Ok::<_, ()>(())
+        })
+        .unwrap()
+    }
+
     fn fit(region: SourceRegion, light: &[f32], seed: [u32; 2]) -> Option<RepairMask> {
         fit_defect_mask(region, seed, |[x, y]| {
             light[((y - region.y) * region.width + x - region.x) as usize]
         })
+    }
+
+    #[test]
+    fn expanding_a_strand_preserves_a_failed_read_instead_of_reporting_no_mask() {
+        let area = SourceRegion::from([40, 25, 800, 400]);
+        let mut reads = 0;
+        let result = super::fit_defect_mask(area, [300, 200], |region, pixels| {
+            reads += 1;
+            if reads > 1 {
+                return Err("unavailable extension");
+            }
+            let width = region.width as usize;
+            let row = (200 - region.y) as usize;
+            pixels[row * width..(row + 1) * width].fill(-0.4);
+            Ok(())
+        });
+        assert_eq!(result, Err("unavailable extension"));
     }
 
     #[test]

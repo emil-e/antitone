@@ -1,102 +1,108 @@
 use super::*;
+use futures_lite::future::{block_on, poll_once};
+use std::{sync::mpsc, time::Duration};
 
-fn rounded_code(value: f32) -> f32 {
-    // Ten fraction bits, with a subnormal step of 2⁻⁸ in camera units.
-    let step = 2f32.powi((value.log2().floor() as i32).max(2) - 10);
-    (value / step).round_ties_even() * step
-}
-
-#[test]
-fn camera_consumers_share_live_pixels_but_the_development_does_not_retain_them() {
-    let source = authored_scan();
-    let (a, b) = std::thread::scope(|scope| {
-        let worker = scope.spawn(|| source.camera_proxy().unwrap());
-        let b = source.camera_proxy().unwrap();
-        (worker.join().unwrap(), b)
-    });
-    assert!(Arc::ptr_eq(&a, &b));
-    let weak = Arc::downgrade(&a);
-    drop((a, b));
-    assert!(weak.upgrade().is_none());
-    assert!(source.camera_proxy().is_ok());
-}
-
-#[test]
-fn packed_proxy_preserves_fractional_codes_white_and_highlights() {
-    let proxy = SourceProxy::from_cached(
-        [2, 1],
-        vec![[0.25, 1., 65535., 0.], [65536., 131072., 0., 0.]],
-        DMat3::IDENTITY,
-    )
-    .unwrap();
-    assert_eq!(size_of_val(proxy.encoded()), 12);
-    assert_eq!(proxy.encoded()[0], [0x0040, 0x0100, 0x3c00]);
-    assert_eq!(
-        proxy.expand(),
-        [[0.25, 1., 65536., 0.], [65536., 131072., 0., 0.]]
-    );
-}
-
-fn authored_scan() -> Arc<DevelopedSource> {
-    DevelopedSource::open_fixture(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../tests/fixtures/raw/patches.dng"),
-        None,
+fn authored_scan() -> Arc<CapturedSource> {
+    CapturedSource::open(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/raw/patches.dng"),
     )
     .unwrap()
 }
 
 #[test]
-fn minified_camera_proxy_averages_a_bounded_grid_in_continuous_camera_units() {
-    let scan = authored_scan();
-    let proxy = SourceProxy::sample(&scan, 16).unwrap();
-    let [width, height] = proxy.dimensions();
-    let area = scan.area();
-    let image = scan.camera_image().unwrap();
-    assert!(area.width / width >= 2 && area.height / height >= 2);
-    let decoded = proxy.expand();
-    let mut distinguishes_point_sampling = false;
-    for y in 0..height {
-        for x in 0..width {
-            let mut sum = [0.; 3];
-            // Quarter and three-quarter centres, independently of the raster helper.
-            for sy in [1, 3] {
-                for sx in [1, 3] {
-                    let px = area.x + ((4 * x + sx) * area.width) / (4 * width);
-                    let py = area.y + ((4 * y + sy) * area.height) / (4 * height);
-                    let p = image.pixel_samples(px, py).unwrap();
-                    for c in 0..3 {
-                        sum[c] += f64::from(p[c]);
-                    }
-                }
-            }
-            let expected = sum.map(|value| rounded_code((value / 4.) as f32));
-            let actual = decoded[(y * width + x) as usize];
-            assert_eq!(actual[..3], expected, "sampled camera codes at [{x}, {y}]");
-            let point = image
-                .pixel_samples(
-                    area.x + (2 * x + 1) * area.width / (2 * width),
-                    area.y + (2 * y + 1) * area.height / (2 * height),
-                )
-                .unwrap();
-            distinguishes_point_sampling |=
-                (0..3).any(|c| (expected[c] - rounded_code(point[c])).abs() > 2.);
-        }
-    }
-    assert!(
-        distinguishes_point_sampling,
-        "the fixture must expose a regression to a single sample, beyond code rounding"
+fn camera_consumers_share_live_pixels_but_the_capture_does_not_retain_them() {
+    let source = authored_scan();
+    let (entered, started) = mpsc::channel();
+    let (release, resume) = mpsc::channel();
+    let mut first = Box::pin(source.camera_proxy(move |source, stopped| {
+        entered.send(()).unwrap();
+        resume.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(!stopped());
+        fixture_proxy(source)
+    }));
+    assert!(block_on(poll_once(&mut first)).is_none());
+    started.recv_timeout(Duration::from_secs(5)).unwrap();
+    let mut joined = Box::pin(source.camera_proxy(|_, _| panic!("duplicate sampling")));
+    assert!(block_on(poll_once(&mut joined)).is_none());
+    drop(first);
+    release.send(()).unwrap();
+    let a = block_on(joined).unwrap();
+    let b = block_on(source.camera_proxy(|_, _| panic!("live lease should be reused"))).unwrap();
+    assert!(Arc::ptr_eq(&a, &b));
+    let weak = Arc::downgrade(&a);
+    drop((a, b));
+    assert!(weak.upgrade().is_none());
+    assert!(block_on(source.camera_proxy(|source, _| fixture_proxy(source))).is_ok());
+}
+
+#[test]
+fn the_last_waiter_stops_sampling_and_a_new_request_can_begin_before_cleanup() {
+    let source = authored_scan();
+    let (entered, started) = mpsc::channel();
+    let (release, resume) = mpsc::channel();
+    let (finished, done) = mpsc::channel();
+    let mut first = Box::pin(source.camera_proxy(move |source, stopped| {
+        entered.send(()).unwrap();
+        resume.recv_timeout(Duration::from_secs(5)).unwrap();
+        finished.send((stopped(), source.area())).unwrap();
+        Err(Error::Unavailable("retired sample"))
+    }));
+    assert!(block_on(poll_once(&mut first)).is_none());
+    started.recv_timeout(Duration::from_secs(5)).unwrap();
+    drop(first);
+    let next = block_on(source.camera_proxy(|source, stopped| {
+        assert!(!stopped());
+        fixture_proxy(source)
+    }))
+    .unwrap();
+    release.send(()).unwrap();
+    assert_eq!(
+        done.recv_timeout(Duration::from_secs(5)).unwrap(),
+        (true, source.area())
     );
-    assert_eq!(proxy.matrix, scan.camera_to_ap1());
+    assert_eq!(next.identity().unwrap(), &source.identity());
+}
+
+#[test]
+fn packed_proxy_preserves_signed_shadows_fractional_light_white_and_highlights() {
+    let samples = vec![[-0.25, 1., 2., 0.], [1. / 16777216., -0.125, 0., 0.]];
+    let proxy = SourceProxy::from_cached([2, 1], samples.clone(), DMat3::IDENTITY).unwrap();
+    assert_eq!(size_of_val(proxy.encoded()), 12);
+    assert_eq!(
+        proxy.encoded(),
+        &[[0xb400, 0x3c00, 0x4000], [0x0001, 0xb000, 0]]
+    );
+    assert_eq!(proxy.expand(), samples);
+    let extremes = [[256., -256., 0., 0.]];
+    assert_eq!(
+        SourceProxy::from_cached([1, 1], extremes.to_vec(), DMat3::IDENTITY)
+            .unwrap()
+            .expand(),
+        extremes
+    );
+    for value in [f32::NAN, f32::INFINITY, 256.01, -256.01] {
+        assert!(SourceProxy::from_cached([1, 1], vec![[value; 4]], DMat3::IDENTITY).is_err());
+    }
+}
+
+#[test]
+fn the_proxy_grid_preserves_aspect_without_upscaling_or_including_the_origin_offset() {
+    for (area, size) in [
+        ([300, 400, 2024, 1012], [512, 256]),
+        ([300, 400, 512, 640], [410, 512]),
+        ([3, 5, 48, 46], [48, 46]),
+        ([0, 0, 1, 6400], [1, 512]),
+    ] {
+        assert_eq!(SourceProxy::dimensions_for(area.into()).unwrap(), size);
+    }
 }
 
 #[test]
 fn restored_proxy_identity_tracks_storage_without_retaining_samples() {
     let file = crate::FileKey::from_locator(Path::new("source.ARW"));
-    let restore = || {
-        SourceProxy::from_verified_cache(file.clone(), [1, 1], vec![[0x3c00; 3]], DMat3::IDENTITY)
-            .unwrap()
-    };
+    let info = SourceInfo::synthetic([0, 0, 1, 1], DMat3::IDENTITY.to_cols_array_2d());
+    let restore =
+        || SourceProxy::from_verified_cache(file.clone(), &info, vec![[0x3c00; 3]]).unwrap();
 
     let first = restore();
     let identity = first.storage_identity();
@@ -108,44 +114,48 @@ fn restored_proxy_identity_tracks_storage_without_retaining_samples() {
 }
 
 #[test]
-fn known_proxy_provenance_checks_file_and_applied_gains() {
+fn proxy_provenance_checks_the_file_frame_and_unity_basis() {
     let scan = authored_scan();
-    let development =
-        crate::Development::from_developed(&scan, crate::DevelopmentWhiteBalance::AsShot).unwrap();
-    let file = crate::FileKey::from_locator(scan.path());
-    let other = crate::FileKey::from_locator(&scan.path().with_file_name("another.dng"));
-    let proxy = SourceProxy::from_source(&scan).unwrap();
-    let restored = SourceProxy::from_verified_cache(
-        file.clone(),
-        proxy.dimensions(),
-        proxy.encoded().to_vec(),
-        proxy.camera_to_ap1(),
-    )
-    .unwrap();
+    let file = scan.file().clone();
+    let other = FileKey::from_locator(&scan.path().with_file_name("another.dng"));
+    let proxy = fixture_proxy(scan.clone()).unwrap();
+    let restored =
+        SourceProxy::from_verified_cache(file.clone(), scan.info(), proxy.encoded().to_vec())
+            .unwrap();
     for pixels in [&proxy, &restored] {
-        assert!(pixels.matches_provenance(&file, &development));
-        assert!(!pixels.matches_provenance(&other, &development));
+        assert!(pixels.matches_provenance(&file, scan.info()));
+        assert!(!pixels.matches_provenance(&other, scan.info()));
+        let mut different = scan.info().clone();
+        different.area[0] += 1;
+        assert!(!pixels.matches_provenance(&file, &different));
+        different = scan.info().clone();
+        different.transforms.unity.x_axis.x *= 2.;
+        assert!(!pixels.matches_provenance(&file, &different));
     }
-
-    let mut different = development;
-    different.white_balance[0] *= 2.;
-    assert!(!proxy.matches_provenance(&file, &different));
 }
 
 #[test]
-fn native_sized_camera_proxy_rounds_each_sample_once_without_upscaling() {
+fn native_sized_proxy_rounds_each_signed_sample_once() {
     let scan = authored_scan();
-    let proxy = SourceProxy::from_source(&scan).unwrap();
-    assert_eq!(proxy.dimensions(), [scan.area().width, scan.area().height]);
-    let image = scan.camera_image().unwrap();
-    let decoded = proxy.expand();
-    for y in 0..proxy.height {
-        for x in 0..proxy.width {
-            let expected = image
-                .pixel_samples(scan.area().x + x, scan.area().y + y)
-                .unwrap();
-            let actual = decoded[(y * proxy.width + x) as usize];
-            assert_eq!(actual, expected.map(rounded_code));
-        }
+    let area = scan.area();
+    let samples: Vec<_> = (0..area.width * area.height)
+        .map(|i| {
+            let v = i as f32 / (area.width * area.height) as f32;
+            [v, -v, 1. + v, 0.]
+        })
+        .collect();
+    assert!(SourceProxy::from_samples(&scan, samples[1..].to_vec()).is_err());
+    let proxy = SourceProxy::from_samples(&scan, samples.clone()).unwrap();
+    assert_eq!(proxy.dimensions(), [area.width, area.height]);
+    assert_eq!(proxy.camera_to_ap1(), scan.info().transforms.unity);
+    for (actual, expected) in proxy.expand().into_iter().zip(samples) {
+        assert_eq!(
+            actual,
+            expected.map(|v| {
+                let exponent = v.abs().max(2f32.powi(-14)).log2().floor() as i32;
+                let step = 2f32.powi(exponent - 10);
+                (v / step).round_ties_even() * step
+            })
+        );
     }
 }

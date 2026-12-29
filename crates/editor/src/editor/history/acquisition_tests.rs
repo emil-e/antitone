@@ -166,9 +166,7 @@ fn grading_history_keeps_a_failed_source_visit_without_retrying() {
 }
 
 #[test]
-fn undoing_the_input_mode_requests_a_different_development_for_the_same_photo() {
-    use source_loading::DevelopmentWhiteBalance::{AsShot, Unity};
-
+fn undoing_the_input_mode_retires_the_visit_but_shares_the_pending_capture() {
     let (editor, held) = held_second_photo();
     with_application(editor, |app| {
         let (id, visit) = app.enter(|editor, cx| {
@@ -178,15 +176,12 @@ fn undoing_the_input_mode_requests_a_different_development_for_the_same_photo() 
             (id, editor.visit_lifetime())
         });
         let digital = held.wait_in(app, Duration::from_secs(15));
-        assert_eq!(digital.key.development().mode, AsShot);
+        let physical = digital.key.clone();
 
         app.enter(|editor, cx| editor.restore_history(Direction::Undo, cx));
-        let film = held.wait_in(app, Duration::from_secs(15));
-        assert_eq!(film.key.file(), digital.key.file());
-        assert_eq!(film.key.development().mode, Unity);
         assert!(!visit.is_live());
-        assert!(digital.is_retired());
-        assert!(film.resume());
+        assert!(digital.resume(), "the capture remains in demand");
+        assert!(held.take().is_none());
         app.run_until(Duration::from_secs(15), |editor| {
             !editor.document.view().loading()
         });
@@ -194,7 +189,12 @@ fn undoing_the_input_mode_requests_a_different_development_for_the_same_photo() 
             assert_eq!(editor.document.view().id(), Some(id));
             assert!(editor.document.accepted().project.input.is_negative());
             let ready = editor.document.view().loaded().unwrap();
-            assert_eq!(ready.key.development().mode, Unity);
+            assert_eq!(ready.key, physical);
+            assert!(
+                ready.reference.is_none(),
+                "Film did not meter a Digital reference"
+            );
+            assert!(held.take().is_none());
         });
     });
 }

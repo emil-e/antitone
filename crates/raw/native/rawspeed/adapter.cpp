@@ -139,7 +139,7 @@ extern "C" int rawspeed3_decodefile(rawspeed3_handle_t handle, rawspeed3_ret_t *
         decoder->applyCrop = false;
         decoder->fujiRotate = false;
         decoder->uncorrectedRawValues = true;
-        // LibRaw applies its own PhaseOne corrections during development.
+        // Decoder-side Phase One corrections belong to LibRaw's raster preparation.
         decoder->iiq.quadrantMultipliers = false;
         try {
             decoder->checkSupport(&cameras());

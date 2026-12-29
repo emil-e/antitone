@@ -1,10 +1,10 @@
 use super::*;
-use crate::scan::DevelopedSource;
+use crate::scan::CapturedSource;
 mod healing;
 use crate::processing::InputSettings;
 use glam::{DMat3, DVec3};
 
-fn recipe(scan: &DevelopedSource, input: InputSettings) -> crate::image_recipe::ImageRecipe {
+fn recipe(scan: &CapturedSource, input: InputSettings) -> crate::image_recipe::ImageRecipe {
     let mut project = crate::project::Project {
         input,
         ..Default::default()
@@ -15,7 +15,7 @@ fn recipe(scan: &DevelopedSource, input: InputSettings) -> crate::image_recipe::
     let reference = (!project.input.is_negative())
         .then_some(crate::exposure_reference::ReferenceExposure::Recorded(0.));
     project
-        .image_recipe_for_native(id, scan, reference)
+        .image_recipe_for_capture(id, scan, reference)
         .unwrap()
 }
 
@@ -28,7 +28,7 @@ fn repair_inputs_share_corrected_signed_hdr_and_negative_values_across_blocks_an
         [260, 1000, 600],
         glam::DMat3::IDENTITY.to_cols_array(),
     );
-    let scan = DevelopedSource::open_fixture(file.path(), None).unwrap();
+    let scan = CapturedSource::open(file.path()).unwrap();
     let area = scan.area();
     let field = Arc::new(
         crate::flat_field::FlatField::from_nodes(
@@ -77,9 +77,19 @@ fn repair_inputs_share_corrected_signed_hdr_and_negative_values_across_blocks_an
             &input,
             scan_reference.as_ref().map(|reference| reference.ev()),
             scan_field.clone(),
+            renderer.evaluation(),
+            &queue,
         )
         .unwrap();
-        let uncorrected = crate::scan::ImageSource::new(&scan, &input, Some(ev), None).unwrap();
+        let uncorrected = crate::scan::ImageSource::new(
+            &scan,
+            &input,
+            Some(ev),
+            None,
+            renderer.evaluation(),
+            &queue,
+        )
+        .unwrap();
         let mut recipe = recipe(&scan, input.clone());
         recipe.neutral = crate::image_recipe::SourceRecipe::new(
             recipe.neutral.binding,
@@ -184,7 +194,7 @@ fn repair_inputs_keep_masked_values_zero_and_dense_negatives_finite_independentl
 {
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let file = crate::raw::fixture::bayer_dng_with_rgb([0; 3]);
-    let scan = DevelopedSource::open_fixture(file.path(), None).unwrap();
+    let scan = CapturedSource::open(file.path()).unwrap();
     let mut input = InputSettings::negative(crate::processing::Calibration {
         dmin: DVec3::splat(0.7),
     });
@@ -251,7 +261,7 @@ fn repair_inputs_keep_masked_values_zero_and_dense_negatives_finite_independentl
 fn masked_nonfinite_authored_values_are_unused_but_required_values_reject() {
     let (_device, queue, renderer) = crate::photographic::test_support::render_context();
     let file = crate::raw::fixture::bayer_dng_with_rgb([0; 3]);
-    let scan = DevelopedSource::open_fixture(file.path(), None).unwrap();
+    let scan = CapturedSource::open(file.path()).unwrap();
     let input = InputSettings::negative(crate::processing::Calibration {
         dmin: DVec3::splat(0.7),
     });
@@ -310,9 +320,12 @@ fn masked_nonfinite_authored_values_are_unused_but_required_values_reject() {
 fn repair_inputs_accept_developed_zero_and_native_white() {
     let (_device, queue, renderer) = crate::photographic::test_support::render_context();
     let file = crate::raw::fixture::bayer_dng_with_rgb([0, 65535, 600]);
-    let scan = DevelopedSource::open_fixture(file.path(), None).unwrap();
+    let scan = CapturedSource::open(file.path()).unwrap();
     let region = SourceRegion::from([scan.area().x + 16, scan.area().y + 16, 8, 8]);
-    let camera = scan.pixel(region.x, region.y).unwrap();
+    let camera = crate::scan::CameraReference::new(&scan, renderer.evaluation(), &queue)
+        .unwrap()
+        .sample([region.x, region.y])
+        .unwrap();
     assert_eq!(camera.x, 0.);
     assert_eq!(camera.y, 1.);
     let recipe = recipe(&scan, InputSettings::Digital {});
@@ -335,7 +348,7 @@ fn donor_search_reads_original_unrepaired_neutral_not_repaired_or_graded_output(
         ..Default::default()
     }
     .write();
-    let scan = DevelopedSource::open_fixture(file.path(), None).unwrap();
+    let scan = CapturedSource::open(file.path()).unwrap();
     let mut recipe = recipe(&scan, InputSettings::Digital {});
     recipe.neutral.input = crate::image_recipe::SourceInput::Digital {
         reference: Some(crate::exposure_reference::ReferenceExposure::Recorded(2.)),
@@ -358,11 +371,11 @@ fn donor_search_reads_original_unrepaired_neutral_not_repaired_or_graded_output(
     );
     let region = SourceRegion::from([66, 86, 9, 9]);
     use crate::photographic::graph::composition::{
-        original_neutral, original_unrepaired, processed_originals,
+        original_grid_from_light, original_repaired, original_unrepaired,
     };
 
-    let codes = crate::photographic::camera::camera_source(&scan).unwrap();
-    let original = original_unrepaired(codes.clone(), None, &recipe).unwrap();
+    let light = crate::photographic::camera::camera_source(&scan).unwrap();
+    let original = original_unrepaired(light.clone(), None, &recipe).unwrap();
     let read = |image| {
         Source::from_image(renderer.evaluation(), &queue, image)
             .unwrap()
@@ -377,10 +390,17 @@ fn donor_search_reads_original_unrepaired_neutral_not_repaired_or_graded_output(
         evaluation::Grid::axis_aligned([0.; 2], [1.; 2])
     );
     assert!(search.image().same_definition(&original));
+    let scene = original_grid_from_light(&device.limits(), light.clone(), None, &recipe).unwrap();
+    assert!(
+        scene
+            .ancestors()
+            .any(|node| node.same_definition(search.image())),
+        "donor search must see the actual input to healing"
+    );
     let searched = search.read(region, None, &|| false).unwrap().unwrap();
     assert_eq!(searched, read(original));
-    let repaired = read(original_neutral(codes.clone(), None, &recipe).unwrap());
-    let graded = read(processed_originals(&device.limits(), codes.clone(), None, &recipe).unwrap());
+    let repaired = read(original_repaired(light.clone(), None, &recipe).unwrap());
+    let graded = read(scene);
     let different = |a: &Vec<[f32; 3]>, b: &Vec<[f32; 3]>| {
         a.iter()
             .zip(b)
@@ -407,7 +427,7 @@ fn donor_search_reads_original_unrepaired_neutral_not_repaired_or_graded_output(
         .unwrap();
     assert_eq!(values.len(), 9);
     assert!(values.iter().flatten().all(|value| value.is_finite()));
-    let repaired = original_neutral(codes, None, &recipe).unwrap();
+    let repaired = original_repaired(light, None, &recipe).unwrap();
     let fallback = Source::from_image(renderer.evaluation(), &queue, repaired)
         .unwrap()
         .read(edge, None, &|| false)

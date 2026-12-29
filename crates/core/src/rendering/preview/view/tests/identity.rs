@@ -62,7 +62,7 @@ fn complete_grades_reuse_the_input_image_and_replace_all_layer_values() {
             renderer,
             &scan,
             None,
-            SourceRequest::new(frame, cal, scan.camera_to_ap1(), None).unwrap(),
+            SourceRequest::new(frame, cal, scan.info().transforms.unity, None).unwrap(),
             || false,
         )
         .unwrap()
@@ -96,7 +96,7 @@ fn complete_grades_reuse_the_input_image_and_replace_all_layer_values() {
                     cal,
                     FilmBaseline::default(),
                     snapshot,
-                    scan.camera_to_ap1(),
+                    scan.info().transforms.unity,
                     scan.area(),
                 )
                 .unwrap(),
@@ -150,7 +150,7 @@ fn spatial_grades_require_the_input_coordinate_extent_but_global_grades_do_not()
             renderer,
             &scan,
             None,
-            SourceRequest::new(frame(&scan), cal, scan.camera_to_ap1(), None).unwrap(),
+            SourceRequest::new(frame(&scan), cal, scan.info().transforms.unity, None).unwrap(),
             || false,
         )
         .unwrap()
@@ -175,7 +175,7 @@ fn spatial_grades_require_the_input_coordinate_extent_but_global_grades_do_not()
                     cal,
                     FilmBaseline::default(),
                     GradingSnapshot::new(vec![layer]).unwrap(),
-                    scan.camera_to_ap1(),
+                    scan.info().transforms.unity,
                     area,
                 )
                 .unwrap(),

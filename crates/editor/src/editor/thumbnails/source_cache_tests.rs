@@ -1,5 +1,8 @@
 use super::*;
-use crate::editor::source::provider_fixture::ProviderFixture;
+use crate::editor::{
+    source::provider_fixture::ProviderFixture,
+    tests::{camera_proxy, fixture_evaluation, fixture_gpu},
+};
 use crate::raw_fixture;
 use crate::source::SourceKey;
 use futures_util::FutureExt;
@@ -14,16 +17,21 @@ fn document(path: &std::path::Path) -> super::document_scope::DocumentScope {
     document
 }
 
-fn wb(document: &Document) -> Option<[f64; 4]> {
-    document.project.acquisition_wb()
-}
-
-fn codes(scan: &DevelopedSource) -> Vec<[f32; 4]> {
-    let image = scan.camera_image().unwrap();
-    (0..image.height)
-        .flat_map(|y| (0..image.width).map(move |x| (x, y)))
-        .map(|(x, y)| image.pixel_samples(x, y).unwrap())
-        .collect()
+fn assert_authored_mosaic(scan: &CapturedSource) {
+    let crate::raw::capture::Samples::Mosaic { sites, .. } = scan.capture().samples() else {
+        panic!("expected the authored Bayer mosaic");
+    };
+    let side = raw_fixture::SIDE as usize;
+    assert_eq!(sites.len(), side * side);
+    for (index, &site) in sites.iter().enumerate() {
+        let (x, y) = (index % side, index / side);
+        let expected = match (x % 2, y % 2) {
+            (0, 0) => 8000,
+            (1, 1) => 24000,
+            _ => 16000,
+        };
+        assert_eq!(site, expected, "site {x}, {y}");
+    }
 }
 
 fn key(document: &Document) -> SourceKey {
@@ -42,7 +50,7 @@ async fn gpu() -> (wgpu::Device, crate::gpu::submission::Queue) {
 fn prepare(
     document: &Document,
     cache: &Arc<crate::source::PixelCache>,
-) -> (NativePhoto, Arc<DevelopedSource>) {
+) -> (NativePhoto, Arc<CapturedSource>) {
     let id = document.project.sources[0].id;
     let ready = prepare_source(
         document,
@@ -50,7 +58,7 @@ fn prepare(
         &source_loading::SourceLoader::new(),
         Some(cache.clone()),
     );
-    let scan = ready.developed.clone();
+    let scan = ready.capture.clone();
     (ready, scan)
 }
 
@@ -60,7 +68,7 @@ fn discarding_a_candidate_snapshot_keeps_the_scope_cache_and_live_pixels() {
     let scope = document(file.path());
     let document = scope.accepted();
     let key = key(&document);
-    let scan = DevelopedSource::open(file.path(), wb(&document)).unwrap();
+    let scan = CapturedSource::open(file.path()).unwrap();
     scope
         .cache
         .publish_source(key.clone(), scan.clone())
@@ -72,7 +80,7 @@ fn discarding_a_candidate_snapshot_keeps_the_scope_cache_and_live_pixels() {
     assert_eq!(scope.cache.charges(), before);
     let consumer = scope.cache.get(&key).unwrap();
     assert!(Arc::ptr_eq(&consumer, &scan));
-    assert_eq!(codes(&consumer), codes(&scan));
+    assert_authored_mosaic(&consumer);
 }
 
 #[test]
@@ -83,8 +91,8 @@ fn same_document_install_preserves_live_leases_at_zero_optional_budget() {
     scope.cache.set_budget(0);
     let cache = scope.cache.clone();
     let key = key(&document);
-    let scan = DevelopedSource::open(file.path(), wb(&document)).unwrap();
-    let proxy = Arc::new(crate::scan::SourceProxy::from_source(&scan).unwrap());
+    let scan = CapturedSource::open(file.path()).unwrap();
+    let proxy = Arc::new(camera_proxy(&scan));
     cache.publish_source(key.clone(), scan.clone()).unwrap();
     cache.publish_proxy(key.clone(), proxy.clone()).unwrap();
     scope.install(scope.capture());
@@ -93,7 +101,7 @@ fn same_document_install_preserves_live_leases_at_zero_optional_budget() {
     assert_eq!(cache.charges().retained, 0);
     assert_eq!(
         cache.charges().leased_only,
-        proxy.retained_bytes() + scan.retained_bytes().unwrap()
+        proxy.retained_bytes() + scan.retained_bytes()
     );
     assert!(Arc::ptr_eq(&cache.get_proxy(&key).unwrap(), &proxy));
     assert!(Arc::ptr_eq(&cache.get(&key).unwrap(), &scan));
@@ -174,10 +182,7 @@ fn a_pending_disk_lookup_and_a_visible_card_own_independent_uploads() {
     let visible_key = document.source_key(visible).unwrap();
     let directory = tempfile::tempdir().unwrap();
     let disk = disk::DiskCache::at(directory.path().into());
-    let pixels = DevelopedSource::open(a.path(), wb(&document))
-        .unwrap()
-        .camera_proxy()
-        .unwrap();
+    let pixels = camera_proxy(&CapturedSource::open(a.path()).unwrap());
     disk.store(&selected_key, &pixels).unwrap();
     drop(pixels);
     let (device, queue) = pollster::block_on(gpu());
@@ -194,6 +199,7 @@ fn a_pending_disk_lookup_and_a_visible_card_own_independent_uploads() {
         Display::new(renderer.clone()).photo_preview(),
         Some(acquisition.clone()),
     );
+    let samples = Arc::new(camera_proxy(&CapturedSource::open(b.path()).unwrap()));
     with_application((), |app| {
         let pause = crate::background::testing::pause();
         viewer
@@ -205,10 +211,7 @@ fn a_pending_disk_lookup_and_a_visible_card_own_independent_uploads() {
         assert_eq!(viewer.lookup_finished(), Some(false));
         let key = tests::key(&document, visible);
         thumbnails.processed.protect_images(vec![key.clone()]);
-        let samples = DevelopedSource::open(b.path(), wb(&document))
-            .unwrap()
-            .camera_proxy()
-            .unwrap();
+
         cache
             .publish_proxy(visible_key.clone(), samples.clone())
             .unwrap();
@@ -245,17 +248,14 @@ fn a_pending_disk_lookup_and_a_visible_card_own_independent_uploads() {
 #[test]
 fn foreground_and_candidate_reads_share_the_scope_cache() {
     pollster::block_on(async {
-        let file = raw_fixture::bayer_dng();
+        let file = raw_fixture::bayer_dng_with_as_shot([8000, 16000, 24000], [2, 1, 3]);
         let scope = document(file.path());
         let document = scope.accepted();
         let (first, scan) = prepare(&document, &scope.cache);
         let (_, warm) = prepare(&document, &scope.cache);
         assert!(Arc::ptr_eq(&scan, &warm));
-        assert_eq!(codes(&scan), codes(&warm));
-        assert_eq!(
-            first.developed.white_balance(),
-            document.project.acquisition_wb().unwrap()
-        );
+        assert_authored_mosaic(&warm);
+        assert!(first.key.matches(&first.capture));
         let before = scope.cache.charges();
         let candidate = scope.capture();
         let (_, borrowed) = prepare(&candidate, &scope.cache);
@@ -268,7 +268,7 @@ fn foreground_and_candidate_reads_share_the_scope_cache() {
 }
 
 #[test]
-fn cpu_only_proper_work_persists_disk_at_zero_limits_then_materializes_on_demand() {
+fn samples_only_work_persists_disk_at_zero_limits_then_materializes_on_demand() {
     pollster::block_on(async {
         let file = raw_fixture::bayer_dng();
         let scope = document(file.path());
@@ -298,10 +298,10 @@ fn cpu_only_proper_work_persists_disk_at_zero_limits_then_materializes_on_demand
             target: OutputTarget::DisplayP3,
             version: Version::Camera,
         };
-        let scan = DevelopedSource::open(&path, wb(&document)).unwrap();
-        let seed = Arc::new(crate::scan::SourceProxy::from_source(&scan).unwrap());
+        let scan = CapturedSource::open(&path).unwrap();
+        let seed = Arc::new(camera_proxy(&scan));
         thumbnails.seed(
-            document.source_key(id).unwrap().development(),
+            document.source_key(id).unwrap().info(),
             thumbnails::FileKey::new(&path),
             seed.clone(),
         );
@@ -395,11 +395,11 @@ fn cancelled_gpu_ticket_keeps_proper_disk_demand_during_foreground_acquisition()
         let scope = document(file.path());
         let document = scope.accepted();
         scope.cache.set_budget(0);
-        let developments = source_loading::SourceLoader::new();
-        let (provider, held) = ProviderFixture::holding_after_acquisition(
-            developments.provider(None),
-            |_, priority| priority == source_loading::Priority::Visible,
-        );
+        let loader = source_loading::SourceLoader::new();
+        let (provider, held) =
+            ProviderFixture::holding_after_acquisition(loader.provider(None), |_, priority| {
+                priority == source_loading::Priority::Visible
+            });
         let (device, queue) = gpu().await;
         let renderers = Arc::new(crate::editor::display::DisplayFixture::for_device(&device));
         let directory = tempfile::tempdir().unwrap();
@@ -434,18 +434,14 @@ fn cancelled_gpu_ticket_keeps_proper_disk_demand_during_foreground_acquisition()
             let background = held.wait_in(app, Duration::from_secs(5));
             assert_eq!(background.key, key.source.store_key().unwrap());
             thumbnails.processed.cancel();
-            let load = source::acquire(
-                &document,
-                id,
-                developments.provider(Some(scope.cache.clone())),
-            )
-            .unwrap();
+            let load =
+                source::acquire(&document, id, loader.provider(Some(scope.cache.clone()))).unwrap();
             std::thread::scope(|threads| {
                 let foreground = threads.spawn(|| pollster::block_on(load).unwrap());
-                let scan = foreground.join().unwrap().developed;
+                let scan = foreground.join().unwrap().capture;
                 assert!(!background.is_retired());
                 assert!(background.resume());
-                let expected_proxy = Proxy::from_source(&scan).unwrap();
+                let expected_proxy = camera_proxy(&scan);
                 app.run_until(Duration::from_secs(5), |results| !results.is_empty());
                 let completed = app.update(|results| results.pop().unwrap()).unwrap();
                 assert!(completed.proper);
@@ -477,8 +473,8 @@ fn newly_visible_thumbnail_can_finish_before_an_older_eager_acquisition() {
         let path_b = document
             .source_path(document.project.sources[1].id)
             .unwrap();
-        let developments = source_loading::SourceLoader::new();
-        let (provider, held) = ProviderFixture::holding(developments.provider(None), |_, _| true);
+        let loader = source_loading::SourceLoader::new();
+        let (provider, held) = ProviderFixture::holding(loader.provider(None), |_, _| true);
         let (device, queue) = gpu().await;
         let directory = tempfile::tempdir().unwrap();
         let mut thumbnails = Thumbnails::with_provider(
@@ -542,8 +538,17 @@ fn support_measured_after_native_acquisition_preserves_exact_samples() {
         let scope = document(file.path());
         let document = scope.accepted();
         let (_, reference) = prepare(&document, &scope.cache);
-        let expected = crate::flat_field::reference::suggest_region(&reference).unwrap();
-        let before = codes(&reference);
+        let measure = |source: &CapturedSource| {
+            crate::flat_field::reference::suggest_from_light(
+                fixture_evaluation(),
+                &fixture_gpu().1,
+                crate::photographic::camera::camera_source(source)?,
+                source.info().transforms.unity,
+                || false,
+            )
+        };
+        let expected = measure(&reference).unwrap();
+        assert_authored_mosaic(&reference);
         let scheduler = source_loading::SourceLoader::new();
         let id = document.project.sources[0].id;
         let acquired =
@@ -551,17 +556,15 @@ fn support_measured_after_native_acquisition_preserves_exact_samples() {
                 .unwrap()
                 .await
                 .unwrap();
-        let support = crate::background::run(move |_| {
-            crate::flat_field::reference::suggest_region(&acquired.developed)
-        })
-        .await
-        .unwrap()
-        .unwrap();
+        let support = crate::background::run(move |_| measure(&acquired.capture))
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(
             support, expected,
             "sharing the native source must preserve the support estimate"
         );
-        assert_eq!(codes(&reference), before);
+        assert_authored_mosaic(&reference);
         scheduler.close();
     });
 }

@@ -164,7 +164,7 @@ fn recorded_image_publication_starts_after_submission_and_tracks_independent_liv
             || false,
             || {
                 recorded.submitted();
-                output.submitted(&scope);
+                output.submitted(&scope, false);
             },
         )
         .unwrap()
@@ -261,7 +261,7 @@ fn unsuccessful_allocation_cannot_publish_or_leave_an_initializer() {
     };
     let key = RetainedKey::new("invalid allocation before publication");
     assert!(matches!(
-        scope.generated_image(&device, &key, layout, false, true),
+        scope.generated_image(&device, &key, layout, false),
         Err(Error::Gpu(_))
     ));
     assert!(scope.find::<ImageLayout>(&key, |_| true).is_none());
@@ -353,14 +353,7 @@ fn selected_images_and_submitted_generated_values_update_the_common_recency_orde
         for key in [1u32, 2] {
             if generated {
                 let value = values
-                    .generated_image(
-                        &device,
-                        &RetainedKey::new(key),
-                        generated_layout(),
-                        true,
-                        true,
-                    )
-                    .unwrap()
+                    .generated_image(&device, &RetainedKey::new(key), generated_layout(), true)
                     .unwrap();
                 value.submitted();
             } else {
@@ -371,8 +364,7 @@ fn selected_images_and_submitted_generated_values_update_the_common_recency_orde
         let first = RetainedKey::new(1u32);
         if generated {
             let hit = values
-                .generated_image(&device, &first, generated_layout(), true, false)
-                .unwrap()
+                .generated_image(&device, &first, generated_layout(), true)
                 .unwrap();
             assert!(hit.ready());
             hit.submitted();
@@ -413,16 +405,13 @@ fn equal_byte_counts_do_not_merge_recordings_with_different_image_layouts() {
     assert_eq!(first_layout.bytes(), second_layout.bytes());
     let key = RetainedKey::new("same-byte typed recording witness");
     let first = scope
-        .generated_image(&device, &key, first_layout, false, true)
-        .unwrap()
+        .generated_image(&device, &key, first_layout, false)
         .unwrap();
     let second = scope
-        .generated_image(&device, &key, second_layout, false, true)
-        .unwrap()
+        .generated_image(&device, &key, second_layout, false)
         .unwrap();
     let repeated = scope
-        .generated_image(&device, &key, first_layout, false, true)
-        .unwrap()
+        .generated_image(&device, &key, first_layout, false)
         .unwrap();
     assert!(Arc::ptr_eq(&first, &repeated));
     assert_ne!(
@@ -475,12 +464,10 @@ fn retention_changes_preserve_joined_recordings_without_restoring_optional_owner
         let values = context.materializations();
         let key = RetainedKey::new("submitted generated samples");
         let generated = values
-            .generated_image(&device, &key, generated_layout(), true, true)
-            .unwrap()
+            .generated_image(&device, &key, generated_layout(), true)
             .unwrap();
         let joined = values
-            .generated_image(&device, &key, generated_layout(), true, true)
-            .unwrap()
+            .generated_image(&device, &key, generated_layout(), true)
             .unwrap();
         assert!(Arc::ptr_eq(&generated, &joined));
         assert!(

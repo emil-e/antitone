@@ -15,7 +15,7 @@ pub(in crate::editor) enum Progress {
     Detecting,
 }
 
-struct CapturedSource {
+struct CapturedFrame {
     input: crate::spatial_metadata::Input,
     grid: Arc<crate::scan::AnalysisInput>,
 }
@@ -27,7 +27,7 @@ struct GeometryFrame {
 }
 
 fn geometry_frames(
-    captures: Vec<CapturedSource>,
+    captures: Vec<CapturedFrame>,
     workers: &SpatialWorkers,
     checkpoint: &(impl Fn() -> Result<(), String> + Sync),
 ) -> Result<Vec<GeometryFrame>, Error> {
@@ -50,7 +50,7 @@ fn geometry_frame(
     pixel_at: impl Fn(usize) -> Result<[f32; 3], Error>,
     checkpoint: &impl Fn() -> Result<(), String>,
 ) -> Result<GeometryFrame, Error> {
-    let [_, _, width, height] = input.development.layout.active_area;
+    let [_, _, width, height] = input.area;
     let scale = (768. / f64::from(width.max(height))).min(1.);
     let size = [width, height].map(|v| (f64::from(v) * scale).round().max(1.) as u32);
     let mut rgb = Vec::with_capacity((size[0] * size[1]) as usize);
@@ -128,11 +128,6 @@ pub(in crate::editor) async fn prepare(
         let inputs = document.spatial_inputs();
         let retired = cancelled.clone();
         let Some(metadata) = background::compute(&cancelled, move || {
-            let white_balance = inputs
-                .iter()
-                .min_by_key(|input| input.source.0)
-                .ok_or(Error::UnusableSample("no roll development"))?
-                .development.white_balance;
             let checkpoint = || {
                 if retired.is_cancelled() {
                     Err("spatial preparation cancelled".into())
@@ -151,7 +146,7 @@ pub(in crate::editor) async fn prepare(
                 FrameInput::new(frame.input, frame.size, frame.rgb, evidence)
             })?;
             log::debug!(seconds = started.elapsed().as_secs_f64(), photos = frames.len(); "spatial line discovery");
-            let metadata = workers.prepare(frames, white_balance, checkpoint).map_err(Error::Project)?;
+            let metadata = workers.prepare(frames, checkpoint).map_err(Error::Project)?;
             if !metadata.matches_inputs(&document.project, &inputs) {
                 return Err(Error::UnusableSample(
                     "source changed during spatial preparation",
@@ -174,7 +169,7 @@ async fn capture_source(
     cancelled: &Cancellation,
     document: &Document,
     source: crate::project::SourceId,
-) -> Result<Option<CapturedSource>, Error> {
+) -> Result<Option<CapturedFrame>, Error> {
     let Some(samples) = sampler
         .acquire(document, source, sources, cancelled)
         .await?
@@ -184,10 +179,10 @@ async fn capture_source(
     let input = crate::spatial_metadata::Input {
         source,
         source_path: samples.key.file().path().to_path_buf(),
-        development: samples.key.development().clone(),
+        area: samples.key.info().area,
         correction: None,
     };
-    Ok(Some(CapturedSource {
+    Ok(Some(CapturedFrame {
         input,
         grid: samples.grid,
     }))
