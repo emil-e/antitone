@@ -11,7 +11,7 @@ pub(crate) fn raster(source: &ProcessingSource, layout: [u32; 2]) -> Raster {
     }
 }
 
-pub(crate) fn codes(source: &ProcessingSource, raster: Raster) -> Result<Value, Error> {
+pub(crate) fn camera_light(source: &ProcessingSource, raster: Raster) -> Result<Value, Error> {
     if u64::from(raster.size()[0]) * u64::from(raster.size()[1]) != u64::from(source.pixel_count())
     {
         return Err(Error::InvalidParameter(
@@ -99,7 +99,7 @@ mod tests {
         let source =
             ProcessingSource::new(&device, &[[0; 4]; 8], DMat3::IDENTITY, Some(geometry)).unwrap();
 
-        let value = codes(&source, raster(&source, [2, 4])).unwrap();
+        let value = camera_light(&source, raster(&source, [2, 4])).unwrap();
         let domain = value.domain();
         assert_eq!(domain.bounds, Some(CellRegion::new([0, 0], [4, 2])));
         assert_eq!(domain.grid, Grid::axis_aligned([17., 23.], [2.5, 3.]));

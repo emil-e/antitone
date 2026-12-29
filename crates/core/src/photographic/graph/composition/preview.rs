@@ -56,13 +56,9 @@ impl Preview<'_> {
         source: &Arc<CapturedSource>,
     ) -> Result<Value, Error> {
         let image = match capture {
-            PhotographRequest::Recipe(recipe) => photograph(
-                self.limits,
-                Camera::Capture(source),
-                self.field(capture).await?,
-                recipe,
-                Finish::CameraGrid,
-            )?,
+            PhotographRequest::Recipe(recipe) => {
+                original_grid(self.limits, source, self.field(capture).await?, recipe)?
+            }
             PhotographRequest::Inspection(view, _) => inspection_original(
                 camera_source(source)?,
                 self.field(capture).await?,
@@ -91,10 +87,10 @@ impl Preview<'_> {
         spec: &SourceRequest,
     ) -> Result<Value, Error> {
         let image = match capture {
-            PhotographRequest::Recipe(recipe) => composition::preview(
+            PhotographRequest::Recipe(recipe) => composition::original_view(
                 self.limits,
-                self.field(capture).await?,
                 source,
+                self.field(capture).await?,
                 recipe,
                 spec.frame(),
             )?,
@@ -135,8 +131,7 @@ impl Preview<'_> {
         identity: Option<&crate::photographic::camera::identity::Identity>,
     ) -> Result<Value, Error> {
         capture.require_sampled(identity)?;
-        let image =
-            capture.resident_processed(self.limits, source, layout, self.field(capture).await?)?;
+        let image = capture.proxy_grid(self.limits, source, layout, self.field(capture).await?)?;
         preview_display(capture, image, self.looks, self.target).await
     }
 
@@ -147,7 +142,7 @@ impl Preview<'_> {
         spec: &SourceRequest,
     ) -> Result<Value, Error> {
         capture.require_sampled(Some(&spec.identity))?;
-        let image = capture.proxy_processed(
+        let image = capture.proxy_view(
             self.limits,
             source,
             self.field(capture).await?,

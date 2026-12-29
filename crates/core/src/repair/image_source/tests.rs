@@ -371,11 +371,11 @@ fn donor_search_reads_original_unrepaired_neutral_not_repaired_or_graded_output(
     );
     let region = SourceRegion::from([66, 86, 9, 9]);
     use crate::photographic::graph::composition::{
-        original_neutral, original_unrepaired, processed_originals,
+        original_grid_from_light, original_repaired, original_unrepaired,
     };
 
-    let codes = crate::photographic::camera::camera_source(&scan).unwrap();
-    let original = original_unrepaired(codes.clone(), None, &recipe).unwrap();
+    let light = crate::photographic::camera::camera_source(&scan).unwrap();
+    let original = original_unrepaired(light.clone(), None, &recipe).unwrap();
     let read = |image| {
         Source::from_image(renderer.evaluation(), &queue, image)
             .unwrap()
@@ -390,10 +390,17 @@ fn donor_search_reads_original_unrepaired_neutral_not_repaired_or_graded_output(
         evaluation::Grid::axis_aligned([0.; 2], [1.; 2])
     );
     assert!(search.image().same_definition(&original));
+    let scene = original_grid_from_light(&device.limits(), light.clone(), None, &recipe).unwrap();
+    assert!(
+        scene
+            .ancestors()
+            .any(|node| node.same_definition(search.image())),
+        "donor search must see the actual input to healing"
+    );
     let searched = search.read(region, None, &|| false).unwrap().unwrap();
     assert_eq!(searched, read(original));
-    let repaired = read(original_neutral(codes.clone(), None, &recipe).unwrap());
-    let graded = read(processed_originals(&device.limits(), codes.clone(), None, &recipe).unwrap());
+    let repaired = read(original_repaired(light.clone(), None, &recipe).unwrap());
+    let graded = read(scene);
     let different = |a: &Vec<[f32; 3]>, b: &Vec<[f32; 3]>| {
         a.iter()
             .zip(b)
@@ -420,7 +427,7 @@ fn donor_search_reads_original_unrepaired_neutral_not_repaired_or_graded_output(
         .unwrap();
     assert_eq!(values.len(), 9);
     assert!(values.iter().flatten().all(|value| value.is_finite()));
-    let repaired = original_neutral(codes, None, &recipe).unwrap();
+    let repaired = original_repaired(light, None, &recipe).unwrap();
     let fallback = Source::from_image(renderer.evaluation(), &queue, repaired)
         .unwrap()
         .read(edge, None, &|| false)

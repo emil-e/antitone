@@ -42,18 +42,13 @@ fn changed_looks_request_a_new_photograph_but_reuse_the_upstream_gpu_product() {
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let (mut project, id) = project(crate::processing::InputSettings::Digital {});
     let plain_recipe = Arc::new(super::fixture_recipe(&project, id));
-    let codes = evaluation::source(Arc::new(CameraCodes));
-    let plain = authoring::PhotographTaps::from_recipe(
-        &device.limits(),
-        codes.clone(),
-        None,
-        &plain_recipe,
-    )
-    .unwrap();
+    let light = evaluation::source(Arc::new(CameraLight));
+    let plain =
+        original_grid_from_light(&device.limits(), light.clone(), None, &plain_recipe).unwrap();
     renderer.evaluation().set_retention_limit(0);
     let scope = renderer.evaluation().materializations();
-    let bounds = plain.processed.domain().finite().unwrap();
-    let first = materialize(&renderer, &queue, &scope, plain.processed.clone(), bounds);
+    let bounds = plain.domain().finite().unwrap();
+    let first = materialize(&renderer, &queue, &scope, plain.clone(), bounds);
     let initial_pixels =
         crate::evaluation_gpu::read_rgba32f(&device, &queue, first.as_buffer().unwrap());
 
@@ -62,27 +57,22 @@ fn changed_looks_request_a_new_photograph_but_reuse_the_upstream_gpu_product() {
     let looked_recipe = Arc::new(super::fixture_recipe(&project, id));
     let request = PhotographRequest::Recipe(looked_recipe.clone());
     assert!(PhotographRequest::Recipe(plain_recipe.clone()) != request);
-    let looked = authoring::PhotographTaps::from_recipe(
-        &device.limits(),
-        codes.clone(),
-        None,
-        &looked_recipe,
-    )
-    .unwrap();
-    let upstream = materialize(&renderer, &queue, &scope, looked.processed.clone(), bounds);
+    let looked =
+        original_grid_from_light(&device.limits(), light.clone(), None, &looked_recipe).unwrap();
+    let upstream = materialize(&renderer, &queue, &scope, looked.clone(), bounds);
     assert!(Arc::ptr_eq(&first.image, &upstream.image));
 
     let target = crate::rendering::OutputTarget::Srgb;
     let plain_output = pollster::block_on(super::super::preview::preview_display(
         &PhotographRequest::Recipe(plain_recipe.clone()),
-        plain.processed,
+        plain,
         renderer.looks(),
         renderer.drt(target),
     ))
     .unwrap();
     let looked_output = pollster::block_on(super::super::preview::preview_display(
         &request,
-        looked.processed.clone(),
+        looked,
         renderer.looks(),
         renderer.drt(target),
     ))
@@ -103,10 +93,13 @@ fn changed_looks_request_a_new_photograph_but_reuse_the_upstream_gpu_product() {
     );
     let changed_recipe = super::fixture_recipe(&project, id);
     let changed =
-        authoring::PhotographTaps::from_recipe(&device.limits(), codes, None, &changed_recipe)
-            .unwrap();
-    assert!(plain.neutral.same_definition(&changed.neutral));
-    let changed = materialize(&renderer, &queue, &scope, changed.processed, bounds);
+        original_grid_from_light(&device.limits(), light.clone(), None, &changed_recipe).unwrap();
+    assert!(
+        original_repaired(light.clone(), None, &plain_recipe)
+            .unwrap()
+            .same_definition(&original_repaired(light, None, &changed_recipe).unwrap())
+    );
+    let changed = materialize(&renderer, &queue, &scope, changed, bounds);
     assert!(!Arc::ptr_eq(&first.image, &changed.image));
     let changed_pixels =
         crate::evaluation_gpu::read_rgba32f(&device, &queue, changed.as_buffer().unwrap());
@@ -122,25 +115,18 @@ fn disabled_effect_edits_are_captured_without_replacing_an_unchanged_gpu_calcula
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let (mut project, id) = project(crate::processing::InputSettings::Digital {});
     let before_recipe = super::fixture_recipe(&project, id);
-    let codes = evaluation::source(Arc::new(CameraCodes));
-    let before = authoring::PhotographTaps::from_recipe(
-        &device.limits(),
-        codes.clone(),
-        None,
-        &before_recipe,
-    )
-    .unwrap();
+    let light = evaluation::source(Arc::new(CameraLight));
+    let before =
+        original_grid_from_light(&device.limits(), light.clone(), None, &before_recipe).unwrap();
     renderer.evaluation().set_retention_limit(0);
     let scope = renderer.evaluation().materializations();
-    let bounds = before.processed.domain().finite().unwrap();
-    let before = materialize(&renderer, &queue, &scope, before.processed, bounds);
+    let bounds = before.domain().finite().unwrap();
+    let before = materialize(&renderer, &queue, &scope, before, bounds);
     project.rendering.halation.strength = 0.4;
     project.rendering.grain.amount = 0.1;
     let after_recipe = super::fixture_recipe(&project, id);
     assert_ne!(before_recipe, after_recipe);
-    let after =
-        authoring::PhotographTaps::from_recipe(&device.limits(), codes, None, &after_recipe)
-            .unwrap();
-    let after = materialize(&renderer, &queue, &scope, after.processed, bounds);
+    let after = original_grid_from_light(&device.limits(), light, None, &after_recipe).unwrap();
+    let after = materialize(&renderer, &queue, &scope, after, bounds);
     assert!(Arc::ptr_eq(&before.image, &after.image));
 }

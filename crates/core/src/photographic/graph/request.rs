@@ -75,7 +75,7 @@ impl PhotographRequest {
     ) -> Result<Value, Error> {
         match self {
             Self::Recipe(recipe) => match mapping {
-                Mapping::Originals => composition::original_neutral(source, field, recipe),
+                Mapping::Originals => composition::original_repaired(source, field, recipe),
                 Mapping::Resident(_) => {
                     composition::interpret(source, field, recipe, mapping, continuous)
                 }
@@ -155,9 +155,9 @@ impl PhotographRequest {
         }
         let raster =
             crate::photographic::raster::Raster::region(geometry.region(), geometry.size());
-        let codes = resident::codes(source, raster)?;
+        let light = resident::camera_light(source, raster)?;
         self.neutral(
-            codes,
+            light,
             field,
             Mapping::Resident(Some(geometry)),
             source.camera_matrix(),
@@ -269,7 +269,7 @@ impl PhotographRequest {
         Ok(input)
     }
 
-    pub(crate) fn resident_processed(
+    pub(crate) fn proxy_grid(
         &self,
         limits: &wgpu::Limits,
         source: &ProcessingSource,
@@ -277,20 +277,23 @@ impl PhotographRequest {
         field: Option<Arc<GpuFlatField>>,
     ) -> Result<Value, Error> {
         let image = match self {
-            Self::Recipe(recipe) => {
-                composition::processed_resident(limits, source, layout, field, recipe)?
-            }
+            Self::Recipe(recipe) => composition::proxy_grid(limits, source, layout, field, recipe)?,
             Self::Inspection(view, _) => {
                 let raster = resident::raster(source, layout);
-                resident::inspection(resident::codes(source, raster)?, source, field, *view)?
+                resident::inspection(
+                    resident::camera_light(source, raster)?,
+                    source,
+                    field,
+                    *view,
+                )?
             }
             #[cfg(test)]
             Self::Fixture(input) => {
                 let raster = resident::raster(source, layout);
-                let codes = resident::codes(source, raster)?;
+                let light = resident::camera_light(source, raster)?;
                 if let Some(program) = input.source_transform() {
                     input.definition().compose(resident::photograph(
-                        codes,
+                        light,
                         source,
                         field,
                         program.clone(),
@@ -299,7 +302,7 @@ impl PhotographRequest {
                     )?)?
                 } else {
                     resident::inspection(
-                        codes,
+                        light,
                         source,
                         field,
                         crate::photographic::stages::interpretation::InspectionView::from_parameters(
@@ -312,7 +315,7 @@ impl PhotographRequest {
         Ok(image)
     }
 
-    pub(crate) fn proxy_processed(
+    pub(crate) fn proxy_view(
         &self,
         limits: &wgpu::Limits,
         source: &ProcessingSource,

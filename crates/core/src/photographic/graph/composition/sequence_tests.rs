@@ -253,7 +253,7 @@ fn original_endpoints_preserve_interpretation_and_order_post_grade_operations() 
         DVec3::new(1. / 64., 1. / 128., 1. / 32.),
         DVec3::new(1.5, 1.25, 1.),
     ];
-    let codes = source(Arc::new(Pixels {
+    let light = source(Arc::new(Pixels {
         domain,
         values: camera
             .iter()
@@ -283,7 +283,7 @@ fn original_endpoints_preserve_interpretation_and_order_post_grade_operations() 
     })])
     .unwrap();
     let grade = Arc::new(Grading::new(&device.limits(), roll, layers.clone(), area).unwrap());
-    let images = SourceImages::from_codes(codes, None, Mapping::Originals, true, &program).unwrap();
+    let images = SourceImages::from_light(light, None, Mapping::Originals, true, &program).unwrap();
 
     // Gamma-one, unshaped inversion reduces to a ratio, and the two exposures give 2 × ¼.
     // This fixture checks operation placement without a second photographic evaluator.

@@ -263,7 +263,7 @@ impl CameraCalculation {
         if let Some(camera) = camera.as_ref().filter(|camera| camera.domain() == domain) {
             return Ok(camera.clone());
         }
-        let captured = resident::codes(&self.source, raster)?;
+        let captured = resident::camera_light(&self.source, raster)?;
         *camera = Some(captured.clone());
         Ok(captured)
     }

@@ -430,7 +430,7 @@ fn digital_original_and_navigation_positive_share_as_shot_exposure_and_headroom(
                 .proxy_prefix(&camera.source, None, presentation)
                 .unwrap();
             let processed = capture
-                .proxy_processed(&device.limits(), &camera.source, None, presentation)
+                .proxy_view(&device.limits(), &camera.source, None, presentation)
                 .unwrap();
             assert!(
                 processed

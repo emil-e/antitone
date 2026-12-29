@@ -15,12 +15,12 @@ use crate::repair::{Repair, RepairId, RepairMask, RepairOrigin};
 use glam::{DMat3, DVec3};
 
 #[derive(Debug, PartialEq)]
-struct Codes {
+struct CameraLight {
     area: SourceRegion,
     pixels: Vec<[f32; 4]>,
 }
 
-impl Source for Codes {
+impl Source for CameraLight {
     fn identity(&self) -> Option<RetainedKey> {
         Some(RetainedKey::new((
             self.area,
@@ -86,7 +86,7 @@ fn repaired_spatial_composition_matches_host_and_image_delivery() {
     let (device, queue, _) = crate::photographic::test_support::render_context();
     let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
     let area: SourceRegion = [0, 0, 128, 128].into();
-    let codes = Arc::new(Codes {
+    let light = Arc::new(CameraLight {
         area,
         pixels: vec![[0.3, 0.45, 0.15, 0.]; 128 * 128],
     });
@@ -128,7 +128,7 @@ fn repaired_spatial_composition_matches_host_and_image_delivery() {
     };
     let compose = |stages: &crate::photographic::graph::authoring::Assembly| {
         let photograph = PhotographTaps::authored(
-            source(codes.clone()),
+            source(light.clone()),
             None,
             &input,
             glam::DMat3::IDENTITY,
@@ -210,7 +210,7 @@ fn photographic_identities_follow_captured_operations_not_physical_fusion() {
     };
     let (device, _queue, _) = crate::photographic::test_support::render_context();
     let area = SourceRegion::from([0, 0, 2, 2]);
-    let codes = Arc::new(Codes {
+    let light = Arc::new(CameraLight {
         area,
         pixels: vec![[0.3, 0.45, 0.15, 0.]; 4],
     });
@@ -232,7 +232,7 @@ fn photographic_identities_follow_captured_operations_not_physical_fusion() {
             area,
         )
         .unwrap();
-        PhotographTaps::new(source(codes.clone()), None, &input, glam::DMat3::IDENTITY).unwrap()
+        PhotographTaps::new(source(light.clone()), None, &input, glam::DMat3::IDENTITY).unwrap()
     };
     let original = make(&settings, FilmBaseline::default(), layers.clone());
     for value in [
@@ -276,15 +276,15 @@ fn photographic_identities_follow_captured_operations_not_physical_fusion() {
         characteristic.gamma = 0.8;
     }
     let interpreted = make(&gamma, FilmBaseline::default(), layers);
-    assert_eq!(original.codes.identity(), interpreted.codes.identity());
+    assert_eq!(original.light.identity(), interpreted.light.identity());
     assert_ne!(original.neutral.identity(), interpreted.neutral.identity());
 }
 
-struct ConstantCodes {
+struct ConstantLight {
     domain: Domain,
     value: [f32; 4],
 }
-impl Source for ConstantCodes {
+impl Source for ConstantLight {
     fn domain(&self) -> Domain {
         self.domain
     }
@@ -307,18 +307,18 @@ fn neutral_readout_bounds_extreme_samples_and_keeps_representable_hdr() {
 
     let extreme = DVec3::splat(64.);
     for raw in [extreme, DVec3::new(0.20, 0.22, 0.24)] {
-        let codes = raw.as_vec3();
-        let camera = source(Arc::new(ConstantCodes {
+        let light = raw.as_vec3();
+        let camera = source(Arc::new(ConstantLight {
             domain: Domain {
                 bounds: Some(crate::geometry::cell_region(region).unwrap()),
                 grid: Grid::axis_aligned([0.; 2], [1.; 2]),
             },
-            value: [codes.x, codes.y, codes.z, 0.],
+            value: [light.x, light.y, light.z, 0.],
         }));
         let program = InputTransform::new(&input, matrix).unwrap();
         let corrected = camera_image(camera, None, Mapping::Originals).unwrap();
         let image = program.positive(corrected).unwrap();
-        let expected = scalar.apply(codes.as_dvec3()).unwrap();
+        let expected = scalar.apply(light.as_dvec3()).unwrap();
         let mut sum = DVec3::ZERO;
         let mut cells = 0;
         let evaluation = context
@@ -561,7 +561,7 @@ fn camera_light_uses_original_coordinates_and_shared_correction_before_interpret
     );
     let region = SourceRegion::from([12, 18, 10, 7]);
     let root = camera_light(
-        source(Arc::new(Codes {
+        source(Arc::new(CameraLight {
             area,
             pixels: pixels.clone(),
         })),
@@ -594,12 +594,12 @@ fn camera_light_uses_original_coordinates_and_shared_correction_before_interpret
                         block.x + index as u32 % block.width,
                         block.y + index as u32 / block.width,
                     ];
-                    let codes =
+                    let light =
                         pixels[((point[1] - area.y) * area.width + point[0] - area.x) as usize];
                     let raw = DVec3::new(
-                        f64::from(codes[0]),
-                        f64::from(codes[1]),
-                        f64::from(codes[2]),
+                        f64::from(light[0]),
+                        f64::from(light[1]),
+                        f64::from(light[2]),
                     );
                     let expected = raw
                         * field
@@ -637,7 +637,7 @@ fn camera_neutral_repair_roll_and_stack_remain_addressable_under_generic_composi
             [v, v * 0.7 + 0.004, v * 0.5 + 0.012, 0.]
         })
         .collect();
-    let codes = Arc::new(Codes { area, pixels });
+    let light = Arc::new(CameraLight { area, pixels });
     let field = Arc::new(
         crate::flat_field::FlatField::from_nodes(
             [area.x, area.y, area.width, area.height],
@@ -690,16 +690,16 @@ fn camera_neutral_repair_roll_and_stack_remain_addressable_under_generic_composi
         let mut input = AuthoredPhotograph::from(pipeline);
         input.replacements = snapshot.clone();
         let photo = PhotographTaps::new(
-            source(codes.clone()),
+            source(light.clone()),
             Some(gpu_field.clone()),
             &input,
             matrix,
         )
         .unwrap();
-        let camera = evaluate(&queue, &context, photo.codes.clone(), region, tile).0;
+        let camera = evaluate(&queue, &context, photo.light.clone(), region, tile).0;
         assert_eq!(
             camera,
-            codes
+            light
                 .read(crate::geometry::cell_region(region).unwrap())
                 .unwrap()
         );
@@ -854,7 +854,7 @@ fn keeping_a_neutral_image_does_not_retain_its_downstream_grade() {
     let input = AuthoredPhotograph::from(pipeline);
     let pixels = vec![[0.25, 0.5, 1.5, 0.]; 6];
     let photo = PhotographTaps::new(
-        source(Arc::new(Codes { area, pixels })),
+        source(Arc::new(CameraLight { area, pixels })),
         None,
         &input,
         glam::DMat3::IDENTITY,

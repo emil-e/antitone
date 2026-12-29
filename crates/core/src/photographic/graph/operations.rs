@@ -1,4 +1,4 @@
-//! Resident camera-code reads and joint correction/conversion admission.
+//! Sampled camera-light reads and joint correction/conversion admission.
 
 use crate::Error;
 use crate::evaluation::*;
@@ -63,16 +63,16 @@ impl Operation for ResidentCamera {
         _budget: crate::evaluation::Tiling,
     ) -> Result<Option<crate::evaluation::value::Calculation>, crate::evaluation::Error> {
         let (element, value) = if self.continuous {
-            ("vec4f", "return vec4f(resident_codes[index].rgb, 0.0);")
+            ("vec4f", "return vec4f(resident_samples[index].rgb, 0.0);")
         } else {
             (
                 "vec2u",
-                "let packed=resident_codes[index];return vec4f(unpack2x16unorm(packed.x),unpack2x16unorm(packed.y).x,0.0);",
+                "let packed=resident_samples[index];return vec4f(unpack2x16unorm(packed.x),unpack2x16unorm(packed.y).x,0.0);",
             )
         };
         let code = format!(
             r#"
-@group(0) @binding(0) var<storage,read> resident_codes:array<{element}>;
+@group(0) @binding(0) var<storage,read> resident_samples:array<{element}>;
 @group(0) @binding(1) var<uniform> resident_bounds:vec4u;
 fn pixel(cell:vec2i,position:vec2f)->vec4f {{
     let local=vec2u(cell)-resident_bounds.xy;
@@ -89,7 +89,7 @@ fn pixel(cell:vec2i,position:vec2f)->vec4f {{
             output,
             vec![],
             value::Operation::new(
-                "resident camera codes v1",
+                "sampled camera light",
                 ResidentIdentity(self.identity.clone(), self.continuous),
                 code,
                 "pixel",

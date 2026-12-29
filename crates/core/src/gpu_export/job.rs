@@ -41,7 +41,7 @@ async fn calculation(
     render: Render<'_>,
 ) -> Result<Request, Error> {
     use crate::photographic::graph::composition;
-    let image = renderer.processed_originals(source, recipe)?;
+    let image = renderer.original_grid(source, recipe)?;
     let definition = match render.display {
         Some(Display { looks, target }) => {
             composition::display(

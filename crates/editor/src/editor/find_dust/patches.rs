@@ -106,7 +106,7 @@ pub(super) async fn render(
     recipe: &ImageRecipe,
     renderer: &PreviewRenderer,
 ) -> Result<Vec<Vec<u8>>, Error> {
-    let grade = renderer.processed_originals(source, recipe)?;
+    let scene = renderer.original_grid(source, recipe)?;
     let target = OutputTarget::Srgb;
     let mut graphs = std::collections::BTreeMap::new();
     let area = source.area();
@@ -125,7 +125,7 @@ pub(super) async fn render(
                 (y + radius + 1).min(area.bottom()) - b,
             ])
         };
-        let mut luma = read(renderer, &grade, region(12)?)
+        let mut luma = read(renderer, &scene, region(12)?)
             .await?
             .into_iter()
             .map(|[r, g, b, _]| 0.27223 * r + 0.67408 * g + 0.05369 * b)
@@ -136,7 +136,7 @@ pub(super) async fn render(
         let half_stops = ((0.18 / median.max(1e-6)).log2().clamp(-5., 3.) * 2.).round() as i32;
         if let std::collections::btree_map::Entry::Vacant(slot) = graphs.entry(half_stops) {
             let normalized = Grading::baseline_image(
-                grade.clone(),
+                scene.clone(),
                 crate::processing::FilmBaseline {
                     exposure: f64::from(half_stops) / 2.,
                     ..Default::default()

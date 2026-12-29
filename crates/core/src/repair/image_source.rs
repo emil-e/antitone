@@ -34,12 +34,8 @@ impl<'a> Source<'a> {
         capture: &CapturedSource,
         recipe: &crate::image_recipe::ImageRecipe,
     ) -> Result<Self, Error> {
-        recipe.neutral.require_source(capture)?;
-        let unrepaired = crate::photographic::graph::composition::original_unrepaired(
-            crate::photographic::camera::camera_source(capture)?,
-            field,
-            recipe,
-        )?;
+        let unrepaired =
+            crate::photographic::graph::composition::donor_input(capture, field, recipe)?;
         Self::from_image(context, gpu, unrepaired)
     }
 

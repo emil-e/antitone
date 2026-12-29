@@ -116,16 +116,16 @@ impl PreviewRenderer {
         })
     }
 
-    /// The processed native raster before display, for original-sample inspection.
-    pub fn processed_originals(
+    /// The scene-linear photograph on the original camera grid.
+    pub fn original_grid(
         &self,
         source: &Arc<crate::scan::CapturedSource>,
         recipe: &crate::image_recipe::ImageRecipe,
     ) -> Result<crate::evaluation::Value, Error> {
-        crate::photographic::graph::composition::native_originals(
-            self.evaluation.device(),
-            &self.corrections,
+        crate::photographic::graph::composition::original_grid(
+            &self.evaluation.device().limits(),
             source,
+            self.corrections.gpu(recipe.neutral.correction())?,
             recipe,
         )
     }

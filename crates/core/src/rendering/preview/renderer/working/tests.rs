@@ -274,7 +274,8 @@ fn smaller_effect_support_draws_from_the_larger_acquired_neighbourhood() {
     let with_support = |size| {
         let mut recipe = recipe.clone();
         recipe.halation.size = size;
-        let view = composition::preview(&device.limits(), None, &raw, &recipe, frame).unwrap();
+        let view =
+            composition::original_view(&device.limits(), &raw, None, &recipe, frame).unwrap();
         // Camera reads can land in the same source tile even when the display-grid halo shrinks.
         let working = view
             .ancestors()

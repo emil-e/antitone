@@ -159,7 +159,7 @@ fn captured_display_export_uses_the_same_process_as_preview_but_scene_linear_nev
         .unwrap();
     assert_eq!(&failure, issue.cause());
     let fallback = pollster::block_on(renderer.display_output(
-        renderer.processed_originals(&source, &missing).unwrap(),
+        renderer.original_grid(&source, &missing).unwrap(),
         &missing.treatments,
         target,
     ))
@@ -258,23 +258,20 @@ fn repair_demand(
     index: usize,
 ) -> Vec<crate::evaluation::CellRegion> {
     use crate::evaluation::{CellRegion, Domain, Grid, Tiling};
+    use crate::photographic::graph::composition::{original_grid_from_light, original_unrepaired};
     recipe.neutral.require_source(scan).unwrap();
-    let photo = crate::photographic::graph::authoring::PhotographTaps::from_recipe(
-        &device.limits(),
-        crate::photographic::camera::camera_source(scan).unwrap(),
-        None,
-        recipe,
-    )
-    .unwrap();
+    let light = crate::photographic::camera::camera_source(scan).unwrap();
+    let unrepaired = original_unrepaired(light.clone(), None, recipe).unwrap();
+    let scene = original_grid_from_light(&device.limits(), light, None, recipe).unwrap();
     let repair = crate::photographic::stages::healing::operation::healing_image(
-        &photo.unrepaired,
+        &unrepaired,
         &recipe.repairs[index],
     )
     .unwrap();
     let frame = crate::frame_raster::FrameRaster::full(recipe.composition).unwrap();
     let region = CellRegion::new([0, 0], frame.output);
     let root = crate::reconstruction::reconstruct(
-        photo.processed.clone(),
+        scene,
         Domain {
             bounds: Some(region),
             grid: Grid::from(frame),
