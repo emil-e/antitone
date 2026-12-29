@@ -41,6 +41,7 @@ fn corrected_spans_set_proportional_slopes_without_moving_base_or_characteristic
         fit_gamma(&[vec![spans * depth; 1024]], input, &|| false)
             .unwrap()
             .unwrap()
+            .negative()
     };
     let result = fit(1.);
     assert_eq!(result.calibration, input.calibration);
@@ -51,6 +52,100 @@ fn corrected_spans_set_proportional_slopes_without_moving_base_or_characteristic
         let slopes = fitted.gamma_balance().offsets().unwrap().exp();
         assert!((slopes - spans).abs().max_element() < 1e-12);
     }
+}
+
+#[test]
+fn the_roll_plane_constrains_one_component_of_the_marginal_endpoint() {
+    use crate::{
+        color::{ap1_to_cones, opponent},
+        processing::film_basis::{K_DENSITY, K_TO_AP1},
+    };
+
+    // Both pictures vary most along grey. The first adds variation along
+    // (1,1,-2), the second along (1,-1,0) with a third as much variance.
+    // Pooling sites would let the longer second picture reverse that order.
+    let picture = |centre: DVec3, colour: DVec3, repeats| {
+        let grey = DVec3::splat(0.4);
+        [grey, -grey, colour, -colour]
+            .into_iter()
+            .flat_map(|delta| std::iter::repeat_n(centre + delta, repeats))
+            .collect::<Vec<_>>()
+    };
+    let first = picture(
+        DVec3::new(0.8, 0.7, 0.7),
+        DVec3::new(0.12, 0.12, -0.24),
+        128,
+    );
+    let second = picture(DVec3::new(1., 0.6, 0.8), DVec3::new(0.12, -0.12, 0.), 1024);
+    let fit = fit_gamma(&[first, vec![], second], negative(), &|| false)
+        .unwrap()
+        .unwrap();
+    let ray = fit.negative().gamma_balance().offsets().unwrap().exp();
+    assert!((ray.x - ray.y).abs() < 1e-12);
+
+    // Check minimality independently: in relative cone space the change
+    // must be perpendicular to the constant-mean tangent of the fitted plane.
+    let endpoint = DVec3::new(1.4, 1.1, 1.2);
+    let response = ap1_to_cones() * K_TO_AP1 * K_DENSITY;
+    let relative = |d: DVec3| (response * (d / endpoint)) / (response * DVec3::ONE);
+    let red_green = relative(DVec3::new(1., 1., 0.));
+    let blue = relative(DVec3::Z);
+    let tangent = (red_green / red_green.element_sum() - blue / blue.element_sum()).normalize();
+    let change = relative(ray);
+    assert!(tangent.dot(change).abs() < 1e-12);
+    let along = fit.wb_axes.x_axis;
+    assert!((opponent(along.x, along.y).dot(tangent).abs() - 1.).abs() < 1e-12);
+    assert!((fit.wb_axes.transpose() * fit.wb_axes).abs_diff_eq(DMat2::IDENTITY, 1e-12));
+}
+
+#[test]
+fn a_line_or_an_unusable_plane_preserves_the_endpoint_and_slider_axes() {
+    let grey = DVec3::splat(0.25);
+    // A ramp has no unique plane. A plane of constant summed density
+    // has no positive neutral direction through the origin.
+    let constant_sum = (DVec3::new(-0.25, 0., 0.25), DVec3::new(0.25, -0.25, 0.));
+    // A positive ray can also exist but require an inadmissible balance:
+    // R = 10 B implies Warmth = ln(10) / sqrt(2), beyond the slider.
+    let excessive = (DVec3::new(0.25, 0., 0.025), DVec3::Y * 0.25);
+    for (first, other) in [(grey, grey), constant_sum, excessive] {
+        let picture = [first, -first, other, -other]
+            .map(|d| DVec3::ONE + d)
+            .repeat(256);
+        let endpoint = picture.iter().copied().reduce(DVec3::max).unwrap();
+        let fit = fit_gamma(&[picture], negative(), &|| false)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            fit.negative().gamma_balance(),
+            balance_from_spans(endpoint).unwrap().unwrap()
+        );
+        assert_eq!(fit.wb_axes, DMat2::IDENTITY);
+    }
+}
+
+#[test]
+fn nearly_equal_minor_variances_cannot_choose_between_two_plane_normals() {
+    // The barely shorter (1,-1,0) axis would force equal R and G
+    // divisors despite the difference in measured endpoints.
+    let centre = DVec3::new(1.2, 0.9, 1.);
+    let offsets = [
+        DVec3::new(0.5, 0.5, 0.),
+        DVec3::new(0.125, -0.125, 0.),
+        DVec3::Z * f64::from((0.125 * std::f32::consts::SQRT_2).next_up()),
+    ];
+    let picture = offsets
+        .into_iter()
+        .flat_map(|d| [centre + d, centre - d])
+        .collect::<Vec<_>>()
+        .repeat(128);
+    let frames = [picture];
+    let endpoint = dense_tails(&frames, &|| false).unwrap().unwrap();
+    let fit = fit_gamma(&frames, negative(), &|| false).unwrap().unwrap();
+    assert_eq!(
+        fit.negative().gamma_balance(),
+        balance_from_spans(endpoint).unwrap().unwrap()
+    );
+    assert_eq!(fit.wb_axes, DMat2::IDENTITY);
 }
 
 #[test]
@@ -114,7 +209,8 @@ fn unrepresentable_spans_keep_the_incoming_balance_without_clamping() {
         tint: 0.05,
     });
     let result = fit_gamma(&densities, input, &|| false).unwrap().unwrap();
-    assert_eq!(result, input);
+    assert_eq!(result.negative(), input);
+    assert_eq!(result.wb_axes, DMat2::IDENTITY);
 }
 
 #[test]

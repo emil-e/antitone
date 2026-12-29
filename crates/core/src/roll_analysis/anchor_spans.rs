@@ -1,4 +1,4 @@
-//! Fit colour balance from corrected density tails, and meter the working positives.
+//! Fit Gamma Balance from corrected densities and meter the working positives.
 use super::*;
 use crate::color::opponent_coordinates;
 
@@ -24,16 +24,25 @@ pub fn balance_from_spans(spans: DVec3) -> Result<Option<Balance>, Error> {
 
 pub(super) fn fit_gamma(
     densities: &[Vec<DVec3>],
-    mut negative: NegativeInput,
+    negative: NegativeInput,
     cancelled: &impl Fn() -> bool,
-) -> Result<Option<NegativeInput>, Error> {
+) -> Result<Option<FittedInversion>, Error> {
     let Some(spans) = dense_tails(densities, cancelled)? else {
         return Ok(None);
     };
-    if let Some(balance) = balance_from_spans(spans)? {
-        negative.set_gamma_balance(balance);
+    let Some(balance) = balance_from_spans(spans)? else {
+        return Ok(Some(FittedInversion::unconstrained(negative)));
+    };
+    let mut fit = FittedInversion::unconstrained(negative);
+    fit.negative.set_gamma_balance(balance);
+    let mut plane = density_plane::RollCovariance::new();
+    for picture in densities {
+        if cancelled() {
+            return Ok(None);
+        }
+        plane.add(picture);
     }
-    Ok(Some(negative))
+    Ok(Some(plane.constrain(fit)))
 }
 
 fn dense_tails(
