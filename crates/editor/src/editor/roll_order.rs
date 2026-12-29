@@ -1,3 +1,4 @@
+use super::editing::{ProjectEdit, session::Writer};
 use super::*;
 use crate::source::CaptureTime;
 use std::{cmp::Ordering, collections::HashSet};
@@ -139,7 +140,9 @@ impl View {
     }
 
     pub fn sorting(&self) -> bool {
-        self.sort_task.is_some()
+        self.sort_task
+            .as_ref()
+            .is_some_and(|task| !task.is_finished())
     }
 }
 
@@ -299,7 +302,7 @@ impl Editor {
         match sort {
             Sort::NameAscending | Sort::NameDescending => {
                 let order = by_name(&document.project, sort == Sort::NameDescending);
-                self.apply_photo_order("Sort by file name", &order);
+                self.reorder_now("Sort by file name", &order);
             }
             Sort::CaptureOldest | Sort::CaptureNewest => {
                 self.sort_by_capture_time(&document, sort == Sort::CaptureNewest, cx);
@@ -313,6 +316,15 @@ impl Editor {
         newest_first: bool,
         cx: &UiContext<'_, Self>,
     ) {
+        let writer = self.document.editing.writer();
+        let edit = match writer.edit("Sort by capture time") {
+            Ok(edit) => edit,
+            Err(error) => {
+                self.status.set(error.to_string());
+                return;
+            }
+        };
+        let departure = self.document.files.departure();
         let photos: Vec<_> = document
             .project
             .sources
@@ -328,65 +340,55 @@ impl Editor {
                     "Cancelling sort…",
                     crate::cancellation::Cancellation::default(),
                 ));
-        let task = cx.spawn(move |cx| async move {
-            let before: Vec<_> = photos.iter().map(|&(id, _)| id).collect();
-            let progress = activity.reporter();
-            let photos = futures_lite::future::or(
-                async {
-                    activity.cancelled().await;
-                    None
-                },
-                async {
-                    let total = photos.len();
-                    let mut dates = Vec::with_capacity(total);
-                    progress.progress(0, total);
-                    for (id, file) in photos {
-                        let date = cache.capture_time(file).await.ok().flatten();
-                        dates.push(PhotoDate { id, date });
-                        progress.progress(dates.len(), total);
+        let task = self.context(cx).spawn(async move |cx| {
+            let cancel = async {
+                activity.cancelled().await;
+                Err("Sort cancelled")
+            };
+            let read = async {
+                let progress = activity.reporter();
+                let total = photos.len();
+                let mut dates = Vec::with_capacity(total);
+                progress.progress(0, total);
+                for (id, file) in photos {
+                    let date = cache.capture_time(file).await.ok().flatten();
+                    if !writer.owns(&edit) {
+                        return Err("Sort superseded by another edit");
                     }
-                    Some(dates)
-                },
-            )
-            .await;
+                    dates.push(PhotoDate { id, date });
+                    progress.progress(dates.len(), total);
+                }
+                Ok(dates)
+            };
+            let result = futures_lite::future::or(cancel, read).await;
             drop(activity);
 
-            cx.update(|editor| {
-                editor.document.roll_order.sort_task = None;
-                match photos {
-                    None => editor.status.set("Sort cancelled"),
-                    Some(photos)
-                        if editor.reorder_available()
-                            && editor.document.accepted().project.source_ids().eq(before) =>
-                    {
-                        editor.apply_capture_order(photos, newest_first)
-                    }
-                    Some(_) => editor
-                        .status
-                        .set("Sort not applied; the roll or active edit changed"),
-                }
-            });
+            let photos = match result {
+                Ok(photos) => photos,
+                Err(reason) => return cx.status(reason),
+            };
+            if departure.leaving() {
+                cx.status("Sort not applied; leaving this project");
+                return;
+            }
+            let undated = photos.iter().filter(|photo| photo.date.is_none()).count();
+            if undated == photos.len() {
+                cx.status("No capture times found; order unchanged");
+                return;
+            }
+            let order = by_date(photos, newest_first);
+            match apply_order(&writer, edit, &order) {
+                Err(error) => cx.status(error.to_string()),
+                Ok(()) if undated == 0 => cx.status("Sorted by capture time"),
+                Ok(()) => cx.status(format!(
+                    "Sorted by capture time; undated photos at the end ({undated})"
+                )),
+            }
         });
         if task.is_none() {
             self.status.set("Application stopped");
         }
         self.document.roll_order.sort_task = task;
-    }
-
-    fn apply_capture_order(&mut self, photos: Vec<PhotoDate>, newest_first: bool) {
-        let undated = photos.iter().filter(|photo| photo.date.is_none()).count();
-        if undated == photos.len() {
-            self.status.set("No capture times found; order unchanged");
-            return;
-        }
-        let order = by_date(photos, newest_first);
-        if self.apply_photo_order("Sort by capture time", &order) {
-            self.status.set(if undated == 0 {
-                "Sorted by capture time".into()
-            } else {
-                format!("Sorted by capture time; undated photos at the end ({undated})")
-            });
-        }
     }
 
     pub(super) fn drop_photo_order(&mut self, slot: usize) {
@@ -398,27 +400,27 @@ impl Editor {
             return;
         }
         if let Some(order) = drag.reordered(slot) {
-            self.apply_photo_order("Reorder photos", &order);
+            self.reorder_now("Reorder photos", &order);
         }
     }
 
-    fn apply_photo_order(&mut self, label: &'static str, order: &[SourceId]) -> bool {
-        let document = self.document.accepted();
-        if document.project.source_ids().eq(order.iter().copied()) {
-            return true;
-        }
-
-        let result = (|| {
-            let mut edit = self.edit_project(label)?;
-            edit.try_update(|project| project.reorder_photos(order))?;
-            self.commit_project(edit)
-        })();
-        if let Err(error) = result {
+    fn reorder_now(&self, label: &'static str, order: &[SourceId]) {
+        let writer = self.document.editing.writer();
+        if let Err(error) = writer
+            .edit(label)
+            .and_then(|edit| apply_order(&writer, edit, order))
+        {
             self.status.set(error.to_string());
-            return false;
         }
-        true
     }
+}
+
+fn apply_order(writer: &Writer, mut edit: ProjectEdit, order: &[SourceId]) -> Result<(), Error> {
+    if edit.initial().source_ids().ne(order.iter().copied()) {
+        edit.try_update(|project| project.reorder_photos(order))?;
+        writer.commit(edit)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

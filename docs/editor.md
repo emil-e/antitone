@@ -26,6 +26,8 @@ Dock and system Quit enter the same unsaved-change guard as menu Quit: the edito
 
 Acquiring a project edit starts from accepted values and revokes the previous edit, including any preview. Each successful update previews a working version. Commit publishes it with history; dropping the edit withdraws its preview. A superseded edit cannot commit, even if its successor is abandoned.
 
+[LUT selection](#colour-selection-prepares-before-acceptance) and [Capture time sorting](#select-and-remove-roll-photos) hold ordinary project edits without previewing changes while they wait. Both leave the workspace usable, with Cancel in the footer. Starting another edit, even an unrelated one, or applying Undo or Redo supersedes the pending result.
+
 A photo edit’s weak `PhotoTarget` identifies its source for history and expires with the view. A retained draft then loses both preview and commit rights, even after returning to the same photo. Conversion, Project and Rendering edits belong to the document. Features validate their inputs and targets before committing. Film baseline and layer edits remain available even when calibration or rendering is unavailable.
 
 Crop, dragged picker rectangles and reference areas are drafts until Apply. Accepted state changes only after validation. Cancel discards the draft. Changing inspector tabs preserves these drafts; browsing to another photo retires photo-owned drafts without accepting them. Local gradients accept a validated release. Save/Save As captures the accepted project; Export captures accepted edits on confirmation. Private drafts and pending searches do not participate in capture or unsaved-change decisions. New/Open/Close/Quit protect accepted changes through Save/Discard/Cancel; successful departure retires unfinished proposals without applying them. Cancelled transitions and failed Open preserve surviving owners, subject to ordinary pointer interruption. Later accepted edits remain live without rewriting the written baseline or frozen export request.
@@ -104,7 +106,7 @@ Each document owns a [Rendering panel](../crates/editor/src/editor/rendering_ui.
 
 Each Reproduction choice is an immediate undoable edit. [Rendering](colour-and-output.md#colour-treatments-precede-output-rendering) prepares the captured selection; failure leaves the edit intact.
 
-The panel’s [preparation task](../crates/editor/src/editor/treatments.rs) validates an [imported LUT](../crates/editor/src/editor/treatments/lut.rs) against device limits before acquiring an edit. It can apply the LUT while the panel is hidden. Cancellation, a new choice or document replacement retires the task.
+When the user [selects a library LUT](../crates/editor/src/editor/treatments/lut.rs) or the chooser returns a file, the panel replaces any pending request and acquires an edit. The [preparation task](../crates/editor/src/editor/treatments.rs) then validates the LUT against device limits and can apply it even while the panel is hidden. Cancelling the chooser leaves the previous request running.
 
 Stock/media names retain upstream attribution. Imported names remain as saved. The session comparison list collects LUTs from successful imports and opened documents. Identical numeric payloads share an entry. [Project storage](projects.md#save-colour-treatment-choices) preserves imported LUTs and the reproduction settings independently of this list.
 
@@ -255,7 +257,7 @@ An embedded preview is already camera-rendered and carries a **Camera** badge. T
 - Plain click makes that photo active, retaining or replacing the selection; arrow navigation uses the same rule.
 - Cmd-click toggles membership without changing the active photo; Shift-click selects the contiguous range from the last plain-click anchor; Shift–Cmd–A reduces the selection to the active photo.
 
-The filmstrip's [sort control](../crates/editor/src/editor/roll_order.rs) reorders the roll by File name or Capture time. Each sort that changes the order is one undoable edit, and ties keep their previous order. Capture time reads missing dates from RAW headers in the background without developing pixels. The workspace stays usable, and the order changes only when the sort finishes. Undated or unreadable photos stay at the end in either direction. Cancel from the status bar leaves the order unchanged.
+The filmstrip's [sort control](../crates/editor/src/editor/roll_order.rs) reorders the roll by File name or Capture time. Each sort that changes the order is one undoable edit, and ties keep their previous order. The Capture time command acquires its edit before reading missing dates from RAW headers in the background, without developing pixels. Undated or unreadable photos stay at the end in either direction.
 
 A drag moves the selected photos as a block if it starts on a selected card, or one photo otherwise. Sorting and dragging preserve the active photo, selection and range anchor. Lightbox, arrow navigation, Shift-click ranges and export use the same order that Save writes.
 

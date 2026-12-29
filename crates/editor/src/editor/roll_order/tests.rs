@@ -277,12 +277,24 @@ fn header_completion_does_not_change_order_without_a_sort_command() {
     });
 }
 
+fn unsorted_roll() -> (Editor, [crate::raw_fixture::FixturePath; 2]) {
+    let files = [
+        crate::raw_fixture::bayer_dng(),
+        crate::raw_fixture::bayer_dng_with_exif_date(36867, b"2025:01:02 09:00:00\0"),
+    ];
+    let mut editor = editor_with_source_provider();
+    editor
+        .document
+        .fixture()
+        .import(&files.each_ref().map(|file| file.path().to_owned()))
+        .unwrap();
+    (editor, files)
+}
+
 #[test]
 fn cancelling_or_changing_the_roll_while_reading_dates_cannot_publish_a_sort() {
     for cancel in [true, false] {
-        let (editor, directory) = fixture(&["frame10.dng", "frame2.dng"]);
-        let newer = crate::raw_fixture::bayer_dng_with_exif_date(36867, b"2025:01:02 09:00:00\0");
-        std::fs::copy(newer.path(), directory.path().join("frame2.dng")).unwrap();
+        let (editor, _files) = unsorted_roll();
         crate::application::test_support::with_application(editor, |app| {
             let expected = app.enter(|e, cx| {
                 e.sort_photos(Sort::CaptureNewest, cx);
@@ -290,10 +302,11 @@ fn cancelling_or_changing_the_roll_while_reading_dates_cannot_publish_a_sort() {
                 if cancel {
                     e.activities.view().unwrap().request_cancel();
                 } else {
-                    e.document
-                        .fixture()
-                        .register(crate::project::Source::new("added.dng".into()))
+                    let removed = e.export_ids(Scope::All)[0];
+                    let mut edit = e.edit_project("Remove photo").unwrap();
+                    edit.try_update(|project| project.remove_from_filmstrip(removed))
                         .unwrap();
+                    e.commit_project(edit).unwrap();
                 }
                 e.export_ids(Scope::All)
             });
@@ -302,15 +315,51 @@ fn cancelling_or_changing_the_roll_while_reading_dates_cannot_publish_a_sort() {
             });
             app.read(|e| {
                 assert_eq!(e.export_ids(Scope::All), expected);
-                assert_eq!(e.history_label(Direction::Undo), None);
+                assert_eq!(
+                    e.history_label(Direction::Undo),
+                    (!cancel).then_some("Remove photo")
+                );
                 assert!(e.status.get().starts_with(if cancel {
                     "Sort cancelled"
                 } else {
-                    "Sort not applied"
+                    "Sort superseded"
                 }));
             });
         });
     }
+}
+
+#[test]
+fn starting_an_unrelated_edit_before_the_first_poll_supersedes_capture_sort() {
+    let (editor, _files) = unsorted_roll();
+    crate::application::test_support::with_application(editor, |app| {
+        let before = app.read(|e| e.export_ids(Scope::All));
+        for supersede in [true, false] {
+            app.enter(|e, cx| {
+                e.sort_photos(Sort::CaptureNewest, cx);
+                assert!(e.document.roll_order.sorting());
+                assert!(!e.editing());
+                if supersede {
+                    drop(e.edit_project("Exposure").unwrap());
+                }
+            });
+            app.run_until(std::time::Duration::from_secs(15), |e| {
+                !e.document.roll_order.sorting()
+            });
+            app.read(|e| {
+                if supersede {
+                    assert_eq!(e.export_ids(Scope::All), before);
+                    assert_eq!(e.history_label(Direction::Undo), None);
+                } else {
+                    assert_eq!(e.export_ids(Scope::All), [before[1], before[0]]);
+                    assert_eq!(
+                        e.history_label(Direction::Undo),
+                        Some("Sort by capture time")
+                    );
+                }
+            });
+        }
+    });
 }
 
 #[test]

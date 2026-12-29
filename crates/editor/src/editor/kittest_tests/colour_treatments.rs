@@ -499,22 +499,18 @@ fn held_lut_preparation_keeps_native_snapshots_history_browsing_and_tools_availa
             h.read(|editor| {
                 assert!(editor.cropping());
                 assert_eq!(editor.document.view().id(), Some(other));
-                assert_eq!(
-                    editor.document.accepted().project.rendering.lut.as_ref(),
-                    Some(&selected)
-                );
+                assert!(editor.document.accepted().project.rendering.lut.is_none());
                 assert!(editor.document.dirty());
                 assert!(editor.dialogs.message().is_none());
             });
             save_existing_project(&mut h);
             h.read(|editor| assert!(editor.cropping()));
-            assert_eq!(
+            assert!(
                 crate::project::Project::load(&path)
                     .unwrap()
                     .rendering
                     .lut
-                    .as_ref(),
-                Some(&selected)
+                    .is_none()
             );
             h.get_by_label("Cancel").click();
             h.step();

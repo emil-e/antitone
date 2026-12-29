@@ -28,14 +28,13 @@ fn finish(app: &mut TestApplication<'_, Editor>, call: Call) {
 }
 
 #[test]
-fn superseding_an_import_preserves_subsequent_reproduction_and_grade_edits() {
+fn later_reproduction_and_grade_edits_supersede_a_pending_lut() {
     let (editor, scheduler) = tests::editor();
-    let chosen = tests::asset(0.7);
     let print = Selection::BlackAndWhitePrint(monochrome::Paper::default().into());
     with_application(editor, |app| {
         let retired = pending(app, Source::Loaded(tests::asset(0.3)));
         app.update(|editor| editor.select_reproduction(Some(print)));
-        let replacement = pending(app, Source::Loaded(chosen.clone()));
+        let replacement = pending(app, Source::Loaded(tests::asset(0.7)));
         assert!(retired.cancelled.is_cancelled());
         app.update(|editor| {
             assert_eq!(
@@ -62,9 +61,11 @@ fn superseding_an_import_preserves_subsequent_reproduction_and_grade_edits() {
                     .exposure,
                 0.5
             );
+            assert!(editor.document.accepted().project.rendering.lut.is_none());
+            assert!(editor.loaded_luts().is_empty());
             assert_eq!(
-                editor.document.accepted().project.rendering.lut,
-                Some(chosen)
+                editor.history_label(history::Direction::Undo),
+                Some("Later grading")
             );
             assert!(
                 editor
@@ -82,19 +83,19 @@ fn superseding_an_import_preserves_subsequent_reproduction_and_grade_edits() {
 }
 
 #[test]
-fn a_prepared_lut_replaces_a_live_preview_without_publishing_its_values() {
+fn a_prepared_lut_cannot_replace_a_later_live_preview() {
     let (editor, scheduler) = tests::editor();
     with_application(editor, |app| {
-        let chosen = tests::asset(0.7);
-        let call = pending(app, Source::Loaded(chosen.clone()));
+        let call = pending(app, Source::Loaded(tests::asset(0.7)));
         let mut expected = app.read(|editor| editor.document.accepted().project.clone());
         let edit = app.read(Editor::preview_exposure);
         finish(app, call);
-        expected.rendering.lut = Some(chosen);
         app.read(|editor| {
-            assert!(editor.commit_project(edit).is_err());
             assert_eq!(editor.document.accepted().project, expected);
-            assert_eq!(editor.loaded_luts().len(), 1);
+            assert!(editor.loaded_luts().is_empty());
+            editor.commit_project(edit).unwrap();
+            expected.grade.exposure += 0.5;
+            assert_eq!(editor.document.accepted().project, expected);
             assert!(!editor.dialogs.is_open());
         });
     });

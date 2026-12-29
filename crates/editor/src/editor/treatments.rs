@@ -152,6 +152,14 @@ impl Request {
             return;
         }
         self.preparation.take();
+        let writer = self.writer;
+        let mut edit = match writer.edit("LUT") {
+            Ok(edit) => edit,
+            Err(error) => {
+                cx.report(failure(error.to_string()));
+                return;
+            }
+        };
         let Some(activity) = cx.activity(ActivityOptions::new("Preparing LUT…").cancellable(
             "Cancel LUT preparation",
             "Cancelling LUT preparation…",
@@ -160,7 +168,6 @@ impl Request {
             return;
         };
         let limits = self.limits;
-        let writer = self.writer;
         let library = self.library;
         #[cfg(test)]
         let reporter = activity.reporter();
@@ -189,15 +196,18 @@ impl Request {
             let result = futures_lite::future::or(cancel, work).await;
             drop(activity);
             match result {
-                Ok(Some(asset)) => match set_lut(&writer, Some(asset.clone())) {
-                    Ok(()) => {
-                        library.remember(asset);
-                        cx.request_repaint();
-                    }
-                    Err(error) => cx.report(failure(error.to_string())),
-                },
                 Ok(None) => cx.status("LUT preparation cancelled"),
+                _ if !writer.owns(&edit) => cx.status("LUT selection superseded by another edit"),
                 Err(message) => cx.report(failure(message)),
+                Ok(Some(asset)) => {
+                    let result = edit.update(|project| project.rendering.lut = Some(asset.clone()));
+                    if let Err(error) = result.and_then(|()| writer.commit(edit)) {
+                        cx.report(failure(error.to_string()));
+                        return;
+                    }
+                    library.remember(asset);
+                    cx.request_repaint();
+                }
             }
         });
         self.preparation.replace(task.map(|task| Operation {
@@ -206,12 +216,6 @@ impl Request {
             task,
         }));
     }
-}
-
-fn set_lut(writer: &Writer, asset: Option<Arc<LutAsset>>) -> Result<(), Error> {
-    let mut edit = writer.edit("LUT")?;
-    edit.update(|project| project.rendering.lut = asset)?;
-    writer.commit(edit)
 }
 
 fn failure(details: String) -> dialogs::Message {

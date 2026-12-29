@@ -366,18 +366,18 @@ fn import_and_loaded_reselection_need_no_original_file_and_failures_preserve_the
 }
 
 #[test]
-fn choosing_a_lut_does_not_acquire_an_edit_until_the_asset_is_ready() {
+fn choosing_a_lut_revokes_the_previous_preview_before_preparation_starts() {
     let (e, scheduler) = editor();
     with_application(e, |app| {
         let control = app.read(Editor::preview_exposure);
         let chosen = asset(0.7);
-        let call = app.update(testing::Gate::install);
-        app.enter(|editor, cx| editor.select_treatment(Source::Loaded(chosen.clone()), cx));
-        let work = call.next(app);
-        app.read(|editor| editor.commit_project(control).unwrap());
         let mut expected = app.read(|editor| editor.document.accepted().project.clone());
+        app.enter(|editor, cx| {
+            editor.select_treatment(Source::Loaded(chosen.clone()), cx);
+            assert!(!editor.editing());
+            assert!(editor.commit_project(control).is_err());
+        });
         expected.rendering.lut = Some(chosen);
-        work.finish();
         app.run_until(Duration::from_secs(5), |editor| {
             editor.document.rendering.pending_lut().is_none()
         });
