@@ -81,7 +81,9 @@ fn inspect_candidates_cancel_creation_then_approve_and_undo_the_batch() {
             }),
             correction: correction.handle(None),
         };
-        let review = Review::open(&viewer, editing.writer(), services, &tools, &cx).unwrap();
+        let writer = editing.writer();
+        let pending = writer.edit("Pending adjustment").unwrap();
+        let review = Review::open(&viewer, writer.clone(), services, &tools, &cx).unwrap();
         assert!(activities.has_modal());
         app.run_until(WAIT, |_| !activities.has_modal());
         review.borrow_mut().sensitivity = 100.;
@@ -135,7 +137,9 @@ fn inspect_candidates_cancel_creation_then_approve_and_undo_the_batch() {
         h.get_by_label("#2").click();
         h.step();
         assert_eq!(primary(), "Create 1 repair");
+        assert!(writer.owns(&pending));
         tools.action(tool::Action::Primary, &cx);
+        assert!(!writer.owns(&pending));
         activities.view().unwrap().request_cancel();
         app.run_until(WAIT, |_| !activities.has_modal());
         assert_eq!(primary(), "Create 1 repair");
@@ -151,12 +155,25 @@ fn inspect_candidates_cancel_creation_then_approve_and_undo_the_batch() {
         viewer.set_loaded(None);
         tools.action(tool::Action::Primary, &cx);
         assert!(activities.has_modal());
-        let writer = editing.writer();
         let mut edit = writer.edit("Baseline").unwrap();
         edit.update(|project| project.input.film_baseline_mut().unwrap().exposure = 0.5)
             .unwrap();
         writer.commit(edit).unwrap();
         let graded = editing.accepted();
+        app.run_until(WAIT, |_| !activities.has_modal());
+        assert_eq!(primary(), "Create 2 repairs");
+        assert_eq!(editing.accepted().project, graded.project);
+        assert_eq!(editing.label(Undo), Some("Baseline"));
+
+        // The new search must use accepted calibration, not a displaced preview.
+        let mut preview = writer.edit("Film base").unwrap();
+        preview
+            .update(|project| project.set_dmin(Some([0.6; 3])))
+            .unwrap();
+        assert_ne!(editing.effective(), graded.project);
+        tools.action(tool::Action::Primary, &cx);
+        assert!(activities.has_modal());
+        assert_eq!(editing.effective(), graded.project);
         app.run_until(WAIT, |_| !activities.has_modal());
         assert!(!host.occupied(), "{}", status.get());
         let accepted = editing.accepted();
@@ -230,16 +247,11 @@ fn a_retained_host_cannot_publish_after_revisiting_the_scan_or_closing_the_docum
         review.borrow_mut().sensitivity = 100.;
         drop(review);
 
-        // A retracted calibration preview must not supply donors for the accepted scan.
-        let mut preview = editing.writer().edit("Film base").unwrap();
-        preview
-            .update(|project| project.set_dmin(Some([0.6; 3])))
-            .unwrap();
         tools.action(tool::Action::Primary, &cx);
         assert!(activities.has_modal());
-        drop(preview);
+        drop(editing.writer().edit("Abandoned adjustment").unwrap());
         app.run_until(WAIT, |_| !activities.has_modal());
-        assert!(status.get().contains("Scan changed"), "{}", status.get());
+        assert!(status.get().contains("superseded"), "{}", status.get());
         assert!(host.occupied());
         assert!(editing.accepted().repairs(id).is_none());
 

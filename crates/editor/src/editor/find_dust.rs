@@ -3,7 +3,7 @@ use super::{
     ActivityOptions, Editor, GpuHandles, UiContext, canvas,
     context::Context,
     correction,
-    editing::session::Writer,
+    editing::{ProjectEdit, session::Writer},
     source, source_loading, tool, ui,
     viewer::{PhotoHandle, PhotoView},
 };
@@ -532,14 +532,20 @@ impl Review {
         native: Arc<crate::scan::DevelopedSource>,
     ) -> Result<(), String> {
         let photo = self.photo.clone();
-        let reader = photo.writer.reader();
-        let project = reader.effective().map_err(|e| e.to_string())?;
+        let edit = photo
+            .writer
+            .edit_photo("Create repairs from Find dust", photo.view.edit_target())
+            .map_err(|e| e.to_string())?;
+        let project = edit.initial();
         if project.input.calibration().is_none() {
             return Err("Measure the film base before creating repairs".into());
         }
         let gpu = self.gpu.clone().ok_or("Missing repair services")?;
         let correction = self.correction.resolve(project.input.flat_field())?;
         let recipe = photo.view.photograph().map_err(|e| e.to_string())?;
+        if recipe.composition != self.composition {
+            return Err("Framing changed. Cancel and run Find dust again.".into());
+        }
         let installation = self.installation.clone();
         let activity = cx
             .activity(
@@ -561,10 +567,8 @@ impl Review {
                         reference: None,
                         correction: correction.acquire().await?.into(),
                     };
-                    crate::background::run(move |cancel| -> Result<_, String> {
-                        let batch =
-                            Batch::find(&context, &gpu, &recipe, selected, reporter, cancel)?;
-                        Ok((batch, recipe))
+                    crate::background::run(move |cancel| {
+                        Batch::find(&context, &gpu, &recipe, selected, reporter, cancel)
                     })
                     .await
                     .map_err(|_| "Repair worker panicked".to_string())?
@@ -578,8 +582,11 @@ impl Review {
                     cx.status("Repair creation cancelled; selection kept");
                     return;
                 };
-                let outcome = result.and_then(|(batch, recipe)| batch.commit(&photo, &recipe));
-                match outcome {
+                if !photo.writer.owns(&edit) {
+                    cx.status("Repair creation superseded; selection kept");
+                    return;
+                }
+                match result.and_then(|batch| batch.commit(&photo, edit)) {
                     Ok(message) => {
                         installation.dismiss();
                         cx.status(message);
@@ -644,28 +651,16 @@ impl Batch {
         Ok(batch)
     }
 
-    fn commit(self, target: &Photo, snapshot: &ImageRecipe) -> Result<String, String> {
+    fn commit(self, target: &Photo, mut edit: ProjectEdit) -> Result<String, String> {
         let source = target.view.id().ok_or("No selected scan")?;
         let document = target
             .writer
             .reader()
             .accepted()
             .map_err(|e| e.to_string())?;
-        let current = document.image_recipe(source).map_err(|e| e.to_string())?;
-        if current.neutral != snapshot.neutral
-            || current.repairs != snapshot.repairs
-            || current.composition != snapshot.composition
-        {
-            return Err("Scan changed; no repairs created".into());
-        }
-
         let count = self.repairs.len();
         if count > 0 {
-            let mut tx = target
-                .writer
-                .edit_photo("Create repairs from Find dust", target.view.edit_target())
-                .map_err(|e| e.to_string())?;
-            tx.try_update(|project| -> Result<(), Error> {
+            edit.try_update(|project| -> Result<(), Error> {
                 let photo = project.source_mut(source)?;
                 for (mask, offset) in self.repairs {
                     let id = document.ids.repair(photo)?;
@@ -679,7 +674,7 @@ impl Batch {
                 Ok(())
             })
             .map_err(|e| e.to_string())?;
-            target.writer.commit(tx).map_err(|e| e.to_string())?;
+            target.writer.commit(edit).map_err(|e| e.to_string())?;
         }
         let mut message = format!(
             "Created {count} repair{}",
