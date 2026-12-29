@@ -16,7 +16,7 @@ mod thumbnail;
 mod working;
 
 pub use thumbnail::{FinishedThumbnail, ThumbnailCalculation};
-pub use working::{PreparedView, ViewImages, ViewWork};
+pub use working::{ViewImages, ViewWork};
 
 pub struct PreviewRenderer {
     evaluation: Context,

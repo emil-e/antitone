@@ -4,16 +4,18 @@ use super::{
 };
 use crate::{
     application::test_support::with_application,
-    geometry::{Composition, FramePoint, TextureMapping},
+    geometry::{Composition, FramePoint},
     processing::InputSettings,
-    rendering::preview::Presentation,
 };
 
 mod coalescing;
 mod inputs;
 
 fn fixture() -> (Editor, Demand) {
-    let editor = crate::editor::tests::authored_fixture(&[]);
+    (crate::editor::tests::authored_fixture(&[]), partial_view())
+}
+
+fn partial_view() -> Demand {
     let scan = CapturedSource::open(
         &std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("tests/fixtures/raw/patches.dng"),
@@ -28,8 +30,7 @@ fn fixture() -> (Editor, Demand) {
         [64, 48],
     )
     .unwrap();
-    let pixels = scan;
-    (editor, demand(frame, pixels, inspection(0.)))
+    demand(frame, scan, inspection(0.))
 }
 
 fn park_production(
@@ -54,20 +55,46 @@ fn park_production(
 }
 
 fn complete_frame(frame: &Frame, preview: &PreviewRenderer) {
-    let presentation =
-        pollster::block_on(Presentation::new(preview.evaluation().device())).unwrap();
-    for image in frame.images() {
-        let rendered = image.display().unwrap();
-        let draw = rendered
-            .bind(&presentation, TextureMapping::IDENTITY)
+    // Another poller on the shared fixture device can collect our callbacks
+    // and still be running them when our own device poll returns.
+    let deadline = std::time::Instant::now() + Duration::from_secs(15);
+    while frame.in_flight() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "both images must complete without a painter"
+        );
+        preview
+            .evaluation()
+            .device()
+            .poll(wgpu::PollType::Poll)
             .unwrap();
-        draw.prepare(preview.evaluation().device(), preview.queue(), &|| {});
+        std::thread::yield_now();
     }
-    preview
-        .evaluation()
-        .device()
-        .poll(wgpu::PollType::wait_indefinitely())
-        .unwrap();
+}
+
+fn finish_current(editor: &Editor) {
+    let working = &editor.document.view().preview().working;
+    complete_frame(
+        working.prepared().unwrap(),
+        working.renderer.as_ref().unwrap(),
+    );
+}
+
+// The desktop host polls outstanding submissions even when there is no paint.
+fn drive_to_latest(app: &mut crate::application::test_support::TestApplication<'_, Editor>) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(15);
+    loop {
+        app.pump();
+        if app.read(|editor| {
+            let view = &editor.document.view().preview().working;
+            view.device().unwrap().poll(wgpu::PollType::Poll).unwrap();
+            view.support_ready()
+        }) {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::yield_now();
+    }
 }
 
 fn positive_demand(base: &Demand, halation_size: f64) -> Demand {
@@ -100,13 +127,7 @@ fn a_cold_target_regrades_one_prior_pair_across_pans_and_superseding_edits() {
         app.run_until(Duration::from_secs(15), |e| {
             e.document.view().preview().working.support_ready()
         });
-        app.read(|e| {
-            let working = &e.document.view().preview().working;
-            complete_frame(
-                working.prepared().unwrap(),
-                working.renderer.as_ref().unwrap(),
-            );
-        });
+        app.read(finish_current);
 
         let hold = crate::background::testing::pause();
         let mut next = base.clone();
@@ -139,10 +160,10 @@ fn a_cold_target_regrades_one_prior_pair_across_pans_and_superseding_edits() {
             let working = &mut e.document.view().preview_mut().working;
             assert!(!working.support_ready() && working.preparing());
             let pair = working.prepared().unwrap();
-            assert_eq!(pair.source.frame(), base.frame);
-            assert!(pair.underlay.is_some());
+            assert_eq!(pair.images.detail.frame(), base.frame);
+            assert!(pair.images.underlay.is_some());
             for image in pair.images() {
-                assert_display_capture(&image.display().unwrap(), &next);
+                assert_display_capture(image, &next);
             }
         });
         drop(hold);
@@ -196,28 +217,24 @@ fn parked_support_growth_rejects_stale_products_and_recovers_with_the_latest_cap
         app.update(|editor| {
             let working = &mut editor.document.view().preview_mut().working;
             assert!(!working.support_ready() && working.preparing());
-            working.render(&egui::Context::default()).unwrap();
             let held_frame = working.present(latest.frame).unwrap().unwrap();
             assert_display_capture(&held_frame, &small);
             assert!(!held_frame.matches_photograph(&latest.capture));
 
             assert!(
-                old.validate(&latest).is_err(),
+                !old.satisfies(&latest),
                 "a current ticket cannot certify the wrong pixels"
             );
             assert!(!working.support_ready());
-            assert!(working.source().unwrap().same_product(&old.source));
+            assert!(Arc::ptr_eq(working.regional().unwrap(), &old.images.detail));
         });
         drop(hold);
-        app.run_until(Duration::from_secs(15), |e| {
-            e.document.view().preview().working.support_ready()
-        });
+        drive_to_latest(app);
         app.update(|editor| {
             let working = &mut editor.document.view().preview_mut().working;
             assert!(working.error().is_none());
-            working.render(&egui::Context::default()).unwrap();
             assert_display_capture(working.regional().unwrap(), &latest);
-            assert_display_capture(working.underlay_rendered.as_ref().unwrap(), &latest);
+            assert_display_capture(working.underlay().unwrap(), &latest);
         });
     });
 }
@@ -246,7 +263,7 @@ fn growing_support_during_batch_production_keeps_matching_coverage() {
         app.enter(|editor, cx| {
             {
                 let working = &editor.document.view().preview().working;
-                assert!(working.preparing() && working.source().is_none());
+                assert!(working.preparing() && working.regional().is_none());
             }
             editor.request_working(latest.clone(), cx);
         });
@@ -254,18 +271,14 @@ fn growing_support_during_batch_production_keeps_matching_coverage() {
         app.update(|editor| {
             let working = &mut editor.document.view().preview_mut().working;
             assert!(!working.support_ready());
-            working.render(&egui::Context::default()).unwrap();
-            assert!(working.regional().is_none() && working.underlay_rendered.is_none());
+            assert!(working.regional().is_none() && working.underlay().is_none());
         });
         release.send(()).unwrap();
-        app.run_until(Duration::from_secs(15), |editor| {
-            editor.document.view().preview().working.support_ready()
-        });
+        drive_to_latest(app);
         app.update(|editor| {
             let working = &mut editor.document.view().preview_mut().working;
-            working.render(&egui::Context::default()).unwrap();
             assert_display_capture(working.regional().unwrap(), &latest);
-            assert_display_capture(working.underlay_rendered.as_ref().unwrap(), &latest);
+            assert_display_capture(working.underlay().unwrap(), &latest);
         });
     });
     assert_eq!(context.retained_bytes(), 0);
@@ -294,7 +307,7 @@ fn departed_working_owner_cannot_publish_equal_captured_pixels_or_fail_a_revisit
             working.request(wanted.clone());
             assert!(!working.support_ready());
             assert!(
-                working.source().is_none(),
+                working.regional().is_none(),
                 "equal demand cannot adopt another owner's result"
             );
             assert!(working.error().is_none());
@@ -313,7 +326,7 @@ fn departed_working_owner_cannot_publish_equal_captured_pixels_or_fail_a_revisit
         app.update(|editor| {
             let working = &mut editor.document.view().preview_mut().working;
             let accepted = working.prepared().unwrap().clone();
-            assert_eq!(accepted.source.frame(), frame.source.frame());
+            assert_eq!(accepted.images.detail.frame(), frame.images.detail.frame());
             assert!(accepted.request.same_calculation(&wanted));
             assert!(!Arc::ptr_eq(&frame, &accepted));
             assert!(working.error().is_none());
@@ -336,8 +349,9 @@ fn a_pending_edit_keeps_the_previous_pair_available_for_immediate_navigation() {
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.request_working(wanted.clone(), cx));
         app.run_until(Duration::from_secs(15), |e| {
-            e.document.view().preview().working.source().is_some()
+            e.document.view().preview().working.regional().is_some()
         });
+        app.read(finish_current);
         let (entered, release) = app.read(park_production);
         app.enter(|editor, cx| editor.request_working(latest.clone(), cx));
         let observed = app
@@ -347,13 +361,12 @@ fn a_pending_edit_keeps_the_previous_pair_available_for_immediate_navigation() {
         app.run_until(Duration::from_secs(15), |_| observed.is_finished());
         app.update(|editor| {
             let view = &mut editor.document.view().preview_mut().working;
-            view.render(&egui::Context::default()).unwrap();
             let full = FrameRaster::full(wanted.frame.composition).unwrap();
             let shown = view.present(full).unwrap().unwrap();
             assert_eq!(shown.frame().min, full.min);
             assert_eq!(shown.frame().max, full.max);
             assert_display_capture(&shown, &wanted);
-            assert_display_capture(view.underlay_rendered.as_ref().unwrap(), &wanted);
+            assert_display_capture(view.underlay().unwrap(), &wanted);
             assert!(shown.is_composite());
             view.hold_navigation_candidate(true);
         });
@@ -365,13 +378,9 @@ fn a_pending_edit_keeps_the_previous_pair_available_for_immediate_navigation() {
             let view = &mut e.document.view().preview_mut().working;
             assert!(view.prepared().unwrap().satisfies(&latest));
             assert_eq!(view.underlay().unwrap().frame().output, latest.fit_output);
-            view.render(&egui::Context::default()).unwrap();
             let shown = view.present(latest.frame).unwrap().unwrap();
             assert_display_capture(&shown, &latest);
-            assert!(Arc::ptr_eq(
-                &shown,
-                view.underlay_rendered.as_ref().unwrap()
-            ));
+            assert!(Arc::ptr_eq(&shown, view.underlay().unwrap()));
         });
     });
 }
@@ -386,16 +395,17 @@ fn physical_support_completes_without_backend_or_another_paint() {
         });
         app.read(|e| {
             let working = &e.document.view().preview().working;
-            let source = working.source().unwrap();
+            let source = working.regional().unwrap();
             assert_eq!(source.frame(), wanted.frame);
-            assert_display_capture(&source.display().unwrap(), &wanted);
+            assert_display_capture(source, &wanted);
             assert!(working.underlay().is_some());
             assert!(!working.preparing());
             assert!(
                 working.displayed.is_none(),
-                "colour capture remains frame-bound"
+                "only a paint chooses which image to display"
             );
         });
+        app.read(finish_current);
     });
 }
 
@@ -443,17 +453,16 @@ fn captured_recipe_pixels_survive_live_edits_and_repeated_presentation() {
         });
         let shown = app.update(|editor| {
             let working = &mut editor.document.view().preview_mut().working;
-            working.render(&egui::Context::default()).unwrap();
             let ready = working.prepared().unwrap();
             assert!(ready.satisfies(&requested) && !ready.satisfies(&changed));
-            let original = working.regional().unwrap();
-            assert_display_capture(original, &requested);
-            assert!(ready.source.matches_display(original));
             assert!(
-                ready.underlay.is_none() && working.underlay_rendered.is_none(),
+                ready.images.underlay.is_none(),
                 "Fit must produce only one image"
             );
-            original.clone()
+            let original = working.present(requested.frame).unwrap().unwrap();
+            assert_display_capture(&original, &requested);
+            assert!(Arc::ptr_eq(working.regional().unwrap(), &original));
+            original
         });
         let pixels = |view| {
             crate::preview_readback::frame_pixels(
@@ -476,12 +485,11 @@ fn captured_recipe_pixels_survive_live_edits_and_repeated_presentation() {
         });
         let (shown_edit, second_binding) = app.update(|editor| {
             let working = &mut editor.document.view().preview_mut().working;
-            working.render(&egui::Context::default()).unwrap();
-            let shown_edit = working.regional().unwrap();
-            let second_binding = working.source().unwrap().display().unwrap();
-            assert_display_capture(shown_edit, &changed);
-            assert!(working.source().unwrap().matches_display(shown_edit));
-            (shown_edit.clone(), second_binding)
+            let shown_edit = working.present(changed.frame).unwrap().unwrap();
+            let second_binding = working.present(changed.frame).unwrap().unwrap();
+            assert_display_capture(&shown_edit, &changed);
+            assert!(Arc::ptr_eq(&shown_edit, &second_binding));
+            (shown_edit, second_binding)
         });
         let edited = pixels(&shown_edit);
         assert!(
@@ -494,7 +502,7 @@ fn captured_recipe_pixels_survive_live_edits_and_repeated_presentation() {
         assert_eq!(
             pixels(&second_binding),
             edited,
-            "two presentations of one prepared product agree"
+            "repeated presentation preserves the submitted image"
         );
 
         preview.evaluation().set_retention_limit(0);
@@ -565,7 +573,6 @@ fn authored_donor_change_replaces_the_rendered_repair() {
             let rendered = app.update(|editor| {
                 let working = &mut editor.document.view().preview_mut().working;
                 assert!(working.prepared().unwrap().satisfies(&wanted));
-                working.render(&egui::Context::default()).unwrap();
                 let rendered = working.regional().unwrap();
                 assert_display_capture(rendered, &wanted);
                 rendered.clone()
@@ -617,7 +624,7 @@ fn queued_navigation_uses_latest_demand_and_resident_capture_refreshes_the_image
         });
         let before = app.read(|e| {
             let working = &e.document.view().preview().working;
-            assert_eq!(working.source().unwrap().frame(), wanted.frame);
+            assert_eq!(working.regional().unwrap().frame(), wanted.frame);
             working.prepared().unwrap().clone()
         });
         complete_frame(&before, &preview);
@@ -633,10 +640,9 @@ fn queued_navigation_uses_latest_demand_and_resident_capture_refreshes_the_image
                 "a resident display edit must not acquire originals"
             );
             assert!(working.support_ready());
-            working.render(&egui::Context::default()).unwrap();
             let shown = working.present(edited.frame).unwrap().unwrap();
             assert_display_capture(&shown, &edited);
-            assert_display_capture(working.underlay_rendered.as_ref().unwrap(), &edited);
+            assert_display_capture(working.underlay().unwrap(), &edited);
             shown
         });
         let pixels = |frame| {
@@ -646,9 +652,9 @@ fn queued_navigation_uses_latest_demand_and_resident_capture_refreshes_the_image
                 frame,
             )
         };
-        let previous = before.source.display().unwrap();
+        let previous = &before.images.detail;
         assert!(
-            pixels(&previous)
+            pixels(previous)
                 .iter()
                 .zip(pixels(&rendered))
                 .any(|(a, b)| { (0..3).any(|c| (a[c] - b[c]).abs() > 0.001) })
@@ -694,7 +700,6 @@ fn retiring_during_batch_production_releases_the_old_source_and_only_the_revisit
         });
         app.update(|editor| {
             let working = &mut editor.document.view().preview_mut().working;
-            working.render(&egui::Context::default()).unwrap();
             let shown = working.regional().unwrap();
             assert_eq!(shown.frame(), latest.frame);
             assert_display_capture(shown, &latest);
@@ -717,7 +722,7 @@ fn visit_retirement_drops_queued_support_and_cannot_restore_the_old_source() {
         app.pump();
         app.read(|e| {
             let working = &e.document.view().preview().working;
-            assert!(working.source().is_none() && working.underlay().is_none());
+            assert!(working.regional().is_none() && working.underlay().is_none());
             assert!(!working.preparing());
         });
     });
@@ -806,9 +811,9 @@ fn ordinary_canvas_during_save_keeps_acquisition_and_tracks_current_demand() {
         app.read(|editor| {
             assert!(editor.document.write.pending() && editor.interaction_blocked());
             let preview = editor.document.view().preview();
-            let source = preview.working.source().unwrap();
+            let source = preview.working.regional().unwrap();
             assert_eq!(source.frame(), requested.frame);
-            assert_display_capture(&source.display().unwrap(), &requested);
+            assert_display_capture(source, &requested);
             assert!(!editor.dialogs.is_open(), "{}", editor.status);
         });
         drop(release);
@@ -960,14 +965,11 @@ fn repaired_previews_preserve_constant_light_across_pans_between_repairs() {
         let mut constant: Option<[f32; 4]> = None;
         with_application(editor, |app| {
             for frame in [full, left, right, left, full] {
-                let demand = Demand {
-                    rendering: OnceLock::new(),
-                    target: OutputTarget::Srgb,
+                let demand = demand(
                     frame,
-                    fit_output: frame.output,
-                    pixels: pixels.clone(),
-                    capture: PhotographRequest::Recipe(recipe.clone()),
-                };
+                    pixels.clone(),
+                    PhotographRequest::Recipe(recipe.clone()),
+                );
                 app.enter(|editor, cx| editor.request_working(demand.clone(), cx));
                 app.run_until(Duration::from_secs(15), |editor| {
                     let view = &editor.document.view().preview().working;
@@ -989,11 +991,11 @@ fn repaired_previews_preserve_constant_light_across_pans_between_repairs() {
                         .clone()
                 });
                 assert!(acquired.satisfies(&demand));
-                let produced = acquired.source.display().unwrap();
-                assert_display_capture(&produced, &demand);
+                let produced = &acquired.images.detail;
+                assert_display_capture(produced, &demand);
                 assert_eq!(produced.frame(), frame);
                 assert_eq!(produced.size(), frame.output);
-                let actual = crate::preview_readback::frame_pixels(&device, &queue, &produced);
+                let actual = crate::preview_readback::frame_pixels(&device, &queue, produced);
                 assert_eq!(
                     actual.len(),
                     frame.output[0] as usize * frame.output[1] as usize
@@ -1054,14 +1056,11 @@ fn repaired_and_unrepaired_views_remain_drawable_through_revisit_and_eviction() 
         let mut frame = FrameRaster::full(recipe.composition).unwrap();
         frame.output = [384, 256];
         frame.max.0[0] -= 16.;
-        let demand = Demand {
-            fit_output: [384, 256],
-            rendering: OnceLock::new(),
-            target: OutputTarget::Srgb,
+        let demand = demand(
             frame,
-            pixels: editor.source_context().unwrap().source,
-            capture: PhotographRequest::Recipe(recipe),
-        };
+            editor.source_context().unwrap().source,
+            PhotographRequest::Recipe(recipe),
+        );
         let preview = editor.display.renderer.clone().unwrap();
         let budget = 128 << 20;
         preview.evaluation().set_retention_limit(budget);
@@ -1078,11 +1077,11 @@ fn repaired_and_unrepaired_views_remain_drawable_through_revisit_and_eviction() 
                     let working = &mut editor.document.view().preview_mut().working;
                     let ready = working.prepared().unwrap().clone();
                     assert!(ready.satisfies(&demand));
-                    working.render(&egui::Context::default()).unwrap();
+
                     (
                         Arc::downgrade(&ready),
                         working.regional().unwrap().clone(),
-                        working.underlay_rendered.as_ref().unwrap().clone(),
+                        working.underlay().unwrap().clone(),
                     )
                 });
                 assert_display_capture(&detail, &demand);

@@ -22,13 +22,15 @@ fn capture(base: &Demand, gamma_delta: f64, warmth: f64) -> Demand {
 
 fn assert_coherent(editor: &mut Editor, wanted: &Demand) -> Arc<DisplayFrame> {
     let working = &mut editor.document.view().preview_mut().working;
-    working.render(&egui::Context::default()).unwrap();
+
     let frame = working.prepared().unwrap();
     assert!(frame.satisfies(wanted));
-    let rendered = working.regional().unwrap();
-    assert_display_capture(rendered, wanted);
-    assert!(frame.source.matches_display(rendered));
-    rendered.clone()
+    for image in frame.images() {
+        assert_display_capture(image, wanted);
+    }
+    let rendered = working.present(wanted.frame).unwrap().unwrap();
+    assert!(Arc::ptr_eq(working.regional().unwrap(), &rendered));
+    rendered
 }
 
 fn fresh_pixels(preview: &PreviewRenderer, wanted: &Demand) -> Vec<[f32; 4]> {
@@ -53,7 +55,7 @@ fn fresh_pixels(preview: &PreviewRenderer, wanted: &Demand) -> Vec<[f32; 4]> {
     ))
     .unwrap();
     let images = pollster::block_on(work).unwrap();
-    let rendered = images.detail.display().unwrap();
+    let rendered = images.detail;
     crate::preview_readback::frame_pixels(preview.evaluation().device(), preview.queue(), &rendered)
 }
 
@@ -73,16 +75,20 @@ fn assert_matching_pixels(actual: &[[f32; 4]], reference: &[[f32; 4]]) {
 
 #[test]
 fn superseding_controls_retire_a_waiting_graph_before_image_production() {
-    let (editor, first) = fixture();
+    let (editor, mut first) = fixture();
     let mut latest = first.clone();
     latest.capture = inspection(1.);
     let (entered, observed) = futures_channel::oneshot::channel();
     let (release, wait) = futures_channel::oneshot::channel();
-    drop(first.rendering(|| async move {
-        entered.send(()).unwrap();
-        wait.await.unwrap();
-        Err(Error::Gpu("retired graph".into()))
-    }));
+    first.graph_gate = Some(
+        async move {
+            entered.send(()).unwrap();
+            wait.await.unwrap();
+            Err(Error::Gpu("retired graph".into()))
+        }
+        .boxed()
+        .shared(),
+    );
 
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.request_working(first, cx));
@@ -114,10 +120,14 @@ fn the_first_coherent_pair_can_paint_while_the_latest_grade_is_waiting_for_input
     let (entered, release) = park_production(&editor);
     let (blocked, waiting) = futures_channel::oneshot::channel();
     let (fail, result) = futures_channel::oneshot::channel();
-    drop(latest.rendering(|| async move {
-        blocked.send(()).unwrap();
-        Err(result.await.unwrap())
-    }));
+    latest.graph_gate = Some(
+        async move {
+            blocked.send(()).unwrap();
+            Err(result.await.unwrap())
+        }
+        .boxed()
+        .shared(),
+    );
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.request_working(first.clone(), cx));
         let started = app
@@ -128,6 +138,15 @@ fn the_first_coherent_pair_can_paint_while_the_latest_grade_is_waiting_for_input
         let repaint = latest.clone();
         app.enter(|editor, cx| editor.request_working(latest, cx));
         release.send(()).unwrap();
+        app.run_until(Duration::from_secs(15), |e| {
+            let working = &e.document.view().preview().working;
+            working.mailbox.0.lock().unwrap().progress.is_some()
+        });
+        app.enter(|editor, cx| {
+            editor.request_working(repaint.clone(), cx);
+            assert_coherent(editor, &first);
+        });
+        app.read(finish_current);
         let pending = app
             .access()
             .spawn(move |_| async move { waiting.await.unwrap() })
@@ -163,17 +182,22 @@ fn suspended_support_refresh_resumes_without_another_paint_and_keeps_previous_pi
     let (release, wait) = futures_channel::oneshot::channel();
     let error = Error::Gpu("graph input unavailable".into());
     let failure = error.clone();
-    drop(changed.rendering(|| async move {
-        entered.send(()).unwrap();
-        wait.await.unwrap();
-        Err(failure)
-    }));
+    changed.graph_gate = Some(
+        async move {
+            entered.send(()).unwrap();
+            wait.await.unwrap();
+            Err(failure)
+        }
+        .boxed()
+        .shared(),
+    );
 
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.request_working(first.clone(), cx));
         app.run_until(Duration::from_secs(15), |e| {
             e.document.view().preview().working.support_ready()
         });
+        app.read(finish_current);
         let before = app.update(|editor| assert_coherent(editor, &first));
         app.enter(|editor, cx| editor.request_working(changed, cx));
         assert_eq!(
@@ -191,6 +215,87 @@ fn suspended_support_refresh_resumes_without_another_paint_and_keeps_previous_pi
             assert!(Arc::ptr_eq(working.regional().unwrap(), &before));
             assert!(!working.needs_preparation());
         });
+    });
+}
+
+#[test]
+fn rapid_resident_edits_submit_only_after_the_previous_pair_completes() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    // With a private device no other test can advance the completion callbacks.
+    let (device, queue) = pollster::block_on(async {
+        let adapter = crate::gpu::instance()
+            .request_adapter(&Default::default())
+            .await
+            .unwrap();
+        crate::gpu::submission::request_device(&adapter, &Default::default())
+            .await
+            .unwrap()
+    });
+    let editor = Editor::new(&device, &queue);
+    editor
+        .display
+        .renderer
+        .as_ref()
+        .unwrap()
+        .evaluation()
+        .set_retention_limit(8 << 20);
+    let mut edit = partial_view();
+    with_application(editor, |app| {
+        app.enter(|editor, cx| editor.request_working(edit.clone(), cx));
+        app.run_until(Duration::from_secs(15), |e| {
+            e.document.view().preview().working.support_ready()
+        });
+        app.read(finish_current);
+
+        let submitted = Arc::new(AtomicUsize::new(0));
+        let count = submitted.clone();
+        let _watch = queue.observe_submissions(move || {
+            count.fetch_add(1, Ordering::Relaxed);
+        });
+        edit.capture = inspection(1.);
+        app.enter(|editor, cx| editor.request_working(edit.clone(), cx));
+        let shown = app.update(|editor| assert_coherent(editor, &edit));
+        app.read(|e| {
+            let view = &e.document.view().preview().working;
+            assert!(view.underlay().unwrap().in_flight());
+        });
+
+        let one_edit = submitted.swap(0, Ordering::Relaxed);
+        assert!(one_edit > 0);
+        for index in 1..=16 {
+            edit.capture = inspection(1. + f64::from(index) / 32.);
+            app.enter(|editor, cx| editor.request_working(edit.clone(), cx));
+            app.pump();
+            assert_eq!(submitted.load(Ordering::Relaxed), 0);
+            app.read(|editor| {
+                let view = &editor.document.view().preview().working;
+                assert!(view.preparing() && !view.support_ready());
+                assert!(Arc::ptr_eq(view.regional().unwrap(), &shown));
+                assert!(view.underlay().unwrap().matches_photograph(shown.capture()));
+            });
+        }
+
+        app.read(finish_current);
+        app.run_until(Duration::from_secs(15), |e| {
+            e.document.view().preview().working.support_ready()
+        });
+        assert_eq!(submitted.load(Ordering::Relaxed), one_edit);
+        let latest = app.update(|editor| assert_coherent(editor, &edit));
+
+        let mut temporary = edit.clone();
+        temporary.capture = inspection(2.);
+        app.enter(|editor, cx| editor.request_working(temporary, cx));
+        app.pump();
+        app.enter(|editor, cx| editor.request_working(edit, cx));
+        app.read(finish_current);
+        app.pump();
+        app.read(|editor| {
+            let view = &editor.document.view().preview().working;
+            assert!(view.support_ready() && !view.preparing());
+            assert!(Arc::ptr_eq(view.regional().unwrap(), &latest));
+        });
+        assert_eq!(submitted.load(Ordering::Relaxed), one_edit);
     });
 }
 
@@ -223,18 +328,7 @@ fn resident_inputs_preserve_coherent_gamma_and_wb_snapshots() {
                 );
             }
             previous = pixels;
-            complete_frame(
-                &app.read(|e| {
-                    e.document
-                        .view()
-                        .preview()
-                        .working
-                        .prepared()
-                        .unwrap()
-                        .clone()
-                }),
-                &preview,
-            );
+            app.read(finish_current);
         }
     });
 }
@@ -280,6 +374,11 @@ fn running_capture_coalesces_superseded_controls_and_finishes_with_the_latest_co
         let deadline = std::time::Instant::now() + Duration::from_secs(15);
         loop {
             app.pump();
+            preview
+                .evaluation()
+                .device()
+                .poll(wgpu::PollType::Poll)
+                .unwrap();
             app.update(|editor| {
                 let active = editor
                     .document

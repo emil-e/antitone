@@ -309,7 +309,6 @@ mod tests {
                 .unwrap()
                 .pop()
                 .unwrap();
-            result.submit(&queue, |_| Ok(()), || || {}).unwrap();
             let actual = read_words(&device, &queue, result.buffer());
             assert_eq!(actual.len(), 4 * PLANE_LEN);
             for (i, rgba) in actual.chunks_exact(4).enumerate() {

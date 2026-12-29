@@ -4,6 +4,14 @@ use crate::evaluation as e;
 use futures_util::FutureExt;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+fn request_batch(context: Context, views: Vec<(SourceRequest, Value)>) -> Request {
+    let capture = PhotographRequest::inspection(
+        crate::photographic::parameters::ProcessingParameters::source(),
+    )
+    .unwrap();
+    Request::new(context, capture, OutputTarget::Srgb, views)
+}
+
 struct Coordinates(Arc<AtomicUsize>);
 impl e::Source for Coordinates {
     fn domain(&self) -> e::Domain {
@@ -37,7 +45,7 @@ fn endpoint(input: e::Value, delta: f32) -> e::Value {
 }
 
 #[test]
-fn view_records_from_a_transient_native_source() {
+fn view_delivers_pixels_from_a_transient_native_source() {
     use e::ImageFormat::{Rgba16Uint, Rgba32Float};
 
     struct Samples(e::ImageFormat);
@@ -121,25 +129,24 @@ fn view_records_from_a_transient_native_source() {
         )
         .unwrap();
         assert_eq!(context.retained_bytes(), 0, "the upload is only leased");
-        let request = Request::new(
+        let request = request_batch(
             context.clone(),
-            vec![
-                ImageRequest::new(
-                    endpoint(input.clone(), 2.),
-                    SourceRequest::for_frame(frame).unwrap(),
-                )
-                .unwrap(),
-            ],
+            vec![(
+                SourceRequest::for_frame(frame).unwrap(),
+                endpoint(input.clone(), 2.),
+            )],
         );
         let product = pollster::block_on(request.images(&queue))
             .unwrap()
             .remove(0);
         drop(lease);
 
-        assert!(product.image.has_pending_work());
-        product.image.submit(&queue, |_| Ok(()), || || {}).unwrap();
         assert_eq!(
-            crate::evaluation_gpu::read_rgba32f(&device, &queue, product.pixels()),
+            crate::evaluation_gpu::read_rgba32f(
+                &device,
+                &queue,
+                product.evaluated_image().1.buffer()
+            ),
             vec![expected; 32]
         );
     }
@@ -169,43 +176,39 @@ fn live_view_buffers_are_reused_without_retaining_unused_source_inputs() {
     let spec = SourceRequest::for_frame(frame).unwrap();
     let make = |renderer: Arc<crate::render_fixture::RenderFixture>, delta| {
         renderer.evaluation().set_retention_limit(0);
-        let request = Request::new(
+        let request = request_batch(
             renderer.evaluation().clone(),
-            vec![ImageRequest::new(endpoint(input.clone(), delta), spec.clone()).unwrap()],
+            vec![(spec.clone(), endpoint(input.clone(), delta))],
         );
-        let product = pollster::block_on(request.images(&queue))
+        pollster::block_on(request.images(&queue))
             .unwrap()
-            .remove(0);
-        let capture = crate::photographic::graph::request::PhotographRequest::inspection(
-            crate::photographic::parameters::ProcessingParameters::source(),
-        )
-        .unwrap();
-        let target = crate::rendering::OutputTarget::Srgb;
-        let endpoint = renderer
-            .drt(target)
-            .apply(product.definition.clone())
-            .unwrap();
-        crate::rendering::preview::view::DisplayFrame::from_value(
-            &device, product, capture, target, endpoint,
-        )
-        .unwrap()
+            .remove(0)
     };
-    let buffer = |view: &crate::rendering::preview::view::DisplayFrame| {
-        view.product().unwrap().pixels().clone()
+    let buffer = |view: &Arc<DisplayFrame>| view.evaluated_image().1.buffer().clone();
+    let same_source = |a: &Arc<DisplayFrame>, b: &Arc<DisplayFrame>| {
+        let source = |view: &Arc<DisplayFrame>| {
+            view.evaluated_image()
+                .0
+                .ancestors()
+                .find(|v| v.source().is_some())
+                .unwrap()
+                .clone()
+        };
+        source(a).same_definition(&source(b))
     };
     let first = make(renderer.clone(), 3.);
     assert_eq!(reads.load(Ordering::Relaxed), 1);
     let independent =
         pollster::block_on(crate::render_fixture::RenderFixture::new(&device, &queue)).unwrap();
     let recomputed = make(independent, 3.);
-    assert!(first.same_source_definition_as(&recomputed));
+    assert!(same_source(&first, &recomputed));
     assert_ne!(buffer(&first), buffer(&recomputed));
     assert_eq!(reads.load(Ordering::Relaxed), 2);
     let reused = make(renderer.clone(), 3.);
     assert_eq!(buffer(&reused), buffer(&first));
     assert_eq!(reads.load(Ordering::Relaxed), 2);
     let edited = make(renderer, 5.);
-    assert!(edited.same_source_definition_as(&first));
+    assert!(same_source(&edited, &first));
     assert_ne!(buffer(&edited), buffer(&first));
     assert_eq!(
         reads.load(Ordering::Relaxed),
@@ -215,7 +218,7 @@ fn live_view_buffers_are_reused_without_retaining_unused_source_inputs() {
 }
 
 #[test]
-fn arbitrary_image_endpoints_share_the_recorded_and_produced_view_request() {
+fn arbitrary_image_endpoints_publish_on_delivery_for_both_warm_and_cold_requests() {
     let (device, queue) = pollster::block_on(async {
         let adapter = crate::gpu::instance()
             .request_adapter(&Default::default())
@@ -244,9 +247,9 @@ fn arbitrary_image_endpoints_share_the_recorded_and_produced_view_request() {
     )
     .unwrap();
     let request = |definition| {
-        Request::new(
+        request_batch(
             context.clone(),
-            vec![ImageRequest::new(definition, SourceRequest::for_frame(frame).unwrap()).unwrap()],
+            vec![(SourceRequest::for_frame(frame).unwrap(), definition)],
         )
     };
 
@@ -254,7 +257,7 @@ fn arbitrary_image_endpoints_share_the_recorded_and_produced_view_request() {
     assert!(cold.as_mut().now_or_never().is_none());
     let first = pollster::block_on(cold).unwrap().remove(0);
     assert_eq!(
-        crate::evaluation_gpu::read_rgba32f(&device, &queue, first.pixels())[0],
+        crate::evaluation_gpu::read_rgba32f(&device, &queue, first.evaluated_image().1.buffer())[0],
         [3., 0., -2., 8.]
     );
     assert_eq!(count.load(Ordering::Relaxed), 1);
@@ -273,17 +276,15 @@ fn arbitrary_image_endpoints_share_the_recorded_and_produced_view_request() {
         .unwrap()
         .unwrap()
         .remove(0);
-    assert!(next.definition.same_definition(&selected));
+    assert!(next.evaluated_image().0.same_definition(&selected));
     assert!(
         scope
             .find_ready::<e::ImageLayout>(&identity, |_| true)
-            .is_none(),
-        "abandoned preparation cannot publish pixels"
+            .is_some(),
+        "a successful first poll must already have submitted and published the image"
     );
-    assert!(next.image.has_pending_work());
-    next.image.submit(&queue, |_| Ok(()), || || {}).unwrap();
-    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-    let pixels = crate::evaluation_gpu::read_rgba32f(&device, &queue, next.pixels());
+    let pixels =
+        crate::evaluation_gpu::read_rgba32f(&device, &queue, next.evaluated_image().1.buffer());
     assert_eq!(pixels[0], [5., 0., -2., 8.]);
     assert_eq!(pixels[31], [12., 3., -2., 8.]);
     assert_eq!(
@@ -298,13 +299,12 @@ fn arbitrary_image_endpoints_share_the_recorded_and_produced_view_request() {
     let reads = Arc::new(AtomicUsize::new(0));
     let input = e::source(Arc::new(Coordinates(reads.clone())));
     let make_cold = |delta| {
-        ImageRequest::new(
-            endpoint(input.clone(), delta),
+        (
             SourceRequest::for_frame(frame).unwrap(),
+            endpoint(input.clone(), delta),
         )
-        .unwrap()
     };
-    let view = Request::new(cold_context, vec![make_cold(7.), make_cold(9.)])
+    let view = request_batch(cold_context, vec![make_cold(7.), make_cold(9.)])
         .images(&queue)
         .shared();
     assert!(view.clone().now_or_never().is_none());
@@ -312,7 +312,11 @@ fn arbitrary_image_endpoints_share_the_recorded_and_produced_view_request() {
     let detail = pollster::block_on(view.clone()).unwrap();
     assert_eq!(detail.len(), 2);
     assert_eq!(
-        crate::evaluation_gpu::read_rgba32f(&device, &queue, detail[0].pixels())[0][0],
+        crate::evaluation_gpu::read_rgba32f(
+            &device,
+            &queue,
+            detail[0].evaluated_image().1.buffer()
+        )[0][0],
         7.
     );
     assert!(
@@ -323,7 +327,8 @@ fn arbitrary_image_endpoints_share_the_recorded_and_produced_view_request() {
     assert_eq!(ready.len(), 2);
     assert!(Arc::ptr_eq(&detail[0], &ready[0]));
     assert_eq!(
-        crate::evaluation_gpu::read_rgba32f(&device, &queue, ready[1].pixels())[0][0],
+        crate::evaluation_gpu::read_rgba32f(&device, &queue, ready[1].evaluated_image().1.buffer())
+            [0][0],
         9.
     );
     assert!(
@@ -357,15 +362,12 @@ fn worker_production_preserves_memory_failure_without_publishing_a_view() {
         .unwrap(),
     )
     .unwrap();
-    let request = Request::new(
+    let request = request_batch(
         renderer.evaluation().clone(),
-        vec![
-            ImageRequest::new(
-                endpoint(e::source(Arc::new(FailedAllocation)), 3.),
-                SourceRequest::for_frame(frame).unwrap(),
-            )
-            .unwrap(),
-        ],
+        vec![(
+            SourceRequest::for_frame(frame).unwrap(),
+            endpoint(e::source(Arc::new(FailedAllocation)), 3.),
+        )],
     );
     let work = request.images(&queue).shared();
     assert!(work.clone().now_or_never().is_none());

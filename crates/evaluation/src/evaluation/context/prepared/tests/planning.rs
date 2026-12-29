@@ -32,6 +32,37 @@ impl Source for Plane {
     }
 }
 
+#[test]
+fn texture_limits_reject_before_acquisition_without_restricting_buffer_delivery() {
+    let (device, queue) = crate::evaluation::test_device();
+    let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
+    let reads = Arc::new(AtomicUsize::new(0));
+    let size = [device.limits().max_texture_dimension_2d + 1, 1];
+    let input = source(Arc::new(Plane(reads.clone(), size)));
+    let domain = input.domain();
+    let evaluation = context
+        .request(
+            input,
+            Region {
+                bounds: domain.finite().unwrap(),
+                grid: domain.grid,
+            },
+            Tiling { tile: size },
+        )
+        .unwrap();
+    let mapped = evaluation.clone().with_texture(mapped_alpha(1));
+    assert!(matches!(
+        context.request_image_on_worker(mapped, &queue, || false),
+        Err(Error::EvaluationLimit(_))
+    ));
+    assert_eq!(reads.load(Ordering::Relaxed), 0);
+    let image = context
+        .request_image_on_worker(evaluation, &queue, || false)
+        .unwrap();
+    assert_eq!(image.buffer().size(), u64::from(size[0]) * 16);
+    assert!(image.texture().is_none());
+}
+
 struct Combine;
 impl Operation for Combine {
     fn key(&self) -> Option<RetainedKey> {

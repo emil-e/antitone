@@ -1,10 +1,11 @@
-use super::{DisplayFrame, FrameRaster, OutputTarget, PhotographRequest, rendering};
+use super::{FrameRaster, OutputTarget, PhotographRequest, rendering};
 use crate::photographic::camera;
 use crate::processing::InputSettings;
 use crate::project::{Project, Source, SourceId};
 use crate::rendering::preview::{GpuSourceProxy, PreviewRenderer, readback::image_pixels};
 use crate::scan::{CapturedSource, SourceProxy};
-use std::sync::{Arc, atomic::Ordering, mpsc};
+use futures_util::FutureExt;
+use std::sync::Arc;
 use std::time::Duration;
 
 #[test]
@@ -150,27 +151,21 @@ fn captured_preview_submits_completes_and_reads_back_without_a_painter() {
                     target: targets.get(target),
                 },
                 &capture,
+                target,
                 frame,
                 frame.output,
             ))
             .unwrap();
-            let detail = pollster::block_on(request.images(&queue))
+            let display = pollster::block_on(request.images(&queue))
                 .unwrap()
                 .into_iter()
                 .next()
                 .expect("a raw-source request must produce detail");
-            let display = DisplayFrame::from_image(&device, detail, capture, target).unwrap();
+            assert!(display.matches_photograph(&capture));
             assert_eq!(display.spec.frame(), frame);
             assert_eq!(display.image.target(), target);
 
-            let (sent, received) = mpsc::channel();
-            let complete = display.complete.clone();
-            let wake = move || {
-                let _ = sent.send(complete.load(Ordering::Acquire));
-            };
-            assert!(!display.complete.load(Ordering::Acquire));
-            display.ensure_submitted(&device, &queue, &wake);
-            display.ensure_submitted(&device, &queue, &wake);
+            let done = display.completion().wait();
             device
                 .poll(wgpu::PollType::Wait {
                     submission_index: None,
@@ -178,11 +173,9 @@ fn captured_preview_submits_completes_and_reads_back_without_a_painter() {
                 })
                 .unwrap();
             assert!(
-                received
-                    .try_recv()
-                    .expect("completion must notify after polling")
+                done.now_or_never().is_some(),
+                "completion is observable without drawing the frame"
             );
-            assert_eq!(received.try_recv(), Err(mpsc::TryRecvError::Empty));
             assert!(!display.in_flight());
 
             let pixels = image_pixels(&device, &queue, &display.image);

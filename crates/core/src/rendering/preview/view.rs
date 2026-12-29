@@ -1,6 +1,7 @@
 //! Immutable physical-view acquisition and rendering. Originals remain reference/export authority.
 
 use crate::Error;
+use crate::evaluation::{Completion, GpuImage, Value};
 #[cfg(all(
     test,
     feature = "gpu",
@@ -44,10 +45,9 @@ use crate::{
     rendering::OutputTarget,
     rendering::preview::{DisplayTexture, Draw, Presentation},
 };
-use std::sync::{
-    Arc, Mutex,
-    atomic::{AtomicBool, Ordering},
-};
+#[cfg(test)]
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, OnceLock};
 #[cfg(all(
     test,
     feature = "gpu",
@@ -66,6 +66,7 @@ mod composite;
     feature = "render"
 ))]
 mod fixtures;
+#[cfg(test)]
 mod raster;
 pub(super) mod rendering;
 mod storage;
@@ -84,19 +85,32 @@ fn underlay_frame(detail: FrameRaster) -> Result<FrameRaster, Error> {
     Ok(frame)
 }
 
+#[cfg(test)]
 pub(crate) use raster::PreparedRaster;
 
-/// Target-linear output for one captured request; writes may still need submitting.
+/// Target-linear output for one captured request.
 pub struct DisplayFrame {
     pub(crate) image: Arc<DisplayTexture>,
     pub(crate) spec: SourceRequest,
     pub(crate) capture: PhotographRequest,
     pub(crate) target: OutputTarget,
+    origin: Origin,
+    #[cfg(test)]
     product: Option<Arc<PreparedRaster>>,
-    recording: Option<crate::rendering::recorded_image::Texture>,
-    composite: Option<composite::Composite>,
-    submitted: Mutex<bool>,
-    complete: Arc<AtomicBool>,
+}
+
+enum Origin {
+    Photograph {
+        definition: Value,
+        pixels: GpuImage,
+    },
+    Reference,
+    Navigation(composite::Composite),
+    #[cfg(test)]
+    Fixture {
+        recording: crate::rendering::recorded_image::Texture,
+        submitted: OnceLock<Completion>,
+    },
 }
 
 /// A frame bound to the exact texture mapping selected by its caller.
@@ -122,7 +136,7 @@ impl FrameDraw {
         }
     }
 
-    /// Submit pending work before paint. The wake callback may run under the queue lock;
+    /// Compose navigation coverage before paint. The wake callback may run under the queue lock;
     /// signal only, without submitting, configuring a surface, or polling the device.
     pub fn prepare(
         &self,
@@ -212,8 +226,8 @@ impl DisplayFrame {
         feature = "render"
     ))]
     pub fn has_correction(&self, field: Option<&Arc<GpuFlatField>>) -> bool {
-        self.product.as_ref().is_some_and(|graded| {
-            crate::photographic::graph::authoring::has_correction(&graded.definition, field)
+        self.definition().is_some_and(|definition| {
+            crate::photographic::graph::authoring::has_correction(definition, field)
         })
     }
 
@@ -248,10 +262,19 @@ impl DisplayFrame {
         &self.image
     }
 
+    fn definition(&self) -> Option<&Value> {
+        match &self.origin {
+            Origin::Photograph { definition, .. } => Some(definition),
+            #[cfg(test)]
+            Origin::Fixture { recording, .. } => Some(recording.endpoint()),
+            _ => None,
+        }
+    }
+
     pub fn look_resources(&self) -> Vec<Arc<crate::photographic::stages::look::Lut>> {
-        self.recording.as_ref().map_or_else(Vec::new, |binding| {
-            crate::photographic::stages::look::applied_luts(binding.endpoint())
-        })
+        self.definition()
+            .map(crate::photographic::stages::look::applied_luts)
+            .unwrap_or_default()
     }
 
     #[cfg(all(
@@ -339,6 +362,33 @@ impl DisplayFrame {
         Self::from_value(device, product, capture, target, endpoint)
     }
 
+    pub(super) fn evaluated(
+        device: &wgpu::Device,
+        spec: SourceRequest,
+        capture: PhotographRequest,
+        target: OutputTarget,
+        definition: Value,
+        pixels: GpuImage,
+    ) -> Arc<Self> {
+        let texture = pixels
+            .texture()
+            .expect("display request includes a texture");
+        Arc::new(Self {
+            image: Arc::new(DisplayTexture::from_texture(
+                device,
+                texture.clone(),
+                target,
+            )),
+            spec,
+            capture,
+            target,
+            origin: Origin::Photograph { definition, pixels },
+            #[cfg(test)]
+            product: None,
+        })
+    }
+
+    #[cfg(test)]
     pub(crate) fn from_image(
         device: &wgpu::Device,
         product: Arc<PreparedRaster>,
@@ -349,6 +399,7 @@ impl DisplayFrame {
         Self::from_value(device, product, capture, target, endpoint)
     }
 
+    #[cfg(test)]
     fn from_value(
         device: &wgpu::Device,
         product: Arc<PreparedRaster>,
@@ -373,10 +424,10 @@ impl DisplayFrame {
             capture,
             target,
             product: Some(product),
-            recording: Some(recording),
-            composite: None,
-            submitted: Mutex::new(false),
-            complete: Arc::new(AtomicBool::new(false)),
+            origin: Origin::Fixture {
+                recording,
+                submitted: OnceLock::new(),
+            },
         }))
     }
 
@@ -391,14 +442,13 @@ impl DisplayFrame {
             spec,
             capture,
             target,
+            origin: Origin::Reference,
+            #[cfg(test)]
             product: None,
-            recording: None,
-            composite: None,
-            submitted: Mutex::new(true),
-            complete: Arc::new(AtomicBool::new(true)),
         })
     }
 
+    #[cfg(test)]
     pub(crate) fn matches_capture(
         &self,
         spec: &SourceRequest,
@@ -429,108 +479,67 @@ impl DisplayFrame {
     }
 
     #[cfg(test)]
-    pub(crate) fn product(&self) -> Option<&Arc<PreparedRaster>> {
-        self.product.as_ref()
+    pub(in crate::rendering::preview) fn evaluated_image(&self) -> (&Value, &GpuImage) {
+        let Origin::Photograph { definition, pixels } = &self.origin else {
+            panic!("expected an evaluated photograph");
+        };
+        (definition, pixels)
     }
 
-    pub(crate) fn uses_image(&self, value: &Arc<PreparedRaster>) -> bool {
-        self.product
-            .as_ref()
-            .is_some_and(|image| Arc::ptr_eq(image, value))
-    }
-
-    #[cfg(all(
-        test,
-        feature = "gpu",
-        feature = "raw",
-        feature = "project",
-        feature = "render",
-        feature = "ocio-reference"
-    ))]
-    pub fn same_source_definition_as(&self, other: &Self) -> bool {
-        self.product
-            .as_ref()
-            .zip(other.product.as_ref())
-            .is_some_and(|(a, b)| {
-                if a.spec != b.spec || self.capture.is_inspection() != other.capture.is_inspection()
-                {
-                    return false;
-                }
-                a.definition.ancestors().any(|left| {
-                    (left.source().is_some()
-                        || left
-                            .operation_as::<crate::photographic::graph::operations::ResidentCamera>(
-                            )
-                            .is_some())
-                        && b.definition
-                            .ancestors()
-                            .any(|right| left.same_definition(right))
-                })
-            })
+    /// Only outstanding submission work, independent of the frame's lifetime.
+    pub fn completion(&self) -> Completion {
+        match &self.origin {
+            Origin::Photograph { pixels, .. } => Some(pixels.completion()),
+            Origin::Reference => None,
+            Origin::Navigation(composite) => composite.submitted.get(),
+            #[cfg(test)]
+            Origin::Fixture { submitted, .. } => submitted.get(),
+        }
+        .cloned()
+        .unwrap_or_default()
     }
 
     pub fn in_flight(&self) -> bool {
-        *self.submitted.lock().unwrap() && !self.complete.load(Ordering::Acquire)
+        self.completion().in_flight()
     }
 
-    /// Submit the view and any unsubmitted inputs before their first draw.
-    /// Each new submission marks its view complete before invoking `wake`.
-    /// The callback may run under the queue lock: signal only, without holding GPU leases
-    /// or re-entering submission, surface configuration, or device polling.
+    /// Working images are already submitted. Only navigation composes at draw time.
     pub(crate) fn ensure_submitted(
-        self: &Arc<Self>,
+        &self,
         device: &wgpu::Device,
         queue: &crate::gpu::submission::Queue,
         wake: &(impl Fn() + Clone + Send + 'static),
     ) {
-        let mut submitted = self.submitted.lock().unwrap();
-        if *submitted {
-            return;
-        }
-
-        let complete = self.complete.clone();
-        let submitted_wake = wake.clone();
-        let repairs = self
-            .capture
-            .recipe()
-            .map_or(0, |recipe| recipe.repairs.len());
-        let notification = move || {
-            // Submitted bindings own their native versions until completion.
-            let started = std::time::Instant::now();
-            if repairs > 0 {
-                log::info!(repairs = repairs; "working_colour_submitted");
+        match &self.origin {
+            Origin::Navigation(composite) => composite.prepare(device, queue, &self.image, wake),
+            #[cfg(test)]
+            Origin::Fixture {
+                recording,
+                submitted,
+            } => {
+                submitted.get_or_init(|| {
+                    let (completion, finish) = Completion::pending();
+                    let wake = wake.clone();
+                    self.product
+                        .as_ref()
+                        .unwrap()
+                        .image
+                        .submit(
+                            queue,
+                            |encoder| recording.encode(device, encoder).map_err(Into::into),
+                            || {
+                                move || {
+                                    finish();
+                                    wake();
+                                }
+                            },
+                        )
+                        .unwrap();
+                    completion
+                });
             }
-            move || {
-                complete.store(true, Ordering::Release);
-                if repairs > 0 {
-                    log::info!(
-                        repairs = repairs,
-                        seconds = started.elapsed().as_secs_f64();
-                        "working_colour_complete"
-                    );
-                }
-                submitted_wake();
-            }
-        };
-
-        if let Some(composite) = &self.composite {
-            composite.ensure_parents(device, queue, wake);
-            let mut encoder = device.create_command_encoder(&Default::default());
-            composite.encode(&mut encoder, &self.image);
-            queue.submit_with_completion([encoder.finish()], notification());
-        } else {
-            let graded = self.product.as_ref().expect("unsubmitted working view");
-            let binding = self.recording.as_ref().unwrap();
-            graded
-                .image
-                .submit(
-                    queue,
-                    |encoder| binding.encode(device, encoder).map_err(Into::into),
-                    notification,
-                )
-                .expect("validated physical-view reference composition");
+            _ => {}
         }
-        *submitted = true;
     }
 
     /// Map a new visible frame into the retained result while original support is being replaced.

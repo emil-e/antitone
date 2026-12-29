@@ -1376,10 +1376,14 @@ impl Executor {
                         dimension: wgpu::TextureDimension::D2,
                         format: wgpu::TextureFormat::Rgba32Float,
                         usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                            | wgpu::TextureUsages::TEXTURE_BINDING,
+                            | wgpu::TextureUsages::TEXTURE_BINDING
+                            | wgpu::TextureUsages::COPY_SRC
+                            | wgpu::TextureUsages::COPY_DST,
                         view_formats: &[],
                     })?;
-                    diagnostics::intermediate_texture_created();
+                    if index != tile.assignment[tile.result.resource.0] {
+                        diagnostics::intermediate_texture_created();
+                    }
                     let view = texture.create_view(&Default::default());
                     Allocation::Texture(texture, view)
                 }
@@ -1397,6 +1401,15 @@ pub struct Recorded {
 }
 
 impl Recorded {
+    pub(super) fn output_texture(&self) -> &wgpu::Texture {
+        let tile = &self.plan.tiles[0];
+        let slot = tile.assignment[tile.result.resource.0];
+        let Some(Allocation::Texture(texture, _)) = &self.executor.pool[slot] else {
+            unreachable!("texture delivery allocates a texture result")
+        };
+        texture
+    }
+
     pub(super) fn scheduled_bytes(&self) -> u64 {
         self.plan.scheduled_bytes()
     }

@@ -336,9 +336,9 @@ fn physical_view_acquisition_and_publication_preserve_original_reference_and_tar
             assert!(!view.in_flight());
             let buffer = view.product.as_ref().unwrap().pixels().clone();
             let (send, wakes) = std::sync::mpsc::channel();
-            let complete = view.complete.clone();
+            let owner = Arc::downgrade(&view);
             let wake = move || {
-                let _ = send.send(complete.load(Ordering::Acquire));
+                let _ = send.send(!owner.upgrade().unwrap().in_flight());
             };
 
             view.ensure_submitted(&device, &queue, &wake);

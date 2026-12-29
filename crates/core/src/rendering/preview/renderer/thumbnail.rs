@@ -10,7 +10,7 @@ use crate::{
     photographic::graph::view_source::SourceRequest,
     rendering::preview::{
         CameraCalculation, DisplayTexture, GpuSourceProxy,
-        view::{DisplayFrame, PreparedRaster},
+        view::{DisplayFrame, rendering},
     },
 };
 use std::sync::Arc;
@@ -95,15 +95,19 @@ impl PreviewRenderer {
         } = calculation;
         camera.require_device(&self.queue)?;
         let device = self.evaluation.device();
-        let region = definition.domain().finite()?;
         let image = self.evaluation.request_image_on_worker(
-            PreparedRaster::evaluation(&self.evaluation, definition.clone())?,
+            rendering::display_evaluation(&self.evaluation, definition.clone())?,
             &self.queue,
             cancelled,
         )?;
-        let prepared = PreparedRaster::from_recorded(spec, definition, region, image)?;
-        let frame =
-            DisplayFrame::from_image(device, prepared, PhotographRequest::Recipe(recipe), target)?;
+        let frame = DisplayFrame::evaluated(
+            device,
+            spec,
+            PhotographRequest::Recipe(recipe),
+            target,
+            definition,
+            image,
+        );
         Ok(self
             .finish_frame(&frame, cancelled)?
             .then(|| FinishedThumbnail {

@@ -18,12 +18,12 @@ pub(super) struct FixtureArgument {
 
 impl DisplayFrame {
     pub(in crate::rendering::preview) fn simulate_submission(&self) -> impl FnOnce() + use<> {
-        assert!(!std::mem::replace(
-            &mut *self.submitted.lock().unwrap(),
-            true
-        ));
-        let complete = self.complete.clone();
-        move || complete.store(true, Ordering::Release)
+        let Origin::Navigation(composite) = &self.origin else {
+            panic!("expected a navigation composite")
+        };
+        let (completion, finish) = Completion::pending();
+        assert!(composite.submitted.set(completion).is_ok());
+        finish
     }
 }
 
@@ -286,14 +286,6 @@ impl PreparedRaster {
             Err(e::Error::Cancelled) => return Ok(None),
             Err(error) => return Err(error.into()),
         };
-        for image in &images {
-            if cancelled() {
-                return Ok(None);
-            }
-            if image.has_pending_work() {
-                image.submit(queue, |_| Ok(()), || || {})?;
-            }
-        }
         if cancelled() {
             return Ok(None);
         }
@@ -308,7 +300,7 @@ impl PreparedRaster {
                     spec,
                     root,
                     region,
-                    image,
+                    renderer.evaluation().adopt_submitted(image),
                 )
             })
             .collect::<Result<Vec<_>, _>>()

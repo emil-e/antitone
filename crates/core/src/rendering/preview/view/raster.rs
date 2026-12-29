@@ -1,4 +1,4 @@
-//! A requested image, its physical result and any commands still awaiting submission.
+//! Explicit recordings for authored image fixtures.
 
 use super::*;
 use crate::evaluation::{self as e, RecordedImage, Value};
@@ -97,13 +97,7 @@ impl PreparedRaster {
         self.image.context()
     }
 
-    #[cfg(test)]
     pub(crate) fn pixels(&self) -> &wgpu::Buffer {
         self.image.buffer()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn has_pending_work(&self) -> bool {
-        self.image.has_pending_work()
     }
 }

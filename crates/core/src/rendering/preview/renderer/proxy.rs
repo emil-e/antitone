@@ -1,8 +1,7 @@
 //! Immutable camera samples and their use in a provisional display frame.
 use super::PreviewRenderer;
 use crate::rendering::preview::{
-    DisplayFrame, GpuSourceProxy, PhotographRequest,
-    view::rendering::{ImageRequest, Request},
+    DisplayFrame, GpuSourceProxy, PhotographRequest, view::rendering::Request,
 };
 use crate::{
     Error, frame_raster::FrameRaster, photographic::graph::view_source::SourceRequest,
@@ -24,9 +23,8 @@ impl PreviewRenderer {
         let request = self
             .proxy_request(proxy, &capture, SourceRequest::for_frame(frame)?, target)
             .await?;
-        let images = request.images(&self.queue).await?;
-        let image = images.into_iter().next().expect("one proxy frame raster");
-        DisplayFrame::from_image(self.evaluation.device(), image, capture, target)
+        let mut frames = request.images(&self.queue).await?;
+        Ok(frames.pop().expect("one proxy frame"))
     }
 
     async fn proxy_request(
@@ -44,7 +42,9 @@ impl PreviewRenderer {
             .await?;
         Ok(Request::new(
             self.evaluation.clone(),
-            vec![ImageRequest::new(definition, spec)?],
+            capture.clone(),
+            target,
+            vec![(spec, definition)],
         ))
     }
 }

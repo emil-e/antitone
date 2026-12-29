@@ -25,7 +25,7 @@ pub use calculation::{CameraCalculation, PreparedCamera};
 pub use presentation::{Draw, Presentation};
 #[cfg(all(feature = "raw", feature = "project"))]
 pub use renderer::{
-    FinishedThumbnail, PreparedView, PreviewRenderer, ThumbnailCalculation, ViewImages, ViewWork,
+    FinishedThumbnail, PreviewRenderer, ThumbnailCalculation, ViewImages, ViewWork,
 };
 #[cfg(all(feature = "raw", feature = "project"))]
 pub use view::{DisplayFrame, FrameDraw, PaintedFrame, ViewCompositor};
@@ -100,12 +100,20 @@ impl DisplayTexture {
         if let Some(error) = scope.pop().await {
             return Err(Error::Gpu(error.to_string()));
         }
-        Ok(Self {
+        Ok(Self::from_texture(device, linear, target))
+    }
+
+    pub(super) fn from_texture(
+        device: &wgpu::Device,
+        linear: wgpu::Texture,
+        target: OutputTarget,
+    ) -> Self {
+        Self {
             device_limits: device.limits(),
             linear,
             target,
             bindings: Default::default(),
-        })
+        }
     }
 
     pub fn size(&self) -> [u32; 2] {

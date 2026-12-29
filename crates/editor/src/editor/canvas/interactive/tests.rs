@@ -39,14 +39,7 @@ pub(super) fn demand(
     pixels: Arc<CapturedSource>,
     capture: PhotographRequest,
 ) -> Demand {
-    Demand {
-        frame,
-        fit_output: frame.output,
-        pixels,
-        capture,
-        target: OutputTarget::Srgb,
-        rendering: OnceLock::new(),
-    }
+    Demand::new(pixels, frame, frame.output, capture, OutputTarget::Srgb)
 }
 
 #[test]
@@ -144,36 +137,30 @@ fn completed_frames_keep_their_own_processing_until_scope_retirement() {
             working.task = Some(crate::application::Task::completed(complete));
             let acquired = Arc::downgrade(working.prepared().unwrap());
             assert!(working.support_ready());
-            let initial_detail = working.source().unwrap().clone();
+            let initial_detail = working.regional().unwrap().clone();
             assert!(working.underlay().is_some());
-            working.render(&egui::Context::default()).unwrap();
-            let underlay = Arc::downgrade(working.underlay_rendered.as_ref().unwrap());
+            let underlay = Arc::downgrade(working.underlay().unwrap());
 
             let mut moved = first.clone();
             moved.frame.min.0[0] += 10.;
             moved.frame.max.0[0] += 10.;
-            // A resident pan can replace the prepared pair immediately. Hold the
-            // new grid pending to test retention while the old pair is needed.
-            drop(moved.rendering(std::future::pending));
+            // Queue the pan without starting the replacement.
             working.request(moved);
             assert!(!working.support_ready());
             assert!(acquired.upgrade().is_some());
-            assert!(working.source().unwrap().same_product(&initial_detail));
+            assert!(Arc::ptr_eq(working.regional().unwrap(), &initial_detail));
             assert!(underlay.upgrade().is_some());
 
             if let Some(replacement) = replacement {
                 let replacement = PhotographRequest::Recipe(Arc::new(replacement));
                 working.request(demand(frame, input.clone(), replacement.clone()));
-                if working.support_ready() {
-                    let current = working.source().unwrap();
-                    assert!(
-                        !current.same_product(&initial_detail),
-                        "old products cannot satisfy a new capture"
-                    );
-                    assert!(current.display().unwrap().matches_photograph(&replacement));
-                } else {
-                    assert!(working.completed_capture().is_none());
-                }
+                assert!(
+                    !working.support_ready(),
+                    "old products cannot satisfy a new capture"
+                );
+                assert!(working.completed_capture().is_none());
+                assert!(Arc::ptr_eq(working.regional().unwrap(), &initial_detail));
+                assert!(!initial_detail.matches_photograph(&replacement));
                 assert!(
                     underlay.upgrade().unwrap().matches_photograph(&capture),
                     "retained frames keep the settings belonging to their source"
@@ -351,9 +338,7 @@ fn changed_demand_retires_failure_but_repaints_do_not_restart_it() {
     working.request(demand(spec(0.), pixels.clone(), inspection(0.)));
     let wanted = working.wanted.clone().unwrap();
     let error = Error::GpuOutOfMemory("injected allocation failure".into());
-    let failed = wanted.rendering(|| std::future::ready(Err(error.clone())));
-    assert!(matches!(failed.now_or_never(), Some(Err(ref cached)) if *cached == error));
-    working.preparation_failed(error.clone());
+    working.task = Some(crate::application::Task::completed(Err(error.clone())));
     assert!(!working.needs_preparation());
 
     working.request((*wanted).clone());
@@ -370,7 +355,7 @@ fn changed_demand_retires_failure_but_repaints_do_not_restart_it() {
     let changed = working.wanted.as_ref().unwrap();
     assert!(!wanted.same_calculation(changed));
     assert!(
-        changed.rendering.get().is_none(),
+        working.task.is_none(),
         "the new request must not inherit a cached error"
     );
 

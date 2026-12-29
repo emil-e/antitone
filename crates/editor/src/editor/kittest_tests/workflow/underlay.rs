@@ -163,7 +163,7 @@ fn warm_physical_view_underlay_keeps_navigation_covered_during_blocked_acquisiti
             );
             assert!(renderer.evaluation().retained_bytes() > 0);
         });
-        // Hold physical acquisition, not the UI executor or frame-bound colour work.
+        // Hold physical acquisition while resident edits can still regrade the prior grid.
         let hold = crate::background::testing::pause();
         for (index, delta) in [
             egui::vec2(500., 0.),

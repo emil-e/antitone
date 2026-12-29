@@ -4,10 +4,9 @@ use crate::editor::canvas::tests::{pending_correction, set_fixture_correction};
 fn show(editor: &mut Editor, wanted: &Demand) -> Arc<DisplayFrame> {
     let working = &mut editor.document.view().preview_mut().working;
     assert!(working.prepared().unwrap().satisfies(wanted));
-    working.render(&egui::Context::default()).unwrap();
-    let view = working.regional().unwrap();
-    assert_display_capture(view, wanted);
-    view.clone()
+    let view = working.present(wanted.frame).unwrap().unwrap();
+    assert_display_capture(&view, wanted);
+    view
 }
 
 fn pixels(preview: &PreviewRenderer, view: &Arc<DisplayFrame>) -> Vec<[f32; 4]> {
@@ -259,7 +258,17 @@ fn retained_calculations_outlive_the_visit_but_not_the_cache_budget() {
         let expected = pixels(&preview, &view);
         assert!(preview.evaluation().retained_bytes() > 0);
         app.update(|editor| editor.replace_photo_scope(editor.document.view().id()));
-        app.read(|editor| assert!(editor.document.view().preview().working.source().is_none()));
+        app.read(|editor| {
+            assert!(
+                editor
+                    .document
+                    .view()
+                    .preview()
+                    .working
+                    .regional()
+                    .is_none()
+            )
+        });
         assert!(
             preview.evaluation().retained_bytes() > 0,
             "the cache does not belong to a visit"

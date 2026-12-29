@@ -39,7 +39,7 @@ mod source_residency;
 mod traversal;
 pub use traversal::{BlockProbe, InputLayoutChanges, Traversal};
 mod prepared;
-pub use prepared::RecordedImage;
+pub use prepared::{Completion, GpuImage, RecordedImage};
 
 #[derive(Clone)]
 pub struct Context {
@@ -140,6 +140,7 @@ impl Context {
         }
         Ok(Evaluation {
             retain: true,
+            texture: None,
             job: Job::new(image, region.bounds, budget)?
                 .with_limits(self.device.limits())
                 .with_policy(Policy::Composed)
@@ -426,9 +427,17 @@ impl Context {
 pub struct Evaluation {
     job: Job,
     retain: bool,
+    texture: Option<TextureWrite>,
 }
 
 impl Evaluation {
+    /// Ask GPU image requests to also render the result to an RGBA32Float texture.
+    /// The mapping affects only this delivery, not the value used for reuse.
+    pub fn with_texture(mut self, write: TextureWrite) -> Self {
+        self.texture = Some(write);
+        self
+    }
+
     /// Keep this result through its consumers, without requesting optional cache ownership.
     /// Independent requests and declared dependency units can still retain their values.
     pub fn without_retention(mut self) -> Self {

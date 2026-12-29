@@ -118,6 +118,7 @@ impl Prepared {
 #[cfg(feature = "render")]
 pub(crate) struct Texture {
     source: evaluation::SuppliedImage,
+    #[cfg(test)]
     endpoint: evaluation::Value,
     recorded: evaluation::Recorded,
 }
@@ -156,6 +157,7 @@ impl Texture {
         )?;
         Ok(Self {
             source,
+            #[cfg(test)]
             endpoint,
             recorded,
         })
@@ -171,6 +173,7 @@ impl Texture {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(crate) fn endpoint(&self) -> &evaluation::Value {
         &self.endpoint
     }

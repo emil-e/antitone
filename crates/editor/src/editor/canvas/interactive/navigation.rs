@@ -1,7 +1,7 @@
 use crate::{
     Error,
     frame_raster::FrameRaster,
-    rendering::preview::{DisplayFrame, ViewCompositor},
+    rendering::preview::{DisplayFrame, ViewCompositor, ViewImages},
 };
 use std::sync::Arc;
 
@@ -22,10 +22,11 @@ impl Navigation {
     pub(super) fn present(
         &mut self,
         compositor: Option<&ViewCompositor>,
-        detail: &Arc<DisplayFrame>,
-        underlay: Option<&Arc<DisplayFrame>>,
+        images: &ViewImages,
         frame: FrameRaster,
     ) -> Result<Arc<DisplayFrame>, Error> {
+        let detail = &images.detail;
+        let underlay = images.underlay.as_ref();
         #[cfg(test)]
         if self.held_candidate {
             let candidate = self
@@ -124,25 +125,25 @@ mod tests {
                 .await
                 .unwrap();
             let frames = request.await.unwrap();
-            let detail = frames.detail.display().unwrap();
-            let underlay = frames.underlay.unwrap().display().unwrap();
             let mut navigation = Navigation::default();
-            let fallback = navigation
-                .present(None, &detail, Some(&underlay), full)
-                .unwrap();
-            assert!(Arc::ptr_eq(&fallback, &underlay));
+            let fallback = navigation.present(None, &frames, full).unwrap();
+            assert!(Arc::ptr_eq(&fallback, frames.underlay.as_ref().unwrap()));
             let previous = navigation
-                .present(Some(&compositor), &detail, Some(&underlay), full)
+                .present(Some(&compositor), &frames, full)
                 .unwrap();
             assert!(renderer.finish_frame(&previous, &|| false).unwrap());
             let previous_owner = Arc::downgrade(&previous);
             drop(previous);
             assert!(previous_owner.upgrade().is_some());
 
+            let detail_only = ViewImages {
+                detail: frames.detail,
+                underlay: None,
+            };
             let visible = navigation
-                .present(Some(&compositor), &detail, None, detail_area)
+                .present(Some(&compositor), &detail_only, detail_area)
                 .unwrap();
-            assert!(Arc::ptr_eq(&visible, &detail));
+            assert!(Arc::ptr_eq(&visible, &detail_only.detail));
             assert!(previous_owner.upgrade().is_none());
         });
     }

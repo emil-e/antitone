@@ -2,6 +2,8 @@
 use super::*;
 use antitone_gpu::allocation::DeviceAllocationExt;
 
+mod delivery;
+pub use delivery::{Completion, GpuImage};
 mod shared;
 #[cfg(test)]
 mod tests;
@@ -10,6 +12,9 @@ pub(in crate::evaluation) struct Preparation {
     evaluation: Evaluation,
     work: PreparedWork,
 }
+
+/// One optional attachment pass per requested buffer, in request order.
+type Batch = Vec<(Preparation, Option<Plan>)>;
 
 enum PreparedWork {
     Cached(Image<ImageLayout>),
@@ -115,19 +120,23 @@ impl RecordedImage {
         let mut encoder = device.create_command_encoder(&Default::default());
         let encoded = pending
             .as_ref()
-            .map(|recorded| recorded.encode_result_counts(device, &mut encoder, &self.pixels))
+            .map(|recorded| recorded.encode_result_owned(device, &mut encoder, &self.pixels))
             .transpose()?;
         encode(&mut encoder)?;
         let complete = notification();
-        queue.submit_with_completion([encoder.finish()], complete);
+        let (counts, resources) = encoded.map(|work| (work.counts, work.resources)).unzip();
+        queue.submit_with_completion([encoder.finish()], move || {
+            drop(resources);
+            complete();
+        });
 
         if let Some(recorded) = pending.take() {
             recorded.submitted();
         }
         // Only the producer contributes a new retention request. Redrawing a
         // live image leaves its existing eligibility with the shared store.
-        let retain = encoded.is_some() && self.retain_on_submit;
-        if let (Some(mut counts), BufferImage::Produced(image)) = (encoded, &self.pixels) {
+        let retain = counts.is_some() && self.retain_on_submit;
+        if let (Some(mut counts), BufferImage::Produced(image)) = (counts, &self.pixels) {
             counts.cost.materialize(&image.image);
         }
         self.pixels
@@ -149,7 +158,11 @@ impl Preparation {
     pub(in crate::evaluation) fn can_record(&self) -> bool {
         match &self.work {
             PreparedWork::Cached(_) => true,
-            PreparedWork::Gpu(plan) => Executor::validate_recording(plan).is_ok(),
+            PreparedWork::Gpu(plan) => {
+                Executor::validate_recording(plan).is_ok()
+                    && (self.evaluation.texture.is_none()
+                        || plan.recording_passes() < Plan::MAX_RECORDING_PASSES)
+            }
             PreparedWork::Produce(_) | PreparedWork::Units => false,
         }
     }
@@ -285,43 +298,68 @@ impl Context {
         self.prepare_image(evaluation)?.record(self)
     }
 
-    /// Resolve a batch in request order. Resident images with compiled programs can
-    /// be drawn on the first poll. Dropping the future withdraws the whole request.
+    /// Resolve a batch in request order. Resident images with compiled programs
+    /// can be submitted on the first poll. Dropping the future withdraws demand.
     pub async fn request_images(
         &self,
         queue: &antitone_gpu::submission::Queue,
         evaluations: Vec<Evaluation>,
-    ) -> Result<Vec<RecordedImage>, Error> {
-        let plans = self.prepare_batch(evaluations).await?;
-        if plans.iter().all(Preparation::can_record) {
-            return self.record_batch(plans);
-        }
-        let images = self.produce_images(queue, plans)?;
-        futures_util::future::try_join_all(images)
-            .await
-            .map_err(|error| (*error).clone())?
-            .into_iter()
-            .map(|image| RecordedImage::from_produced(self, image))
-            .collect()
+    ) -> Result<Vec<GpuImage>, Error> {
+        let batch = self.prepare_batch(evaluations, false).await?;
+        self.deliver_batch(queue, batch).await
     }
 
     /// Request a draw from resident inputs only. Compilation can still be pending;
-    /// a batch requiring any image production is a miss, not a partial recording.
+    /// a batch requiring any image production is a miss, not a partial submission.
     pub async fn request_resident_images(
         &self,
+        queue: &antitone_gpu::submission::Queue,
         evaluations: Vec<Evaluation>,
-    ) -> Result<Option<Vec<RecordedImage>>, Error> {
-        let plans = self.prepare_batch(evaluations).await?;
-        if !plans.iter().all(Preparation::can_record) {
+    ) -> Result<Option<Vec<GpuImage>>, Error> {
+        let batch = self.prepare_batch(evaluations, true).await?;
+        if !batch.iter().all(|(plan, _)| plan.can_record()) {
             return Ok(None);
         }
-        self.record_batch(plans).map(Some)
+        self.deliver_batch(queue, batch).await.map(Some)
     }
 
-    async fn prepare_batch(&self, evaluations: Vec<Evaluation>) -> Result<Vec<Preparation>, Error> {
-        let probe = self.prepare_draw(evaluations.iter().cloned(), Compilation::Cached, || false);
+    async fn deliver_batch(
+        &self,
+        queue: &antitone_gpu::submission::Queue,
+        batch: Batch,
+    ) -> Result<Vec<GpuImage>, Error> {
+        let (plans, attachments): (Vec<_>, Vec<_>) = batch.into_iter().unzip();
+        let images = if plans.iter().all(Preparation::can_record) {
+            self.record_batch(plans)?
+        } else {
+            let images = self.produce_images(queue, plans)?;
+            futures_util::future::try_join_all(images)
+                .await
+                .map_err(|error| (*error).clone())?
+                .into_iter()
+                .map(|image| RecordedImage::from_produced(self, image))
+                .collect::<Result<Vec<_>, _>>()?
+        };
+        images
+            .into_iter()
+            .zip(attachments)
+            .map(|(image, attachment)| image.deliver(queue, attachment))
+            .collect()
+    }
+
+    async fn prepare_batch(
+        &self,
+        evaluations: Vec<Evaluation>,
+        resident_only: bool,
+    ) -> Result<Batch, Error> {
+        let probe = self.prepare_draw(
+            evaluations.iter().cloned(),
+            resident_only,
+            Compilation::Cached,
+            || false,
+        );
         let plans = match probe {
-            Ok(plans) if plans.iter().all(Preparation::can_record) => return Ok(plans),
+            Ok(plans) if plans.iter().all(|(plan, _)| plan.can_record()) => return Ok(plans),
             Ok(plans) => Some(plans),
             Err(error) if Compilation::required(&error) => None,
             Err(error) => return Err(error),
@@ -344,7 +382,9 @@ impl Context {
         }
         let context = self.clone();
         worker::run(move |stop, _| {
-            context.prepare_draw(evaluations, Compilation::Allow, || stop.is_cancelled())
+            context.prepare_draw(evaluations, resident_only, Compilation::Allow, || {
+                stop.is_cancelled()
+            })
         })
         .await
         .map_err(|_| Error::Gpu("image planning worker panicked".into()))?
@@ -360,9 +400,10 @@ impl Context {
     fn prepare_draw(
         &self,
         evaluations: impl IntoIterator<Item = Evaluation>,
+        resident_only: bool,
         compilation: Compilation,
         cancelled: impl Fn() -> bool,
-    ) -> Result<Vec<Preparation>, Error> {
+    ) -> Result<Batch, Error> {
         let mut plans = Vec::new();
         for evaluation in evaluations {
             if cancelled() {
@@ -372,15 +413,22 @@ impl Context {
         }
         // Missing inputs can change the eventual bindings. Leave compilation to
         // production in that case, without recording a resident subset.
-        if plans.iter().all(Preparation::can_record) {
-            for plan in &plans {
+        let resident = plans.iter().all(Preparation::can_record);
+        plans
+            .into_iter()
+            .map(|plan| {
                 if cancelled() {
                     return Err(Error::Cancelled);
                 }
-                plan.resolve_programs(self, compilation)?;
-            }
-        }
-        Ok(plans)
+                if resident {
+                    plan.resolve_programs(self, compilation)?;
+                } else if resident_only {
+                    return Ok((plan, None));
+                }
+                let attachment = self.attachment(&plan.evaluation, compilation)?;
+                Ok((plan, attachment))
+            })
+            .collect()
     }
 
     /// Resolve an image inline on an existing blocking worker; never queue child work.
@@ -389,14 +437,22 @@ impl Context {
         evaluation: Evaluation,
         queue: &antitone_gpu::submission::Queue,
         cancelled: impl Fn() -> bool,
-    ) -> Result<RecordedImage, Error> {
-        let plan = self.prepare_image(evaluation)?;
-        if plan.can_record() {
-            plan.record(self)
-        } else {
-            let image = self.produce_prepared(queue, plan, cancelled)?;
-            RecordedImage::from_produced(self, image)
+    ) -> Result<GpuImage, Error> {
+        if cancelled() {
+            return Err(Error::Cancelled);
         }
+        let plan = self.prepare_image(evaluation)?;
+        let attachment = self.attachment(&plan.evaluation, Compilation::Allow)?;
+        let image = if plan.can_record() {
+            plan.record(self)?
+        } else {
+            let image = self.produce_prepared(queue, plan, &cancelled)?;
+            RecordedImage::from_produced(self, image)?
+        };
+        if cancelled() {
+            return Err(Error::Cancelled);
+        }
+        image.deliver(queue, attachment)
     }
 
     #[cfg(test)]

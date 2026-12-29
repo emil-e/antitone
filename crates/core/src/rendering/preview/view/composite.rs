@@ -7,6 +7,7 @@ pub struct ViewCompositor {
 }
 
 pub(super) struct Composite {
+    pub(super) submitted: OnceLock<Completion>,
     pipeline: wgpu::RenderPipeline,
     detail: Arc<DisplayFrame>,
     underlay: Arc<DisplayFrame>,
@@ -15,7 +16,7 @@ pub(super) struct Composite {
 
 impl DisplayFrame {
     pub fn is_composite(&self) -> bool {
-        self.composite.is_some()
+        matches!(self.origin, Origin::Navigation(_))
     }
 }
 
@@ -45,10 +46,8 @@ impl ViewCompositor {
     ) -> Result<Arc<DisplayFrame>, Error> {
         // Never recursively reconstruct an old composite, mix revisions, or repaint a reference
         // as though it were neutral working support. Only immutable matching colour parents.
-        if detail.composite.is_some()
-            || underlay.composite.is_some()
-            || detail.product.is_none()
-            || underlay.product.is_none()
+        if matches!(detail.origin, Origin::Navigation(_) | Origin::Reference)
+            || matches!(underlay.origin, Origin::Navigation(_) | Origin::Reference)
             || !detail.spec.same_source(&underlay.spec)
             || frame.composition.area() != detail.spec.area
             || detail.capture != underlay.capture
@@ -63,16 +62,15 @@ impl ViewCompositor {
         }
         if let Some(old) = previous.filter(|p| {
             p.spec.frame() == frame
-                && p.composite.as_ref().is_some_and(|c| {
-                    Arc::ptr_eq(&c.detail, &detail) && Arc::ptr_eq(&c.underlay, &underlay)
-                })
+                && matches!(&p.origin, Origin::Navigation(c)
+                    if Arc::ptr_eq(&c.detail, &detail) && Arc::ptr_eq(&c.underlay, &underlay))
         }) {
             return Ok(old.clone());
         }
         // Navigation must not accumulate full-display targets behind the GPU. Completion wakes
         // the UI to compose the latest viewport. The held composite still covers only its own raster.
         if let Some(old) = previous.filter(|p| {
-            p.composite.is_some()
+            p.is_composite()
                 && p.in_flight()
                 && p.spec.identity == detail.spec.identity
                 && p.target == detail.target
@@ -130,29 +128,43 @@ impl ViewCompositor {
             spec,
             capture: detail.capture.clone(),
             target: detail.target,
-            product: None,
-            recording: None,
-            composite: Some(Composite {
+            origin: Origin::Navigation(Composite {
+                submitted: OnceLock::new(),
                 pipeline: self.pipeline.clone(),
                 detail,
                 underlay,
                 group,
             }),
-            submitted: Mutex::new(false),
-            complete: Arc::new(AtomicBool::new(false)),
+            #[cfg(test)]
+            product: None,
         }))
     }
 }
 
 impl Composite {
-    pub(super) fn ensure_parents(
+    pub(super) fn prepare(
         &self,
         device: &wgpu::Device,
         queue: &crate::gpu::submission::Queue,
+        image: &DisplayTexture,
         wake: &(impl Fn() + Clone + Send + 'static),
     ) {
-        self.detail.ensure_submitted(device, queue, wake);
-        self.underlay.ensure_submitted(device, queue, wake);
+        self.submitted.get_or_init(|| {
+            #[cfg(test)]
+            {
+                self.detail.ensure_submitted(device, queue, wake);
+                self.underlay.ensure_submitted(device, queue, wake);
+            }
+            let mut encoder = device.create_command_encoder(&Default::default());
+            self.encode(&mut encoder, image);
+            let (completion, finish) = Completion::pending();
+            let wake = wake.clone();
+            queue.submit_with_completion([encoder.finish()], move || {
+                finish();
+                wake();
+            });
+            completion
+        });
     }
 
     pub(super) fn encode(&self, encoder: &mut wgpu::CommandEncoder, image: &DisplayTexture) {

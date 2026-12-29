@@ -145,7 +145,7 @@ fn narrow_first_batch_shares_one_lossless_source_upload_without_retention() {
     let images = pollster::block_on(job).unwrap();
     assert_eq!(images.len(), regions.len());
     for (bounds, image) in regions.into_iter().zip(images) {
-        let pixels = crate::evaluation::read_buffer(&device, &queue, image.pixels());
+        let pixels = crate::evaluation::read_buffer(&device, &queue, image.buffer());
         assert_eq!(
             pixels,
             vec![[9.25, -1.5, 80000.5, 1.]; bounds.width as usize * bounds.height as usize]
@@ -197,12 +197,8 @@ fn independent_views_reuse_a_budgeted_source_upload_across_pixel_edits() {
         let image = pollster::block_on(context.request_images(&queue, vec![request]))
             .unwrap()
             .remove(0);
-        if image.inspect_recording(|recording| recording.is_some()) {
-            image.submit(&queue, |_| Ok(()), || || {}).unwrap();
-        }
-        let pixels = image.pixels().clone();
         assert_eq!(
-            crate::evaluation::read_buffer(&device, &queue, &pixels),
+            crate::evaluation::read_buffer(&device, &queue, image.buffer()),
             vec![[9.25 + offset as f32, -1.5, 80000.5, 1.]; 32 * 16]
         );
     };
