@@ -608,10 +608,10 @@ fn open_keeps_catalogue_intent_and_only_warns_for_unavailable_records_before_ren
                 assert_eq!(captured.lut.as_ref(), Some(&imported));
                 assert_eq!(captured.reproduction.as_ref(), Some(&record));
                 if available {
-                    assert!(e.project_display_issue().is_none());
+                    assert!(e.project_treatment_issue().is_none());
                     assert!(!e.dialogs.is_open());
                 } else {
-                    let issue = e.project_display_issue().unwrap();
+                    let issue = e.project_treatment_issue().unwrap();
                     assert!(issue.cause().to_string().contains("catalogue"));
                     assert_eq!(
                         e.dialogs.message().unwrap().title,

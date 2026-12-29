@@ -84,6 +84,16 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
     };
     project.rendering.grain.enabled = false;
     project.rendering.halation.enabled = false;
+    // Swapping red and blue does not commute with the channel offsets in Suffix.
+    let nodes = (0..8)
+        .map(|i| [(i >> 2) as f32, ((i >> 1) & 1) as f32, (i & 1) as f32])
+        .collect();
+    let swap = crate::colour_treatments::Lut3D::new(2, [0.; 3], [1.; 3], nodes).unwrap();
+    let lut = Arc::new(crate::colour_treatments::LutAsset::new(
+        "Swap red and blue".into(),
+        Arc::new(swap),
+    ));
+    project.rendering.lut = Some(lut.clone());
     let id = project
         .add_source(Source {
             id: SourceId(0),
@@ -146,20 +156,19 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
         |image| Suffix.compose(image),
         || {
             assert!(roll_before.same_definition(&roll().unwrap()));
-            let processed = original_grid(&limits, &scan, None, &recipe).unwrap();
+            let scene = pollster::block_on(finish_photograph(
+                original_grid(&limits, &scan, None, &recipe).unwrap(),
+                &recipe.treatments,
+                renderer.looks(),
+                Fidelity::RequireAll,
+            ))
+            .unwrap();
             vec![
-                ("scene export", original.clone(), processed.clone(), None),
+                ("scene export", original.clone(), scene.clone(), None),
                 (
                     "display export",
                     original,
-                    pollster::block_on(super::super::display(
-                        processed,
-                        &recipe.treatments,
-                        &renderer.looks,
-                        renderer.drt.get(target),
-                        super::super::Fidelity::RequireAll,
-                    ))
-                    .unwrap(),
+                    renderer.drt.get(target).apply(scene).unwrap(),
                     display,
                 ),
                 (
@@ -205,8 +214,8 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
             ]
         },
     );
-    // This checks routing and placement relative to grading, not the DRT's numerical accuracy.
-    // Expected photographic input is the unmodified purpose's output; the added arithmetic is independent.
+    // Check placement between grading and the LUT, not interpolation or DRT accuracy.
+    let chain = Some(lut).into();
     for (name, baseline, actual, reference) in authored {
         let before = pixels(&renderer, &queue, baseline.clone());
         let changed = before
@@ -220,7 +229,9 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
                 ]
             })
             .collect();
-        let expected = evaluation::source(Arc::new(Pixels(baseline.domain(), changed)));
+        let changed = evaluation::source(Arc::new(Pixels(baseline.domain(), changed)));
+        let expected = renderer.looks.apply(changed, &chain).unwrap();
+        let baseline = renderer.looks.apply(baseline, &chain).unwrap();
         let (expected, plain) = match reference {
             Some(target) => {
                 let drt = renderer.drt.get(target);

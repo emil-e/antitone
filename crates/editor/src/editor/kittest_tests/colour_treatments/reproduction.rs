@@ -20,7 +20,7 @@ pub(super) fn choose_component(harness: &mut Harness<'_, Editor>, label: &str, v
     click_component(harness, label, value);
     paint_until(harness, positive_ready);
     harness.read(|editor| {
-        assert!(editor.project_display_issue().is_none());
+        assert!(editor.project_treatment_issue().is_none());
         if editor
             .document
             .accepted()
@@ -188,13 +188,13 @@ fn unavailable_medium_keeps_the_stock_when_switching_process_or_replacing_the_me
             // reflects an edit that will replace those pixels.
             h.update(|e| {
                 e.document.fixture().project.rendering.reproduction = None;
-                assert!(e.project_display_issue().is_none());
+                assert!(e.project_treatment_issue().is_none());
                 assert!(e.preview_status().is_some());
                 e.document.fixture().project.rendering.reproduction = Some(record.clone());
             });
             choose_component(&mut h, field, replacement);
             h.read(|e| {
-                assert!(e.project_display_issue().is_none());
+                assert!(e.project_treatment_issue().is_none());
                 assert!(e.preview_status().is_none());
                 assert_eq!(selected_reproduction(e), Some(repaired));
             });

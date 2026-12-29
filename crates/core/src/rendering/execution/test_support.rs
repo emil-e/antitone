@@ -71,14 +71,10 @@ impl OriginalControls<'_> {
             self.repairs.to_vec(),
             &self.stages,
         )?;
+        let scene = renderer.looks.apply(photograph.processed, &self.luts)?;
         let definition = match self.output {
-            OutputReference::SceneReferred => photograph.processed,
-            OutputReference::DisplayReferred(target) => crate::photographic::graph::display_output(
-                photograph.processed,
-                &self.luts,
-                &renderer.looks,
-                renderer.drt.get(target),
-            )?,
+            OutputReference::SceneReferred => scene,
+            OutputReference::DisplayReferred(target) => renderer.drt.get(target).apply(scene)?,
         };
         Ok(Request {
             definition,

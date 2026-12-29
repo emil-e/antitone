@@ -609,11 +609,7 @@ impl Editor {
         if ids.is_empty() {
             return Err(Error::InvalidParameter("no photos selected for export"));
         }
-        if matches!(
-            options.plan.target(),
-            crate::export::RenderTarget::Display(_)
-        ) && let Some(issue) = self.project_display_issue()
-        {
+        if let Some(issue) = self.project_treatment_issue() {
             return Err(Error::Export(format!(
                 "{}: {} Change or reset the unavailable effect before exporting.",
                 issue.summary(),

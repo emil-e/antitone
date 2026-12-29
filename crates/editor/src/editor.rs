@@ -310,11 +310,11 @@ impl Editor {
         {
             self.browse_photo(id, cx);
         }
-        if let Some(issue) = self.project_display_issue() {
+        if let Some(issue) = self.project_treatment_issue() {
             drop(self.dialogs.report(dialogs::Message {
                 severity: ui::Severity::Warning,
                 title: issue.summary(),
-                explanation: "The project opened with all settings intact. Preview omits the unavailable effect. Change or reset it before exporting a display image.".into(),
+                explanation: "The project opened with all settings intact. Preview omits the unavailable effect. Change or reset it before exporting.".into(),
                 details: issue.cause().to_string(),
             }));
         }

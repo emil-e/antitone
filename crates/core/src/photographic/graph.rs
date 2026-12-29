@@ -37,8 +37,6 @@ mod output_tests;
     feature = "render"
 ))]
 pub(crate) mod test_effects;
-#[cfg(feature = "render")]
-pub use composition::display_output;
 pub use composition::original_image;
 #[cfg(all(
     feature = "gpu",

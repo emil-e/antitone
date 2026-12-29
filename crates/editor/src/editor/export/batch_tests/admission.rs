@@ -54,6 +54,18 @@ fn cold_editor(limits: wgpu::Limits) -> (Editor, Arc<Mutex<Vec<PathBuf>>>) {
     (editor, reads)
 }
 
+fn all_formats(folder: &Path) -> [Draft; 4] {
+    let mut tiff = draft(folder);
+    tiff.kind = Kind::Tiff;
+    let mut jpeg = draft(folder);
+    jpeg.kind = Kind::Jpeg;
+    let mut half = draft(folder);
+    half.precision = ExrPrecision::Half;
+    let mut full = draft(folder);
+    full.precision = ExrPrecision::Full;
+    [tiff, jpeg, half, full]
+}
+
 fn run_export(
     app: &mut crate::application::test_support::TestApplication<'_, Editor>,
     draft: &Draft,
@@ -171,36 +183,40 @@ fn cold_export_renders_finite_out_of_range_roll_and_effect_amounts() {
 }
 
 #[test]
-fn unavailable_reproduction_blocks_display_but_not_scene_linear_export() {
-    use crate::colour_treatments::reproduction::Reproduction;
+fn unavailable_reproduction_blocks_all_formats_before_acquisition_until_replaced() {
+    use crate::colour_treatments::{
+        monochrome,
+        reproduction::{Reproduction, Selection},
+    };
 
     let (mut editor, reads) = cold_editor(Default::default());
     let directory = tempfile::tempdir().unwrap();
-    let mut options = draft(directory.path());
-    options.kind = Kind::Tiff;
-    let selection = Some(Reproduction::ColourPrint {
+    let formats = all_formats(directory.path());
+    editor.document.fixture().project.rendering.reproduction = Some(Reproduction::ColourPrint {
         negative: None,
         paper: "retired_paper".into(),
     });
-    editor.document.fixture().project.rendering.reproduction = selection.clone();
 
-    let error = editor.capture_export(&options).err().unwrap().to_string();
-    assert!(error.contains("retired_paper") && error.contains("reset"));
+    for settings in &formats {
+        let error = editor.capture_export(settings).err().unwrap().to_string();
+        assert!(
+            error.contains("retired_paper") && error.contains("reset"),
+            "{:?}: {error}",
+            settings.file_format()
+        );
+    }
     assert!(reads.lock().unwrap().is_empty());
 
-    options.kind = Kind::Exr;
-    let scene = editor.capture_export(&options).unwrap();
-    assert_eq!(scene.photos.len(), 2);
-    assert!(
-        scene
-            .photos
-            .iter()
-            .all(|photo| { photo.test_recipe().unwrap().treatments.reproduction == selection })
-    );
-
-    editor.document.fixture().project.rendering.reproduction = None;
-    options.kind = Kind::Tiff;
-    assert_eq!(editor.capture_export(&options).unwrap().photos.len(), 2);
+    let replacement = Selection::BlackAndWhitePrint(monochrome::Paper::default().into()).record();
+    editor.document.fixture().project.rendering.reproduction = Some(replacement.clone());
+    for settings in &formats {
+        let request = editor.capture_export(settings).unwrap();
+        assert_eq!(request.photos.len(), 2);
+        for photo in request.photos {
+            let recipe = photo.test_recipe().unwrap();
+            assert_eq!(recipe.treatments.reproduction.as_ref(), Some(&replacement));
+        }
+    }
 }
 
 #[test]
@@ -433,7 +449,7 @@ fn look(size: u32) -> Arc<crate::colour_treatments::LutAsset> {
 }
 
 #[test]
-fn exr_bypasses_actual_lut_capacity_while_tiff_preserves_failed_destination_and_can_retry() {
+fn lut_capacity_failure_preserves_the_destination_and_allows_retry_in_every_format() {
     let (editor, _) = cold_editor(wgpu::Limits {
         max_storage_buffer_binding_size: 8 * 1024 * 1024,
         ..Default::default()
@@ -447,71 +463,61 @@ fn exr_bypasses_actual_lut_capacity_while_tiff_preserves_failed_destination_and_
         "the LUT must actually exceed this device's resource capacity"
     );
     with_application(editor, |app| {
-        for precision in [ExrPrecision::Half, ExrPrecision::Full] {
-            let mut outputs = Vec::new();
-            for with_look in [false, true] {
-                let folder = directory.path().join(format!("{precision:?}-{with_look}"));
-                std::fs::create_dir(&folder).unwrap();
-                app.update(|editor| {
-                    editor.document.fixture().project.rendering.lut =
-                        with_look.then(|| large.clone())
-                });
-                let mut settings = draft(&folder);
-                settings.scope = Scope::Selected;
-                settings.precision = precision;
-                let summary = export(app, &settings);
-                assert_eq!((summary.exported(), summary.failed()), (1, 0));
-                outputs.push(
-                    exr::prelude::read_first_flat_layer_from_file(folder.join("roll-1.exr"))
-                        .unwrap(),
+        for mut settings in all_formats(directory.path()) {
+            let format = settings.file_format();
+            settings.scope = Scope::Selected;
+            settings.collision = Collision::Replace;
+            let path = settings
+                .folder
+                .join("roll-1")
+                .with_extension(format.extension());
+            std::fs::write(&path, b"existing output").unwrap();
+
+            app.update(|editor| {
+                editor.document.fixture().project.rendering.lut = Some(large.clone());
+            });
+            run_export(app, &settings);
+            app.update(|editor| {
+                let failure = editor.dialogs.message().unwrap();
+                assert_eq!(failure.title, FailureCase::Export.title());
+                assert!(
+                    failure.details.contains("limits"),
+                    "{format:?}: {}",
+                    failure.details
                 );
+                assert!(
+                    editor.document.export.summary.is_none(),
+                    "a single-photo failure uses its acknowledged notice"
+                );
+                editor.dialogs.answer_for_test("OK");
+            });
+            assert_eq!(std::fs::read(&path).unwrap(), b"existing output");
+            assert_eq!(
+                std::fs::read_dir(&settings.folder).unwrap().count(),
+                1,
+                "no leftover temporary output"
+            );
+
+            app.update(|editor| editor.document.fixture().project.rendering.lut = Some(look(3)));
+            let retried = export(app, &settings);
+            assert_eq!((retried.exported(), retried.failed()), (1, 0), "{format:?}");
+            match format {
+                FileFormat::Tiff => {
+                    let file = std::fs::File::open(&path).unwrap();
+                    let mut decoder = tiff::decoder::Decoder::new(file).unwrap();
+                    assert_eq!(decoder.dimensions().unwrap(), (16, 16));
+                    assert!(matches!(
+                        decoder.read_image().unwrap(),
+                        tiff::decoder::DecodingResult::U16(_)
+                    ));
+                }
+                FileFormat::Jpeg(_) => {
+                    let image = image::open(&path).unwrap();
+                    assert_eq!((image.width(), image.height()), (16, 16));
+                }
+                FileFormat::Exr(_) => assert_eq!(exr_size(&path), [16, 16]),
             }
-            let [without, with]: [_; 2] = outputs.try_into().ok().unwrap();
-            assert_eq!(with.layer_data.size, without.layer_data.size);
-            assert_eq!(with.attributes, without.attributes);
-            assert!(with.layer_data.attributes == without.layer_data.attributes);
-            assert!(
-                with.layer_data.channel_data == without.layer_data.channel_data,
-                "EXR bypass must preserve decoded samples exactly, {precision:?}"
-            );
+            std::fs::remove_file(path).unwrap();
         }
-        app.update(|editor| editor.document.fixture().project.rendering.lut = Some(large));
-        let folder = directory.path().join("tiff");
-        std::fs::create_dir(&folder).unwrap();
-        let path = folder.join("roll-1.tif");
-        std::fs::write(&path, b"preserve failed TIFF destination").unwrap();
-        let mut settings = draft(&folder);
-        settings.scope = Scope::Selected;
-        settings.kind = Kind::Tiff;
-        settings.collision = Collision::Replace;
-        run_export(app, &settings);
-        app.update(|editor| {
-            let failure = editor.dialogs.message().unwrap();
-            assert_eq!(failure.title, FailureCase::Export.title());
-            assert!(failure.details.contains("limits"), "{}", failure.details);
-            assert!(
-                editor.document.export.summary.is_none(),
-                "a single-photo failure uses its acknowledged notice"
-            );
-            editor.dialogs.answer_for_test("OK");
-        });
-        assert_eq!(
-            std::fs::read(&path).unwrap(),
-            b"preserve failed TIFF destination"
-        );
-        assert_eq!(
-            std::fs::read_dir(&folder).unwrap().count(),
-            1,
-            "no leftover temporary output"
-        );
-        app.update(|editor| editor.document.fixture().project.rendering.lut = Some(look(3)));
-        let retried = export(app, &settings);
-        assert_eq!((retried.exported(), retried.failed()), (1, 0));
-        let mut decoder = tiff::decoder::Decoder::new(std::fs::File::open(&path).unwrap()).unwrap();
-        assert_eq!(decoder.dimensions().unwrap(), (16, 16));
-        assert!(matches!(
-            decoder.read_image().unwrap(),
-            tiff::decoder::DecodingResult::U16(_)
-        ));
     });
 }

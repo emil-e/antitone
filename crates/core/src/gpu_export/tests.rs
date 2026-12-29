@@ -141,44 +141,52 @@ fn renderer_exports_exact_rotated_tiff_and_both_exr_precisions_and_stops_safely(
     }
     assert_eq!(std::fs::read(&keep).unwrap(), b"existing destination");
 
+    // A constant signed/HDR result survives area reconstruction and exposes
+    // display conversion, clipping, or packing in the wrong primaries.
+    let ap1 = DVec3::new(4., 0.25, -0.5);
+    let node = ap1
+        .map(crate::photographic::stages::look::encode)
+        .as_vec3()
+        .to_array();
     let look = Arc::new(crate::colour_treatments::LutAsset::new(
-        "EXR bypass witness".into(),
+        "Signed HDR".into(),
         Arc::new(
-            crate::colour_treatments::Lut3D::new(
-                2,
-                [-2.; 3],
-                [2.; 3],
-                (0..8)
-                    .map(|i| {
-                        [
-                            -1.8 + 4. * (i % 2) as f32,
-                            -1.8 + 4. * ((i / 2) % 2) as f32,
-                            -1.8 + 4. * (i / 4) as f32,
-                        ]
-                    })
-                    .collect(),
-            )
-            .unwrap(),
+            crate::colour_treatments::Lut3D::new(2, [-2.; 3], [2.; 3], vec![node; 8]).unwrap(),
         ),
     ));
-    // Neither pixels nor EXR metadata may inherit TIFF's look. Compare decoded fields:
-    // the encoder's HashMap attribute order can change without changing their contents.
+    let ap0 = crate::color::ap1_to_ap0() * ap1;
     for (name, precision) in [("half", ExrPrecision::Half), ("full", ExrPrecision::Full)] {
         let path = directory.path().join(format!("with-look-{name}.exr"));
         let mut input = request(rotated, Format::Exr(precision));
         input.luts = Some(look.clone()).into();
         write(&renderer, &device, &queue, input, &path, Overwrite::Refuse).unwrap();
         let actual = exr::prelude::read_first_flat_layer_from_file(path).unwrap();
-        let expected = exr::prelude::read_first_flat_layer_from_file(
+        let plain = exr::prelude::read_first_flat_layer_from_file(
             directory.path().join(format!("rotated-{name}.exr")),
         )
         .unwrap();
-        assert_eq!(actual.layer_data.size, expected.layer_data.size);
-        assert_eq!(actual.attributes, expected.attributes);
-        assert!(actual.layer_data.attributes == expected.layer_data.attributes);
-        assert!(
-            actual.layer_data.channel_data == expected.layer_data.channel_data,
-            "EXR look bypass must preserve samples exactly, {precision:?}"
-        );
+        assert_eq!(actual.layer_data.size, plain.layer_data.size);
+        assert_eq!(actual.attributes, plain.attributes);
+        assert!(actual.layer_data.attributes == plain.layer_data.attributes);
+        assert_eq!(actual.layer_data.channel_data.list.len(), 3);
+        for channel in &actual.layer_data.channel_data.list {
+            let expected = match channel.name.to_string().as_str() {
+                "R" => ap0.x,
+                "G" => ap0.y,
+                "B" => ap0.z,
+                name => panic!("unexpected EXR channel {name}"),
+            };
+            // Include round-to-nearest storage error in addition to FP32 processing.
+            let tolerance = match precision {
+                ExrPrecision::Half => half::f16::EPSILON.to_f64() / 2.,
+                ExrPrecision::Full => 0.,
+            } + 1e-5;
+            for value in channel.sample_data.values_as_f32() {
+                assert!(
+                    (f64::from(value) / expected - 1.).abs() <= tolerance,
+                    "{precision:?}: {value} vs {expected}"
+                );
+            }
+        }
     }
 }

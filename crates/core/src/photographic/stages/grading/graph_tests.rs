@@ -280,13 +280,8 @@ fn standalone_vibrance_precedes_film_paper_and_both_display_targets() {
                 })
                 .collect();
             for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
-                let displayed = crate::photographic::graph::display_output(
-                    graded.clone(),
-                    &chain,
-                    &renderer.looks,
-                    renderer.drt.get(target),
-                )
-                .unwrap();
+                let scene = renderer.looks.apply(graded.clone(), &chain).unwrap();
+                let displayed = renderer.drt.get(target).apply(scene).unwrap();
                 let (actual, _) = record(&device, &queue, &renderer, displayed, region, &input);
                 let expected = CpuRenderer::new(target).unwrap().render(&treated).unwrap();
                 for (actual, expected) in actual.iter().zip(expected) {
@@ -365,15 +360,7 @@ fn tonal_ranges_grade_before_display_and_respect_feathered_exposure() {
         }
     }
 
-    let display = |image| {
-        crate::photographic::graph::display_output(
-            image,
-            &Default::default(),
-            &renderer.looks,
-            renderer.drt.get(OutputTarget::Srgb),
-        )
-        .unwrap()
-    };
+    let display = |image| renderer.drt.get(OutputTarget::Srgb).apply(image).unwrap();
     let expected_input = buffer(&device, &expected);
     let (expected, _) = record(
         &device,

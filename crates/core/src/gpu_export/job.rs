@@ -1,33 +1,22 @@
 //! Render the accepted photographic recipe for file export.
 use super::*;
-use crate::photographic::stages::{display_rendering as drt, look::Looks};
+use crate::photographic::stages::display_rendering as drt;
 #[cfg(test)]
 use crate::repair::Execution;
 use crate::{image_recipe::ImageRecipe, scan::CapturedSource};
 
 pub(crate) struct Render<'a> {
     plan: Plan,
-    display: Option<Display<'a>>,
-}
-
-struct Display<'a> {
-    looks: &'a Looks,
-    target: &'a drt::Target,
+    display: Option<&'a drt::Target>,
 }
 
 impl<'a> Render<'a> {
     pub(crate) fn resolve<E>(
         plan: Plan,
-        display: impl FnOnce() -> Result<(&'a Looks, &'a drt::Targets), E>,
+        targets: impl FnOnce() -> Result<&'a drt::Targets, E>,
     ) -> Result<Self, E> {
         let display = match plan.target() {
-            RenderTarget::Display(target) => {
-                let (looks, targets) = display()?;
-                Some(Display {
-                    looks,
-                    target: targets.get(target),
-                })
-            }
+            RenderTarget::Display(target) => Some(targets()?.get(target)),
             RenderTarget::SceneLinearAp0 => None,
         };
         Ok(Self { plan, display })
@@ -40,20 +29,10 @@ async fn calculation(
     recipe: &ImageRecipe,
     render: Render<'_>,
 ) -> Result<Request, Error> {
-    use crate::photographic::graph::composition;
-    let image = renderer.original_grid(source, recipe)?;
+    let scene = renderer.export_scene(source, recipe).await?;
     let definition = match render.display {
-        Some(Display { looks, target }) => {
-            composition::display(
-                image,
-                &recipe.treatments,
-                looks,
-                target,
-                composition::Fidelity::RequireAll,
-            )
-            .await?
-        }
-        None => image,
+        Some(target) => target.apply(scene)?,
+        None => scene,
     };
     Ok(Request {
         definition,
@@ -102,7 +81,7 @@ impl<'a> PreparedExport<'a> {
         renderer: &'a crate::rendering::preview::PreviewRenderer,
         plan: Plan,
     ) -> Result<Self, Error> {
-        let render = Render::resolve(plan, || renderer.display_resources())?;
+        let render = Render::resolve(plan, || renderer.targets().map(Arc::as_ref))?;
         Ok(Self { renderer, render })
     }
 

@@ -3,6 +3,7 @@ use super::*;
 use crate::photographic::stages::{grading::Grading, interpretation::InputTransform};
 #[cfg(test)]
 use crate::processing::InputSettings;
+use crate::rendering::preview::{PreviewRenderer, TreatmentIssue};
 
 #[cfg(test)]
 pub(super) fn source_stages(
@@ -60,8 +61,8 @@ pub(super) fn recipe_stages(
 }
 
 impl Editor {
-    pub(super) fn project_display_issue(&self) -> Option<crate::rendering::preview::DisplayIssue> {
-        crate::rendering::preview::PreviewRenderer::display_issue(
+    pub(super) fn project_treatment_issue(&self) -> Option<TreatmentIssue> {
+        PreviewRenderer::treatment_issue(
             self.display.renderer.as_deref(),
             &self.document.project_snapshot().rendering.treatments(),
         )

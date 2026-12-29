@@ -1,6 +1,7 @@
 //! Photographic stage order, reusable prefixes and quality variants.
 //!
-//! `photograph` orders the working stages; `display` adds optional output rendering.
+//! `photograph` orders the working stages through film effects. `finish_photograph`
+//! applies the creative treatments before any display transform.
 //! Inspection branches before inversion; request routing and operation mathematics have separate owners.
 
 use super::*;
@@ -146,7 +147,7 @@ enum Endpoint<'a> {
     Repaired,
     MeasuredBaseline,
     MeasuredGrade(&'a wgpu::Limits),
-    Scene(&'a wgpu::Limits, Finish),
+    BeforeTreatments(&'a wgpu::Limits, Finish),
 }
 
 /// Compose only as far as the requested working result. Donor search and
@@ -159,7 +160,7 @@ fn photograph(
     endpoint: Endpoint<'_>,
 ) -> Result<Value, Error> {
     #[cfg(feature = "raw")]
-    if let Endpoint::Scene(_, Finish::View(frame)) = endpoint
+    if let Endpoint::BeforeTreatments(_, Finish::View(frame)) = endpoint
         && frame.composition.area() != recipe.composition.area()
     {
         return Err(Error::InvalidParameter(
@@ -190,18 +191,18 @@ fn photograph(
         Endpoint::Unrepaired | Endpoint::MeasuredBaseline | Endpoint::MeasuredGrade(_) => {
             unrepaired
         }
-        Endpoint::Repaired | Endpoint::Scene(..) => match mapping {
+        Endpoint::Repaired | Endpoint::BeforeTreatments(..) => match mapping {
             Mapping::Originals => healing::compose(unrepaired, &recipe.repairs)?,
             Mapping::Resident(_) => unrepaired,
         },
     };
 
     let input = match (endpoint, mapping) {
-        (Endpoint::Scene(_, finish), Mapping::Originals) => {
+        (Endpoint::BeforeTreatments(_, finish), Mapping::Originals) => {
             denoise_and_sample(positive, recipe, finish)?
         }
         #[cfg(feature = "raw")]
-        (Endpoint::Scene(_, Finish::View(frame)), Mapping::Resident(_)) => {
+        (Endpoint::BeforeTreatments(_, Finish::View(frame)), Mapping::Resident(_)) => {
             request::reconstruct_view_input(positive, frame)?
         }
         _ => positive,
@@ -211,7 +212,7 @@ fn photograph(
         Endpoint::Unrepaired | Endpoint::Repaired => return Ok(input),
         Endpoint::MeasuredBaseline => return Grading::baseline_image(input, recipe.baseline),
         Endpoint::MeasuredGrade(limits) => (limits, Finish::CameraGrid),
-        Endpoint::Scene(limits, finish) => (limits, finish),
+        Endpoint::BeforeTreatments(limits, finish) => (limits, finish),
     };
     let (grading, output) = match finish {
         Finish::CameraGrid => (recipe_grading(limits, recipe, mapping)?, None),
@@ -225,6 +226,34 @@ fn photograph(
 
     let (grain, halation) = film_parameters(recipe)?;
     film_effects(graded, grain, halation, recipe.grain_seed, output)
+}
+
+/// Colour treatments finish the scene-linear photograph. Only this last step
+/// can wait for a Reproduction bake; earlier results need no Look resources.
+#[cfg(all(feature = "render", feature = "project"))]
+pub(crate) async fn finish_photograph(
+    mut image: Value,
+    treatments: &crate::colour_treatments::Treatments,
+    looks: &crate::photographic::stages::look::Looks,
+    fidelity: Fidelity,
+) -> Result<Value, Error> {
+    use crate::photographic::stages::look::Looks;
+    if let Some(asset) = &treatments.lut {
+        image = Looks::apply_lut(image, looks.resource(asset.lut())?);
+    }
+    if let Some(record) = &treatments.reproduction {
+        let result = match record.resolve() {
+            Ok(selection) => looks.reproduction(selection).await,
+            Err(error) => Err(error),
+        };
+        match result {
+            Ok(lut) => image = Looks::apply_lut(image, lut),
+            Err(Error::Cancelled) => return Err(Error::Cancelled),
+            Err(_) if matches!(fidelity, Fidelity::AllowOmissions) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(image)
 }
 
 #[cfg(all(feature = "render", feature = "project", any(feature = "raw", test)))]
@@ -336,7 +365,7 @@ pub(crate) fn original_grid(
         Camera::Capture(source),
         field,
         recipe,
-        Endpoint::Scene(limits, Finish::CameraGrid),
+        Endpoint::BeforeTreatments(limits, Finish::CameraGrid),
     )
 }
 
@@ -351,7 +380,7 @@ pub(crate) fn original_grid_from_light(
         Camera::OriginalLight(light),
         field,
         recipe,
-        Endpoint::Scene(limits, Finish::CameraGrid),
+        Endpoint::BeforeTreatments(limits, Finish::CameraGrid),
     )
 }
 
@@ -367,7 +396,7 @@ pub(super) fn proxy_grid(
         Camera::Proxy(source, layout),
         field,
         recipe,
-        Endpoint::Scene(limits, Finish::CameraGrid),
+        Endpoint::BeforeTreatments(limits, Finish::CameraGrid),
     )
 }
 
@@ -391,7 +420,7 @@ pub(super) fn proxy_view(
         Camera::Proxy(source, geometry.size()),
         field,
         recipe,
-        Endpoint::Scene(limits, Finish::View(frame)),
+        Endpoint::BeforeTreatments(limits, Finish::View(frame)),
     )
 }
 
@@ -434,7 +463,7 @@ fn physical_view(
         Camera::OriginalLight(light),
         field,
         recipe,
-        Endpoint::Scene(limits, Finish::View(frame)),
+        Endpoint::BeforeTreatments(limits, Finish::View(frame)),
     )
 }
 
@@ -450,7 +479,7 @@ pub(crate) fn original_view(
         Camera::Capture(source),
         field,
         recipe,
-        Endpoint::Scene(limits, Finish::View(frame)),
+        Endpoint::BeforeTreatments(limits, Finish::View(frame)),
     )
 }
 
@@ -751,12 +780,12 @@ pub(crate) enum Fidelity {
 /// A setting that cannot be applied, but can be omitted from a preview.
 #[cfg(all(feature = "render", feature = "project"))]
 #[derive(Debug)]
-pub enum DisplayIssue {
+pub enum TreatmentIssue {
     Reproduction(Error),
 }
 
 #[cfg(all(feature = "render", feature = "project"))]
-impl DisplayIssue {
+impl TreatmentIssue {
     pub fn summary(&self) -> &'static str {
         match self {
             Self::Reproduction(_) => "Reproduction unavailable",
@@ -774,52 +803,14 @@ impl DisplayIssue {
 /// stable for the device and selection, so a captured frame can report its own
 /// omission without repeating preparation or consulting the latest edits.
 #[cfg(all(feature = "render", feature = "project"))]
-pub(crate) fn display_issue(
+pub(crate) fn treatment_issue(
     treatments: &crate::colour_treatments::Treatments,
     looks: Option<&crate::photographic::stages::look::Looks>,
-) -> Option<DisplayIssue> {
+) -> Option<TreatmentIssue> {
     let record = treatments.reproduction.as_ref()?;
     let error = match record.resolve() {
         Err(error) => error,
         Ok(selection) => looks?.cached_reproduction(selection)?.err()?,
     };
-    Some(DisplayIssue::Reproduction(error))
-}
-
-/// Assemble the display suffix only for calculations that actually use it.
-#[cfg(all(feature = "render", feature = "project"))]
-pub(crate) async fn display(
-    mut image: Value,
-    treatments: &crate::colour_treatments::Treatments,
-    looks: &crate::photographic::stages::look::Looks,
-    target: &crate::photographic::stages::display_rendering::Target,
-    fidelity: Fidelity,
-) -> Result<Value, Error> {
-    use crate::photographic::stages::look::Looks;
-    if let Some(asset) = &treatments.lut {
-        image = Looks::apply_lut(image, looks.resource(asset.lut())?);
-    }
-    if let Some(record) = &treatments.reproduction {
-        let result = match record.resolve() {
-            Ok(selection) => looks.reproduction(selection).await,
-            Err(error) => Err(error),
-        };
-        match result {
-            Ok(lut) => image = Looks::apply_lut(image, lut),
-            Err(Error::Cancelled) => return Err(Error::Cancelled),
-            Err(_) if matches!(fidelity, Fidelity::AllowOmissions) => {}
-            Err(error) => return Err(error),
-        }
-    }
-    target.apply(image)
-}
-
-#[cfg(feature = "render")]
-pub fn display_output(
-    image: Value,
-    luts: &crate::colour_treatments::LutChain,
-    looks: &crate::photographic::stages::look::Looks,
-    drt: &crate::photographic::stages::display_rendering::Target,
-) -> Result<Value, Error> {
-    drt.apply(looks.apply(image, luts)?)
+    Some(TreatmentIssue::Reproduction(error))
 }

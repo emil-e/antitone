@@ -14,27 +14,21 @@ pub(crate) struct Preview<'a> {
     pub target: &'a drt::Target,
 }
 
-pub(crate) async fn preview_display(
+pub(crate) async fn finish_preview(
     capture: &PhotographRequest,
     image: Value,
     looks: &Looks,
     target: &drt::Target,
 ) -> Result<Value, Error> {
-    match capture {
+    let scene = match capture {
         PhotographRequest::Recipe(recipe) => {
-            composition::display(
-                image,
-                &recipe.treatments,
-                looks,
-                target,
-                composition::Fidelity::AllowOmissions,
-            )
-            .await
+            finish_photograph(image, &recipe.treatments, looks, Fidelity::AllowOmissions).await?
         }
-        PhotographRequest::Inspection(..) => target.apply(image),
+        PhotographRequest::Inspection(..) => image,
         #[cfg(test)]
-        PhotographRequest::Fixture(input) => display_output(image, input.luts(), looks, target),
-    }
+        PhotographRequest::Fixture(input) => looks.apply(image, input.luts())?,
+    };
+    target.apply(scene)
 }
 
 impl Preview<'_> {
@@ -77,7 +71,7 @@ impl Preview<'_> {
                 );
             }
         };
-        preview_display(capture, image, self.looks, self.target).await
+        finish_preview(capture, image, self.looks, self.target).await
     }
 
     pub(crate) async fn working(
@@ -120,7 +114,7 @@ impl Preview<'_> {
             }
         };
 
-        preview_display(capture, image, self.looks, self.target).await
+        finish_preview(capture, image, self.looks, self.target).await
     }
 
     pub(crate) async fn resident(
@@ -132,7 +126,7 @@ impl Preview<'_> {
     ) -> Result<Value, Error> {
         capture.require_sampled(identity)?;
         let image = capture.proxy_grid(self.limits, source, layout, self.field(capture).await?)?;
-        preview_display(capture, image, self.looks, self.target).await
+        finish_preview(capture, image, self.looks, self.target).await
     }
 
     pub(crate) async fn proxy(
@@ -148,7 +142,7 @@ impl Preview<'_> {
             self.field(capture).await?,
             spec.frame(),
         )?;
-        preview_display(capture, image, self.looks, self.target).await
+        finish_preview(capture, image, self.looks, self.target).await
     }
 
     pub(crate) async fn thumbnail(

@@ -148,7 +148,7 @@ pub(crate) fn original_chain(
     };
     let node = crate::photographic::camera::camera_source(developed)?;
     let photograph = PhotographTaps::authored(node, field, input, matrix, &input.definition())?;
-    display_output(photograph.processed, input.luts(), looks, target)
+    target.apply(looks.apply(photograph.processed, input.luts())?)
 }
 
 pub(crate) type Author =

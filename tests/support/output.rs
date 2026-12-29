@@ -1,6 +1,6 @@
 //! Test-side operation authoring; the production file writer receives only the resulting node.
 #![allow(dead_code)]
-use antitone::photographic::graph::{display_output, original_image};
+use antitone::photographic::graph::original_image;
 use antitone::{
     Error,
     evaluation::Value,
@@ -80,15 +80,11 @@ impl Request<'_> {
             Some(compose) => compose(photograph)?,
             None => photograph,
         };
+        let scene = renderer.looks().apply(photograph, &self.luts)?;
         let plan = self.format.plan();
         let definition = match plan.target() {
-            RenderTarget::Display(target) => display_output(
-                photograph,
-                &self.luts,
-                renderer.looks(),
-                renderer.drt(target),
-            )?,
-            RenderTarget::SceneLinearAp0 => photograph,
+            RenderTarget::Display(target) => renderer.drt(target).apply(scene)?,
+            RenderTarget::SceneLinearAp0 => scene,
         };
         Ok(antitone::gpu_export::Request {
             definition,

@@ -148,6 +148,7 @@ fn prepared_tiff_and_exr_use_resolved_starting_exposure_without_changing_manual_
             exposure_fixture::neutral_dng(1.3)
         };
         let (_device, queue, renderer) = super::super::super::tests::context();
+        let preview = graph_renderer(&queue, &renderer);
         let directory = tempfile::tempdir().unwrap();
         let scene = 6000. / 65535. * 2_f64.powf(expected_ev);
         let reference = CpuRenderer::new(OutputTarget::Srgb)
@@ -176,15 +177,17 @@ fn prepared_tiff_and_exr_use_resolved_starting_exposure_without_changing_manual_
                     )
                     .unwrap();
             }
-            // A contrasting look must neither affect scene EXR pixels nor allocate a GPU LUT.
             if matches!(format, Format::Exr(_)) {
                 use crate::colour_treatments::{Lut3D, LutAsset};
 
-                let lut = Lut3D::new(2, [0.; 3], [1.; 3], vec![[0.; 3]; 8]).unwrap();
-                project.rendering.lut = Some(Arc::new(LutAsset::new(
-                    "EXR bypass control".into(),
-                    Arc::new(lut),
-                )));
+                // All expected samples, including the healed defect, lie on the
+                // logarithmic branch of ACEScct. A +1/17.52 offset adds one stop.
+                let nodes = (0..8)
+                    .map(|corner| std::array::from_fn(|c| ((corner >> c) & 1) as f32 + 1. / 17.52))
+                    .collect();
+                let lut = Lut3D::new(2, [0.; 3], [1.; 3], nodes).unwrap();
+                project.rendering.lut =
+                    Some(Arc::new(LutAsset::new("One stop".into(), Arc::new(lut))));
             }
             let before = project.clone();
             let output = directory.path().join(match format {
@@ -208,16 +211,10 @@ fn prepared_tiff_and_exr_use_resolved_starting_exposure_without_changing_manual_
             let recipe = project
                 .image_recipe_for_capture(id, &scan, Some(starting_exposure))
                 .unwrap();
-            write(
-                &graph_renderer(&queue, &renderer),
-                &scan,
-                &recipe,
-                fixture_render(format, &renderer),
-                (&output, Overwrite::Refuse),
-                &mut Execution::default(),
-                || Ok(()),
-            )
-            .unwrap();
+            PreparedExport::new(&preview, format.plan())
+                .unwrap()
+                .write(&scan, &recipe, (&output, Overwrite::Refuse), &|| false)
+                .unwrap();
             assert_eq!(read(), camera, "export must not change camera light");
             assert_eq!(project, before);
             assert_eq!(project.input.film_baseline().exposure, 0.);
@@ -257,7 +254,7 @@ fn prepared_tiff_and_exr_use_resolved_starting_exposure_without_changing_manual_
                     }
                 }
                 Format::Exr(_) => {
-                    assert_eq!(renderer.looks.uploads(), 0);
+                    let expected = 2. * scene;
                     let image = exr::prelude::read_first_flat_layer_from_file(&output).unwrap();
                     assert_eq!(image.layer_data.channel_data.list.len(), 3);
                     for channel in &image.layer_data.channel_data.list {
@@ -267,9 +264,9 @@ fn prepared_tiff_and_exr_use_resolved_starting_exposure_without_changing_manual_
                         for point in [[16, 16], [32, 32], [48, 48]] {
                             let actual = f64::from(data[point[0] + point[1] * 64]);
                             assert!(
-                                (actual / scene - 1.).abs()
+                                (actual / expected - 1.).abs()
                                     < if known.is_some() { 1e-5 } else { 0.03 },
-                                "{actual} vs {scene}"
+                                "{actual} vs {expected}"
                             );
                         }
                     }

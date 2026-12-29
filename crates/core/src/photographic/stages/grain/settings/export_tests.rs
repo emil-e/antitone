@@ -21,8 +21,7 @@ use crate::{frame_raster::FrameRaster, photographic::test_inputs::AuthoredPhotog
 use std::{path::Path, sync::Arc};
 
 #[test]
-fn exported_files_include_seeded_film_before_tiff_look_and_keep_it_in_both_scene_linear_exr_precisions()
- {
+fn seeded_film_precedes_the_look_in_tiff_and_both_exr_precisions() {
     let (device, queue, renderer) = context();
     let scan = CapturedSource::open(
         &Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
@@ -72,10 +71,11 @@ fn exported_files_include_seeded_film_before_tiff_look_and_keep_it_in_both_scene
             .unwrap();
             path
         };
+    let constant = [0.4, 0.2, 0.3];
     let look = Arc::new(crate::colour_treatments::LutAsset::new(
         "constant stage-order witness".into(),
         Arc::new(
-            crate::colour_treatments::Lut3D::new(2, [-16.; 3], [16.; 3], vec![[0.4, 0.2, 0.3]; 8])
+            crate::colour_treatments::Lut3D::new(2, [-16.; 3], [16.; 3], vec![constant; 8])
                 .unwrap(),
         ),
     ));
@@ -146,10 +146,23 @@ fn exported_files_include_seeded_film_before_tiff_look_and_keep_it_in_both_scene
         );
         let actual = exr_pixels(&plain);
         assert!(actual.iter().flatten().all(|v| v.is_finite()));
-        assert!(
-            actual == exr_pixels(&looked),
-            "EXR bypasses the creative look, not film emulation"
+        let ap1 = glam::DVec3::from_array(
+            constant.map(|v| crate::photographic::stages::look::decode(f64::from(v))),
         );
+        let expected = (crate::color::ap1_to_ap0() * ap1)
+            .to_array()
+            .map(|v| match precision {
+                ExrPrecision::Half => half::f16::from_f64(v).to_f32(),
+                ExrPrecision::Full => v as f32,
+            });
+        for pixel in exr_pixels(&looked) {
+            for c in 0..3 {
+                assert!(
+                    (pixel[c] - expected[c]).abs() < 1e-6,
+                    "a constant look must erase upstream film in {precision:?} EXR: {pixel:?} vs {expected:?}"
+                );
+            }
+        }
         assert!(
             actual != exr_pixels(&clean),
             "film is not a display-only overlay"

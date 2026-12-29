@@ -180,19 +180,18 @@ fn scene_and_display_float_results_match_scalar_and_ocio_before_reconstruction()
                             .unwrap()
                     })
                     .collect();
+                let scene: Vec<_> = working
+                    .iter()
+                    .map(|rgb| look.lut().apply(*rgb).unwrap())
+                    .collect();
                 let values = match &cpu {
                     Some(cpu) => cpu
-                        .render(
-                            &working
-                                .iter()
-                                .map(|rgb| look.lut().apply(*rgb).unwrap())
-                                .collect::<Vec<_>>(),
-                        )
+                        .render(&scene)
                         .unwrap()
                         .into_iter()
                         .map(|rgb| rgb.as_dvec3())
                         .collect::<Vec<_>>(),
-                    None => working.clone(),
+                    None => scene,
                 };
                 let mean = |values: &[DVec3]| {
                     crate::sampling::weighted_mean_iter(

@@ -243,7 +243,8 @@ fn cold_reopened_exports_apply_successful_heals_and_leave_failed_targets_unchang
                     ));
                 let index = frame.0[1].floor() as usize * recipe.composition.size()[0] as usize
                     + frame.0[0].floor() as usize;
-                (index, crate::color::ap1_to_ap0() * graded.rgb)
+                let treated = look.lut().apply(graded.rgb).unwrap();
+                (index, crate::color::ap1_to_ap0() * treated)
             })
             .collect();
         assert_eq!(expected_exr.len(), 25);

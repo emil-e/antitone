@@ -532,7 +532,7 @@ fn downstream_grade_look_and_target_edits_use_ready_repaired_support() {
         let ready = pollster::block_on(changed).unwrap();
         assert!(
             ready.detail.raster.has_pending_work(),
-            "display-only edits record against repaired support without submitting new work"
+            "downstream grade, LUT and target edits record against repaired support without submitting new work"
         );
         let view = ready.detail.display().unwrap();
         assert!(view.matches_photograph(&capture));

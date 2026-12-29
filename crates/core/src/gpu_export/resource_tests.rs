@@ -596,12 +596,8 @@ fn write_reference(
         } else {
             pipeline.apply(sample, [x, y])?.rgb
         };
-        if matches!(format, Format::Tiff(_)) {
-            luts.assets()
-                .try_fold(value, |rgb, asset| asset.lut().apply(rgb))
-        } else {
-            Ok(value)
-        }
+        luts.assets()
+            .try_fold(value, |rgb, asset| asset.lut().apply(rgb))
     };
     match format {
         Format::Tiff(target) => crate::reference_export::tiff_composed(

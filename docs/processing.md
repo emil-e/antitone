@@ -1,6 +1,6 @@
 # From RAW measurements to a graded photograph
 
-Preview and export describe **one photograph**. [Photographic composition](../crates/core/src/photographic/graph/composition.rs) defines the order in `photograph`; `display` adds the output rendering when requested. Tools can stop at an earlier result. [Preview quality](#physical-view-processing-is-an-approximation) determines which samples enter that sequence and where to move work to the view grid.
+Preview and export describe **one photograph**. [Photographic composition](../crates/core/src/photographic/graph/composition.rs) defines the order through the final colour treatments. Display rendering adds only the target transform. Tools can stop at an earlier result. [Preview quality](#physical-view-processing-is-an-approximation) determines which samples enter that sequence and where to move work to the view grid.
 
 Read the sequence first at original resolution:
 
@@ -18,9 +18,10 @@ decoded sensor measurements + calibration and embedded corrections
   → Photo: ordered adjustment layers
   → Project: shared whole-image grade
   → optional emulation: image MTF → halation → grain
-  → scene-linear working positive
-      scene-linear export: stop here
-      display rendering: optional LUT → optional Reproduction → target transform
+  → optional creative LUT → optional Reproduction
+  → scene-linear AP1 photograph
+      scene-linear export: reconstruct and convert to AP0
+      display rendering: apply the ACES target transform
 ```
 
 **Negative** inverts light transmitted through film relative to its base: denser film becomes a brighter positive. [Roll analysis](roll-analysis.md) chooses starting calibration and grading. **Digital** treats the capture as a positive. Source inspection branches from corrected camera light before either interpretation. [Colour and output](colour-and-output.md) explains the viewing and file transforms.
@@ -213,7 +214,7 @@ Choose the earliest result that answers the question:
 
 - [Analyze](roll-analysis.md) can measure corrected camera light or scanner densities. Changing the film characteristic cannot change the measured densities.
 - [Donor matching](../crates/core/src/repair/image_source.rs) needs the original, unrepaired positive. Baseline and grade measurements also start there, bypassing repairs, noise reduction and emulation. A baseline query needs no adjustment layers.
-- [Viewing](../crates/core/src/rendering/preview/view/rendering.rs), [precision tools](../crates/core/src/refinement.rs) and [export](../crates/core/src/gpu_export/job.rs) select the photograph at the required [quality](#physical-view-processing-is-an-approximation). Only display outputs need colour treatments and the display transform.
+- [Viewing](../crates/core/src/rendering/preview/view/rendering.rs), [precision tools](../crates/core/src/refinement.rs) and [export](../crates/core/src/gpu_export/job.rs) select the photograph at the required [quality](#physical-view-processing-is-an-approximation). The photograph includes the enabled [colour treatments](colour-and-output.md#colour-treatments-precede-output-rendering) regardless of output target.
 
 [Preview requests](../crates/core/src/photographic/graph/request.rs) choose between the photograph and source inspection. For a photograph, [composition](../crates/core/src/photographic/graph/composition.rs) uses `Endpoint` to decide which [stages](../crates/core/src/photographic/stages.rs) to skip and where to stop. A tool requests that result rather than rebuilding the sequence. Each stage owns its mathematics and upstream reads; [evaluation](../crates/evaluation/src/evaluation.rs) produces the region the consumer needs. For example, composition records repairs while evaluation schedules readbacks and whole-repair solves.
 
@@ -228,7 +229,7 @@ Original-sample processing defines the result for export. [Composition](../crate
 | Graded navigation card | Reduced camera proxy | Before flat-field correction and interpretation; finish on the proxy grid |
 | Provisional canvas | Reduced camera proxy | The same early reduction, then reconstruct the positive onto the view grid before grading |
 
-On the normal canvas, [noise reduction](#negative-noise-reduction) runs **after** reconstruction from Fit through 1:1, saving work on smaller grids. Above 1:1 it runs **before** enlargement so repeated display pixels cannot distort the grain estimate. In either case grading, MTF, halation, footprint-integrated grain and display rendering run on the view grid. Filters read real neighbours beyond the viewport.
+On the normal canvas, [noise reduction](#negative-noise-reduction) runs **after** reconstruction from Fit through 1:1, saving work on smaller grids. Above 1:1 it runs **before** enlargement so repeated display pixels cannot distort the grain estimate. In either case grading, MTF, halation, footprint-integrated grain, colour treatments and display rendering run on the view grid. Filters read real neighbours beyond the viewport.
 
 A [proxy](../crates/core/src/photographic/camera/measurement.rs) averages developed light over equal-area cells covering the frame, then [stores](../crates/source/src/pixels.rs) the signed RGB means in binary16. Creating one from scratch can require developing the whole frame. Reuse saves that work: later edits can start from the small camera raster. Original-site repairs and noise reduction are omitted. Averaging transmitted light before inversion gives a different positive from averaging the inverted samples.
 

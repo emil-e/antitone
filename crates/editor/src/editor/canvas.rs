@@ -153,7 +153,7 @@ impl Editor {
         }
         let issue = match &self.canvas_frame.displayed {
             Some(frame) => self.display.renderer.as_ref()?.preview_issue(frame.view()),
-            None => self.project_display_issue(),
+            None => self.project_treatment_issue(),
         }?;
         let message = format!("{} — preview omits it", issue.summary());
         Some((

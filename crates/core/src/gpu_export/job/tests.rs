@@ -1,4 +1,5 @@
 use super::*;
+use crate::photographic::stages::look::Looks;
 use crate::rendering::preview::PreviewRenderer;
 
 fn graph_renderer(
@@ -13,10 +14,7 @@ fn graph_renderer(
 }
 
 fn fixture_render(format: Format, renderer: &crate::render_fixture::RenderFixture) -> Render<'_> {
-    Render::resolve(format.plan(), || {
-        Ok::<_, Error>((renderer.looks().as_ref(), renderer.drt.as_ref()))
-    })
-    .unwrap()
+    Render::resolve(format.plan(), || Ok::<_, Error>(renderer.drt.as_ref())).unwrap()
 }
 use crate::{
     photographic::test_inputs::AuthoredPhotograph,
@@ -66,7 +64,7 @@ fn fixture(scan: &CapturedSource) -> (Project, SourceId) {
 
 #[test]
 fn prepared_export_needs_display_targets_only_for_display_output() {
-    use crate::rendering::preview::PreviewRenderer;
+    use crate::colour_treatments::{Lut3D, LutAsset};
 
     let (_, queue, resources) = super::super::tests::context();
     let renderer = PreviewRenderer::new(
@@ -85,7 +83,11 @@ fn prepared_export_needs_display_targets_only_for_display_output() {
 
     let file = crate::raw::fixture::bayer_dng();
     let source = CapturedSource::open(file.path()).unwrap();
-    let (project, id) = fixture(&source);
+    let (mut project, id) = fixture(&source);
+    let lut = Arc::new(Lut3D::new(2, [0.; 3], [1.; 3], vec![[0.4; 3]; 8]).unwrap());
+    project.rendering.grain =
+        crate::photographic::stages::grain::GrainPreset::ThirtyFiveMm.settings();
+    project.rendering.lut = Some(Arc::new(LutAsset::new("Flat grey".into(), lut.clone())));
     let recipe = project.image_recipe_for_capture(id, &source, None).unwrap();
     let plan = Format::Exr(ExrPrecision::Full).plan();
     let directory = tempfile::tempdir().unwrap();
@@ -94,13 +96,22 @@ fn prepared_export_needs_display_targets_only_for_display_output() {
         .unwrap()
         .write(&source, &recipe, (&path, Overwrite::Refuse), &|| false)
         .unwrap();
-    exr::prelude::read_first_flat_layer_from_file(&path).unwrap();
+    // A constant neutral is unchanged by the AP1 to AP0 basis conversion.
+    let grey = lut.apply(DVec3::ZERO).unwrap().x;
+    let pixels = super::super::tests::exr_pixels(&path);
+    assert!(!pixels.is_empty());
+    assert!(
+        pixels
+            .iter()
+            .flatten()
+            .all(|v| (f64::from(*v) - grey).abs() < 1e-6)
+    );
 }
 
 #[test]
-fn captured_display_export_uses_the_same_process_as_preview_but_scene_linear_never_waits_for_it() {
+fn scene_and_display_exports_share_the_captured_treatments_with_preview() {
     use crate::colour_treatments::{
-        monochrome,
+        Lut3D, LutAsset, monochrome,
         reproduction::{Reproduction, Selection},
     };
     use crate::photographic::stages::look::applied_luts;
@@ -111,60 +122,84 @@ fn captured_display_export_uses_the_same_process_as_preview_but_scene_linear_nev
     let file = crate::raw::fixture::bayer_dng();
     let source = CapturedSource::open(file.path()).unwrap();
     let (mut project, id) = fixture(&source);
+    let lut = Arc::new(LutAsset::new(
+        "First operation".into(),
+        Arc::new(Lut3D::new(2, [0.; 3], [1.; 3], vec![[0.4, 0.3, 0.2]; 8]).unwrap()),
+    ));
+    project.rendering.lut = Some(lut.clone());
     let selection = Selection::BlackAndWhitePrint(monochrome::Paper::default().into());
     project.rendering.reproduction = Some(selection.record());
     let recipe = project.image_recipe_for_capture(id, &source, None).unwrap();
     let target = OutputTarget::Srgb;
     let display = || PreparedExport::new(&renderer, Format::Tiff(target).plan()).unwrap();
-    let scene = PreparedExport::new(&renderer, Format::Exr(ExrPrecision::Full).plan()).unwrap();
+    let scene = || PreparedExport::new(&renderer, Format::Exr(ExrPrecision::Full).plan()).unwrap();
     let pause = crate::background::testing::pause();
-    let linear = scene
-        .calculation(&source, &recipe)
-        .now_or_never()
-        .unwrap()
-        .unwrap();
-    assert!(applied_luts(&linear.definition).is_empty());
-    assert!(PreviewRenderer::display_issue(Some(&renderer), &recipe.treatments).is_none());
+    let mut linear = Box::pin(scene().calculation(&source, &recipe));
     let mut export = Box::pin(display().calculation(&source, &recipe));
+    assert!(linear.as_mut().now_or_never().is_none());
     assert!(export.as_mut().now_or_never().is_none());
-    assert!(PreviewRenderer::display_issue(Some(&renderer), &recipe.treatments).is_none());
+    assert!(PreviewRenderer::treatment_issue(Some(&renderer), &recipe.treatments).is_none());
+
     project.rendering.reproduction = None;
-    let plain = project.image_recipe_for_capture(id, &source, None).unwrap();
-    let unlooked = display()
-        .calculation(&source, &plain)
+    let lut_only = project.image_recipe_for_capture(id, &source, None).unwrap();
+    let without_print = scene()
+        .calculation(&source, &lut_only)
         .now_or_never()
         .unwrap()
         .unwrap();
-    assert!(applied_luts(&unlooked.definition).is_empty());
+    assert_eq!(applied_luts(&without_print.definition).len(), 1);
     drop(pause);
+
+    let linear = pollster::block_on(linear).unwrap();
     let rendered = pollster::block_on(export).unwrap();
+    let print = resources
+        .looks()
+        .cached_reproduction(selection)
+        .unwrap()
+        .unwrap();
+    let resources = applied_luts(&linear.definition);
+    assert_eq!(resources.len(), 2);
+    assert_eq!(resources[0].id(), lut.id());
+    assert!(Arc::ptr_eq(&resources[1], &print));
+    let drt = renderer.targets().unwrap().get(target);
+    assert!(
+        drt.apply(linear.definition)
+            .unwrap()
+            .same_definition(&rendered.definition)
+    );
     let preview = renderer
-        .display_output(linear.definition, &recipe.treatments, target)
+        .preview_scene(
+            renderer.before_treatments(&source, &recipe).unwrap(),
+            &recipe.treatments,
+        )
         .now_or_never()
         .unwrap()
         .unwrap();
-    let resources = applied_luts(&rendered.definition);
-    assert_eq!(resources.len(), 1);
-    assert!(Arc::ptr_eq(&resources[0], &applied_luts(&preview)[0]));
-    assert!(rendered.definition.same_definition(&preview));
+    assert!(Arc::ptr_eq(&resources[1], &applied_luts(&preview)[1]));
+    assert!(
+        rendered
+            .definition
+            .same_definition(&drt.apply(preview).unwrap())
+    );
 
     project.rendering.reproduction = Some(Reproduction::ColourPrint {
         negative: None,
         paper: "retired".into(),
     });
     let missing = project.image_recipe_for_capture(id, &source, None).unwrap();
-    let issue = PreviewRenderer::display_issue(None, &missing.treatments).unwrap();
-    let failure = pollster::block_on(display().calculation(&source, &missing))
-        .err()
-        .unwrap();
-    assert_eq!(&failure, issue.cause());
-    let fallback = pollster::block_on(renderer.display_output(
-        renderer.original_grid(&source, &missing).unwrap(),
+    let issue = PreviewRenderer::treatment_issue(None, &missing.treatments).unwrap();
+    for plan in [scene(), display()] {
+        let failure = pollster::block_on(plan.calculation(&source, &missing))
+            .err()
+            .unwrap();
+        assert_eq!(&failure, issue.cause());
+    }
+    let fallback = pollster::block_on(renderer.preview_scene(
+        renderer.before_treatments(&source, &missing).unwrap(),
         &missing.treatments,
-        target,
     ))
     .unwrap();
-    assert!(fallback.same_definition(&unlooked.definition));
+    assert!(fallback.same_definition(&without_print.definition));
 }
 
 #[test]

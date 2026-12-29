@@ -49,6 +49,8 @@ fn selection_snapshot_undo_and_redo_need_no_renderer_or_worker_turn() {
 
 #[test]
 fn a_deferred_device_failure_warns_and_previews_the_import_without_rewriting_history() {
+    use crate::editor::export::{Draft, Kind, Scope};
+
     // The proxy and imported cube fit; the catalogue's 65³ float4 nodes do not.
     let (mut editor, scheduler) = tests::editor_with_limits(wgpu::Limits {
         max_storage_buffer_binding_size: 4 * 1024 * 1024,
@@ -64,7 +66,7 @@ fn a_deferred_device_failure_warns_and_previews_the_import_without_rewriting_his
     editor.select_reproduction(Some(print));
     let accepted = editor.document.accepted().project.clone();
     assert_eq!(accepted.rendering.reproduction, Some(print.record()));
-    assert!(editor.project_display_issue().is_none());
+    assert!(editor.project_treatment_issue().is_none());
 
     let id = accepted.source_ids().next().unwrap();
     let recipe = Arc::new(editor.document.accepted().image_recipe(id).unwrap());
@@ -92,15 +94,23 @@ fn a_deferred_device_failure_warns_and_previews_the_import_without_rewriting_his
     assert_eq!(applied[0].id(), imported.id());
     let issue = display.preview_issue(&frame).expect("degraded preview");
     assert_eq!(
-        editor.project_display_issue().unwrap().cause(),
+        editor.project_treatment_issue().unwrap().cause(),
         issue.cause()
     );
     assert!(issue.cause().to_string().contains("limits"));
     assert_eq!(editor.document.accepted().project, accepted);
     assert_eq!(editor.history_label(Direction::Undo), Some("Reproduction"));
 
+    let directory = tempfile::tempdir().unwrap();
+    let mut draft = Draft::new(OutputTarget::Srgb, directory.path().to_owned());
+    draft.scope = Scope::All;
+    draft.kind = Kind::Exr;
+    let error = editor.capture_export(&draft).err().unwrap().to_string();
+    assert!(error.contains(&issue.cause().to_string()), "{error}");
+
     editor.select_reproduction(None);
-    assert!(editor.project_display_issue().is_none());
+    assert!(editor.project_treatment_issue().is_none());
+    assert_eq!(editor.capture_export(&draft).unwrap().photos.len(), 1);
     assert_eq!(
         display.preview_issue(&frame).unwrap().cause(),
         issue.cause()

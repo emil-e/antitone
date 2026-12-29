@@ -3,6 +3,7 @@ use crate::colour_treatments::{
     colour_film, frontier, monochrome,
     reproduction::{Reproduction, Selection},
 };
+use crate::rendering::preview::{PreviewRenderer, TreatmentIssue};
 
 impl RenderingPanel {
     pub(super) fn select_reproduction(&self, selection: Option<Selection>) -> Result<(), Error> {
@@ -40,8 +41,8 @@ impl RenderingPanel {
             ui::SectionLead::Following,
             |body| {
                 body.controls(|ui| {
-                    if let Some(crate::rendering::preview::DisplayIssue::Reproduction(error)) =
-                        crate::rendering::preview::PreviewRenderer::display_issue(
+                    if let Some(TreatmentIssue::Reproduction(error)) =
+                        PreviewRenderer::treatment_issue(
                             self.session.renderer.as_deref(),
                             &project.rendering.treatments(),
                         )

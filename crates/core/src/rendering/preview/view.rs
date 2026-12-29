@@ -335,7 +335,7 @@ impl DisplayFrame {
             .as_ref()
             .expect("authored view fixture");
         let endpoint = pollster::block_on(
-            crate::photographic::graph::composition::preview::preview_display(
+            crate::photographic::graph::composition::preview::finish_preview(
                 &capture,
                 product.definition.clone(),
                 looks,
