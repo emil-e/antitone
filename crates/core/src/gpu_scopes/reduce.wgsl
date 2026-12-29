@@ -5,8 +5,6 @@ struct Parameters {
     uv_x: vec4f,
     uv_y: vec4f,
 }
-@group(0) @binding(0)
-var image: texture_2d<f32>;
 @group(0) @binding(1)
 var<uniform> p: Parameters;
 @group(0) @binding(2)
@@ -29,9 +27,9 @@ fn reduce(@builtin(global_invocation_id) id: vec3u) {
     if any(mapped < vec2f(0.)) || any(mapped > vec2f(1.)) {
         return;
     }
-    let source_size = textureDimensions(image);
+    let source_size = image_size();
     let xy = min(vec2u(mapped * vec2f(source_size)), source_size - vec2u(1));
-    let pixel = textureLoad(image, vec2i(xy), 0);
+    let pixel = image_pixel(xy);
     if !(pixel.a > 0.) {
         return;
     }

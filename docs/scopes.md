@@ -32,4 +32,6 @@ The Scopes disclosure collapses the plot and suspends its work. The header switc
 
 [Scopes](../crates/core/src/scopes.rs) owns target-native measurement and plot conventions; [GPU scopes](../crates/core/src/gpu_scopes.rs) owns reduction, trace reuse and completion. The [desktop paint adapter](../crates/editor/src/paint/scope.rs) turns GPU signals into repaint requests. The [workspace](../crates/editor/src/editor/workspace.rs) reserves the panel’s space before drawing the viewer, then passes the visible image to the [panel](../crates/editor/src/editor/scopes.rs). Each panel owns its controls and trace, so two panels can measure the same image independently.
 
+The [vectorscope calculation](../crates/core/src/gpu_scopes/vector.rs) also accepts a target-linear evaluator `Value`. Its output grid is the plot: even a request for one corner needs the whole sample population. It shares projection and density equations with the panel’s texture path. The sample cap bounds reduction work, not the size of the photographic raster the evaluator assembles.
+
 Use [measurement and final-frame geometry tests](../crates/editor/tests/scopes.rs) and [headless reduction tests](../crates/core/src/gpu_scopes.rs) for their respective boundaries, and [authored scope widget checks](diagnostics.md#responsive-image-scopes) for composed controls.

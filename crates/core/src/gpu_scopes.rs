@@ -17,6 +17,9 @@ use crate::scopes::Settings;
 use std::sync::{Arc, Mutex, Weak};
 use wgpu::util::DeviceExt;
 
+mod vector;
+pub use vector::display_vectorscope;
+
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct Parameters {
@@ -25,6 +28,43 @@ struct Parameters {
     direction_extent: [f32; 4],
     uv_x: [f32; 4],
     uv_y: [f32; 4],
+}
+
+impl Parameters {
+    fn new(size: [u32; 2], mapping: TextureMapping, settings: Settings) -> Self {
+        let basis = Basis::new(settings.target);
+        Self {
+            size: [
+                size[0],
+                size[1],
+                match settings.plot {
+                    Plot::Rgb => 0,
+                    Plot::Luma => 1,
+                    Plot::Vector => 2,
+                },
+                settings.target.peak_nits(),
+            ],
+            luma_gain: [
+                basis.luma.x as f32,
+                basis.luma.y as f32,
+                basis.luma.z as f32,
+                settings.amplification as f32,
+            ],
+            direction_extent: [
+                basis.blue_direction.x as f32,
+                basis.blue_direction.y as f32,
+                (basis.extent / settings.amplification as f64) as f32,
+                0.,
+            ],
+            uv_x: [
+                mapping.origin[0],
+                mapping.origin[1],
+                mapping.x_axis[0],
+                mapping.x_axis[1],
+            ],
+            uv_y: [mapping.y_axis[0], mapping.y_axis[1], 0., 0.],
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -221,7 +261,13 @@ impl GpuScopes {
         });
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("visible-frame scope reduction"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("gpu_scopes/reduce.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(
+                concat!(
+                    include_str!("gpu_scopes/texture.wgsl"),
+                    include_str!("gpu_scopes/reduce.wgsl")
+                )
+                .into(),
+            ),
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
@@ -258,7 +304,13 @@ impl GpuScopes {
         });
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("scope density display"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("gpu_scopes/display.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(
+                concat!(
+                    include_str!("gpu_scopes/density.wgsl"),
+                    include_str!("gpu_scopes/display.wgsl")
+                )
+                .into(),
+            ),
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
@@ -395,38 +447,7 @@ impl GpuScopes {
         mapping: TextureMapping,
         settings: Settings,
     ) -> wgpu::Buffer {
-        let basis = Basis::new(settings.target);
-        let parameters = Parameters {
-            size: [
-                size[0],
-                size[1],
-                match settings.plot {
-                    Plot::Rgb => 0,
-                    Plot::Luma => 1,
-                    Plot::Vector => 2,
-                },
-                settings.target.peak_nits(),
-            ],
-            luma_gain: [
-                basis.luma.x as f32,
-                basis.luma.y as f32,
-                basis.luma.z as f32,
-                settings.amplification as f32,
-            ],
-            direction_extent: [
-                basis.blue_direction.x as f32,
-                basis.blue_direction.y as f32,
-                (basis.extent / settings.amplification as f64) as f32,
-                0.,
-            ],
-            uv_x: [
-                mapping.origin[0],
-                mapping.origin[1],
-                mapping.x_axis[0],
-                mapping.x_axis[1],
-            ],
-            uv_y: [mapping.y_axis[0], mapping.y_axis[1], 0., 0.],
-        };
+        let parameters = Parameters::new(size, mapping, settings);
         device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("scope target and plot parameters"),
             contents: bytemuck::bytes_of(&parameters),
@@ -574,6 +595,11 @@ impl ScopeRequest {
     }
 }
 
+fn sample_size(visible: [u32; 2]) -> [u32; 2] {
+    let scale = (f64::from(visible[0].max(visible[1])) / 1024.).max(1.);
+    visible.map(|v| (f64::from(v) / scale).ceil() as u32)
+}
+
 /// The bounded raster of the actual canvas binding, for both status and drawing.
 #[cfg(all(feature = "raw", feature = "project"))]
 pub struct ScopeImage {
@@ -586,9 +612,7 @@ pub struct ScopeImage {
 impl ScopeImage {
     pub fn from_paint(painted: &PaintedFrame) -> Self {
         let mut frame = painted.view().frame();
-        let size = painted.size();
-        let scale = (f64::from(size[0].max(size[1])) / 1024.).max(1.);
-        frame.output = size.map(|v| (f64::from(v) / scale).ceil().max(1.) as u32);
+        frame.output = sample_size(painted.size()).map(|v| v.max(1));
         Self {
             view: painted.view().clone(),
             frame,
