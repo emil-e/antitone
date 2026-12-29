@@ -224,9 +224,9 @@ fn captured_light_and_camera_characterize_density_before_balance_and_signed_ap1(
                 balance,
                 probe,
                 [
-                    0.14654406717970053,
-                    0.08374017760170649,
-                    0.06964767871416291,
+                    0.16905399506273916,
+                    0.08651719822454264,
+                    0.07136299739590894,
                 ],
             ),
             (
@@ -234,14 +234,18 @@ fn captured_light_and_camera_characterize_density_before_balance_and_signed_ap1(
                 Illumination::default(),
                 balance,
                 probe,
-                [0.175681663649553, 0.0950135357135584, 0.08047713574694511],
+                [
+                    0.19271503758964265,
+                    0.09053917484316963,
+                    0.07813804244561437,
+                ],
             ),
             (
                 camera,
                 Illumination::White { temperature: 11000 },
                 balance,
                 probe,
-                [0.18559745349512755, 0.09895768321954647, 0.0832240298364273],
+                [0.20180934301087386, 0.0929415136949002, 0.07945855291476737],
             ),
             (
                 camera,
@@ -249,10 +253,20 @@ fn captured_light_and_camera_characterize_density_before_balance_and_signed_ap1(
                 balance,
                 probe,
                 [
-                    0.08257688847777193,
-                    0.06915280667420796,
-                    0.07058690744209041,
+                    0.09625642006143163,
+                    0.07139699838000949,
+                    0.07507917293584208,
                 ],
+            ),
+            // Mixed dense reading: every tangent is limited (initial norm
+            // 1.51). Reference uses complex-step derivatives of the forward
+            // sensor polynomial and solves at the limited tangent points.
+            (
+                DMat3::IDENTITY,
+                Illumination::default(),
+                Balance::default(),
+                DVec3::new(1.7, 0.04, 1.6),
+                [2707.1172586962057, 103.36418532921665, 1365.6848924183726],
             ),
             // Only the negative green record clips. The AP1 result itself
             // remains signed and substantially above unity.
@@ -264,11 +278,7 @@ fn captured_light_and_camera_characterize_density_before_balance_and_signed_ap1(
                     tint: -0.4,
                 },
                 DVec3::new(0., 0., 2.5),
-                [
-                    -0.11603733831430871,
-                    -1.3531754705542474,
-                    24.843019889588255,
-                ],
+                [-0.6281574124665564, -2.8210989642338533, 43.69779944582877],
             ),
         ] {
             let interpretation = NegativeInput {

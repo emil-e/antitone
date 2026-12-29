@@ -11,8 +11,6 @@ import numpy as np
 from numpy.linalg import inv
 
 WAVELENGTH = np.arange(380, 781, 5)
-REFERENCE_SLOPE = 0.60
-WHITE_SLOPE = 0.50
 # Independent mixture seeds, not positions in the evolving material catalogue.
 # Retain the Frontier fit's summation order; rounding affects its optimizer.
 STOCK_SEEDS = {
@@ -56,9 +54,25 @@ class Observation:
         through = self.weights * 10 ** (-d @ self.dyes.T)[:, None]
         return (through.swapaxes(-1, -2) @ self.dyes) / through.sum(-2)[..., None]
 
+    def amounts(self, target):
+        """Recover signed mixture coordinates from one three-channel printing meter."""
+        jacobian = self.weights.T @ self.dyes
+        steps = target @ np.linalg.inv(jacobian).T
+        for _ in range(10):
+            transmission = 10 ** (-steps @ self.dyes.T)
+            flux = transmission @ self.weights
+            error = -np.log10(flux) - target
+            if np.max(np.abs(error)) < 1e-12:
+                return steps
+            derivative = np.stack(
+                [(transmission @ (self.weights * band[:, None])) / flux for band in self.dyes.T],
+                axis=-1,
+            )
+            steps -= np.linalg.solve(derivative, error[..., None])[..., 0]
+        raise ValueError("printing density inversion did not converge")
+
     def reference_jacobian(self, d):
-        # Normalizing before the matrix product matches the scalar APD reference;
-        # rounding here affects the second differences used for white-light curvature.
+        # Retain the scalar Frontier reference’s normalization order.
         through = (10 ** (-d @ self.dyes.T))[:, None] * self.weights
         return (through / through.sum(0)).T @ self.dyes
 
@@ -94,7 +108,7 @@ class Film:
         self.support = np.array(stock["support"], bool)
         self.base = 10 ** (-self.mask) * self.support
 
-        # The printing and camera fits use a two-stop increment in log exposure.
+        # The Frontier density fit uses a two-stop increment in log exposure.
         h = np.array([math.log10(value + 1e-10) for value in grey_light])
         self.grey, self.bright = develop(stock, h + np.array([[0.0], [2.0]]) * np.log10(2))
         # For the stock receiver, meter the same neutral inputs as the renderer:
@@ -109,84 +123,6 @@ class Film:
         return Observation(sensors * self.base[:, None], dyes)
 
 
-def curvature(reference, camera, film, forward):
-    # Central second differences in normalized printing density, projected to the
-    # chromatic plane. The two unused mixed neutral terms are not fitted.
-    gain = REFERENCE_SLOPE / normalize(reference.density(film.bright), REFERENCE_SLOPE)
-    tangent = reference.reference_jacobian(film.grey) * gain[:, None]
-    steps = np.array([[1.0, 0, 0], [0, 0, 1], [1, 0, 1], [1, 1, 1], [2, 1, 1], [1, 1, 2]])
-    step = 0.0005
-    delta = step * steps @ inv(tangent).T
-    samples = np.vstack([film.grey + delta, film.grey - delta, film.grey])
-    residual = (
-        reference.density(samples) - camera.density(samples) @ inv(forward).swapaxes(-1, -2)
-    ) * gain
-    bend = ((residual[..., :6, :] + residual[..., 6:12, :]) * 0.5 - residual[..., 12:, :]) / step**2
-    red, blue, both, neutral, rn, bn = np.moveaxis(bend, -2, 0)
-    rn = rn - red - neutral
-    bn = bn - blue - neutral
-    return np.stack(
-        [
-            red - rn / 3 + neutral / 9,
-            both - red - blue - (rn + bn) / 3 + 2 * neutral / 9,
-            blue - bn / 3 + neutral / 9,
-        ],
-        -2,
-    )
-
-
-def white_block(reference, camera, film, seed):
-    random = np.random.default_rng(seed)
-    mixtures = (random.uniform(0, 1.5, (384, 1)) + random.normal(0, 0.27, (384, 3))).clip(0, 1.85)
-    r, g, b = reference.density(mixtures).T
-    features = np.stack([r, g, b, r * r, g * g, b * b, r * g, g * b, b * r], -1)
-    fit = np.linalg.pinv(features) @ camera.density(mixtures)
-    forward = camera.jacobian(film.grey) @ inv(reference.reference_jacobian(film.grey))
-    bend = curvature(reference, camera, film, forward)
-    return np.concatenate([forward, fit, bend], -2)
-
-
-def local_inverse(polynomial, relative):
-    """Linearize the pooled white-light fit at the camera's calibrated neutral."""
-    linear = polynomial[:3].T
-    squares = polynomial[3:6].T
-    rg, gb, br = polynomial[6:]
-
-    def tangent(point):
-        r, g, b = point
-        cross = np.column_stack((rg * g + br * b, rg * r + gb * b, gb * g + br * r))
-        return linear + squares * (2 * point) + cross
-
-    center = np.full(3, 0.8)
-    target = center * relative
-    initial = inv(tangent(center))
-    inverse = initial
-    point = center
-    for _ in range(2):
-        # For a quadratic without a constant, J(x/2) x is the fitted response at x.
-        point = point + initial @ (target - tangent(point / 2) @ point)
-        inverse = inverse + initial @ (np.eye(3) - tangent(point) @ inverse)
-    return inverse
-
-
-def calibrated_forward(jacobian, neutral, polynomial=None):
-    """Map a 0.60 reference ramp to the unnormalized sensor medians before ridge."""
-    inverse = inv(jacobian)
-    projected = inverse @ neutral
-    if np.min(neutral) <= 0 or np.min(projected) <= 0:
-        raise ValueError("scanner neutral must have positive sensor and reference slopes")
-    if polynomial is None:
-        return jacobian * (projected / REFERENCE_SLOPE)
-
-    # The calibrated Jacobian supplies the mean density. Only the residual
-    # after subtracting that much neutral uses the broadband tangent.
-    scale = (REFERENCE_SLOPE / projected)[:, None]
-    axis = (scale * inverse).mean(0)
-    residual = np.eye(3) - np.outer(neutral / REFERENCE_SLOPE, axis)
-    local = local_inverse(polynomial, normalize(neutral, WHITE_SLOPE) / REFERENCE_SLOPE)
-    return inv(axis + (scale * local) @ residual)
-
-
 def ridge(features, targets):
     x = features - features.mean(0)
     q = x.T @ x
@@ -196,55 +132,31 @@ def ridge(features, targets):
     return np.vstack([targets.mean(0) - features.mean(0) @ step, step])
 
 
-def scanner(films, apd, camera, css, white, bands, delta):
-    """Fit the ten intercept/feature rows consumed by interpretation/scanner.rs."""
-    white_models, rgb_models = [], []
-    lights_by_family = [(white[group, :, None], WHITE_SLOPE) for group in FAMILIES]
-    lights_by_family.append((bands, REFERENCE_SLOPE))
-    neutral = [[] for _ in lights_by_family]
-    # The scanner training set is accumulated in stock ID order.
-    for name, film in sorted(films.items()):
-        dyes = film.dyes + delta
-        reference = film.printing(apd, dyes)
-        blocks = []
-        # Bound the intermediate spectra and mixture arrays.
-        for light in np.array_split(white, 5):
-            sensor = css[:, None] * light[None, :, :, None]
-            camera_view = film.observe(sensor, dyes)
-            blocks.append(white_block(reference, camera_view, film, STOCK_SEEDS[name]))
-        full = np.concatenate(blocks, 1)
-        white_models.append(np.stack([full[:, group].mean(1) for group in FAMILIES], 1))
-        rgb_models.append(
-            np.stack(
-                [
-                    film.observe(band * css, dyes).jacobian(film.grey)
-                    @ inv(reference.reference_jacobian(film.grey))
-                    for band in bands
-                ],
-                1,
-            )
+def scanner(donors, apd, camera, css, white, bands):
+    """Fit camera density as a quadratic in net printing density, without a neutral prior."""
+    models = []
+    for name, base, dyes, support in donors:
+        reference = printing_observer(apd, base, dyes, support)
+        random = np.random.default_rng(STOCK_SEEDS[name])
+        # Sample the same APD coordinates for all dye alternatives of one still film.
+        density = (random.uniform(0, 1.5, (384, 1)) + random.normal(0, 0.27, (384, 3))).clip(
+            0, 1.85
         )
+        amounts = reference.amounts(density)
+        r, g, b = density.T
+        design = np.stack([r, g, b, r * r, g * g, b * b, r * g, g * b, b * r], axis=1)
+        inverse = np.linalg.pinv(design)
+        transmission = 10**-base * support
 
-        # The neutral prior uses the catalogue dyes, not the empirical correction.
-        for j, (lights, target) in enumerate(lights_by_family):
-            for light in lights:
-                obs = film.observe(css * light, film.dyes)
-                neutral[j].append(normalize(obs.density(film.bright[None])[:, 0], target))
+        def observe(lights):
+            sensor = css[:, None] * lights[None] * transmission[:, None]
+            return inverse @ Observation(sensor, dyes).density(amounts)
 
-    white_fit = np.mean(white_models, 0)
-    rgb_fit = np.mean(rgb_models, 0).mean(1)
-    prior = np.stack([np.median(group, axis=0) for group in neutral], 1)
-
-    # One row-major forward matrix and bend per white family, then RGB forward only.
-    targets = []
-    for blocks, rgb, ramps in zip(white_fit, rgb_fit, prior, strict=True):
-        matrices = []
-        for block, ramp in zip(blocks, ramps[:-1], strict=True):
-            jacobian, polynomial, bend = np.split(block, (3, 12))
-            matrices.append(calibrated_forward(jacobian, ramp, polynomial))
-            matrices.append(bend.T)
-        matrices.append(calibrated_forward(rgb, ramps[-1]))
-        targets.append(np.ravel(matrices))
+        # Batch broad-band lights to bound the intermediate camera spectra.
+        blocks = np.concatenate([observe(x) for x in np.array_split(white[:, :, None], 5)], 1)
+        families = [blocks[:, group].mean(1) for group in FAMILIES]
+        models.append(np.stack([*families, observe(bands).mean(1)], axis=1))
 
     features = rows(inv(camera)).reshape(len(camera), 9)
-    return ridge(features, np.stack(targets)).astype("<f8")
+    targets = np.mean(models, axis=0).reshape(len(camera), -1)
+    return ridge(features, targets).astype("<f8")

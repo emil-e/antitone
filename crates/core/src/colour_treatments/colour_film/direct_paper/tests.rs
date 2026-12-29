@@ -41,11 +41,11 @@ fn signed_and_hdr_records_keep_a_finite_response_and_a_monotone_neutral() {
 fn one_neutral_negative_step_exposes_receivers_differently() {
     // Independent APD solve at +2 EV, relative to the pooled grey spectrum.
     // These are signed density coefficients, not amounts of physical dyes.
-    let step = DVec3::new(0.34328, 0.37578, 0.36661);
+    let step = DVec3::new(0.35427, 0.37659, 0.35709);
     for (paper, expected) in [
-        ("fujifilm_crystal_archive_typeii", [0.4738, 0.4322, 0.4626]),
-        ("kodak_portra_endura", [0.4705, 0.4365, 0.4511]),
-        ("kodak_2383", [0.4532, 0.4453, 0.4421]),
+        ("fujifilm_crystal_archive_typeii", [0.4774, 0.4298, 0.4595]),
+        ("kodak_portra_endura", [0.4740, 0.4336, 0.4501]),
+        ("kodak_2383", [0.4545, 0.4476, 0.4427]),
     ] {
         let pair = data::catalog()
             .pairs

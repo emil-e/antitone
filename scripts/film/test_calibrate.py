@@ -67,45 +67,80 @@ class Calibration(unittest.TestCase):
         # whole trace. The fitted contrast is reduced by 1/(1+0.1/6).
         np.testing.assert_allclose(observed[:, 0], [2 - 60 / 61, 2 + 60 / 61])
 
-    def test_white_tangent_is_refined_at_nominal_contrast_but_encodes_measured_neutral(self):
-        import numpy as np
-        from .fit import calibrated_forward
-
-        # B' = B + B(R-G)/4. Along a neutral ramp the response is identity,
-        # but the blue derivative at B = 0.8 × 0.50/0.60 adds (dR-dG)/6.
-        polynomial = np.zeros((9, 3))
-        polynomial[:3] = self.eye
-        polynomial[7:, 2] = [-0.25, 0.25]
-        neutral = np.full(3, 0.45)
-        forward = calibrated_forward(self.eye, neutral, polynomial)
-        expected = self.eye.copy()
-        expected[2, :2] = [1 / 6, -1 / 6]
-        np.testing.assert_allclose(forward, expected * (0.45 / 0.60), atol=1e-14)
-
-    def test_scanner_encodes_uncorrected_neutral_in_calibrated_sensor_rows(self):
+    def test_scanner_fits_sensor_density_in_net_printing_coordinates(self):
         import numpy as np
         from .fit import scanner
 
-        films = {"kodak_gold_200": self.film((1, 2, 4))}
+        # The APD meter sees three isolated bands. A white scan mixes them,
+        # whereas RGB illumination selects the same bands as the meter.
         camera = np.stack((self.eye, self.cycle))
-        css = np.stack([self.dyes @ self.cycle.T] * 2)
+        css = np.stack([self.dyes @ self.cycle.T + self.dyes] * 2)
+        bands = np.stack([self.dyes] * 2)
         white = np.ones((38, len(self.dyes)))
-        bands = np.ones((2, *self.dyes.shape))
-        # Adjust both forward observations, but leave the neutral ramp alone.
-        delta = 0.2 * (self.dyes @ self.cycle - self.dyes)
-        fit = scanner(films, self.apd, camera, css, white, bands, delta)
-
-        # Both cameras have the same measured sensitivities. The intercept
-        # carries the whole fit, with no nonlinear terms or residual bend.
-        self.assertEqual(fit.shape, (10, 117))
+        film = ("kodak_gold_200", self.dyes @ [0.2, 0.6, 1.0], self.dyes, self.dyes.any(1))
+        fit = scanner([film], self.apd, camera, css, white, bands)
+        self.assertEqual(fit.shape, (10, 189))
         np.testing.assert_allclose(fit[1:], 0, atol=1e-12)
-        # The sensor cycles the dye slopes to (2, 4, 1), geometric mean 2.
-        rgb = np.diag([1, 2, 0.5]) @ self.cycle
-        for forward, bend in fit[0, :-9].reshape(6, 2, 3, 3):
-            np.testing.assert_allclose(forward, rgb * (0.50 / 0.60), atol=1e-12)
-            # Roundoff in a second difference with step 5e-4 is amplified by 4e6.
-            np.testing.assert_allclose(bend, 0, atol=1e-8)
-        np.testing.assert_allclose(fit[0, -9:].reshape(3, 3), rgb, atol=1e-12)
+        response = fit[0].reshape(7, 9, 3)
+        np.testing.assert_allclose(response[-1, :3], self.eye, atol=1e-12)
+        np.testing.assert_allclose(response[-1, 3:], 0, atol=1e-12)
+
+        # Broadband density is not quadratic. Rather than expecting exact
+        # interpolation, check least-squares orthogonality against the true
+        # transmitted flux for the training population.
+        random = np.random.default_rng(43326)
+        density = (random.uniform(0, 1.5, (384, 1)) + random.normal(0, 0.27, (384, 3))).clip(
+            0, 1.85
+        )
+        light = 10 ** -film[1]
+        flux = (light * 10 ** (-density @ self.dyes.T)) @ css[0]
+        expected = -np.log10(flux / (light @ css[0]))
+        terms = np.column_stack((density, density**2, density * np.roll(density, -1, axis=1)))
+        for polynomial in response[:-1]:
+            residual = terms @ polynomial - expected
+            np.testing.assert_allclose(terms.T @ residual, 0, atol=1e-10)
+
+    def test_donor_adjustment_matches_net_midscale_and_keeps_dye_ratios(self):
+        import numpy as np
+        from .optics import adjusted
+
+        support = self.dyes.any(1)
+        support[30] = True
+        dyes = self.dyes.copy()
+        dyes[30] = [0.15, 0.4, 0.3]
+        mid = dyes @ [0.4, 0.6, 0.8]
+        mid[30] += 0.04
+        actual = adjusted(dyes, mid, support)
+        mix = np.linalg.lstsq(dyes[support], mid[support], rcond=None)[0]
+        np.testing.assert_allclose(actual[support] @ mix, mid[support])
+        np.testing.assert_allclose(actual[30] / actual[30, 0], dyes[30] / dyes[30, 0])
+        with self.assertRaisesRegex(ValueError, "positive dye mixture"):
+            adjusted(dyes * [1, 1, 0], mid, support)
+
+    @unittest.skipUnless(find_spec("scipy"), "requires SciPy for reference calibration")
+    def test_reference_matches_net_grey_before_scaling_each_donor_direction(self):
+        import numpy as np
+        from .fit import Observation
+        from .reference import match_grey
+
+        # The base passes twice as much light in the second red band. Equal
+        # sensor weights at the lamp are unequal at the base and again at grey.
+        base = np.array([np.log10(2), 0, 0.1, 0.2])
+        dyes = np.array([[0.5, 0, 0], [1.5, 0, 0], [0, 1, 0], [0, 0, 1]])
+        support = np.ones(4, dtype=bool)
+
+        def observe(density, dyes, support):
+            light = self.eye[[0, 0, 1, 2]] * 10 ** -density[:, None]
+            return Observation(light[support], dyes[support])
+
+        red = 10 ** -np.array([0.2, 0.6]) * [1, 2]
+        target = np.array([-np.log10(red.sum() / 3), 0.3, 0.4])
+        gains = np.array([2.0, 1.0, 0.5])
+        grey, directions = match_grey(base, dyes, support, target, gains, observe)
+        np.testing.assert_allclose(grey - base, [0.2, 0.6, 0.3, 0.4], atol=1e-12, rtol=0)
+        red_step = red @ directions[:2] / red.sum()
+        measured = np.vstack((red_step, directions[2:]))
+        np.testing.assert_allclose(measured, np.diag(gains), atol=1e-12, rtol=0)
 
     @unittest.skipUnless(find_spec("scipy"), "requires SciPy for reference calibration")
     def test_reference_neutrality_belongs_to_the_meter_not_each_print_band(self):

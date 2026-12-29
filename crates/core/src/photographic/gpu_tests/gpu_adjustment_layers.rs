@@ -660,11 +660,16 @@ fn default_response_ordered_locals_preserve_corrected_noisy_shadows() {
                 assert_eq!(actual[i][3], 0.);
                 signed |= expected.min_element() < 0.;
                 hdr |= expected.max_element() > 1.;
+                // The signed WB and Oklab products can nearly cancel a channel
+                // of a saturated highlight. Their f32 error scales with the
+                // mixed light, not the small residual. Keep the per-channel
+                // check for shadows, where this term is below the absolute floor.
+                let roundoff = 16. * f64::from(f32::EPSILON) * expected.abs().max_element();
                 for c in 0..3 {
+                    let allowed = (2e-5 + 2e-4 * expected[c].abs()).max(roundoff);
                     assert!(
                         actual[i][c].is_finite()
-                            && (actual[i][c] as f64 - expected[c]).abs()
-                                <= 2e-5 + 2e-4 * expected[c].abs(),
+                            && (actual[i][c] as f64 - expected[c]).abs() <= allowed,
                         "corrected={corrected} point={point:?} channel={c} GPU={:?} reference={expected:?}",
                         actual[i]
                     );

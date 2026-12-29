@@ -7,16 +7,16 @@ The [scanner characterization](../../assets/scan/README.md) estimates densities 
 Run from the checkout root with Python 3.12 and the [pinned numerical packages](requirements.txt). The tools write candidates to fresh directories. The original measurements and training aggregates are external: they include observations derived from private scans and third-party data. Keep inputs outside version control. The [Academy notice](../../assets/spektrafilm/NOTICE-Academy-APD.txt) identifies the APD/ADX reference. Spektrafilm adaptations retain the [upstream terms](../../assets/spektrafilm/README.md).
 
 ```sh
-python -m scripts.film.basis --moments moments.npz --output .cache/basis
-python -m scripts.film.calibrate --reference assets/spektrafilm --apd apd.csv --bank bank.npz \
-  --correction ez171scnsc-nega.dat \
+python -m scripts.film.calibrate --apd apd.csv --bank bank.npz --optics optics.npz \
   --output .cache/calibration
+python -m scripts.film.basis --moments moments.npz --output .cache/seed
+python -m scripts.film.basis --charts charts.npz --output .cache/basis
 python -m unittest discover -s scripts/film -t scripts -p 'test_*.py'
 ```
 
-The scanner and Frontier fits use the nine training stocks in the source export, independent of the selectable catalogue. Omit `--correction` for the scanner alone. The combined command also calibrates both [Frontier inputs](../../assets/frontier/README.md#shared-scanner) using the [identified correction file](../../assets/frontier/provenance.json). APD is headerless numeric CSV: wavelength from 360 to 730 nm every 2 nm, then the three Academy responsivities. Input digests use row-major little-endian float64 values, independent of container metadata.
+APD is headerless numeric CSV: wavelength from 360 to 730 nm every 2 nm, then the three Academy responsivities. The [calibration manifest](../../assets/scan/provenance.json) identifies the external archives, fit sources and outputs by file SHA-256. Numeric digests, including those printed during fitting, use row-major little-endian float64 values. The chart scanner digest identifies the forward coefficients used to prepare the densities. They differ from the installed refit by at most 3×10⁻¹³ per coefficient; compare the values before attributing a digest mismatch to a different scanner model.
 
-Compare `film-basis.json` to `K_DENSITY` and `K_TO_AP1`. JSON uses rows; Rust constructs these matrices from **columns**. Changing the installed pair changes the [spectral reference negative](#spectral-reference-negative). For the [packed scanner matrices](../../assets/scan/README.md#coefficient-layout) in `characterization.f64`, finite differences amplify rounding; check coefficient errors as well as file identity across environments.
+Compare `film-basis.json` to `K_DENSITY` and `K_TO_AP1`. JSON uses rows; Rust constructs these matrices from **columns**. Changing the installed pair changes the [spectral reference negative](#spectral-reference-negative). Check the [packed scanner coefficients](../../assets/scan/README.md#coefficient-layout) in `characterization.f64` against independent scans before recomputing chart densities.
 
 ## Film-basis moments
 
@@ -42,19 +42,31 @@ The directional training bank and [named negatives](../../assets/spektrafilm/REA
 
 A zero denominator gives zero shift. In RGB order the donor rows of `M` are `(0, .3, 0)`, `(.3, 0, .25)` and `(.1, .3, 0)`; `γ` is the donor density difference between +0.5 and −0.5 log exposure. Sample the original curves at the shifted exposures without pre-correction: equal exposures already give zero shift. Recompute the APD bright reference at +2 EV and reuse the half-inhibition bank’s held-out scanner corrections. Changing observations, reference matrices or characteristic requires rebuilding the moments.
 
+## Chart refinement
+
+The [refinement](charts.py) adds one common row `(u, −u−v, v)` to every row of each restrained S4 matrix. These four parameters can adjust brightness as a function of colour while preserving both neutral responses and the channel differences within each linear transform. Fit chart colour and brightness relative to the measured grey scale, plus repeatability across exposures. The loss weights stocks equally, then series within each stock, and penalizes movement from the seed.
+
+Supply `charts.npz` with `seed` (the two restrained matrices in row order) and row-vector transforms `ap1_to_bradford` and `ap1_to_xyz_d65`. Each `stock/series/` prefix groups one bracket of F frames with P corresponding patches:
+
+- `density` (F×P×3): scanner APD after gamma balance, before record separation. `target` (P×3) is linear AP1. `placement` (P) selects the grey patches for per-frame Bradford balance and exposure.
+- `supported` and `valid` (F×P) are binary masks. Supported patches contribute to accuracy and repeatability; other valid pairs guard only against colour drift.
+- `bins` (B×P) averages log₂ luminance into B grey levels. `interpolate` (P×B) evaluates that trajectory at each patch’s target luminance.
+
 ## Scanner bank
 
-The [scanner fit](fit.py) and [Frontier fit](receiver.py) share the following numeric NPZ fields. Spectral axes run from 380 to 780 nm every 5 nm.
+The [scanner](fit.py) and [reference negative](#spectral-reference-negative) use the same [optical donors](optics.py). Spectral axes run from 380 to 780 nm every 5 nm. In `optics.npz`, each of the six still-film IDs in `STILLS` names an 81×3 table of base density, **net** midscale density and binary wavelength support. Each Vision3 number (5203, 5207, 5213, 5219) names an 81×3 table of relative CMY dye densities. Fit each set to each still sheet as a positive mixture, then correct the residual with a common gain per wavelength to preserve dye ratios.
+
+The scanner also takes these fields in `bank.npz`:
 
 | Field | Shape | Meaning |
 | --- | --- | --- |
 | `camera`, `css` | 66×3×3, 66×81×3 | Camera-to-AP1 matrices and matching RGB sensitivities in the same camera order |
 | `white` | 38×81 | Two warm lamps, then six high-CRI phosphor spectra per temperature at 4000, 5000, 6000, 6500, 9000 and 11000 K |
 | `bands` | 2×81×3 | Two fitted RGB illuminants, multiplied by camera sensitivities |
-| `delta` | 81×3 | Shared additive correction to the three dye spectra |
+| `delta` | 81×3 | Frontier only: additive correction to the three dye spectra |
 | `target` | 3×3 | Frontier only: paired-frame density mapping relative to `bands[0]` and the GFX 100 at `css[22]` |
 
-The Frontier fit matches the mean corrected response across nine stocks and three density levels (0.35, 0.65 and 0.95 OD) to that single target. The tool then sets the red Gaussian width to 84.24 nm FWHM and solves for the peak that preserves the fitted centroid after tapering. It normalizes each software correction row to preserve common OD.
+To also calibrate both [Frontier inputs](../../assets/frontier/README.md#shared-scanner), add `--reference assets/spektrafilm --correction ez171scnsc-nega.dat` to `calibrate` with the [identified file](../../assets/frontier/provenance.json). The [Frontier fit](receiver.py) uses the source export’s own dyes. It matches the mean corrected response across nine stocks and three density levels (0.35, 0.65 and 0.95 OD) to that single target. The tool then sets the red Gaussian width to 84.24 nm FWHM and solves for the peak that preserves the fitted centroid after tapering. It normalizes each software correction row to preserve common OD.
 
 Check the two derived files as a pair:
 
@@ -68,10 +80,11 @@ For [positive-input printing](../../assets/spektrafilm/README.md#paper-exposure)
 ```sh
 ANTITONE_REFERENCE_GRID="$PWD/.cache/grid" cargo test --locked --release --features project \
   --lib export_reference_grid -- --ignored
-python -m scripts.film.reference --grid .cache/grid --apd apd.csv --output .cache/reference-print
+python -m scripts.film.reference --grid .cache/grid --apd apd.csv --optics optics.npz \
+  --output .cache/reference-print
 ```
 
-The [fit](reference.py) takes nine donors from `--formation` (default: installed catalogue). At each donor’s S4 grey, invert the APD differential and scale by the relative +2 EV net densities. Average the resulting spectral directions and grey densities over supported donors at 400:5:700 nm. Extend endpoints only for APD integration.
+The [fit](reference.py) takes S4 grey and relative +2 EV net APD from `--formation` (default: installed catalogue) for the six still films. For each of the 24 [optical combinations](#scanner-bank), solve for dye amounts matching that film’s grey APD. At this grey, invert the APD differential and scale by the relative +2 EV readings. Average the resulting spectral directions and grey densities over supported donors at 400:5:700 nm. Extend endpoints only for APD integration.
 
 The target map uses the pooled APD differential on mean-zero changes and unit gain on the common component. Solve the nonlinear transmission integral by Newton iteration and check optical density after rounding the coefficients to float32. Inspect and install both outputs in [reference-print](../../assets/looks/reference-print/), then regenerate the catalogue below. The reference stays fixed when editing selectable materials; to adopt changed donors, refit explicitly against the candidate catalogue.
 

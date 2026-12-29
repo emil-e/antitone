@@ -64,7 +64,7 @@ For a positive peak, leave records at or above 6% of that peak alone. For weaker
 
 ## Paper exposure
 
-Three density readings don’t identify a unique spectrum. The [reference fit](../../scripts/film/README.md#spectral-reference-negative) estimates one without developing the positive through another camera stock. It pools a middle-grey density spectrum and three directions of change from nine still-film models. Each direction includes overlapping absorption; signed coefficients describe changes from grey, not amounts of isolated dyes.
+Three density readings don’t identify a unique spectrum. The [reference fit](../../scripts/film/README.md#spectral-reference-negative) estimates one without developing the positive through another camera stock. It pairs each of six Kodak still-film charts with four Vision3 dye sets. Each set is adjusted to the chart’s net midscale spectrum, then matched to the still film’s S4 grey in net printing density. The fit averages the resulting grey spectra and three directions of change. Each direction includes overlapping absorption; signed coefficients describe changes from grey, not amounts of isolated dyes.
 
 [Academy Printing Density](NOTICE-Academy-APD.txt) gives the build a common meter. The fit preserves the pooled response to chromatic changes near grey and assigns equal meter changes to equal balanced density steps. It solves for the three coefficients that produce those readings through the non-flat spectrum. Matching the meter does not force the same readings on every paper.
 

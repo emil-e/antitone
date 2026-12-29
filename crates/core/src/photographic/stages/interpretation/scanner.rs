@@ -1,17 +1,14 @@
-//! Estimate an inverse for the scan, not for each picture's colour distribution.
-//! The fit predicts both how a scanner mixes dye densities and how a representative
-//! neutral ramp reads under that light. Authored gamma balance follows this stage.
+//! Invert the scanner's forward response to net Academy printing densities.
+//! Neither picture statistics nor the roll's gamma balance enter the fit.
 
 use crate::{Error, processing::Illumination};
-use glam::{DMat3, DVec2, DVec3};
-use std::f64::consts::SQRT_2;
+use glam::{DMat3, DVec3};
 
-const REFERENCE_SLOPE: f64 = 0.60;
 const WHITE: [f64; 6] = [2724., 4070., 5600., 6500., 9000., 11000.];
 
-// Two row-major matrices (forward, bend) per white knot, one forward for RGB.
-const RGB_INDEX: usize = WHITE.len() * 2;
-const STRIDE: usize = (RGB_INDEX + 1) * 9;
+// Three column-major blocks per light: R G B, RR GG BB, RG GB BR.
+// Each column predicts three sensor densities.
+const STRIDE: usize = (WHITE.len() + 1) * 27;
 const FIT: &[u8; 10 * STRIDE * 8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../assets/scan/characterization.f64"
@@ -19,117 +16,111 @@ const FIT: &[u8; 10 * STRIDE * 8] = include_bytes!(concat!(
 
 #[derive(Debug, Clone)]
 pub(super) struct Scanner {
-    linear: DMat3,
-    bend: DMat3,
-    rate_squared: f64,
+    inverse: DMat3,
+    twice_squares: DMat3,
+    products: DMat3,
 }
 
 // Ridge fit on the inverse camera matrix. Normalizing each row removes arbitrary
 // sensor gains; normalize the original columns first to avoid inverting their scale.
-fn predict(matrix: DMat3) -> impl Fn(usize) -> DMat3 {
+fn predict(matrix: DMat3) -> impl Fn(usize) -> [DMat3; 3] {
     let columns = [matrix.x_axis, matrix.y_axis, matrix.z_axis].map(|v| v / v.abs().max_element());
     let inverse = DMat3::from_cols(columns[0], columns[1], columns[2]).inverse();
     let features = [inverse.row(0), inverse.row(1), inverse.row(2)]
         .map(|row| (row / row.element_sum()).to_array());
-    move |index| {
-        std::iter::once(&1.)
-            .chain(features.iter().flatten())
-            .enumerate()
-            .map(|(i, feature)| {
-                let offset = (i * STRIDE + index * 9) * 8;
-                let values = std::array::from_fn(|j| {
-                    let start = offset + j * 8;
-                    f64::from_le_bytes(FIT[start..start + 8].try_into().unwrap())
-                });
-                DMat3::from_rows_array(&values) * *feature
-            })
-            .sum()
+    move |light| {
+        std::array::from_fn(|block| {
+            std::iter::once(&1.)
+                .chain(features.iter().flatten())
+                .enumerate()
+                .map(|(i, feature)| {
+                    let offset = i * STRIDE + light * 27 + block * 9;
+                    let values = std::array::from_fn(|j| {
+                        let start = (offset + j) * 8;
+                        f64::from_le_bytes(FIT[start..start + 8].try_into().unwrap())
+                    });
+                    DMat3::from_cols_array(&values) * *feature
+                })
+                .sum()
+        })
     }
-}
-
-fn quadratic(v: DVec3) -> DVec3 {
-    let x = v.x - v.y;
-    let y = v.z - v.y;
-    DVec3::new(x * x, x * y, y * y)
-}
-
-// Squared operator norm of the chromatic Hessian, in an orthonormal basis
-// perpendicular to the neutral axis. Sets the extrapolation scale of the bend.
-fn rate_squared(bend: DMat3) -> f64 {
-    let u = DVec3::new(1., -1., 0.) / SQRT_2;
-    let v = DVec3::new(1., 1., -2.) / 6_f64.sqrt();
-    let project = |q| {
-        let d = bend * quadratic(q);
-        DVec2::new(u.dot(d), v.dot(d))
-    };
-    let a = project(u);
-    let b = project(v);
-    let c = project(u + v) - a - b;
-    let diagonal = 4. * (a * a + b * b) + 2. * c * c;
-    let cross = 4. * (a.x * a.y + b.x * b.y) + 2. * c.x * c.y;
-    (diagonal.x + diagonal.y + (diagonal.x - diagonal.y).hypot(2. * cross)) * 0.5
 }
 
 impl Scanner {
     pub(super) fn new(illumination: Illumination, matrix: DMat3) -> Result<Self, Error> {
         let predict = predict(matrix);
-        let (forward, bend, nominal) = match illumination.validate()? {
-            Illumination::NarrowbandRgb {} => (predict(RGB_INDEX), DMat3::ZERO, REFERENCE_SLOPE),
+        let [linear, squares, products] = match illumination.validate()? {
+            Illumination::NarrowbandRgb {} => predict(WHITE.len()),
             Illumination::White { temperature } => {
                 let t = f64::from(temperature).max(WHITE[0]);
                 let lo = WHITE.partition_point(|&k| k < t).saturating_sub(1);
                 let weight =
                     (t.recip() - WHITE[lo].recip()) / (WHITE[lo + 1].recip() - WHITE[lo].recip());
-                let interpolate = |index| {
-                    let a = predict(index);
-                    let b = predict(index + 2);
-                    a + (b - a) * weight
-                };
-                (interpolate(2 * lo), interpolate(2 * lo + 1), 0.50)
+                let a = predict(lo);
+                let b = predict(lo + 1);
+                std::array::from_fn(|i| a[i] + (b[i] - a[i]) * weight)
             }
         };
 
-        // Each forward target maps 0.60 grey to the sensor's neutral ramp.
-        // Regression and interpolation preserve that relation, but not the
-        // ramp's geometric mean. Restore nominal contrast with a single gain.
-        let neutral = forward * DVec3::splat(REFERENCE_SLOPE);
+        // Precondition once: the per-pixel equation is x + Q(x) = inverse * measured.
         let invalid = Error::InvalidParameter("camera outside scan characterization range");
-        if !forward.is_finite() || forward.determinant() <= 1e-8 || neutral.min_element() <= 0. {
-            return Err(invalid);
-        }
-        let gain = (neutral.x * neutral.y * neutral.z).cbrt() / nominal;
-        let linear = forward.inverse() * gain;
-        let rate_squared = rate_squared(bend);
         if !linear.is_finite()
-            || linear.determinant() <= 0.
-            || linear.to_cols_array().iter().any(|v| v.abs() > 100.)
-            || !rate_squared.is_finite()
-            || rate_squared > 100.
+            || linear.determinant() <= 1e-8
+            || (linear * DVec3::ONE).min_element() <= 0.
         {
             return Err(invalid);
         }
-
+        let inverse = linear.inverse();
+        let twice_squares = inverse * squares * 2.;
+        let products = inverse * products;
+        // A camera extrapolation can be invertible but amplify density noise enormously.
+        if [inverse, twice_squares, products]
+            .iter()
+            .any(|m| !m.is_finite() || m.to_cols_array().iter().any(|v| v.abs() > 100.))
+        {
+            return Err(invalid);
+        }
         Ok(Self {
-            linear,
-            bend,
-            rate_squared,
+            inverse,
+            twice_squares,
+            products,
         })
     }
 
     pub(super) fn apply(&self, measured: DVec3) -> DVec3 {
-        let q = self.linear * measured;
-        let chroma = q - DVec3::splat(q.element_sum() / 3.);
-        let r2 = self.rate_squared * chroma.length_squared();
-        q + self.bend * quadratic(q) / (1. + r2 * r2).sqrt().sqrt()
+        let y = self.inverse * measured;
+        let mut x = y;
+        for _ in 0..4 {
+            let DVec3 { x: r, y: g, z: b } = x;
+            let rg = self.products.x_axis;
+            let gb = self.products.y_axis;
+            let br = self.products.z_axis;
+            let dr = self.twice_squares.x_axis * r + rg * g + br * b;
+            let dg = self.twice_squares.y_axis * g + gb * b + rg * r;
+            let db = self.twice_squares.z_axis * b + br * r + gb * g;
+
+            // Outside the fit the quadratic can fold. Evaluate the Newton tangent
+            // at t = scale*x so ||DQ(t)||_F ≤ sqrt(0.7² + 1/5) < 1 and I+DQ(t)
+            // stays invertible. This limits the tangent point, not the result.
+            let norm = (dr.length_squared() + dg.length_squared() + db.length_squared()).sqrt();
+            let excess = (norm - 0.7).max(0.);
+            let scale = (1. + 5. * excess * excess).sqrt().recip();
+            let derivative = DMat3::from_cols(dr, dg, db) * scale;
+
+            // DQ(t) t = 2 Q(t), so the tangent intercept is -Q(t).
+            let rhs = y + derivative * (x * (0.5 * scale));
+            x = (DMat3::IDENTITY + derivative).inverse() * rhs;
+        }
+        x
     }
 
     #[cfg(feature = "gpu")]
-    pub(super) fn acquisition(&self, base: DVec3) -> [glam::Vec4; 7] {
+    pub(super) fn acquisition(&self, base: DVec3) -> [glam::Vec4; 10] {
         use crate::photographic::parameters::matrix_columns;
-        let [mut x, y, z] = matrix_columns(self.linear);
-        x.w = self.rate_squared as f32;
-        let [a, b, c] = matrix_columns(self.bend);
-        [base.as_vec3().extend(0.), x, y, z, a, b, c]
+        let [x, y, z] = matrix_columns(self.inverse);
+        let [rr, gg, bb] = matrix_columns(self.twice_squares);
+        let [rg, gb, br] = matrix_columns(self.products);
+        [base.as_vec3().extend(0.), x, y, z, rr, gg, bb, rg, gb, br]
     }
 }
 
@@ -147,56 +138,79 @@ mod tests {
     }
 
     #[test]
-    fn inverse_matches_independent_neutral_ramps_and_chromatic_probes() {
-        // Double-precision simulated neutral fits and reference inverse, evaluated
-        // directly from the training bank for this camera, before coefficient packing.
+    fn inverse_matches_independent_neutral_and_chromatic_probes() {
+        // Offline training bank before coefficient packing: forward readout of
+        // 1.8 net APD and converged inverse of the same chromatic sensor reading.
         let camera = DMat3::from_cols_array_2d(&[
             [0.8767175580708746, 0.3018477786064227, -0.1785653305505068],
             [-0.02715515093509285, 1.388610987488144, -0.3614556452257823],
             [0.001892225308476811, -0.15268496171037918, 1.15079274266198],
         ])
         .transpose();
-        for (light, ramp, probe) in [
+        for (light, grey, probe) in [
             (
                 Illumination::White { temperature: 2700 },
-                [0.440528426808, 0.503007622197, 0.564107025752],
-                [0.790188928585, 0.470523348360, 0.320722927721],
+                [1.183699810874, 1.358529347047, 1.587625701783],
+                [0.864627283186, 0.487647806136, 0.337110387711],
             ),
             (
                 Illumination::White { temperature: 6000 },
-                [0.425424614208, 0.510241325978, 0.575853179128],
-                [0.845579912361, 0.500631229983, 0.351872262953],
+                [1.171821568403, 1.445149906079, 1.686061238569],
+                [0.910876415760, 0.494049872832, 0.360093542641],
             ),
             (
                 Illumination::default(),
-                [0.423742236767, 0.511884068478, 0.576284110455],
-                [0.854594385736, 0.504833574266, 0.355472103858],
+                [1.170977752089, 1.457950568561, 1.692514559601],
+                [0.918311369764, 0.496238772950, 0.362546851786],
             ),
             (
                 Illumination::White { temperature: 11000 },
-                [0.421407948555, 0.515273625051, 0.575664405447],
-                [0.873999690374, 0.515908652700, 0.362357099687],
+                [1.171974600265, 1.487496583644, 1.703713499752],
+                [0.936220219286, 0.502662519631, 0.365622552717],
             ),
             (
                 Illumination::NarrowbandRgb {},
-                [0.560111029863, 0.596485747143, 0.646516413964],
-                [0.549565419381, 0.447763179548, 0.354878968155],
+                [1.524392299845, 1.719301744213, 1.851162745869],
+                [0.620619220649, 0.455921392187, 0.373951395121],
             ),
         ] {
             for gains in [DVec3::ONE, DVec3::new(0.7, 1., 2.)] {
                 let scanner = Scanner::new(light, camera * DMat3::from_diagonal(gains)).unwrap();
-                for exposure in [0., 0.25, 1., 3.] {
-                    let actual = scanner.apply(DVec3::from_array(ramp) * exposure);
-                    assert!(
-                        actual.abs_diff_eq(DVec3::splat(0.6 * exposure), 1e-10),
-                        "{light:?}: {actual}"
-                    );
-                }
+                let actual = scanner.apply(DVec3::from_array(grey));
+                assert!(
+                    actual.abs_diff_eq(DVec3::splat(1.8), 1e-10),
+                    "{light:?}: {actual}"
+                );
                 let actual = scanner.apply(DVec3::new(0.51, 0.44, 0.38));
                 assert!(
                     actual.abs_diff_eq(DVec3::from_array(probe), 1e-10),
                     "{light:?}: {actual}"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn single_channel_density_continues_smoothly_past_the_quadratic_fold() {
+        for light in [
+            Illumination::White { temperature: 2700 },
+            Illumination::default(),
+            Illumination::NarrowbandRgb {},
+        ] {
+            let scanner = Scanner::new(light, DMat3::IDENTITY).unwrap();
+            for channel in 0..3 {
+                let mut previous = DVec3::ZERO;
+                for i in 1..=3800 {
+                    let mut density = DVec3::ZERO;
+                    density[channel] = f64::from(i) / 100.;
+                    let x = scanner.apply(density);
+                    let step = x - previous;
+                    assert!(
+                        step[channel] > 0. && step.abs().max_element() < 0.1,
+                        "{light:?}: {density} → {x}, after {previous}"
+                    );
+                    previous = x;
+                }
             }
         }
     }

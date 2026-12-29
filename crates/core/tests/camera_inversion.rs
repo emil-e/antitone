@@ -33,9 +33,9 @@ fn close(a: DVec3, b: DVec3) {
 }
 
 // The scanner study's chromatic probe under 6500 K white light. Projecting
-// its corrected densities [0.854594385736, 0.504833574266, 0.355472103858]
+// its corrected densities [0.918311369764, 0.496238772950, 0.362546851786]
 // through the K pair and default characteristic gives this ungraded AP1.
-const PROBE_AP1: DVec3 = DVec3::new(0.29747336790248335, 0.1424026861923632, 0.08616126072687406);
+const PROBE_AP1: DVec3 = DVec3::new(0.3313683417103944, 0.13434622459340262, 0.08131607182214338);
 
 fn probe() -> DVec3 {
     calibration().dmin * DVec3::new(0.51, 0.44, 0.38).map(|d| 10_f64.powf(-d))
@@ -91,7 +91,11 @@ fn gamma_balance_scales_corrected_densities_before_record_separation() {
     });
     // Same study probe with log-opponent offsets removed from the corrected
     // densities, then the K pair with the above non-default characteristic.
-    let expected = DVec3::new(0.175681663649553, 0.0950135357135584, 0.08047713574694511);
+    let expected = DVec3::new(
+        0.19271503758964265,
+        0.09053917484316963,
+        0.07813804244561437,
+    );
     for gains in [DVec3::ONE, DVec3::new(2., 0.75, 0.4)] {
         let basis = matrix() * DMat3::from_diagonal(gains);
         let pipeline = InputPipeline::new(negative, basis).unwrap();
@@ -142,16 +146,25 @@ fn gamma_fit_recovers_corrected_spans_across_densities_not_camera_light_or_ap1()
     use antitone::roll_analysis::balance_from_spans;
     use antitone::sampling::weighted_mean;
 
-    // The narrowband projection is linear in measured density. Thus all
-    // densities along this ray have the same log-opponent coordinates.
+    // Follow a ray in net printing densities. Project it through the offline
+    // narrowband fit: the sensor readings curve even as the balance stays fixed.
     let light = Illumination::NarrowbandRgb {};
     let cal = calibration();
-    let axis = DVec3::new(0.51, 0.44, 0.38);
-    let corrected = DVec3::new(0.5495654193812257, 0.44776317954837547, 0.35487896815452774);
+    let linear = DVec3::new(0.502690741051885, 0.4418525255786043, 0.3799595977132542);
+    let bend = DVec3::new(
+        0.00730925894811488,
+        -0.001852525578604337,
+        0.000040402286745812,
+    );
+    let corrected = DVec3::new(0.6206192206493966, 0.45592139218685174, 0.3739513951206653);
     let expected = balance_from_spans(corrected).unwrap().unwrap();
-    assert_ne!(expected, balance_from_spans(axis).unwrap().unwrap());
+    assert_ne!(
+        expected,
+        balance_from_spans(linear + bend).unwrap().unwrap()
+    );
     for strength in [0.025, 0.1, 0.5, 1., 2., 4.] {
-        let scan = cal.dmin * axis.map(|d| 10_f64.powf(-strength * d));
+        let measured = (linear + bend * strength) * strength;
+        let scan = cal.dmin * measured.map(|d| 10_f64.powf(-d));
         let span = corrected_densities(scan, cal, light, matrix()).unwrap();
         close(span, corrected * strength);
         let fitted = balance_from_spans(span).unwrap().unwrap();
