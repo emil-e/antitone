@@ -1,12 +1,12 @@
 //! Source-anchored grain owns field generation and its photographic application.
 
-use super::GrainParameters;
+use super::{GRAIN_BASIS, GrainParameters};
 use crate::{
     evaluation::{
         CellRegion, Domain, Operation, Read, RetainedKey, Tiling, Value,
         value::{self, Access, Calculation},
     },
-    photographic::raster::Raster,
+    photographic::{parameters::matrix_columns, raster::Raster},
 };
 use std::sync::Arc;
 
@@ -51,8 +51,10 @@ impl std::hash::Hash for Field {
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct FieldParameters {
-    shape: [f32; 4],
-    seed: [u32; 4],
+    sigmas: [f32; 2],
+    footprint: f32,
+    seed: u32,
+    factors: [[glam::Vec4; 3]; 2],
 }
 
 impl Operation for Field {
@@ -77,13 +79,14 @@ impl Operation for Field {
     ) -> Result<Option<Calculation>, crate::evaluation::Error> {
         let footprint = Raster::from_grid(domain.grid, output).footprint();
         let parameters = FieldParameters {
-            shape: [self.grain_size as f32, footprint as f32, 0., 0.],
-            seed: [pack_seed(self.seed), 0, 0, 0],
+            sigmas: GRAIN_BASIS.map(|basis| basis.sigma as f32 * self.grain_size as f32),
+            footprint: footprint as f32,
+            seed: pack_seed(self.seed),
+            factors: GRAIN_BASIS.map(|basis| {
+                let rows = glam::DMat3::from_cols_array_2d(&basis.factor);
+                matrix_columns(rows.transpose())
+            }),
         };
-        let code = format!(
-            "{}\nstruct FieldParameters {{ shape:vec4f, seed:vec4u }}\nfn pixel(cell:vec2i,position:vec2f,p:FieldParameters)->vec4f {{ return vec4f(grain_field(position,p.shape.x,p.shape.y,p.seed.x),0.0); }}",
-            include_str!("field.wgsl")
-        );
         Calculation::new(
             domain,
             output,
@@ -91,7 +94,7 @@ impl Operation for Field {
             value::Operation::new(
                 "source-anchored grain field v1",
                 *self,
-                code,
+                include_str!("field.wgsl"),
                 "pixel",
                 Access::Neighborhood,
             )

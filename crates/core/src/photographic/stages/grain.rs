@@ -1,6 +1,6 @@
 //! Source-anchored grain spectrum, independent of photographic processing and other effects.
-/// Gaussian covariance factors fitted to the scan cohort, with source frames held out.
-/// Each factor mixes independent latent fields into RGB; their sum is one continuous spectrum.
+
+/// Rows mix three independent fields into AP1 red, green and blue at one spatial scale.
 #[derive(Debug, Clone, Copy)]
 pub struct GrainBasis {
     pub sigma: f64,
@@ -25,21 +25,23 @@ pub use settings::{
 ))]
 mod numerical_tests;
 
+/// Fitted to fractional RGB covariance in smooth 35 mm scan patches after subtracting
+/// estimated camera noise. The green rows set the reference spectrum for Amount.
 pub const GRAIN_BASIS: [GrainBasis; 2] = [
     GrainBasis {
         sigma: 0.24,
         factor: [
-            [0.3730124895, 0.5050531591, 0.2495790334],
+            [0.6705164246, 0.4274080724, 0.2411803163],
             [0.6619305266, 0.4772988068, -0.2357789247],
-            [1.5330216192, -0.3289776090, 0.0410778103],
+            [0.9462873342, -0.0467748874, 0.0553390745],
         ],
     },
     GrainBasis {
         sigma: 0.68,
         factor: [
-            [-0.5272974482, 0.4116058302, 0.2041265846],
+            [-0.3698687420, 0.3469407446, 0.0529891556],
             [-0.5838512039, 0.0504305084, -0.3754140180],
-            [0.6499508815, 0.3792326835, -0.1716291221],
+            [0.3963408995, 0.6815242246, -0.5658996697],
         ],
     },
 ];

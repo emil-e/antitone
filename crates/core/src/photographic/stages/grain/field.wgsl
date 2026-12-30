@@ -10,21 +10,12 @@ fn grain_hash(ix: i32, iy: i32, seed: u32) -> f32 {
     return (f32(countOneBits(h)) - 16.0) * 0.10206207261596575;
 }
 
-// Gaussian covariance factors fitted to source-frame-normalized scan spectra.
-// Independent latent RGB fields are mixed into one continuous cross-spectrum.
-const GRAIN_SIGMAS = array<f32, 2>(0.24, 0.68);
-const GRAIN_FACTORS = array<mat3x3f, 2>(
-        mat3x3f(
-            vec3f(0.3730124895, 0.6619305266, 1.5330216192),
-            vec3f(0.5050531591, 0.4772988068, -0.3289776090),
-            vec3f(0.2495790334, -0.2357789247, 0.0410778103),
-        ),
-        mat3x3f(
-            vec3f(-0.5272974482, -0.5838512039, 0.6499508815),
-            vec3f(0.4116058302, 0.0504305084, 0.3792326835),
-            vec3f(0.2041265846, -0.3754140180, -0.1716291221),
-        ),
-    );
+struct FieldParameters {
+    sigmas: vec2f,
+    footprint: f32,
+    seed: u32,
+    factors: array<mat3x3f, 2>,
+}
 
 fn grain_kernel_energy(phase: vec2f, variance: f32, radius: i32) -> f32 {
     var energy = vec2f(0.0);
@@ -35,14 +26,15 @@ fn grain_kernel_energy(phase: vec2f, variance: f32, radius: i32) -> f32 {
     return energy.x * energy.y;
 }
 
-fn grain_field(source: vec2f, scale: f32, view_footprint: f32, seed: u32) -> vec3f {
+fn pixel(cell: vec2i, source: vec2f, params: FieldParameters) -> vec4f {
     // Original-pixel integration remains authoritative when magnifying.
-    let footprint = max(view_footprint, 1.0);
+    let footprint = max(params.footprint, 1.0);
+    let seed = params.seed;
     var reference = 0.0;
     var peak_variance = 0.0;
     for(var i = 0u; i < 2u; i++) {
-        let sigma = GRAIN_SIGMAS[i] * scale;
-        let factor = GRAIN_FACTORS[i];
+        let sigma = params.sigmas[i];
+        let factor = params.factors[i];
         let diagonal = factor[0] * factor[0] + factor[1] * factor[1] + factor[2] * factor[2];
         let power = sigma * sigma / (sigma * sigma + footprint * footprint / 12.0);
         // Amount refers to the continuous field, not a source-pixel aperture.
@@ -51,11 +43,11 @@ fn grain_field(source: vec2f, scale: f32, view_footprint: f32, seed: u32) -> vec
     }
     // Maximum Amount/Colour loses at most 6e-5 relative RMS below this budget.
     if peak_variance < 1e-8 * reference {
-        return vec3f(0.0);
+        return vec4f(0.0);
     }
     var value = vec3f(0.0);
     for(var i = 0u; i < 2u; i++) {
-        let sigma = GRAIN_SIGMAS[i] * scale;
+        let sigma = params.sigmas[i];
         // Energy normalization removes phase-dependent variance. This density keeps
         // residual covariance modulation below 0.3% without oversampling the source lattice.
         let spacing = 1.1 * sigma;
@@ -83,7 +75,7 @@ fn grain_field(source: vec2f, scale: f32, view_footprint: f32, seed: u32) -> vec
             }
         }
         let power = sigma * sigma / (sigma * sigma + footprint * footprint / 12.0);
-        value += sqrt(power) * (GRAIN_FACTORS[i] * sum) / sqrt(energy / 12.0);
+        value += sqrt(power) * (params.factors[i] * sum) / sqrt(energy / 12.0);
     }
-    return value / sqrt(reference);
+    return vec4f(value / sqrt(reference), 0.0);
 }
