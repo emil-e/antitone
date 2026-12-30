@@ -8,8 +8,12 @@ use crate::{
         value::{self, Access, Calculation, GpuRasterKernel},
     },
     geometry::TextureMapping,
+    processing::characteristic::MIDDLE_GREY,
     rendering::{OutputTarget, preview::PreviewEndpoint},
-    scopes::{BINS, Basis, PLANE_LEN, Plot, SCENE_EXTENT, SceneBasis, Settings, validate_raster},
+    scopes::{
+        BALANCE_EV, BALANCE_TINT, BALANCE_WARMTH, BINS, Basis, PLANE_LEN, Plot, SCENE_EXTENT,
+        SceneBasis, Settings, validate_raster,
+    },
 };
 use std::sync::Arc;
 
@@ -25,6 +29,7 @@ pub enum Accumulation {
     SceneVector {
         amplification: u32,
     },
+    Balance,
 }
 
 impl From<Settings> for Accumulation {
@@ -41,6 +46,7 @@ impl From<Settings> for Accumulation {
                 amplification,
             },
             Plot::SceneVector => Self::SceneVector { amplification },
+            Plot::Balance => Self::Balance,
         }
     }
 }
@@ -51,13 +57,13 @@ impl Accumulation {
             Self::Waveform(target) | Self::DisplayVector { target, .. } => {
                 PreviewEndpoint::Display(target)
             }
-            Self::SceneVector { .. } => PreviewEndpoint::Graded,
+            Self::SceneVector { .. } | Self::Balance => PreviewEndpoint::Graded,
         }
     }
 
     fn amplification(self) -> u32 {
         match self {
-            Self::Waveform(_) => 1,
+            Self::Waveform(_) | Self::Balance => 1,
             Self::DisplayVector { amplification, .. } | Self::SceneVector { amplification } => {
                 amplification
             }
@@ -65,13 +71,13 @@ impl Accumulation {
     }
 }
 
-/// Measure scene-linear AP1 for scene vectors, target-linear RGB otherwise.
+/// Measure scene-linear AP1 for scene vectors and Balance, target-linear RGB otherwise.
 /// The visible pixel grid is capped at 1024 samples on the longest side. The
 /// affine mapping takes normalized viewport coordinates to normalized coordinates
 /// in the finite input raster.
 ///
-/// The 256×256 trace contains either opaque vectorscope colours or four waveform
-/// densities (R, G, B, luma). Switching waveform channels is a presentation choice.
+/// The 256×256 trace contains opaque vectorscope colours, waveform densities
+/// (R, G, B, luma), or Balance densities (Warmth, Tint, 0, 0).
 pub fn trace(
     image: Value,
     visible: [u32; 2],
@@ -194,6 +200,7 @@ impl Trace {
         let parameters = fragment.uniform(&Parameters::new(image, *self));
         let (planes, totals) = match self.accumulation {
             Accumulation::Waveform(_) => (4, BINS + 1),
+            Accumulation::Balance => (2, 1),
             Accumulation::DisplayVector { .. } | Accumulation::SceneVector { .. } => (1, 1),
         };
         let count = planes * PLANE_LEN as u32;
@@ -248,6 +255,7 @@ struct Parameters {
     uv_y: [f32; 4],
     cone_deltas: [[f32; 4]; 2],
     log_axes: [[f32; 2]; 2],
+    balance: [f32; 4],
 }
 
 impl Parameters {
@@ -290,10 +298,17 @@ impl Parameters {
                 ];
             }
             PreviewEndpoint::Graded => {
-                let basis = SceneBasis::new();
-                p.size[2] = 2;
-                p.luma_gain[3] = gain as f32;
-                p.direction_extent[2] = (SCENE_EXTENT / f64::from(gain)) as f32;
+                let basis = if accumulation == Accumulation::Balance {
+                    p.size[2] = 3;
+                    p.balance =
+                        [BALANCE_EV, BALANCE_WARMTH, BALANCE_TINT, MIDDLE_GREY].map(|v| v as f32);
+                    SceneBasis::balance()
+                } else {
+                    p.size[2] = 2;
+                    p.luma_gain[3] = gain as f32;
+                    p.direction_extent[2] = (SCENE_EXTENT / f64::from(gain)) as f32;
+                    SceneBasis::vectorscope()
+                };
                 p.cone_deltas = [basis.red, basis.blue].map(|v| v.as_vec3().extend(0.).to_array());
                 p.log_axes = basis.log_axes.as_mat2().to_cols_array_2d();
             }

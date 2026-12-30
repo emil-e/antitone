@@ -1,6 +1,6 @@
 # What the image scopes measure
 
-The waveform and vectorscope measure the **requested photograph**, including source inspection and temporary tool views. Use the vectorscope settings to choose **Display** (the default) or **Scene**.
+Scopes measure the **requested photograph**, including source inspection and temporary tool views. Choose **Vectorscope**, **Balance** or **Waveform** in the header. The vectorscope can measure **Display** (the default) or **Scene** colour.
 
 ## Read the preview target
 
@@ -10,11 +10,15 @@ The Display vectorscope derives two chroma coordinates from the same channels an
 
 ## Read the graded scene
 
-Scene measures linear AP1 after the [Photo and Project grades](processing.md#photographic-tone-and-saturation), before film effects, LUTs, Reproduction and display rendering. It includes the working view’s reconstruction and any repairs and noise reduction applied there. During source inspection it measures the inspected AP1 image with its viewing white and exposure, without developing a positive.
+The Scene vectorscope and Balance measure linear AP1 after the [Photo and Project grades](processing.md#photographic-tone-and-saturation), before film effects, LUTs, Reproduction and display rendering. Both include the working view’s reconstruction and any repairs and noise reduction applied there. During source inspection they measure the inspected AP1 image with its viewing white and exposure, without developing a positive.
 
 The [scene basis](../crates/core/src/scopes.rs) divides each Bradford cone response by its response to AP1 white (D60), then projects the natural logs onto the white balance control’s Warmth and Tint axes. Nonfinite or nonpositive cone responses exclude the sample. Signed AP1 channels alone do not.
 
-Multiplying all three channels by the same positive gain leaves the point fixed: the common log offset cancels. Bradford white balance translates points along **+W** and **+T**, oriented like the [wheel](../crates/editor/src/editor/ui/balance.rs). These relationships describe the measured pixels. If a grade applies further nonlinear operations after exposure or white balance, the resulting trace can also change shape.
+The Scene vectorscope orients those coordinates like the [wheel](../crates/editor/src/editor/ui/balance.rs). Bradford white balance translates points along **+W** and **+T**. A common positive gain leaves the point fixed: the log offset cancels.
+
+**Balance** plots the two coordinates separately against exposure. Read shadows on the left and highlights on the right. Exposure is the base-2 log of the geometric mean of the three normalized cone responses divided by 0.18. Neutral 18% grey sits at 0 EV. A stop of gain moves both distributions one stop right. Adding Warmth moves the upper distribution up; adding Tint moves the lower one up. These relationships describe the measured pixels. Further nonlinear grading after exposure or white balance can also change the shape.
+
+Both rows span ±4 EV. The vertical ranges are ±1.0 Warmth and ±0.3 Tint, with zero at the centre of each row. A point outside one vertical range can still appear in the other row. Brightness reflects the share of all usable samples, including those outside the plot, rather than normalizing each exposure separately.
 
 ## Measure the visible image
 
@@ -32,12 +36,12 @@ The vectorscope's zoom buttons and vertical wheel input step from 1× to 8×. Zo
 
 Viewer and Scopes converge independently. Both can work from a camera proxy until the native source arrives. A plot can already measure native detail while the canvas still shows a proxy, a navigation composite or no pixels. During grading and navigation, a panel can keep a previous trace for the same source, composition, viewing mode, measurement and plot scale. Only display measurements depend on the target. Hiding the panel or withdrawing the image request clears it.
 
-The Scopes disclosure collapses the plot and suspends its work. The header switches between the vectorscope and waveform; the waveform's settings choose RGB or luma. Visibility and plot size are application preferences; instrument, mode and zoom are transient.
+The Scopes disclosure collapses the plot and suspends its work. Visibility and plot size are application preferences; instrument, mode and zoom are transient.
 
 ## Working on this area
 
 Every [canvas request](../crates/editor/src/editor/canvas/request.rs) pairs the visible mapping and photographic intent with a native capture or, until it arrives, a camera proxy. Each [panel](../crates/editor/src/editor/scopes/reduction.rs) adds a [trace calculation](../crates/core/src/gpu_scopes.rs) to the graded or target-linear value rather than sampling the painted texture. The output grid is the plot: even a request for one corner needs the whole sample population.
 
-The panel replaces pending demand and waits for its previous GPU submission before starting another. A queue-ready trace triggers repaint. The [paint callback](../crates/editor/src/paint/trace.rs) reads the trace buffer directly; RGB and luma select channels of one waveform result.
+The panel replaces pending demand and waits for its previous GPU submission before starting another. A queue-ready trace triggers repaint. The [paint callback](../crates/editor/src/editor/scopes/paint.rs) reads the trace buffer directly; RGB and luma select channels of one waveform result. Both Balance rows share one reduction. When drawing a short row, each pixel shows the strongest bin it covers so a thin distribution can’t fall between pixels.
 
 Check [measurement and geometry](../crates/editor/tests/scopes.rs), [independent convergence](../crates/editor/src/editor/kittest_tests/scope_binding.rs) and [composed controls](diagnostics.md#responsive-image-scopes).

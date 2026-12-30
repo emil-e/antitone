@@ -1,12 +1,14 @@
 //! Each panel follows one visible request. Keep the last compatible trace while
 //! its replacement is pending, without retaining a history of photographs.
-use super::{ImageRequest, Plot, Settings};
+use super::{
+    ImageRequest, Settings,
+    paint::{TraceDisplay, TracePaint},
+};
 use crate::{
     Error,
     application::{Executor, Task},
     evaluation::{Completion, GpuImage},
     gpu_scopes::{Accumulation, trace},
-    paint::{TraceDisplay, TracePaint},
     rendering::preview::PreviewRenderer,
 };
 use std::sync::Arc;
@@ -115,14 +117,13 @@ impl Reduction {
         executor: &Executor<'_>,
     ) -> Result<Option<TracePaint>, String> {
         self.collect();
-        let luma = settings.plot == Plot::Luma;
         let accumulation = settings.into();
         if let Some((previous, trace)) = &self.ready {
             if previous.matches(image, accumulation) {
                 self.pending = None;
                 return trace
                     .as_ref()
-                    .map(|trace| Some(trace.paint.clone().luma(luma)))
+                    .map(|trace| Some(trace.paint.clone()))
                     .map_err(Clone::clone);
             }
             if previous.accumulation != accumulation
@@ -158,7 +159,7 @@ impl Reduction {
             .ready
             .as_ref()
             .and_then(|(_, trace)| trace.as_ref().ok())
-            .map(|trace| trace.paint.clone().luma(luma)))
+            .map(|trace| trace.paint.clone()))
     }
 
     #[cfg(test)]
@@ -193,6 +194,7 @@ mod tests {
         geometry::{Composition, TextureMapping},
         photographic::{parameters::ProcessingParameters, stages::look::Looks},
         rendering::{OutputTarget, preview::PhotographRequest},
+        scopes::Plot,
     };
     use std::{
         cell::RefCell,

@@ -9,6 +9,7 @@ fn vector_trace(count: u32, total: u32, gain: f32) -> vec3f {
 
 const WAVEFORM = 0u;
 const SCENE_VECTOR = 2u;
+const BALANCE = 3u;
 
 struct Parameters {
     source: vec4u, // width, height, coverage flags, padding
@@ -19,6 +20,7 @@ struct Parameters {
     uv_y: vec4f,
     cone_deltas: mat2x3f,
     log_axes: mat2x2f,
+    balance: vec4f, // EV, Warmth and Tint half-extents, middle grey
 }
 @group(0) @binding(0)
 var<storage, read> image: array<vec4f>;
@@ -26,7 +28,7 @@ var<storage, read> image: array<vec4f>;
 var<uniform> p: Parameters;
 @group(0) @binding(2)
 var<storage, read_write> bins: array<atomic<u32>>;
-// Vectorscope sample total, then per-column waveform sample totals.
+// Global sample total for vectors and Balance, then per-column waveform totals.
 @group(0) @binding(3)
 var<storage, read_write> totals: array<atomic<u32>>;
 
@@ -43,20 +45,42 @@ fn add_vector(point: vec2f) {
     }
 }
 
-fn add_scene_vector(ap1: vec3f) {
+fn add_balance(logs: vec3f, coordinates: vec2f) {
+    // All usable samples normalize both planes, even if neither point is visible.
+    atomicAdd(&totals[0], 1u);
+    let relative = logs - vec3f(log(p.balance.w));
+    let ev = (relative.x + relative.y + relative.z) / (3. * log(2.));
+    if abs(ev) > p.balance.x {
+        return;
+    }
+    let x = bin(.5 + .5 * ev / p.balance.x);
+    let axes = coordinates / p.balance.yz;
+    for(var c = 0u; c < 2u; c++) {
+        if abs(axes[c]) <= 1. {
+            let y = bin(.5 - .5 * axes[c]);
+            atomicAdd(&bins[c * 65536u + y * 256u + x], 1u);
+        }
+    }
+}
+
+fn add_scene(ap1: vec3f) {
     let cones = ap1.ggg + p.cone_deltas * (ap1.rb - ap1.gg);
     let bits = bitcast<vec3u>(cones);
     if any(bits >= vec3u(0x7f800000u)) || !all(cones > vec3f(0.)) {
         return;
     }
+    let logs = log(cones);
     // Neutral lies exactly on a bin boundary. Reassociation on the GPU
     // can otherwise scatter equal-channel samples across adjacent bins.
-    if all(ap1.rb == ap1.gg) {
-        add_vector(vec2f(0.));
-        return;
+    var coordinates = vec2f(0.);
+    if any(ap1.rb != ap1.gg) {
+        coordinates = p.log_axes * (logs.xz - logs.yy);
     }
-    let logs = log(cones);
-    add_vector(p.log_axes * (logs.xz - logs.yy));
+    if p.size.z == BALANCE {
+        add_balance(logs, coordinates);
+    } else {
+        add_vector(coordinates);
+    }
 }
 
 @compute @workgroup_size(16, 16)
@@ -76,8 +100,8 @@ fn reduce(@builtin(global_invocation_id) id: vec3u) {
         return;
     }
     let rgb = pixel.rgb;
-    if p.size.z == SCENE_VECTOR {
-        add_scene_vector(rgb);
+    if p.size.z == SCENE_VECTOR || p.size.z == BALANCE {
+        add_scene(rgb);
         return;
     }
     let peak = f32(p.size.w) / 100.;
@@ -121,7 +145,12 @@ fn clear(@builtin(global_invocation_id) id: vec3u) {
 
 @compute @workgroup_size(64)
 fn resolve(@builtin(global_invocation_id) id: vec3u) {
-    if p.size.z != WAVEFORM {
+    if p.size.z == BALANCE {
+        let total = atomicLoad(&totals[0]);
+        let warmth = density(atomicLoad(&bins[id.x]), total, 30000.);
+        let tint = density(atomicLoad(&bins[65536u + id.x]), total, 30000.);
+        trace[id.x] = vec4f(warmth, tint, 0., 0.);
+    } else if p.size.z != WAVEFORM {
         let rgb = vector_trace(atomicLoad(&bins[id.x]), atomicLoad(&totals[0]), p.luma_gain.w);
         trace[id.x] = vec4f(max(vec3f(.025), rgb), 1.);
     } else {

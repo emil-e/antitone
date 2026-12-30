@@ -165,7 +165,13 @@ fn plot_switch_and_amplification_keep_slot_height_and_processing_state() {
     for (width, height) in [(315., 600.), (270., 396.)] {
         let mut scopes = Scopes::default();
         let mut rectangles = Vec::new();
-        for plot in [Plot::Rgb, Plot::Luma, Plot::Vector, Plot::SceneVector] {
+        for plot in [
+            Plot::Rgb,
+            Plot::Luma,
+            Plot::Vector,
+            Plot::SceneVector,
+            Plot::Balance,
+        ] {
             scopes.vector = if plot == Plot::SceneVector {
                 VectorMode::Scene
             } else {
@@ -173,6 +179,8 @@ fn plot_switch_and_amplification_keep_slot_height_and_processing_state() {
             };
             scopes.kind = if plot.is_vector() {
                 ScopeKind::Vector
+            } else if plot == Plot::Balance {
+                ScopeKind::Balance
             } else {
                 ScopeKind::Waveform
             };
@@ -408,7 +416,8 @@ fn amplified_vector_graticule_is_clipped_to_the_square_trace_raster() {
             ..Default::default()
         },
         |ui| {
-            egui::CentralPanel::default().show(ui, |ui| graticule(ui.painter(), trace, settings));
+            egui::CentralPanel::default()
+                .show(ui, |ui| vector_graticule(ui.painter(), trace, settings));
         },
     );
     output.textures_delta.clear();
@@ -435,7 +444,7 @@ fn scene_guides_follow_the_white_balance_wheel_at_every_zoom() {
             ..Default::default()
         };
         let mut output = context.run_ui(egui::RawInput::default(), |ui| {
-            graticule(ui.painter(), rect, settings);
+            vector_graticule(ui.painter(), rect, settings);
         });
         output.textures_delta.clear();
         let mut labels = Vec::new();
@@ -472,7 +481,7 @@ fn vector_reference_markers_are_coloured_separately_from_the_graticule() {
         ..Default::default()
     };
     let mut output = context.run_ui(egui::RawInput::default(), |ui| {
-        graticule(
+        vector_graticule(
             ui.painter(),
             egui::Rect::from_min_size(egui::pos2(10., 10.), egui::vec2(200., 200.)),
             settings,
@@ -518,7 +527,7 @@ fn skin_guide_and_reference_boxes_follow_plot_geometry_at_every_gain() {
                         ..Default::default()
                     },
                     |ui| {
-                        graticule(
+                        vector_graticule(
                             ui.painter(),
                             trace,
                             Settings {
@@ -583,15 +592,12 @@ fn skin_guide_and_reference_boxes_follow_plot_geometry_at_every_gain() {
 #[test]
 fn waveform_has_no_skin_or_colour_direction_overlay() {
     let context = egui::Context::default();
-    for plot in [Plot::Rgb, Plot::Luma] {
+    for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
         let mut output = context.run_ui(egui::RawInput::default(), |ui| {
-            graticule(
+            waveform_graticule(
                 ui.painter(),
                 egui::Rect::from_min_size(egui::pos2(30., 30.), egui::vec2(200., 200.)),
-                Settings {
-                    plot,
-                    ..Default::default()
-                },
+                target,
             );
         });
         output.textures_delta.clear();

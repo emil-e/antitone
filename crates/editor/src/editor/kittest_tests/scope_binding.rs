@@ -31,6 +31,14 @@ pub(super) fn assert_trace(editor: &Editor) {
                 );
             }
         }
+        Plot::Balance => {
+            for axis in 0..2 {
+                assert!(
+                    pixels.iter().any(|pixel| pixel[axis] > 0.),
+                    "empty balance row {axis}"
+                );
+            }
+        }
         Plot::Rgb | Plot::Luma => {
             for x in 0..BINS as usize {
                 for channel in 0..4 {

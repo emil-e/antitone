@@ -2,10 +2,10 @@
 
 use antitone::{Error, evaluation::GpuImage, scopes::BINS};
 
-pub(crate) struct TraceDisplay(wgpu::RenderPipeline);
+pub(super) struct TraceDisplay(wgpu::RenderPipeline);
 
 impl TraceDisplay {
-    pub(crate) async fn new(device: &wgpu::Device) -> Result<Self, Error> {
+    pub(super) async fn new(device: &wgpu::Device) -> Result<Self, Error> {
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("scope trace"),
@@ -42,7 +42,7 @@ impl TraceDisplay {
     }
 
     /// Bind the complete BINS × BINS result of a scope evaluation.
-    pub(crate) fn bind(&self, device: &wgpu::Device, image: &GpuImage) -> TracePaint {
+    pub(super) fn bind(&self, device: &wgpu::Device, image: &GpuImage) -> TracePaint {
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("scope trace"),
             layout: &self.0.get_bind_group_layout(0),
@@ -54,23 +54,34 @@ impl TraceDisplay {
         TracePaint {
             pipeline: self.0.clone(),
             group,
-            luma: false,
+            channel: TraceChannel::Rgb,
         }
     }
 }
 
+/// Instance indices in trace.wgsl. Both Balance rows share one bound trace.
+#[derive(Clone, Copy)]
+#[repr(u32)]
+pub(super) enum TraceChannel {
+    Rgb = 0,
+    Luma = 1,
+    Warmth = 2,
+    Tint = 3,
+}
+
 #[derive(Clone)]
-pub(crate) struct TracePaint {
+pub(super) struct TracePaint {
     pipeline: wgpu::RenderPipeline,
     group: wgpu::BindGroup,
-    luma: bool,
+    channel: TraceChannel,
 }
 
 impl TracePaint {
-    /// Only waveform traces carry an additional luma density in alpha.
-    pub(crate) fn luma(mut self, enabled: bool) -> Self {
-        self.luma = enabled;
-        self
+    pub(super) fn channel(&self, channel: TraceChannel) -> Self {
+        Self {
+            channel,
+            ..self.clone()
+        }
     }
 }
 
@@ -84,7 +95,7 @@ impl egui_wgpu::CallbackTrait for TracePaint {
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.group, &[]);
         // The instance index selects a channel without updating shared GPU state.
-        let instance = u32::from(self.luma);
+        let instance = self.channel as u32;
         pass.draw(0..3, instance..instance + 1);
     }
 }
@@ -146,13 +157,13 @@ mod tests {
     }
 
     #[test]
-    fn rgb_and_luma_preserve_trace_coordinates_and_opaque_floor() {
+    fn channel_selection_preserves_trace_coordinates_and_thin_balance_rows() {
         let (device, queue) = antitone::gpu::test_device();
         let paint = marker_paint(&device, &queue);
         let target = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("RGB and luma side by side"),
+            label: Some("RGB, luma and downsampled balance channels"),
             size: wgpu::Extent3d {
-                width: BINS * 2,
+                width: BINS * 2 + 128,
                 height: BINS,
                 depth_or_array_layers: 1,
             },
@@ -177,10 +188,16 @@ mod tests {
             });
             let mut pass = pass.forget_lifetime();
             let side = BINS as f32;
-            for (left, callback) in [(0., paint.clone()), (side, paint.luma(true))] {
-                pass.set_viewport(left, 0., side, side, 0., 1.);
+            for (left, width, height, channel) in [
+                (0., side, side, TraceChannel::Rgb),
+                (side, side, side, TraceChannel::Luma),
+                (2. * side, 64., 32., TraceChannel::Warmth),
+                (2. * side + 64., 64., 32., TraceChannel::Tint),
+            ] {
+                let callback = paint.channel(channel);
+                pass.set_viewport(left, 0., width, height, 0., 1.);
                 let viewport =
-                    egui::Rect::from_min_size(egui::pos2(left, 0.), egui::Vec2::splat(side));
+                    egui::Rect::from_min_size(egui::pos2(left, 0.), egui::vec2(width, height));
                 let info = egui::PaintCallbackInfo {
                     viewport,
                     clip_rect: viewport,
@@ -224,6 +241,9 @@ mod tests {
         };
         assert_eq!(pixel(29, 103), [0.125, 0.25, 0.5, 1.]);
         assert_eq!(pixel(BINS + 29, 103), [0.75, 0.75, 0.75, 1.]);
+        // The single bin (29, 103) misses both downsampled pixels' centre samples.
+        assert_eq!(pixel(2 * BINS + 7, 12)[2], 0.125);
+        assert_eq!(pixel(2 * BINS + 64 + 7, 12)[2], 0.25);
         let floor = half::f16::from_f32(0.025).to_f32();
         for x in [30, BINS + 30] {
             assert_eq!(pixel(x, 103), [floor, floor, floor, 1.]);

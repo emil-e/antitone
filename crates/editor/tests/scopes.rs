@@ -3,7 +3,7 @@ mod calculation;
 #[path = "../../../tests/support/render_fixture.rs"]
 mod render_fixture;
 use antitone::{
-    color::{Balance, wb_matrix},
+    color::{Balance, film_wb_matrix, wb_matrix},
     crop::Crop,
     evaluation::{self, CellRegion, Context, Domain, Grid, Source, Value},
     frame_raster::FrameRaster,
@@ -134,6 +134,13 @@ fn check_trace(actual: &[[f32; 4]], frame: FrameRaster, samples: &[[f32; 4]], se
                 (0.96 * d).max(0.025),
                 d.max(0.025),
                 1.,
+            ]
+        } else if settings.plot == Plot::Balance {
+            [
+                density(bins[i], counts.valid, 30000.),
+                density(bins[PLANE_LEN + i], counts.valid, 30000.),
+                0.,
+                0.,
             ]
         } else {
             let total = columns[i % BINS as usize];
@@ -381,6 +388,77 @@ fn scene_density_counts_signed_off_plot_light_but_omits_invalid_cones_and_uncove
     let hit = hits.next().expect("missing bright scene patch");
     assert!((hit[2] - expected).abs() < 1e-6, "{hit:?}");
     assert!(hits.next().is_none());
+}
+
+#[test]
+fn balance_translates_exposure_and_the_two_wb_axes_independently() {
+    let gpu = Fixture::new();
+    let settings = Settings {
+        plot: Plot::Balance,
+        ..Default::default()
+    };
+    // Place the cast at bin centres. Bradford WB adds its coordinates
+    // without changing the product of the cone responses.
+    let wb = |warmth, tint| wb_matrix(Balance { warmth, tint }).unwrap();
+    let grey = DVec3::splat(0.18 * 2_f64.powf(1. / 64.));
+    let cast = wb(24.5 / 128., -29.5 * 0.3 / 128.) * grey;
+    let adjusted = wb(0.25, 0.15) * cast;
+    let pixels =
+        [grey / 4., cast, adjusted, cast * 8.].map(|rgb| rgb.as_vec3().extend(8.).to_array());
+    let trace = gpu.whole([4, 1], &pixels, settings);
+    // Warmth moves 32 rows up; Tint moves 64. Three stops move both
+    // measurements 96 columns to the right, with no change in their rows.
+    let at = |x: usize, y: usize| trace[y * BINS as usize + x];
+    assert_eq!(at(64, 128), [1., 1., 0., 0.]);
+    for (x, warm, tint) in [(128, 103, 157), (128, 71, 93), (224, 103, 157)] {
+        assert_eq!(at(x, warm), [1., 0., 0., 0.]);
+        assert_eq!(at(x, tint), [0., 1., 0., 0.]);
+    }
+    assert_eq!(trace.iter().flatten().filter(|&&v| v != 0.).count(), 8);
+    check_trace(&trace, full_frame([4, 1]), &pixels, settings);
+}
+
+#[test]
+fn balance_clips_each_axis_but_normalizes_both_by_all_usable_samples() {
+    let gpu = Fixture::new();
+    let settings = Settings {
+        plot: Plot::Balance,
+        ..Default::default()
+    };
+    let size = [8, 1024];
+    // Exactly 4096 usable samples. Most lie just beyond either EV edge
+    // or beyond both WB ranges (signed AP1 with positive cone responses).
+    let mut pixels = vec![[0.; 4]; 8192];
+    pixels[..1024].fill([0.011, 0.011, 0.011, 8.]);
+    pixels[1024..2048].fill([2.9, 2.9, 2.9, 8.]);
+    pixels[2048..4096].fill([-0.3, 1., 1., 8.]);
+    let invalid = [
+        [0., 0., 0., 8.],
+        [1., 0., 0., 8.],
+        [f32::NAN, 1., 1., 8.],
+        [1., f32::INFINITY, 1., 8.],
+        [1., 1., 1., 0.],
+        [1., 1., 1., -1.],
+    ];
+    for (i, pixel) in pixels[4096..].iter_mut().enumerate() {
+        *pixel = invalid[i % invalid.len()];
+    }
+
+    let sample = |warmth, tint| {
+        let grey = DVec3::splat(0.18 * 2_f64.powf(1. / 64.));
+        let rgb = film_wb_matrix(Balance { warmth, tint }) * grey;
+        rgb.as_vec3().extend(8.).to_array()
+    };
+    pixels[0] = sample(0.19, 0.31);
+    pixels[1] = sample(-1.01, -0.07);
+    pixels[2] = sample(1.01, -0.07);
+    let trace = gpu.whole(size, &pixels, settings);
+    let expected = |hits: f32| (1. + hits / 4096. * 30000.).log2() * 0.18;
+    let at = |row: usize| trace[row * BINS as usize + 128];
+    assert!((at(103)[0] - expected(1.)).abs() < 1e-6);
+    assert!((at(157)[1] - expected(2.)).abs() < 1e-6);
+    assert_eq!(trace.iter().flatten().filter(|&&v| v != 0.).count(), 2);
+    check_trace(&trace, full_frame(size), &pixels, settings);
 }
 
 #[test]

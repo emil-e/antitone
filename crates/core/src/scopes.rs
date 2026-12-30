@@ -1,6 +1,7 @@
 use crate::{
     Error,
     color::{ap1_to_cones, opponent_coordinates, white_balance_axes},
+    processing::characteristic::MIDDLE_GREY,
     rendering::OutputTarget,
 };
 use glam::{DMat2, DVec2, DVec3};
@@ -10,6 +11,11 @@ pub const PLANE_LEN: usize = (BINS * BINS) as usize;
 /// Scene vector half-extent at 1×, in oriented white balance units.
 pub const SCENE_EXTENT: f64 = 1.;
 
+/// Balance plot half-extents in stops from middle grey and raw WB coordinates.
+pub const BALANCE_EV: f64 = 4.;
+pub const BALANCE_WARMTH: f64 = 1.;
+pub const BALANCE_TINT: f64 = 0.3;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Plot {
     #[default]
@@ -17,6 +23,7 @@ pub enum Plot {
     Luma,
     Vector,
     SceneVector,
+    Balance,
 }
 
 impl Plot {
@@ -86,7 +93,7 @@ pub(crate) struct SceneBasis {
 }
 
 impl SceneBasis {
-    pub fn new() -> Self {
+    pub fn balance() -> Self {
         let cones = ap1_to_cones();
         let white = cones * DVec3::ONE;
         Self {
@@ -94,22 +101,30 @@ impl SceneBasis {
             blue: cones.z_axis / white,
             // Subtracting the middle log response from all three leaves
             // opponent coordinates unchanged and removes the middle column.
-            log_axes: white_balance_axes()
-                * DMat2::from_cols(
-                    opponent_coordinates(DVec3::X),
-                    opponent_coordinates(DVec3::Z),
-                ),
+            log_axes: DMat2::from_cols(
+                opponent_coordinates(DVec3::X),
+                opponent_coordinates(DVec3::Z),
+            ),
         }
     }
 
-    fn vector(&self, ap1: DVec3) -> Option<DVec2> {
+    pub fn vectorscope() -> Self {
+        let basis = Self::balance();
+        Self {
+            log_axes: white_balance_axes() * basis.log_axes,
+            ..basis
+        }
+    }
+
+    fn measure(&self, ap1: DVec3) -> Option<(DVec2, DVec3)> {
         let cones = DVec3::splat(ap1.y) + self.red * (ap1.x - ap1.y) + self.blue * (ap1.z - ap1.y);
         let represented = cones.as_vec3();
         if !represented.is_finite() || represented.min_element() <= 0. {
             return None;
         }
         let logs = cones.ln();
-        Some(self.log_axes * DVec2::new(logs.x - logs.y, logs.z - logs.y))
+        let point = self.log_axes * DVec2::new(logs.x - logs.y, logs.z - logs.y);
+        Some((point, logs))
     }
 }
 
@@ -144,12 +159,18 @@ impl Default for Settings {
 
 impl Settings {
     pub fn validate(self, size: [u32; 2]) -> Result<Self, Error> {
-        validate_raster(size, self.amplification)?;
+        let gain = if self.plot == Plot::Balance {
+            1
+        } else {
+            self.amplification
+        };
+        validate_raster(size, gain)?;
         Ok(self)
     }
 
     pub fn half_extent(self) -> f64 {
         let extent = match self.plot {
+            Plot::Balance => return BALANCE_EV,
             Plot::SceneVector => SCENE_EXTENT,
             _ => Basis::new(self.target).extent,
         };
@@ -171,11 +192,12 @@ pub(crate) fn validate_raster(size: [u32; 2], amplification: u32) -> Result<(), 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Counts {
     pub valid: u32,
+    /// Usable samples that fall outside every plane.
     pub outside: u32,
 }
 
 /// Scalar reference for a whole-frame raster with positive coverage in channel four.
-/// Scene vectors take scene-linear AP1; display instruments take target-linear RGB.
+/// Scene vectors and Balance take scene-linear AP1; display instruments take target-linear RGB.
 pub fn reference(
     size: [u32; 2],
     linear: &[[f32; 4]],
@@ -183,6 +205,7 @@ pub fn reference(
 ) -> Result<(Vec<u32>, [u32; BINS as usize], Counts), Error> {
     enum Sample {
         Vector(DVec2),
+        Balance { ev: f64, coordinates: DVec2 },
         Waveform([f64; 4]),
     }
 
@@ -196,7 +219,11 @@ pub fn reference(
     let target = settings.target;
     let peak = target.linear_peak();
     let basis = Basis::new(target);
-    let scene = (settings.plot == Plot::SceneVector).then(SceneBasis::new);
+    let scene = match settings.plot {
+        Plot::Balance => Some(SceneBasis::balance()),
+        Plot::SceneVector => Some(SceneBasis::vectorscope()),
+        _ => None,
+    };
     let half_extent = settings.half_extent();
     let display_channel = |linear: f64| {
         if target.is_hdr() {
@@ -208,7 +235,13 @@ pub fn reference(
     };
     let measure = |rgb: [f64; 3]| {
         if let Some(scene) = &scene {
-            return scene.vector(DVec3::from_array(rgb)).map(Sample::Vector);
+            let (coordinates, logs) = scene.measure(DVec3::from_array(rgb))?;
+            return Some(if settings.plot == Plot::Balance {
+                let ev = (logs.element_sum() / 3. - MIDDLE_GREY.ln()) / std::f64::consts::LN_2;
+                Sample::Balance { ev, coordinates }
+            } else {
+                Sample::Vector(coordinates)
+            });
         }
         let [Ok(r), Ok(g), Ok(b)] = rgb.map(display_channel) else {
             return None;
@@ -246,6 +279,20 @@ pub fn reference(
                     bins[by * BINS as usize + bx] += 1;
                 }
             }
+            Sample::Balance { ev, coordinates } => {
+                let axes = coordinates / DVec2::new(BALANCE_WARMTH, BALANCE_TINT);
+                if ev.abs() > BALANCE_EV || axes.abs().min_element() > 1. {
+                    counts.outside += 1;
+                    continue;
+                }
+                let x = bin(0.5 + 0.5 * ev / BALANCE_EV);
+                for (plane, axis) in axes.to_array().into_iter().enumerate() {
+                    if axis.abs() <= 1. {
+                        let y = bin(0.5 - 0.5 * axis);
+                        bins[plane * PLANE_LEN + y * BINS as usize + x] += 1;
+                    }
+                }
+            }
             Sample::Waveform(values) => {
                 for (plane, value) in values.into_iter().enumerate() {
                     bins[plane * PLANE_LEN + bin(1. - value) * BINS as usize + column] += 1;
@@ -268,21 +315,22 @@ mod tests {
     fn scene_white_balance_translates_even_off_plot_colours_without_clamping() {
         use crate::color::{Balance, wb_matrix};
 
-        let scene = SceneBasis::new();
+        let scene = SceneBasis::vectorscope();
+        let vector = |ap1| scene.measure(ap1).unwrap().0;
         let balance = Balance {
             warmth: 0.6,
             tint: -0.3,
         };
         let wb = wb_matrix(balance).unwrap();
-        let shift = scene.vector(wb * DVec3::ONE).unwrap();
+        let shift = vector(wb * DVec3::ONE);
         assert!(shift.x < -0.5);
         for ap1 in [
             DVec3::new(0.18, 0.21, 0.24),
             DVec3::new(2., 0.2, 0.2),
             DVec3::new(-0.4, 1., 1.),
         ] {
-            let start = scene.vector(ap1).unwrap();
-            let end = scene.vector(wb * ap1).unwrap();
+            let start = vector(ap1);
+            let end = vector(wb * ap1);
             assert!((end - start - shift).length() < 1e-12);
         }
     }

@@ -165,10 +165,14 @@ fn waveform_mode_and_vector_zoom_are_independent() {
     let luma = measure(Plot::Luma, 8, srgb).unwrap();
     let vector = measure(Plot::Vector, 1, srgb).unwrap();
     let scene = measure(Plot::SceneVector, 1, srgb).unwrap();
+    let balance = measure(Plot::Balance, 1, srgb).unwrap();
     assert!(rgb.same_definition(&luma));
     assert!(rgb.identity().is_some());
     assert!(!rgb.same_definition(&vector));
     assert!(!vector.same_definition(&scene));
+    assert!(!balance.same_definition(&scene));
+    assert!(balance.same_definition(&measure(Plot::Balance, 8, hdr).unwrap()));
+    assert_eq!(Accumulation::Balance.endpoint(), PreviewEndpoint::Graded);
     assert!(!vector.same_definition(&measure(Plot::Vector, 1, hdr).unwrap()));
     assert!(scene.same_definition(&measure(Plot::SceneVector, 1, hdr).unwrap()));
     for (plot, original) in [(Plot::Vector, vector), (Plot::SceneVector, scene)] {

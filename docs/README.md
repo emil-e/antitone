@@ -19,7 +19,7 @@ Before changing application code, read [architecture](architecture.md) and [deve
 | How do tools, workers and previews stay coherent? | [Editor](editor.md) |
 | How does the editor run slow work without freezing the UI? | [Architecture](architecture.md) |
 | What is saved, and what makes a source compatible? | [Projects](projects.md) |
-| What do the waveform and vectorscope actually measure? | [Scopes](scopes.md) |
+| What do the vectorscope, Balance and waveform measure? | [Scopes](scopes.md) |
 
 Each guide explains the idea, the important boundaries and where to find its implementation. Types, comments and tests show the current mechanics; the guides are not parallel API specifications or a reason to freeze implementation choices.
 
@@ -43,7 +43,7 @@ Where each area's implementation lives — navigation, not specification. Follow
 | Colour treatments | [asset/import](../crates/core/src/colour_treatments.rs), [reproduction](../crates/core/src/colour_treatments/reproduction.rs), [LUT execution](../crates/core/src/photographic/stages/look.rs), [selection](../crates/editor/src/editor/treatments.rs) | Creative LUTs and catalogue reproduction processes in the scene-linear photograph |
 | Geometry | [geometry](../crates/core/src/geometry.rs), [coverage](../crates/core/src/coverage.rs), [crop](../crates/core/src/crop.rs), [auto-crop](../crates/core/src/auto_crop.rs) | Coordinate mappings, source-cell coverage, measured-frame proposals |
 | Canvas | [image request](../crates/editor/src/editor/canvas/request.rs), [working preview](../crates/editor/src/editor/canvas/preview.rs), [display frames](../crates/core/src/rendering/preview/view.rs), [desktop paint](../crates/editor/src/paint.rs), [viewport](../crates/editor/src/viewport.rs) | Navigation, physical-view grading, source inspection and presentation |
-| Scopes | [measurement](../crates/core/src/scopes.rs), [GPU reduction](../crates/core/src/gpu_scopes.rs) | Approximate visible-image output statistics |
+| Scopes | [measurement](../crates/core/src/scopes.rs), [GPU reduction](../crates/core/src/gpu_scopes.rs) | Scene and display measurements of the visible image |
 | Editor | [editor](../crates/editor/src/editor.rs) and its feature modules | Live state, controls and transactions |
 | Workflows | [application](../crates/editor/src/application.rs), [blocking execution](../crates/core/src/background.rs), [picking](../crates/editor/src/editor/picking.rs), [export](../crates/editor/src/editor/export.rs) | Feature-owned async execution, borrowed UI context, off-thread work |
 | Persistence | [project](../crates/core/src/project.rs), [document](../crates/editor/src/editor/document.rs), [document owner](../crates/editor/src/editor/document_scope.rs) | Accepted state, history and cache lifetime, compatibility |
