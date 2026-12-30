@@ -1,12 +1,20 @@
 # What the image scopes measure
 
-The waveform and vectorscope measure the **requested photograph** in the canvas’s output target, before OS monitor conversion. That includes source inspection and temporary tool views.
+The waveform and vectorscope measure the **requested photograph**, including source inspection and temporary tool views. Use the vectorscope settings to choose **Display** (the default) or **Scene**.
 
 ## Read the preview target
 
-The waveform plots R/G/B or their weighted sum against horizontal position. For sRGB and Display P3, it plots transfer-encoded values and luma as a percentage of nominal encoded white. For Rec.2020 HDR, it plots linear channels and luminance in nits, up to the rendering target's peak.
+The waveform and Display vectorscope measure the canvas’s output target before OS monitor conversion. The waveform plots R/G/B or their weighted sum against horizontal position. For sRGB and Display P3, it plots transfer-encoded values and luma as a percentage of nominal encoded white. For Rec.2020 HDR, it plots linear channels and luminance in nits, up to the rendering target's peak.
 
-The vectorscope derives two chroma coordinates from the same channels and target weights; blue is shown to the right and yellow to the left. Primary and secondary directions come from the target equations.
+The Display vectorscope derives two chroma coordinates from the same channels and target weights, with blue to the right and yellow to the left. Coloured boxes mark full-scale RGB/CMY colours. The dashed SDR ray is a conventional skin-tone hue guide; complexion, lighting and grading can move skin away from it.
+
+## Read the graded scene
+
+Scene measures linear AP1 after the [Photo and Project grades](processing.md#photographic-tone-and-saturation), before film effects, LUTs, Reproduction and display rendering. It includes the working view’s reconstruction and any repairs and noise reduction applied there. During source inspection it measures the inspected AP1 image with its viewing white and exposure, without developing a positive.
+
+The [scene basis](../crates/core/src/scopes.rs) divides each Bradford cone response by its response to AP1 white (D60), then projects the natural logs onto the white balance control’s Warmth and Tint axes. Nonfinite or nonpositive cone responses exclude the sample. Signed AP1 channels alone do not.
+
+Multiplying all three channels by the same positive gain leaves the point fixed: the common log offset cancels. Bradford white balance translates points along **+W** and **+T**, oriented like the [wheel](../crates/editor/src/editor/ui/balance.rs). These relationships describe the measured pixels. If a grade applies further nonlinear operations after exposure or white balance, the resulting trace can also change shape.
 
 ## Measure the visible image
 
@@ -20,17 +28,15 @@ Reduction samples at most 1024 points along the longest visible edge, so it can 
 
 The vectorscope's zoom buttons and vertical wheel input step from 1× to 8×. Zoom narrows the chroma range around neutral. Samples beyond the enlarged plot's range are omitted from the trace but still contribute to its density normalization.
 
-Small coloured boxes mark full-scale RGB/CMY colours; magnification can move them outside the plot. The dashed ray on SDR plots is a conventional skin-tone hue heuristic. Complexion, light and grading can legitimately move skin away from it.
-
 ## Keep feedback coherent
 
-Viewer and Scopes converge independently. Both can work from a camera proxy until the native source arrives. A plot can already measure native detail while the canvas still shows a proxy, a navigation composite or no pixels. During grading and navigation, a panel can keep a previous trace for the same source, composition, viewing mode, target and plot scale. Hiding the panel or withdrawing the image request clears it.
+Viewer and Scopes converge independently. Both can work from a camera proxy until the native source arrives. A plot can already measure native detail while the canvas still shows a proxy, a navigation composite or no pixels. During grading and navigation, a panel can keep a previous trace for the same source, composition, viewing mode, measurement and plot scale. Only display measurements depend on the target. Hiding the panel or withdrawing the image request clears it.
 
-The Scopes disclosure collapses the plot and suspends its work. The header switches between the vectorscope and waveform; the waveform's settings choose RGB or luma. Visibility and plot size are application preferences; plot selection, waveform mode and zoom are transient.
+The Scopes disclosure collapses the plot and suspends its work. The header switches between the vectorscope and waveform; the waveform's settings choose RGB or luma. Visibility and plot size are application preferences; instrument, mode and zoom are transient.
 
 ## Working on this area
 
-Every [canvas request](../crates/editor/src/editor/canvas/request.rs) pairs the visible mapping and photographic intent with a native capture or, until it arrives, a camera proxy. Each [panel](../crates/editor/src/editor/scopes/reduction.rs) adds a [trace calculation](../crates/core/src/gpu_scopes.rs) to the requested target-linear image rather than sampling the painted texture. The output grid is the plot: even a request for one corner needs the whole sample population.
+Every [canvas request](../crates/editor/src/editor/canvas/request.rs) pairs the visible mapping and photographic intent with a native capture or, until it arrives, a camera proxy. Each [panel](../crates/editor/src/editor/scopes/reduction.rs) adds a [trace calculation](../crates/core/src/gpu_scopes.rs) to the graded or target-linear value rather than sampling the painted texture. The output grid is the plot: even a request for one corner needs the whole sample population.
 
 The panel replaces pending demand and waits for its previous GPU submission before starting another. A queue-ready trace triggers repaint. The [paint callback](../crates/editor/src/paint/trace.rs) reads the trace buffer directly; RGB and luma select channels of one waveform result.
 

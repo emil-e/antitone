@@ -64,7 +64,7 @@ impl PreviewRenderer {
         camera.require_device(&self.queue)?;
         let spec = camera.thumbnail_request()?;
         let definition = self
-            .preview(target)?
+            .preview(super::PreviewEndpoint::Display(target))?
             .thumbnail(&recipe, &camera.source, &spec)
             .await?;
         Ok(ThumbnailCalculation {

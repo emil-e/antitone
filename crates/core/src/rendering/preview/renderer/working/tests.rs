@@ -96,6 +96,112 @@ fn ready_output(context: &Context, view: &DisplayFrame) -> Image<ImageLayout> {
 }
 
 #[test]
+fn graded_views_include_native_repairs_and_denoise_but_ignore_rendering_edits() {
+    use crate::{
+        colour_treatments::LutAsset,
+        processing::FilmNoiseReduction,
+        rendering::preview::GpuSourceProxy,
+        repair::{RepairMask, RepairOrigin},
+    };
+
+    let (device, queue) = crate::gpu::test_device();
+    let looks = Arc::new(Looks::new(&device));
+    let renderer = PreviewRenderer::new(
+        Context::new(&device, Default::default()),
+        queue.clone(),
+        looks.clone(),
+    );
+    let (raw, mut project, id, frame) = photo();
+    let samples = crate::photographic::camera::proxy(renderer.evaluation(), &queue, &raw).unwrap();
+    let proxy = GpuSourceProxy::fixture(&device, &queue, &samples, raw.info().area).unwrap();
+    let images = |request: &PhotographRequest, endpoint| {
+        [
+            pollster::block_on(renderer.working_image(&raw, request, frame, endpoint)).unwrap(),
+            pollster::block_on(renderer.proxy_image(&proxy, request, frame, endpoint)).unwrap(),
+        ]
+    };
+    let graded = PreviewEndpoint::Graded;
+    let display = PreviewEndpoint::Display(OutputTarget::Srgb);
+    let request = |project: &Project| {
+        PhotographRequest::Recipe(Arc::new(
+            project.image_recipe_for_capture(id, &raw, None).unwrap(),
+        ))
+    };
+    let original = request(&project);
+    project
+        .source_mut(id)
+        .unwrap()
+        .repairs
+        .insert(
+            RepairMask::new([90, 30], [2, 2], vec![true; 4]).unwrap(),
+            RepairOrigin::Manual,
+            [-56, 0],
+        )
+        .unwrap();
+    let repaired = request(&project);
+    let mut recipe = (**repaired.recipe().unwrap()).clone();
+    recipe.denoise = Some(FilmNoiseReduction {
+        luminance: 1.,
+        ..Default::default()
+    });
+    let clean = PhotographRequest::Recipe(Arc::new(recipe.clone()));
+    let [original_native, original_proxy] = images(&original, graded);
+    let [repaired_native, repaired_proxy] = images(&repaired, graded);
+    let [native, provisional] = images(&clean, graded);
+    assert!(!original_native.same_definition(&repaired_native));
+    assert!(!repaired_native.same_definition(&native));
+    assert!(original_proxy.same_definition(&repaired_proxy));
+    assert!(original_proxy.same_definition(&provisional));
+
+    let target = renderer.targets().unwrap().get(OutputTarget::Srgb);
+    for (scene, rendered) in [native.clone(), provisional.clone()]
+        .into_iter()
+        .zip(images(&clean, display))
+    {
+        assert!(target.apply(scene).unwrap().same_definition(&rendered));
+    }
+
+    recipe.grain.enabled = true;
+    recipe.grain_seed += 1;
+    recipe.halation.enabled = true;
+    recipe.treatments.lut = Some(Arc::new(
+        LutAsset::import_cube(
+            &format!("LUT_3D_SIZE 2\n{}", "0.37 0.63 0.42\n".repeat(8)),
+            "constant colour",
+        )
+        .unwrap(),
+    ));
+    let rendered = PhotographRequest::Recipe(Arc::new(recipe.clone()));
+    let unchanged = |capture| {
+        let [a, b] = images(capture, graded);
+        assert!(native.same_definition(&a));
+        assert!(provisional.same_definition(&b));
+    };
+    unchanged(&rendered);
+    assert_eq!(looks.uploads(), 0);
+    for (plain, processed) in images(&clean, display)
+        .into_iter()
+        .zip(images(&rendered, display))
+    {
+        assert!(!plain.same_definition(&processed));
+    }
+    assert!(looks.uploads() > 0);
+
+    // Inadmissible downstream effects must not prevent grading.
+    recipe.halation.size = 0.;
+    let invalid = PhotographRequest::Recipe(Arc::new(recipe.clone()));
+    unchanged(&invalid);
+    assert!(pollster::block_on(renderer.working_image(&raw, &invalid, frame, display)).is_err());
+    assert!(pollster::block_on(renderer.proxy_image(&proxy, &invalid, frame, display)).is_err());
+
+    recipe.baseline.exposure += 1.;
+    let brighter = PhotographRequest::Recipe(Arc::new(recipe));
+    let [a, b] = images(&brighter, graded);
+    assert!(!native.same_definition(&a));
+    assert!(!provisional.same_definition(&b));
+}
+
+#[test]
 fn completed_repaired_and_plain_views_reuse_exact_budgeted_rasters() {
     use crate::repair::{RepairMask, RepairOrigin};
 

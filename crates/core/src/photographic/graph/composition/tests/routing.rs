@@ -74,6 +74,102 @@ fn pixels(
 }
 
 #[test]
+fn graded_native_and_proxy_views_return_ap1_without_display_targets() {
+    use crate::{
+        flat_field::FlatField,
+        geometry::FramePoint,
+        rendering::preview::{GpuSourceProxy, PreviewEndpoint, PreviewRenderer},
+    };
+
+    let (device, queue, renderer) = crate::photographic::test_support::render_context();
+    let failure = Error::Gpu("display unavailable".into());
+    let preview = PreviewRenderer::new(
+        renderer.evaluation().clone(),
+        queue.clone(),
+        renderer.looks().clone(),
+    )
+    .with_target_failure(failure.clone());
+
+    let rgb = [2949, 11796, 5898];
+    let file = crate::raw::fixture::bayer_dng_with_as_shot(rgb, [4, 1, 2]);
+    let raw = crate::scan::CapturedSource::open(file.path()).unwrap();
+    let transforms = raw.info().transforms;
+    let (mut project, id) = project(InputSettings::Digital {});
+    let photo = project.source_mut(id).unwrap();
+    photo.path = file.path().into();
+    photo.starting_ev = Some(0.);
+    photo.adjustment_layers = Some(
+        crate::project::AdjustmentLayers::with_global(crate::grade::GradeSettings {
+            exposure: 1.,
+            ..Default::default()
+        })
+        .unwrap(),
+    );
+    project.grade.exposure = 2.;
+    let recipe = project.image_recipe_for_capture(id, &raw, None).unwrap();
+    let frame = FrameRaster::new(
+        recipe.composition,
+        FramePoint([16., 12.]),
+        FramePoint([48., 36.]),
+        [16, 12],
+    )
+    .unwrap();
+
+    // Deliberately different, exactly representable proxy samples exercise signed AP1.
+    let samples = crate::scan::SourceProxy::from_cached(
+        [8, 8],
+        vec![[-0.25, 0.125, 0.125, 0.]; 64],
+        transforms.unity,
+    )
+    .unwrap();
+    let proxy = GpuSourceProxy::fixture(&device, &queue, &samples, raw.info().area).unwrap();
+    let light = [
+        DVec3::from_array(rgb.map(f64::from)) / 65535.,
+        DVec3::new(-0.25, 0.125, 0.125),
+    ];
+    let check = |capture: &PhotographRequest, expected: [DVec3; 2]| {
+        let images = |endpoint| {
+            [
+                pollster::block_on(preview.working_image(&raw, capture, frame, endpoint)),
+                pollster::block_on(preview.proxy_image(&proxy, capture, frame, endpoint)),
+            ]
+        };
+        for result in images(PreviewEndpoint::Display(OutputTarget::Srgb)) {
+            assert!(matches!(result, Err(error) if error == failure));
+        }
+        for (result, expected) in images(PreviewEndpoint::Graded).into_iter().zip(expected) {
+            let image = result.unwrap();
+            assert_eq!(image.domain(), view_domain(frame, 8));
+            for pixel in pixels(&renderer, &queue, image) {
+                let rgb = DVec3::from_array([pixel[0], pixel[1], pixel[2]].map(f64::from));
+                assert!(
+                    (rgb - expected).abs().max_element() < 5e-5,
+                    "{rgb} vs {expected}"
+                );
+                assert_ne!(pixel[3] as u32 & 8, 0);
+            }
+        }
+    };
+
+    let graded = light.map(|rgb| transforms.as_shot.unwrap() * rgb * 8.);
+    assert!(graded[0].max_element() > 1. && graded[1].min_element() < 0.);
+    check(&PhotographRequest::Recipe(Arc::new(recipe)), graded);
+
+    let gain = DVec3::new(1.5, 0.75, 1.);
+    let field = FlatField::from_nodes(raw.info().area, [2, 2], vec![gain; 4]).unwrap();
+    let white = DMat3::from_diagonal(DVec3::new(0.75, 1., 1.25));
+    let corrected =
+        PhotographRequest::inspection(ProcessingParameters::source_preview(1., white).unwrap())
+            .unwrap()
+            .with_inspection_correction(Some(Arc::new(field)));
+    // The inspection baseline and the manual stop each double the ungraded exposure.
+    check(
+        &corrected,
+        light.map(|rgb| white * (transforms.unity * (rgb * gain)) * 4.),
+    );
+}
+
+#[test]
 fn an_effect_reaches_every_photograph_before_the_lut_without_changing_measurements() {
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let file = crate::raw::fixture::bayer_dng_with_rgb([2949, 11796, 5898]);
@@ -160,8 +256,7 @@ fn an_effect_reaches_every_photograph_before_the_lut_without_changing_measuremen
     let output = super::super::preview::Preview {
         limits: &limits,
         corrections: &corrections,
-        looks: renderer.looks(),
-        target: renderer.drt(target),
+        display: Some((renderer.looks(), renderer.drt(target))),
     };
     let authored = crate::photographic::graph::authoring::with_suffix(
         |image| Suffix.compose(image),

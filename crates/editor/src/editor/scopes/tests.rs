@@ -165,8 +165,13 @@ fn plot_switch_and_amplification_keep_slot_height_and_processing_state() {
     for (width, height) in [(315., 600.), (270., 396.)] {
         let mut scopes = Scopes::default();
         let mut rectangles = Vec::new();
-        for plot in [Plot::Rgb, Plot::Luma, Plot::Vector] {
-            scopes.kind = if plot == Plot::Vector {
+        for plot in [Plot::Rgb, Plot::Luma, Plot::Vector, Plot::SceneVector] {
+            scopes.vector = if plot == Plot::SceneVector {
+                VectorMode::Scene
+            } else {
+                VectorMode::Display
+            };
+            scopes.kind = if plot.is_vector() {
                 ScopeKind::Vector
             } else {
                 ScopeKind::Waveform
@@ -197,10 +202,7 @@ fn plot_switch_and_amplification_keep_slot_height_and_processing_state() {
                 let slot = slot.unwrap();
                 let settings = scopes.settings(OutputTarget::DisplayP3);
                 assert_eq!(settings.plot, plot);
-                assert_eq!(
-                    settings.amplification,
-                    if plot == Plot::Vector { 8 } else { 1 }
-                );
+                assert_eq!(settings.amplification, if plot.is_vector() { 8 } else { 1 });
                 assert!(slot.painter.clip_rect().contains_rect(slot.plot));
                 rectangles.push(slot.plot);
             }
@@ -418,6 +420,47 @@ fn amplified_vector_graticule_is_clipped_to_the_square_trace_raster() {
     assert_eq!(circles.len(), 2);
     for circle in circles {
         assert_eq!(circle.clip_rect, trace);
+    }
+}
+
+#[test]
+fn scene_guides_follow_the_white_balance_wheel_at_every_zoom() {
+    let context = egui::Context::default();
+    ui::configure_fonts(&context);
+    let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::splat(92.));
+    for amplification in [1, 2, 4, 8] {
+        let settings = Settings {
+            plot: Plot::SceneVector,
+            amplification,
+            ..Default::default()
+        };
+        let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+            graticule(ui.painter(), rect, settings);
+        });
+        output.textures_delta.clear();
+        let mut labels = Vec::new();
+        for shape in output.shapes {
+            match shape.shape {
+                egui::Shape::Text(text) => {
+                    let bounds = text.visual_bounding_rect();
+                    assert!(rect.contains_rect(bounds));
+                    let label = text.galley.job.text.as_str();
+                    let balance = crate::color::Balance {
+                        warmth: if label == "+W" { 1. } else { 0. },
+                        tint: if label == "+T" { 1. } else { 0. },
+                    };
+                    let wheel = ui::ColorControl::WhiteBalance.position(balance);
+                    let axis = egui::vec2(wheel.x as f32, -wheel.y as f32).normalized();
+                    let drawn = bounds.center() - rect.center();
+                    assert!(drawn.dot(axis) > 0. && drawn.dot(axis.rot90()).abs() < 1.);
+                    labels.push(label.to_owned());
+                }
+                egui::Shape::Rect(_) => panic!("display reference on scene plot"),
+                _ => {}
+            }
+        }
+        labels.sort();
+        assert_eq!(labels, ["+T", "+W"]);
     }
 }
 

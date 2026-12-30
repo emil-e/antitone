@@ -21,7 +21,7 @@ pub(super) fn assert_trace(editor: &Editor) {
     let pixels = read_trace(editor);
     let settings = editor.scopes.settings(editor.document.target());
     match settings.plot {
-        Plot::Vector => {
+        Plot::Vector | Plot::SceneVector => {
             assert!(pixels.iter().all(|pixel| pixel[3] == 1.));
             // Magnification can legitimately move the whole population off the plot.
             if settings.amplification == 1 {

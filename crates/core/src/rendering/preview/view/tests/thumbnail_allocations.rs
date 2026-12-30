@@ -64,8 +64,7 @@ fn compare_thumbnail_delivery(corrected: bool) -> Vec<[f32; 4]> {
                 corrections: &Arc::new(
                     crate::photographic::stages::flat_field::resources::Cache::new(&device),
                 ),
-                looks: renderer.looks(),
-                target: renderer.drt(OutputTarget::Srgb),
+                display: Some((renderer.looks(), renderer.drt(OutputTarget::Srgb))),
             }
             .thumbnail(&recipe, &camera.source, &spec),
         )

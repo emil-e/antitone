@@ -2,7 +2,6 @@ use super::*;
 use crate::{
     evaluation::{self, Context, Region, Source},
     gpu::submission::Queue,
-    rendering::OutputTarget,
 };
 
 fn evaluate(
@@ -82,21 +81,25 @@ fn vector_density_tracks_the_capped_mapped_population_and_bin_counts() {
         y_axis: [0.98, 0.14],
     };
     let uncovered = TextureMapping::from([0., 0., 0.1, 1.]);
-    for (target, gain, mapping) in [
-        (OutputTarget::Srgb, 1, TextureMapping::IDENTITY),
-        (OutputTarget::Srgb, 1, rotated),
-        (OutputTarget::Srgb, 2, rotated),
-        (OutputTarget::DisplayP3, 4, rotated),
-        (OutputTarget::Rec2020_1000, 8, rotated),
-        (OutputTarget::Srgb, 1, uncovered),
+    let display = |target, amplification| Accumulation::DisplayVector {
+        target,
+        amplification,
+    };
+    let scene = |amplification| Accumulation::SceneVector { amplification };
+    for (accumulation, mapping) in [
+        (display(OutputTarget::Srgb, 1), TextureMapping::IDENTITY),
+        (display(OutputTarget::Srgb, 1), rotated),
+        (display(OutputTarget::Srgb, 2), rotated),
+        (display(OutputTarget::DisplayP3, 4), rotated),
+        (display(OutputTarget::Rec2020_1000, 8), rotated),
+        (display(OutputTarget::Srgb, 1), uncovered),
+        (scene(1), TextureMapping::IDENTITY),
+        (scene(8), rotated),
+        (scene(1), uncovered),
     ] {
-        let settings = Settings {
-            target,
-            plot: Plot::Vector,
-            amplification: gain,
-        };
-        let trace = display_trace(input.clone(), visible, mapping, settings).unwrap();
-        let capped = display_trace(input.clone(), samples, mapping, settings).unwrap();
+        let gain = accumulation.amplification();
+        let capped = trace(input.clone(), samples, mapping, accumulation).unwrap();
+        let trace = trace(input.clone(), visible, mapping, accumulation).unwrap();
         assert!(trace.same_definition(&capped));
         let [bins, totals] = testing::histogram(&context, &queue, &capped, pixels.buffer());
         let total = totals[0];
@@ -108,9 +111,14 @@ fn vector_density_tracks_the_capped_mapped_population_and_bin_counts() {
             assert!(bins.iter().filter(|&&b| b > 0).count() > 100);
         }
         if mapping == TextureMapping::IDENTITY {
-            // Centre sampling excludes 115 columns at the left and the top 85
-            // over-peak rows. Below the blue band, 221 more columns exceed white.
-            assert_eq!(total, (128 - 85) * (1024 - 115) + (683 - 128) * (803 - 115));
+            // Centre sampling excludes 115 columns at the left. Both blue bands
+            // have a negative Bradford response. The whole ramp is scene-valid.
+            if accumulation == scene(1) {
+                assert_eq!(total, (683 - 128) * (1024 - 115));
+            } else {
+                // In sRGB the top 85 rows and 221 ramp columns exceed peak.
+                assert_eq!(total, (128 - 85) * (1024 - 115) + (683 - 128) * (803 - 115));
+            }
         }
         if gain > 1 {
             assert!(bins.iter().sum::<u32>() < total);
@@ -127,7 +135,7 @@ fn vector_density_tracks_the_capped_mapped_population_and_bin_counts() {
                 // Float log2 accuracy differs across GPU and host math libraries.
                 assert!(
                     (value - expected).abs() < 1e-6,
-                    "{target:?} bin {i}: {value} vs {expected}"
+                    "{accumulation:?} bin {i}: {value} vs {expected}"
                 );
             }
             assert_eq!(rgba[3], 1.);
@@ -138,26 +146,35 @@ fn vector_density_tracks_the_capped_mapped_population_and_bin_counts() {
 #[test]
 fn waveform_mode_and_vector_zoom_are_independent() {
     let input = evaluation::source(Arc::new(Ramp));
-    let trace = |plot, amplification| {
-        display_trace(
+    let measure = |plot, amplification, target| {
+        trace(
             input.clone(),
             [320, 192],
             TextureMapping::IDENTITY,
             Settings {
                 plot,
                 amplification,
-                ..Default::default()
-            },
+                target,
+            }
+            .into(),
         )
     };
-    let rgb = trace(Plot::Rgb, 1).unwrap();
-    let luma = trace(Plot::Luma, 8).unwrap();
-    let vector = trace(Plot::Vector, 1).unwrap();
+    let srgb = OutputTarget::Srgb;
+    let hdr = OutputTarget::Rec2020_1000;
+    let rgb = measure(Plot::Rgb, 1, srgb).unwrap();
+    let luma = measure(Plot::Luma, 8, srgb).unwrap();
+    let vector = measure(Plot::Vector, 1, srgb).unwrap();
+    let scene = measure(Plot::SceneVector, 1, srgb).unwrap();
     assert!(rgb.same_definition(&luma));
     assert!(rgb.identity().is_some());
     assert!(!rgb.same_definition(&vector));
-    assert!(!vector.same_definition(&trace(Plot::Vector, 8).unwrap()));
-    assert!(trace(Plot::Vector, 3).is_err());
+    assert!(!vector.same_definition(&scene));
+    assert!(!vector.same_definition(&measure(Plot::Vector, 1, hdr).unwrap()));
+    assert!(scene.same_definition(&measure(Plot::SceneVector, 1, hdr).unwrap()));
+    for (plot, original) in [(Plot::Vector, vector), (Plot::SceneVector, scene)] {
+        assert!(!original.same_definition(&measure(plot, 8, srgb).unwrap()));
+        assert!(measure(plot, 3, srgb).is_err());
+    }
 }
 
 struct Primaries;
@@ -208,7 +225,7 @@ fn waveform_normalizes_rgb_and_luma_per_visible_column() {
         amplification: 1,
     };
     let input = evaluation::source(Arc::new(Primaries));
-    let trace = display_trace(input, visible, mapping, settings).unwrap();
+    let trace = trace(input, visible, mapping, settings.into()).unwrap();
     let actual = evaluate(&device, &queue, &context, trace);
     let at = |x, y| actual[plot().index([x, y])];
     // Mirroring puts blue on the left. Only 64 samples there are covered
@@ -230,13 +247,12 @@ fn a_plot_window_still_counts_the_entire_population() {
     let (device, queue) = crate::gpu::test_device();
     let context = Context::new(&device, Default::default());
     let image = evaluation::source(Arc::new(Ramp));
-    let root = display_trace(
+    let root = trace(
         image,
         [320, 192],
         TextureMapping::IDENTITY,
-        Settings {
+        Accumulation::DisplayVector {
             target: OutputTarget::Srgb,
-            plot: Plot::Vector,
             amplification: 1,
         },
     )

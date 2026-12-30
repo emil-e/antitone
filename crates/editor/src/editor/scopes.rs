@@ -22,6 +22,12 @@ enum ScopeKind {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+enum VectorMode {
+    Display,
+    Scene,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Waveform {
     Rgb,
     Luma,
@@ -30,6 +36,7 @@ enum Waveform {
 pub(super) struct Scopes {
     pub(super) visible: bool,
     kind: ScopeKind,
+    vector: VectorMode,
     waveform: Waveform,
     zoom_step: usize,
     wheel_remainder: f32,
@@ -42,6 +49,7 @@ impl Default for Scopes {
         Self {
             visible: true,
             kind: ScopeKind::Vector,
+            vector: VectorMode::Display,
             waveform: Waveform::Rgb,
             zoom_step: 0,
             wheel_remainder: 0.,
@@ -86,15 +94,20 @@ impl Scopes {
     }
 
     pub(super) fn settings(&self, target: OutputTarget) -> Settings {
-        let plot = match (self.kind, self.waveform) {
-            (ScopeKind::Vector, _) => Plot::Vector,
-            (ScopeKind::Waveform, Waveform::Rgb) => Plot::Rgb,
-            (ScopeKind::Waveform, Waveform::Luma) => Plot::Luma,
+        let plot = match self.kind {
+            ScopeKind::Vector => match self.vector {
+                VectorMode::Display => Plot::Vector,
+                VectorMode::Scene => Plot::SceneVector,
+            },
+            ScopeKind::Waveform => match self.waveform {
+                Waveform::Rgb => Plot::Rgb,
+                Waveform::Luma => Plot::Luma,
+            },
         };
         Settings {
             target,
             plot,
-            amplification: if plot == Plot::Vector { self.gain() } else { 1 },
+            amplification: if plot.is_vector() { self.gain() } else { 1 },
         }
     }
 
@@ -131,16 +144,36 @@ impl Scopes {
                 return;
             }
 
-            if self.kind == ScopeKind::Waveform {
-                let button = icons::button_at(
-                    ui,
-                    icons::Icon::Inspection,
-                    true,
-                    "Waveform settings",
-                    "Choose RGB or luma.",
-                    row_height,
-                );
-                ui::control_popover(&button, |ui| {
+            let (name, help) = match self.kind {
+                ScopeKind::Vector => ("Vectorscope settings", "Choose display or scene colour."),
+                ScopeKind::Waveform => ("Waveform settings", "Choose RGB or luma."),
+            };
+            let button =
+                icons::button_at(ui, icons::Icon::Inspection, true, name, help, row_height);
+            ui::control_popover(&button, |ui| match self.kind {
+                ScopeKind::Vector => {
+                    for (mode, label, help) in [
+                        (
+                            VectorMode::Display,
+                            "Display",
+                            "Measure colour in the preview target.",
+                        ),
+                        (
+                            VectorMode::Scene,
+                            "Scene",
+                            "Measure log colour before film effects and rendering.",
+                        ),
+                    ] {
+                        if ui
+                            .selectable_value(&mut self.vector, mode, label)
+                            .on_hover_text(help)
+                            .clicked()
+                        {
+                            ui.close();
+                        }
+                    }
+                }
+                ScopeKind::Waveform => {
                     for (mode, label) in [(Waveform::Rgb, "RGB"), (Waveform::Luma, "Luma")] {
                         if ui
                             .selectable_value(&mut self.waveform, mode, label)
@@ -149,11 +182,8 @@ impl Scopes {
                             ui.close();
                         }
                     }
-                });
-            } else {
-                // The selector stays put when the waveform-only action appears.
-                ui.allocate_space(egui::Vec2::splat(row_height));
-            }
+                }
+            });
 
             ui.add_space(gap);
             selector.show(ui, &mut self.kind);
@@ -354,7 +384,7 @@ impl Scopes {
             }
         };
         let mut trace = slot.trace_well.shrink(2.);
-        if settings.plot == Plot::Vector {
+        if settings.plot.is_vector() {
             let side = trace.height().min(trace.width());
             let center_x = slot.plot.center().x.min(trace.right() - side * 0.5);
             trace = egui::Rect::from_center_size(
@@ -418,7 +448,7 @@ fn scope_notice(
 
 fn graticule(painter: &egui::Painter, rect: egui::Rect, settings: Settings) {
     let stroke = egui::Stroke::new(1., egui::Color32::from_rgb(82, 72, 110));
-    if settings.plot != Plot::Vector {
+    if !settings.plot.is_vector() {
         let maximum = settings.target.peak_nits() as f32;
         for level in [0., 0.25, 0.5, 0.75, 1.] {
             let y = egui::lerp(rect.bottom()..=rect.top(), level);
@@ -443,14 +473,34 @@ fn graticule(painter: &egui::Painter, rect: egui::Rect, settings: Settings) {
         return;
     }
     let painter = painter.with_clip_rect(rect);
-    let basis = Basis::new(settings.target);
-    let scale = rect.width() as f64 / (2. * basis.extent / settings.amplification as f64);
+    let scale = rect.width() as f64 / (2. * settings.half_extent());
     let center = rect.center();
     painter.line_segment([rect.left_center(), rect.right_center()], stroke);
     painter.line_segment([rect.center_top(), rect.center_bottom()], stroke);
     for radius in [0.25, 0.5] {
         painter.circle_stroke(center, (radius * scale) as f32, stroke);
     }
+    if settings.plot == Plot::SceneVector {
+        let axes = crate::color::white_balance_axes();
+        for (direction, label) in [(axes.x_axis, "+W"), (axes.y_axis, "+T")] {
+            painter.line_segment(
+                [
+                    direction_on_rim(rect, -direction, 4.),
+                    direction_on_rim(rect, direction, 20.),
+                ],
+                egui::Stroke::new(1., egui::Color32::from_rgb(112, 90, 60)),
+            );
+            painter.text(
+                direction_on_rim(rect, direction, 10.),
+                egui::Align2::CENTER_CENTER,
+                label,
+                ui::instrument_font(10.),
+                egui::Color32::from_rgb(232, 183, 109),
+            );
+        }
+        return;
+    }
+    let basis = Basis::new(settings.target);
     if !settings.target.is_hdr() {
         let skin_end = direction_on_rim(rect, basis.skin_reference_direction(), 8.);
         painter.extend(egui::Shape::dashed_line(

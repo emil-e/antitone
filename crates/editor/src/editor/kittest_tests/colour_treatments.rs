@@ -730,6 +730,11 @@ fn constant_scene_lut_changes_view_thumbnails_and_scope_contents_and_none_restor
         paint_until(&mut harness, ready);
         let before = pixels(&harness, &capture);
         let original_trace = harness.read(scope_binding::read_trace);
+        workflow::select_scope(&mut harness, crate::scopes::Plot::SceneVector);
+        scope_binding::wait_native_scope(&mut harness);
+        let scene_trace = harness.read(scope_binding::read_trace);
+        assert!(scene_trace.iter().any(|pixel| *pixel != scene_trace[0]));
+        workflow::select_scope(&mut harness, crate::scopes::Plot::Vector);
         let evaluated = harness.read(|editor| editor.repair_images()[0].clone());
         let graded = harness.read(|editor| {
             editor
@@ -821,7 +826,16 @@ fn constant_scene_lut_changes_view_thumbnails_and_scope_contents_and_none_restor
             }
         }
 
+        // Recompute Scene with the constant LUT active, then remove the LUT
+        // while watching Scene. Only Display should see the treatment.
+        workflow::select_scope(&mut harness, crate::scopes::Plot::SceneVector);
+        scope_binding::wait_native_scope(&mut harness);
+        assert!(harness.read(scope_binding::read_trace) == scene_trace);
         choose(&mut harness, "None");
+        paint_until(&mut harness, positive_ready);
+        scope_binding::wait_native_scope(&mut harness);
+        assert!(harness.read(scope_binding::read_trace) == scene_trace);
+        workflow::select_scope(&mut harness, crate::scopes::Plot::Vector);
         paint_until(&mut harness, ready);
         assert!(harness.read(scope_binding::read_trace) == original_trace);
         for (restored, original) in pixels(&harness, &capture).iter().zip(before) {

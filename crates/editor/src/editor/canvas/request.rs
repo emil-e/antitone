@@ -8,7 +8,7 @@ use crate::{
     geometry::TextureMapping,
     rendering::{
         OutputTarget,
-        preview::{GpuSourceProxy, PhotographRequest, PreviewRenderer},
+        preview::{GpuSourceProxy, PhotographRequest, PreviewEndpoint, PreviewRenderer},
     },
     scan::CapturedSource,
 };
@@ -74,16 +74,17 @@ impl ImageRequest {
     pub(in crate::editor) async fn resolve(
         &self,
         renderer: &PreviewRenderer,
+        endpoint: PreviewEndpoint,
     ) -> Result<Value, Error> {
         match &self.source {
             ImageSource::Native(source) => {
                 renderer
-                    .working_image(source, &self.capture, self.frame, self.target)
+                    .working_image(source, &self.capture, self.frame, endpoint)
                     .await
             }
             ImageSource::Proxy(proxy) => {
                 renderer
-                    .proxy_image(proxy, &self.capture, self.frame, self.target)
+                    .proxy_image(proxy, &self.capture, self.frame, endpoint)
                     .await
             }
         }
@@ -121,9 +122,13 @@ impl ImageRequest {
         matches!(self.source, ImageSource::Proxy(_))
     }
 
+    #[cfg(test)]
     pub(in crate::editor) fn same_calculation(&self, other: &Self) -> bool {
+        self.target == other.target && self.same_input(other)
+    }
+
+    pub(in crate::editor) fn same_input(&self, other: &Self) -> bool {
         self.source.same_source(&other.source)
-            && self.target == other.target
             && self.frame == other.frame
             && self.mapping == other.mapping
             && self.visible == other.visible
@@ -132,7 +137,6 @@ impl ImageRequest {
 
     pub(in crate::editor) fn can_hold(&self, other: &Self) -> bool {
         self.source.same_source(&other.source)
-            && self.target == other.target
             && self.frame.composition == other.frame.composition
             && self.capture.is_inspection() == other.capture.is_inspection()
             && self.capture.correction_map().is_some() == other.capture.correction_map().is_some()

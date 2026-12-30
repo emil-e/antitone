@@ -223,8 +223,7 @@ impl CameraCalculation {
         crate::photographic::graph::composition::preview::Preview {
             limits: &self.evaluation.device().limits(),
             corrections: &self.corrections,
-            looks: &self.looks,
-            target: &self.transform,
+            display: Some((&self.looks, &self.transform)),
         }
         .resident(
             capture,

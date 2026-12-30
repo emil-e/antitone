@@ -142,8 +142,7 @@ fn captured_preview_submits_completes_and_reads_back_without_a_painter() {
                     corrections: &Arc::new(
                         crate::photographic::stages::flat_field::resources::Cache::new(&device),
                     ),
-                    looks: &looks,
-                    target: targets.get(target),
+                    display: Some((&looks, targets.get(target))),
                 },
                 &capture,
                 target,

@@ -926,24 +926,23 @@ fn open_waveform_settings(harness: &mut Harness<'_, Editor>) {
 
 pub(super) fn select_scope(harness: &mut Harness<'_, Editor>, plot: crate::scopes::Plot) {
     use crate::scopes::Plot;
-    let name = if plot == Plot::Vector {
-        "Vectorscope"
-    } else {
-        "Waveform"
+    let (name, settings, choice) = match plot {
+        Plot::Vector => ("Vectorscope", "Vectorscope settings", "Display"),
+        Plot::SceneVector => ("Vectorscope", "Vectorscope settings", "Scene"),
+        Plot::Rgb => ("Waveform", "Waveform settings", "RGB"),
+        Plot::Luma => ("Waveform", "Waveform settings", "Luma"),
     };
     harness
         .get_by_role_and_label(egui::accesskit::Role::RadioButton, name)
         .click();
     harness.step();
     harness.step();
-    if plot != Plot::Vector {
-        open_waveform_settings(harness);
-        harness
-            .get_by_label(if plot == Plot::Luma { "Luma" } else { "RGB" })
-            .click();
-        harness.step();
-        harness.step();
-    }
+    harness.get_by_label(settings).click();
+    harness.step();
+    harness.step();
+    harness.get_by_label(choice).click();
+    harness.step();
+    harness.step();
     harness.read(|editor| assert_eq!(editor.scopes.settings(editor.document.target()).plot, plot));
 }
 
@@ -980,6 +979,7 @@ fn compact_scope_header_fits_and_disclosure_preserves_state_at_both_densities() 
                 wait_settled(&mut harness);
                 for plot in [
                     crate::scopes::Plot::Vector,
+                    crate::scopes::Plot::SceneVector,
                     crate::scopes::Plot::Rgb,
                     crate::scopes::Plot::Luma,
                 ] {
@@ -989,7 +989,7 @@ fn compact_scope_header_fits_and_disclosure_preserves_state_at_both_densities() 
                     let heading = header.rect();
                     let vector = harness.get_by_label("Vectorscope");
                     let waveform = harness.get_by_label("Waveform");
-                    let is_vector = plot == crate::scopes::Plot::Vector;
+                    let is_vector = plot.is_vector();
                     assert_eq!(
                         vector.accesskit_node().toggled(),
                         Some(if is_vector {
@@ -1010,18 +1010,18 @@ fn compact_scope_header_fits_and_disclosure_preserves_state_at_both_densities() 
                     assert!(heading.left() >= size.x - width);
                     assert!(!heading.intersects(selector));
                     assert!(selector.right() <= size.x);
-                    if is_vector {
-                        assert!(harness.query_by_label("Waveform settings").is_none());
-                    } else {
-                        let settings = harness
-                            .get_by_role_and_label(
-                                egui::accesskit::Role::Button,
-                                "Waveform settings",
-                            )
-                            .rect();
-                        assert!(heading.right() <= settings.left());
-                        assert!(settings.right() < selector.left());
-                    }
+                    let settings = harness
+                        .get_by_role_and_label(
+                            egui::accesskit::Role::Button,
+                            if is_vector {
+                                "Vectorscope settings"
+                            } else {
+                                "Waveform settings"
+                            },
+                        )
+                        .rect();
+                    assert!(heading.right() <= settings.left());
+                    assert!(settings.right() < selector.left());
                     harness.event(egui::Event::PointerGone);
                     harness.step();
                     harness.render().unwrap();
@@ -1053,7 +1053,7 @@ fn compact_scope_header_fits_and_disclosure_preserves_state_at_both_densities() 
                     let viewport = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
                     assert!(viewport.contains_rect(plot_rect));
                     assert!(plot_rect.contains_rect(trace));
-                    if plot != crate::scopes::Plot::Vector {
+                    if !is_vector {
                         for label in ["0", "100"] {
                             let text = harness
                                 .output()
@@ -1081,7 +1081,7 @@ fn compact_scope_header_fits_and_disclosure_preserves_state_at_both_densities() 
                         .rect();
                     assert!(viewport.contains_rect(stage));
                     assert!(stage.top() >= plot_rect.bottom());
-                    if plot == crate::scopes::Plot::Vector {
+                    if is_vector {
                         assert!((trace.width() - trace.height()).abs() < 0.01);
                         for label in ["Zoom in on vectorscope", "Zoom out on vectorscope"] {
                             let button = harness.get_by_label(label).rect();
@@ -1146,6 +1146,15 @@ fn compact_scope_header_fits_and_disclosure_preserves_state_at_both_densities() 
                 harness.step();
                 harness.read(|editor| assert!(editor.scopes.visible));
                 harness.read(|editor| assert!(editor.preferences.scopes_visible));
+                key(&mut harness, egui::Key::Tab);
+                assert!(harness.get_by_label("Vectorscope settings").is_focused());
+                key(&mut harness, egui::Key::Space);
+                for label in ["Display", "Scene"] {
+                    let rect = harness.get_by_label(label).rect();
+                    assert!(egui::Rect::from_min_size(egui::Pos2::ZERO, size).contains_rect(rect));
+                }
+                key(&mut harness, egui::Key::Escape);
+                assert!(harness.query_by_label("Scene").is_none());
                 key(&mut harness, egui::Key::Tab);
                 assert!(harness.get_by_label("Vectorscope").is_focused());
                 key(&mut harness, egui::Key::Tab);
@@ -1250,6 +1259,31 @@ fn scope_wheel_zooms_only_the_vectorscope_and_leaves_the_viewer_alone() {
 }
 
 #[test]
+fn scene_vector_follows_photo_white_balance_independently_of_display_target() {
+    calibrated_workflow(|mut harness, _, _| {
+        stage(&mut harness, "Photo");
+        select_scope(&mut harness, crate::scopes::Plot::SceneVector);
+        scope_binding::wait_native_scope(&mut harness);
+        let initial = harness.read(scope_binding::read_trace);
+        enter_numeric(&mut harness, "Warmth", "0.25");
+        harness.read(|editor| assert_eq!(editor.photo_settings().wb.warmth, 0.25));
+        scope_binding::wait_native_scope(&mut harness);
+        let warm = harness.read(scope_binding::read_trace);
+        assert!(initial != warm);
+        let count = harness.read(|editor| editor.scopes.reduction_count());
+        stage(&mut harness, "Rendering");
+        for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
+            select_target(&mut harness, target);
+            wait_settled(&mut harness);
+            let request = scope_binding::wait_native_scope(&mut harness);
+            assert_eq!(request.target(), target);
+            assert!(harness.read(scope_binding::read_trace) == warm);
+            harness.read(|editor| assert_eq!(editor.scopes.reduction_count(), count));
+        }
+    });
+}
+
+#[test]
 fn scope_plot_scale_and_target_widgets_produce_valid_completed_reductions() {
     calibrated_workflow(|mut harness, _capture, _directory| {
         stage(&mut harness, "Rendering");
@@ -1261,10 +1295,11 @@ fn scope_plot_scale_and_target_widgets_produce_valid_completed_reductions() {
                 crate::scopes::Plot::Rgb,
                 crate::scopes::Plot::Luma,
                 crate::scopes::Plot::Vector,
+                crate::scopes::Plot::SceneVector,
             ] {
                 let reductions = harness.read(|editor| editor.scopes.reduction_count());
                 select_scope(&mut harness, plot);
-                let vector = plot == crate::scopes::Plot::Vector;
+                let vector = plot.is_vector();
                 for amplification in if vector { &[1, 2, 4, 8][..] } else { &[1][..] } {
                     if vector && *amplification > 1 {
                         harness.get_by_label("Zoom in on vectorscope").click();
@@ -1329,6 +1364,7 @@ fn scope_plot_scale_and_target_widgets_produce_valid_completed_reductions() {
                             crate::scopes::Plot::Rgb => "rgb",
                             crate::scopes::Plot::Luma => "luma",
                             crate::scopes::Plot::Vector => "vector",
+                            crate::scopes::Plot::SceneVector => "scene",
                         }
                     ),
                 );

@@ -1,5 +1,6 @@
 //! Device resources shared by preview jobs.
 
+use super::PreviewEndpoint;
 use crate::{
     Error,
     evaluation::Context,
@@ -59,12 +60,16 @@ impl PreviewRenderer {
         &self.corrections
     }
 
-    fn preview(&self, target: crate::rendering::OutputTarget) -> Result<Preview<'_>, Error> {
+    fn preview(&self, endpoint: PreviewEndpoint) -> Result<Preview<'_>, Error> {
         Ok(Preview {
             limits: &self.limits,
             corrections: &self.corrections,
-            looks: &self.looks,
-            target: self.targets()?.get(target),
+            display: match endpoint {
+                PreviewEndpoint::Graded => None,
+                PreviewEndpoint::Display(target) => {
+                    Some((&self.looks, self.targets()?.get(target)))
+                }
+            },
         })
     }
 

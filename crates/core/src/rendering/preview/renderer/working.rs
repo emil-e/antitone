@@ -1,5 +1,5 @@
 //! Detail and navigation work for a native photograph.
-use super::PreviewRenderer;
+use super::{PreviewEndpoint, PreviewRenderer};
 use crate::rendering::preview::{DisplayFrame, PhotographRequest, view::rendering};
 use crate::{Error, frame_raster::FrameRaster, rendering::OutputTarget, scan::CapturedSource};
 use futures_util::{FutureExt, future::BoxFuture};
@@ -30,17 +30,18 @@ impl ViewImages {
 }
 
 impl PreviewRenderer {
-    /// The target-linear photograph on one working grid, without Fit support
-    /// or a display attachment. Other consumers can extend the same definition.
+    /// One working grid without Fit support or a display attachment.
     pub async fn working_image(
         &self,
         source: &Arc<CapturedSource>,
         capture: &PhotographRequest,
         frame: FrameRaster,
-        target: OutputTarget,
+        endpoint: PreviewEndpoint,
     ) -> Result<crate::evaluation::Value, Error> {
         let spec = rendering::native_spec(source, frame)?;
-        self.preview(target)?.working(capture, source, &spec).await
+        self.preview(endpoint)?
+            .working(capture, source, &spec)
+            .await
     }
 
     pub async fn working_view(
@@ -54,7 +55,7 @@ impl PreviewRenderer {
         let request = rendering::Request::photograph(
             self.evaluation.clone(),
             source,
-            self.preview(target)?,
+            self.preview(PreviewEndpoint::Display(target))?,
             capture,
             target,
             frame,
@@ -78,7 +79,7 @@ impl PreviewRenderer {
         let request = rendering::Request::photograph(
             self.evaluation.clone(),
             source,
-            self.preview(target)?,
+            self.preview(PreviewEndpoint::Display(target))?,
             capture,
             target,
             frame,

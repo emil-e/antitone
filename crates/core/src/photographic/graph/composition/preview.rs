@@ -10,8 +10,7 @@ use crate::scan::CapturedSource;
 pub(crate) struct Preview<'a> {
     pub limits: &'a wgpu::Limits,
     pub corrections: &'a Arc<Cache>,
-    pub looks: &'a Looks,
-    pub target: &'a drt::Target,
+    pub display: Option<(&'a Looks, &'a drt::Target)>,
 }
 
 impl Preview<'_> {
@@ -22,16 +21,61 @@ impl Preview<'_> {
         recipe: &ImageRecipe,
         finish: Finish,
     ) -> Result<Value, Error> {
+        let Some((looks, _)) = self.display else {
+            let image = graded(self.limits, camera, field, recipe, finish)?;
+            return match finish {
+                Finish::CameraGrid => Ok(image),
+                Finish::View(frame) => {
+                    PresentationMapping::new(frame, frame, image.domain().grid.coverage)
+                        .compose(image)
+                }
+            };
+        };
         photograph(
             self.limits,
             camera,
             field,
             recipe,
             finish,
-            self.looks,
+            looks,
             Fidelity::AllowOmissions,
         )
         .await
+    }
+
+    fn output(&self, scene: Value) -> Result<Value, Error> {
+        match self.display {
+            Some((_, target)) => target.apply(scene),
+            None => Ok(scene),
+        }
+    }
+
+    #[cfg(test)]
+    fn fixture(
+        &self,
+        input: &crate::photographic::test_inputs::AuthoredPhotograph,
+    ) -> crate::photographic::test_inputs::AuthoredPhotograph {
+        if self.display.is_some() {
+            return input.clone();
+        }
+        input.clone().with_definition(authoring::Assembly::authored(
+            |image, output| match output {
+                Some(mapping) => mapping.compose(image),
+                None => Ok(image),
+            },
+        ))
+    }
+
+    #[cfg(test)]
+    fn fixture_looks(
+        &self,
+        image: Value,
+        input: &crate::photographic::test_inputs::AuthoredPhotograph,
+    ) -> Result<Value, Error> {
+        match self.display {
+            Some((looks, _)) => looks.apply(image, input.luts()),
+            None => Ok(image),
+        }
     }
 
     async fn field(&self, capture: &PhotographRequest) -> Result<Option<Arc<GpuFlatField>>, Error> {
@@ -70,6 +114,7 @@ impl Preview<'_> {
             }
             #[cfg(test)]
             PhotographRequest::Fixture(input) => {
+                let input = &self.fixture(input);
                 let image = if input.is_positive() {
                     authoring::PhotographTaps::preview_with_input(
                         camera_source(source)?,
@@ -82,10 +127,10 @@ impl Preview<'_> {
                     let source = capture.source_view(source, field, spec)?;
                     PhotographRequest::filtered_fixture(spec, source, input)?
                 };
-                self.looks.apply(image, input.luts())?
+                self.fixture_looks(image, input)?
             }
         };
-        self.target.apply(scene)
+        self.output(scene)
     }
 
     pub(crate) async fn resident(
@@ -113,6 +158,7 @@ impl Preview<'_> {
             }
             #[cfg(test)]
             PhotographRequest::Fixture(input) => {
+                let input = &self.fixture(input);
                 let light = resident::camera_light(source, resident::raster(source, layout))?;
                 let image = if let Some(program) = input.source_transform() {
                     input.definition().compose(resident::photograph(
@@ -128,10 +174,10 @@ impl Preview<'_> {
                         crate::photographic::stages::interpretation::InspectionView::from_parameters(input.packed_parameters()?)?,
                     )?
                 };
-                self.looks.apply(image, input.luts())?
+                self.fixture_looks(image, input)?
             }
         };
-        self.target.apply(scene)
+        self.output(scene)
     }
 
     pub(crate) async fn proxy(
@@ -167,11 +213,12 @@ impl Preview<'_> {
             }
             #[cfg(test)]
             PhotographRequest::Fixture(input) => {
+                let input = &self.fixture(input);
                 let image = capture.proxy_fixture(source, input, frame)?;
-                self.looks.apply(image, input.luts())?
+                self.fixture_looks(image, input)?
             }
         };
-        self.target.apply(scene)
+        self.output(scene)
     }
 
     pub(crate) async fn thumbnail(

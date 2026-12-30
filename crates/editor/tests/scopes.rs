@@ -3,15 +3,17 @@ mod calculation;
 #[path = "../../../tests/support/render_fixture.rs"]
 mod render_fixture;
 use antitone::{
+    color::{Balance, wb_matrix},
     crop::Crop,
     evaluation::{self, CellRegion, Context, Domain, Grid, Source, Value},
     frame_raster::FrameRaster,
     geometry::{Composition, FramePoint, Orientation, QuarterTurns, SourceRaster, SourceRegion},
     gpu::submission::Queue,
-    gpu_scopes::display_trace,
+    gpu_scopes::trace,
     rendering::OutputTarget,
     scopes::{self, BINS, PLANE_LEN, Plot, Settings},
 };
+use glam::DVec3;
 use std::sync::Arc;
 
 #[path = "scopes/shared_renderer.rs"]
@@ -105,7 +107,7 @@ impl Fixture {
             frame
                 .composition
                 .texture_mapping(frame.min, frame.max, frame.composition.area());
-        let value = display_trace(image, frame.output, mapping, settings).unwrap();
+        let value = trace(image, frame.output, mapping, settings.into()).unwrap();
         let trace = pollster::block_on(calculation::trace(&self.context, &self.queue, value));
         let pixels = calculation::trace_pixels(self.context.device(), &self.queue, &trace);
         assert_eq!(pixels.len(), PLANE_LEN);
@@ -124,7 +126,7 @@ fn check_trace(actual: &[[f32; 4]], frame: FrameRaster, samples: &[[f32; 4]], se
         (0.18 * (1. + share * scale).log2()).min(1.)
     };
     for (i, pixel) in actual.iter().enumerate() {
-        let expected = if settings.plot == Plot::Vector {
+        let expected = if settings.plot.is_vector() {
             let scale = 10000. * f64::from(settings.amplification).powi(2);
             let d = density(bins[i], counts.valid, scale);
             [
@@ -294,20 +296,117 @@ fn gpu_vector_projection_amplification_and_boundary_tolerance_match_scalar() {
 }
 
 #[test]
+fn scene_vector_translates_with_white_balance_and_ignores_exposure() {
+    let gpu = Fixture::new();
+    for (warmth, tint) in [(0., 0.), (0.03, -0.05), (-0.04, 0.02)] {
+        let white = |strength: f64| {
+            let balance = Balance {
+                warmth: strength * warmth,
+                tint: strength * tint,
+            };
+            wb_matrix(balance).unwrap() * DVec3::ONE
+        };
+        // Measure the neutral differential numerically. Its unit right/up
+        // axes in AP1 point toward blue (away from yellow) and red vs green.
+        let step = 1e-5;
+        let delta = (white(step) - white(-step)) / (2. * step);
+        let right = (2. * delta.z - delta.x - delta.y) / 6_f64.sqrt();
+        let up = (delta.x - delta.y) / 2_f64.sqrt();
+        // A faint density against off-plot samples makes even a dropped
+        // extreme exposure observable, not just one in the wrong bin.
+        let mut pixels = vec![[1., 0.1, 0.1, 8.]; 256 * 256];
+        for (i, exposure) in [1e-24_f64, 0.18, 1., 1e24].into_iter().enumerate() {
+            pixels[i] = (white(1.) * exposure).as_vec3().extend(8.).to_array();
+        }
+        let image = target_raster([256; 2], &pixels);
+        for amplification in [1, 2, 4, 8] {
+            let settings = Settings {
+                plot: Plot::SceneVector,
+                amplification,
+                ..Default::default()
+            };
+            let actual = gpu.evaluate(image.clone(), full_frame([256; 2]), settings);
+            let bin = |v: f64| ((1. + v * f64::from(amplification)) * 128.).floor() as usize;
+            let expected = bin(-up) * BINS as usize + bin(right);
+            let hits: Vec<_> = actual
+                .iter()
+                .enumerate()
+                .filter_map(|(i, p)| (p[2] > 0.025).then_some(i))
+                .collect();
+            assert_eq!(hits, [expected], "{warmth}, {tint} at {amplification}×");
+            let density =
+                4. / pixels.len() as f32 * 10000. * (amplification * amplification) as f32;
+            let intensity = (1. + density).log2() * 0.18;
+            assert!((actual[expected][2] - intensity).abs() < 1e-6);
+        }
+    }
+}
+
+#[test]
+fn scene_density_counts_signed_off_plot_light_but_omits_invalid_cones_and_uncovered_pixels() {
+    let gpu = Fixture::new();
+    let settings = Settings {
+        plot: Plot::SceneVector,
+        ..Default::default()
+    };
+    let size = [1, 1024];
+    // All three cones are positive for this signed AP1 colour, outside the
+    // plot. The brighter-than-white patch has one unsaturated hit.
+    let mut pixels = vec![[-0.01, 1., 1., 8.]; 1024];
+    pixels[0] = [4.2, 2.6, 1.8, 8.];
+    let invalid = [
+        [0., 0., 0., 8.],
+        [1., 0., 0., 8.],
+        [0., 1., 0., 8.],
+        [0., 0., 1., 8.],
+        [f32::NAN, 1., 1., 8.],
+        [1., f32::INFINITY, 1., 8.],
+        [f32::MAX / 2., f32::MAX / 2., f32::MAX, 8.],
+        [1., 1., 1., 7.],
+        [1., 1., 1., -1.],
+    ];
+    for (i, pixel) in pixels[512..].iter_mut().enumerate() {
+        *pixel = invalid[i % invalid.len()];
+    }
+    let trace = gpu.whole(size, &pixels, settings);
+    // The scalar reference takes coverage, not the attachment's metadata bits.
+    for pixel in &mut pixels {
+        if pixel[3] == 7. {
+            pixel[3] = 0.;
+        }
+    }
+    check_trace(&trace, full_frame(size), &pixels, settings);
+    let mut hits = trace.iter().filter(|p| p[2] > 0.025);
+    let expected = (1_f32 + 10000. / 512.).log2() * 0.18;
+    let hit = hits.next().expect("missing bright scene patch");
+    assert!((hit[2] - expected).abs() < 1e-6, "{hit:?}");
+    assert!(hits.next().is_none());
+}
+
+#[test]
 fn vector_intensity_tracks_chroma_density_not_zoomed_bin_occupancy() {
     let gpu = Fixture::new();
     let size = [512, 512];
     let valid = size[0] * size[1];
     let expected = (1. + 64. / f64::from(valid) * 10000.).log2() * 0.18;
-    for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
+    for (plot, target) in [
+        (Plot::Vector, OutputTarget::Srgb),
+        (Plot::Vector, OutputTarget::DisplayP3),
+        (Plot::SceneVector, OutputTarget::Srgb),
+    ] {
         for amplification in [1_u32, 2, 4, 8] {
-            // Equal density occupies gain² more bins; saturated red lies outside
-            // the enlarged plot but must still count in the denominator.
-            let mut pixels = vec![[1., 0., 0., 8.]; valid as usize];
+            // Equal density occupies gain² more bins. Off-plot red still
+            // counts in the denominator; pure AP1 red has a negative cone.
+            let red = if plot == Plot::SceneVector {
+                [1., 0.1, 0.1, 8.]
+            } else {
+                [1., 0., 0., 8.]
+            };
+            let mut pixels = vec![red; valid as usize];
             pixels[..64 / amplification.pow(2) as usize].fill([0.2, 0.18, 0.18, 8.]);
             let settings = Settings {
                 target,
-                plot: Plot::Vector,
+                plot,
                 amplification,
             };
             let actual = gpu.whole(size, &pixels, settings);

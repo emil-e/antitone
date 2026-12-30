@@ -5,7 +5,7 @@ use crate::{
     Error,
     application::{Executor, Task},
     evaluation::{Completion, GpuImage},
-    gpu_scopes::display_trace,
+    gpu_scopes::{Accumulation, trace},
     paint::{TraceDisplay, TracePaint},
     rendering::preview::PreviewRenderer,
 };
@@ -14,18 +14,20 @@ use std::sync::Arc;
 #[derive(Clone)]
 struct Request {
     image: ImageRequest,
-    settings: Settings,
+    accumulation: Accumulation,
 }
 
 impl Request {
-    fn matches(&self, image: &ImageRequest, settings: Settings) -> bool {
-        self.settings == settings && self.image.same_calculation(image)
+    fn matches(&self, image: &ImageRequest, accumulation: Accumulation) -> bool {
+        self.accumulation == accumulation && self.image.same_input(image)
     }
 
     async fn evaluate(&self, renderer: &PreviewRenderer) -> Result<GpuImage, Error> {
         let input = &self.image;
-        let image = input.resolve(renderer).await?;
-        let trace = display_trace(image, input.visible(), input.mapping(), self.settings)?;
+        let image = input
+            .resolve(renderer, self.accumulation.endpoint())
+            .await?;
+        let trace = trace(image, input.visible(), input.mapping(), self.accumulation)?;
         let evaluation = renderer.evaluation();
         let job = evaluation.request_full(trace)?.without_retention();
         let mut images = evaluation
@@ -114,27 +116,30 @@ impl Reduction {
     ) -> Result<Option<TracePaint>, String> {
         self.collect();
         let luma = settings.plot == Plot::Luma;
-        let settings = crate::gpu_scopes::accumulation_settings(settings);
+        let accumulation = settings.into();
         if let Some((previous, trace)) = &self.ready {
-            if previous.matches(image, settings) {
+            if previous.matches(image, accumulation) {
                 self.pending = None;
                 return trace
                     .as_ref()
                     .map(|trace| Some(trace.paint.clone().luma(luma)))
                     .map_err(Clone::clone);
             }
-            if previous.settings != settings || !previous.image.can_hold(image) || trace.is_err() {
+            if previous.accumulation != accumulation
+                || !previous.image.can_hold(image)
+                || trace.is_err()
+            {
                 self.ready = None;
             }
         }
         if !self
             .pending
             .as_ref()
-            .is_some_and(|job| job.request.matches(image, settings))
+            .is_some_and(|job| job.request.matches(image, accumulation))
         {
             let request = Request {
                 image: image.clone(),
-                settings,
+                accumulation,
             };
             let next = request.clone();
             let renderer = self.renderer.clone();
@@ -164,7 +169,7 @@ impl Reduction {
     ) -> Option<Result<(), String>> {
         let (ready, result) = self.ready.as_ref()?;
         ready
-            .matches(image, crate::gpu_scopes::accumulation_settings(settings))
+            .matches(image, settings.into())
             .then(|| result.as_ref().map(|_| ()).map_err(Clone::clone))
     }
 

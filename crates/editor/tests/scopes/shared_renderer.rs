@@ -8,7 +8,7 @@ use antitone::{
     processing::{Calibration, FilmBaseline},
 };
 use antitone::{
-    geometry::TextureMapping, gpu_scopes::display_trace, rendering::preview::CameraCalculation,
+    geometry::TextureMapping, gpu_scopes::trace, rendering::preview::CameraCalculation,
 };
 use antitone_editor::paint::ImagePaint;
 use glam::{DMat3, DVec3};
@@ -164,11 +164,11 @@ fn shared_renderer_keeps_scope_viewer_and_background_image_state_independent() {
                         calculation::trace(
                             renderer.evaluation(),
                             &queue,
-                            display_trace(
+                            trace(
                                 root.clone(),
                                 frame.output,
                                 TextureMapping::IDENTITY,
-                                settings,
+                                settings.into(),
                             )
                             .unwrap(),
                         )

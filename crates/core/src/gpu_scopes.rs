@@ -1,4 +1,4 @@
-//! One global reduction in plot coordinates for each display instrument.
+//! One global reduction in plot coordinates for each instrument.
 use crate::{
     Error,
     evaluation::{
@@ -8,25 +8,79 @@ use crate::{
         value::{self, Access, Calculation, GpuRasterKernel},
     },
     geometry::TextureMapping,
-    scopes::{BINS, Basis, PLANE_LEN, Plot, Settings},
+    rendering::{OutputTarget, preview::PreviewEndpoint},
+    scopes::{BINS, Basis, PLANE_LEN, Plot, SCENE_EXTENT, SceneBasis, Settings, validate_raster},
 };
 use std::sync::Arc;
 
-/// Measure a target-linear photographic value on the visible pixel grid, capped
-/// at 1024 samples on the longest side. The affine mapping takes normalized
-/// viewport coordinates to normalized coordinates in the finite input raster.
+/// Only choices that affect the reduction. RGB and luma share one waveform;
+/// changing display target does not move a scene measurement.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Accumulation {
+    Waveform(OutputTarget),
+    DisplayVector {
+        target: OutputTarget,
+        amplification: u32,
+    },
+    SceneVector {
+        amplification: u32,
+    },
+}
+
+impl From<Settings> for Accumulation {
+    fn from(settings: Settings) -> Self {
+        let Settings {
+            plot,
+            target,
+            amplification,
+        } = settings;
+        match plot {
+            Plot::Rgb | Plot::Luma => Self::Waveform(target),
+            Plot::Vector => Self::DisplayVector {
+                target,
+                amplification,
+            },
+            Plot::SceneVector => Self::SceneVector { amplification },
+        }
+    }
+}
+
+impl Accumulation {
+    pub fn endpoint(self) -> PreviewEndpoint {
+        match self {
+            Self::Waveform(target) | Self::DisplayVector { target, .. } => {
+                PreviewEndpoint::Display(target)
+            }
+            Self::SceneVector { .. } => PreviewEndpoint::Graded,
+        }
+    }
+
+    fn amplification(self) -> u32 {
+        match self {
+            Self::Waveform(_) => 1,
+            Self::DisplayVector { amplification, .. } | Self::SceneVector { amplification } => {
+                amplification
+            }
+        }
+    }
+}
+
+/// Measure scene-linear AP1 for scene vectors, target-linear RGB otherwise.
+/// The visible pixel grid is capped at 1024 samples on the longest side. The
+/// affine mapping takes normalized viewport coordinates to normalized coordinates
+/// in the finite input raster.
 ///
 /// The 256×256 trace contains either opaque vectorscope colours or four waveform
 /// densities (R, G, B, luma). Switching waveform channels is a presentation choice.
-pub fn display_trace(
+pub fn trace(
     image: Value,
     visible: [u32; 2],
     mapping: TextureMapping,
-    settings: Settings,
+    accumulation: Accumulation,
 ) -> Result<Value, Error> {
     let source = image.domain().finite()?;
     let samples = sample_size(visible);
-    let settings = accumulation_settings(settings.validate(samples)?);
+    validate_raster(samples, accumulation.amplification())?;
     if [mapping.origin, mapping.x_axis, mapping.y_axis]
         .into_iter()
         .flatten()
@@ -38,18 +92,9 @@ pub fn display_trace(
         source,
         samples,
         mapping,
-        settings,
+        accumulation,
     };
     Ok(Value::from_operation(domain(), [image], trace))
-}
-
-/// RGB and luma share the four waveform channels.
-pub fn accumulation_settings(mut settings: Settings) -> Settings {
-    if settings.plot != Plot::Vector {
-        settings.amplification = 1;
-        settings.plot = Plot::Rgb;
-    }
-    settings
 }
 
 fn sample_size(visible: [u32; 2]) -> [u32; 2] {
@@ -73,16 +118,15 @@ struct Trace {
     source: CellRegion,
     samples: [u32; 2],
     mapping: TextureMapping,
-    settings: Settings,
+    accumulation: Accumulation,
 }
 
 impl Operation for Trace {
     fn key(&self) -> Option<RetainedKey> {
         let map = self.mapping;
         Some(RetainedKey::new((
-            "display trace",
-            self.settings.target,
-            (self.settings.plot == Plot::Vector).then_some(self.settings.amplification),
+            "scope trace",
+            self.accumulation,
             self.samples,
             [map.origin, map.x_axis, map.y_axis].map(|v| v.map(f32::to_bits)),
         )))
@@ -148,9 +192,9 @@ impl Trace {
         )
         .into();
         let parameters = fragment.uniform(&Parameters::new(image, *self));
-        let (planes, totals) = match self.settings.plot {
-            Plot::Vector => (1, 1),
-            Plot::Rgb | Plot::Luma => (4, BINS + 1),
+        let (planes, totals) = match self.accumulation {
+            Accumulation::Waveform(_) => (4, BINS + 1),
+            Accumulation::DisplayVector { .. } | Accumulation::SceneVector { .. } => (1, 1),
         };
         let count = planes * PLANE_LEN as u32;
         let bins = fragment.resource(Storage::Buffer(u64::from(count) * 4));
@@ -194,7 +238,7 @@ impl Trace {
 }
 
 #[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+#[derive(Clone, Copy, Default, bytemuck::Pod, bytemuck::Zeroable)]
 struct Parameters {
     source: [u32; 4],
     size: [u32; 4],
@@ -202,6 +246,8 @@ struct Parameters {
     direction_extent: [f32; 4],
     uv_x: [f32; 4],
     uv_y: [f32; 4],
+    cone_deltas: [[f32; 4]; 2],
+    log_axes: [[f32; 2]; 2],
 }
 
 impl Parameters {
@@ -209,39 +255,18 @@ impl Parameters {
         let Trace {
             samples,
             mapping,
-            settings,
+            accumulation,
             ..
         } = trace;
-        let basis = Basis::new(settings.target);
-        Self {
+        let gain = accumulation.amplification();
+        let mut p = Self {
             source: [
                 image.region.width,
                 image.region.height,
                 image.domain.grid.coverage,
                 0,
             ],
-            size: [
-                samples[0],
-                samples[1],
-                match settings.plot {
-                    Plot::Rgb => 0,
-                    Plot::Luma => 1,
-                    Plot::Vector => 2,
-                },
-                settings.target.peak_nits(),
-            ],
-            luma_gain: [
-                basis.luma.x as f32,
-                basis.luma.y as f32,
-                basis.luma.z as f32,
-                settings.amplification as f32,
-            ],
-            direction_extent: [
-                basis.blue_direction.x as f32,
-                basis.blue_direction.y as f32,
-                (basis.extent / settings.amplification as f64) as f32,
-                0.,
-            ],
+            size: [samples[0], samples[1], 0, 0],
             uv_x: [
                 mapping.origin[0],
                 mapping.origin[1],
@@ -249,7 +274,31 @@ impl Parameters {
                 mapping.x_axis[1],
             ],
             uv_y: [mapping.y_axis[0], mapping.y_axis[1], 0., 0.],
+            ..Default::default()
+        };
+        match accumulation.endpoint() {
+            PreviewEndpoint::Display(target) => {
+                let basis = Basis::new(target);
+                p.size[2] = u32::from(matches!(accumulation, Accumulation::DisplayVector { .. }));
+                p.size[3] = target.peak_nits();
+                p.luma_gain = basis.luma.as_vec3().extend(gain as f32).to_array();
+                p.direction_extent = [
+                    basis.blue_direction.x as f32,
+                    basis.blue_direction.y as f32,
+                    (basis.extent / f64::from(gain)) as f32,
+                    0.,
+                ];
+            }
+            PreviewEndpoint::Graded => {
+                let basis = SceneBasis::new();
+                p.size[2] = 2;
+                p.luma_gain[3] = gain as f32;
+                p.direction_extent[2] = (SCENE_EXTENT / f64::from(gain)) as f32;
+                p.cone_deltas = [basis.red, basis.blue].map(|v| v.as_vec3().extend(0.).to_array());
+                p.log_axes = basis.log_axes.as_mat2().to_cols_array_2d();
+            }
         }
+        p
     }
 }
 

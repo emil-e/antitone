@@ -1,5 +1,5 @@
 use super::*;
-use crate::gpu_scopes::{display_trace, testing::histogram};
+use crate::gpu_scopes::{testing::histogram, trace};
 use crate::grade::GradeSettings;
 use crate::photographic::graph::view_source::SourceRequest;
 use crate::photographic::stages::flat_field::GpuFlatField;
@@ -195,11 +195,11 @@ fn waveform(
         result
     };
     let display = view.definition().unwrap();
-    let trace = display_trace(
+    let trace = trace(
         display.clone(),
         requested.output,
         view.mapping(requested),
-        settings,
+        settings.into(),
     )
     .unwrap();
     let result = evaluate(trace.clone());

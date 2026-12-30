@@ -499,7 +499,8 @@ fn canvas_requests_and_scopes_capture_the_same_immutable_stack() {
         assert_ne!(old_pixels, new_pixels);
 
         assert_eq!(request.capture().recipe(), accepted.recipe());
-        let late = pollster::block_on(request.resolve(&preview)).unwrap();
+        let endpoint = crate::rendering::preview::PreviewEndpoint::Display(request.target());
+        let late = pollster::block_on(request.resolve(&preview, endpoint)).unwrap();
         let evaluation = preview.evaluation();
         let job = evaluation.request_full(late).unwrap();
         let images = pollster::block_on(evaluation.request_images(preview.queue(), vec![job]))

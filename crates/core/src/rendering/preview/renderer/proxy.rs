@@ -1,5 +1,5 @@
 //! Immutable camera samples and their use in a provisional display frame.
-use super::PreviewRenderer;
+use super::{PreviewEndpoint, PreviewRenderer};
 use crate::rendering::preview::{
     DisplayFrame, GpuSourceProxy, PhotographRequest, view::rendering::Request,
 };
@@ -27,16 +27,16 @@ impl PreviewRenderer {
         Ok(frames.pop().expect("one proxy frame"))
     }
 
-    /// The target-linear view when only a reduced camera source is available.
+    /// One working grid reconstructed from reduced camera samples.
     pub async fn proxy_image(
         &self,
         proxy: &GpuSourceProxy,
         capture: &PhotographRequest,
         frame: FrameRaster,
-        target: OutputTarget,
+        endpoint: PreviewEndpoint,
     ) -> Result<crate::evaluation::Value, Error> {
         let (_, image) = self
-            .proxy_definition(proxy, capture, SourceRequest::for_frame(frame)?, target)
+            .proxy_definition(proxy, capture, SourceRequest::for_frame(frame)?, endpoint)
             .await?;
         Ok(image)
     }
@@ -46,12 +46,12 @@ impl PreviewRenderer {
         proxy: &GpuSourceProxy,
         capture: &PhotographRequest,
         spec: SourceRequest,
-        target: OutputTarget,
+        endpoint: PreviewEndpoint,
     ) -> Result<(SourceRequest, crate::evaluation::Value), Error> {
         proxy.require_device(&self.queue)?;
         let spec = spec.capture(proxy.identity.clone())?;
         let image = self
-            .preview(target)?
+            .preview(endpoint)?
             .proxy(capture, &proxy.source, &spec)
             .await?;
         Ok((spec, image))
@@ -64,7 +64,9 @@ impl PreviewRenderer {
         spec: SourceRequest,
         target: OutputTarget,
     ) -> Result<Request, Error> {
-        let view = self.proxy_definition(proxy, capture, spec, target).await?;
+        let view = self
+            .proxy_definition(proxy, capture, spec, PreviewEndpoint::Display(target))
+            .await?;
         Ok(Request::new(
             self.evaluation.clone(),
             capture.clone(),

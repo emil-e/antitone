@@ -18,7 +18,7 @@ use antitone::photographic::stages::flat_field::GpuFlatField;
 #[path = "support/calculation.rs"]
 mod calculation;
 use crate::ocio::CpuRenderer;
-use antitone::gpu_scopes::display_trace;
+use antitone::gpu_scopes::trace;
 use antitone::photographic::camera::SourceGeometry;
 use antitone::photographic::parameters::ProcessingParameters;
 use antitone::processing::Calibration;
@@ -620,7 +620,7 @@ fn independent_traces_match_each_grades_local_layers_and_survive_reordering() {
             calculation::trace(
                 renderer.evaluation(),
                 &queue,
-                display_trace(root, [7, 5], TextureMapping::IDENTITY, settings).unwrap(),
+                trace(root, [7, 5], TextureMapping::IDENTITY, settings.into()).unwrap(),
             )
         };
         let initial = measure(first.clone()).await;

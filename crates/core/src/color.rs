@@ -1,6 +1,6 @@
 pub(crate) mod oklab;
 
-use glam::{DMat3, DVec2, DVec3};
+use glam::{DMat2, DMat3, DVec2, DVec3};
 
 use crate::Error;
 pub use crate::source::camera_basis::{AP1_TO_XYZ, BRADFORD};
@@ -149,6 +149,24 @@ impl Balance {
 
 pub fn ap1_to_cones() -> DMat3 {
     BRADFORD * AP1_TO_XYZ
+}
+
+/// Orient RGB opponent coordinates right/up, with blue at 3 o'clock and yellow at 9.
+pub fn resolve_orientation() -> DMat2 {
+    let c = 3.0_f64.sqrt() / 2.;
+    DMat2::from_cols(DVec2::new(-c, 0.5), DVec2::new(0.5, c))
+}
+
+/// Map warmth and tint to the oriented differential response of neutral AP1 white
+/// to log Bradford-cone gains. This retains the response scale, not a wheel radius.
+pub fn white_balance_axes() -> DMat2 {
+    let cones = ap1_to_cones();
+    let response = cones.inverse() * DMat3::from_diagonal(cones * DVec3::ONE);
+    resolve_orientation()
+        * DMat2::from_cols(
+            opponent_coordinates(response * opponent(1., 0.)),
+            opponent_coordinates(response * opponent(0., 1.)),
+        )
 }
 
 pub fn wb_matrix(balance: Balance) -> Result<DMat3, Error> {

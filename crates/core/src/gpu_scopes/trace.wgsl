@@ -7,6 +7,9 @@ fn vector_trace(count: u32, total: u32, gain: f32) -> vec3f {
     return vec3f(.93, .96, 1.) * density(count, total, 10000. * gain * gain);
 }
 
+const WAVEFORM = 0u;
+const SCENE_VECTOR = 2u;
+
 struct Parameters {
     source: vec4u, // width, height, coverage flags, padding
     size: vec4u, // width, height, plot, target peak in nits
@@ -14,6 +17,8 @@ struct Parameters {
     direction_extent: vec4f,
     uv_x: vec4f,
     uv_y: vec4f,
+    cone_deltas: mat2x3f,
+    log_axes: mat2x2f,
 }
 @group(0) @binding(0)
 var<storage, read> image: array<vec4f>;
@@ -27,6 +32,31 @@ var<storage, read_write> totals: array<atomic<u32>>;
 
 fn bin(v: f32) -> u32 {
     return min(u32(max(v, 0.) * 256.), 255u);
+}
+
+fn add_vector(point: vec2f) {
+    // Normalize by all admitted samples, even those outside the zoomed plot.
+    atomicAdd(&totals[0], 1u);
+    let uv = point / (2. * p.direction_extent.z) + .5;
+    if all(uv >= vec2f(0.)) && all(uv <= vec2f(1.)) {
+        atomicAdd(&bins[bin(1. - uv.y) * 256u + bin(uv.x)], 1u);
+    }
+}
+
+fn add_scene_vector(ap1: vec3f) {
+    let cones = ap1.ggg + p.cone_deltas * (ap1.rb - ap1.gg);
+    let bits = bitcast<vec3u>(cones);
+    if any(bits >= vec3u(0x7f800000u)) || !all(cones > vec3f(0.)) {
+        return;
+    }
+    // Neutral lies exactly on a bin boundary. Reassociation on the GPU
+    // can otherwise scatter equal-channel samples across adjacent bins.
+    if all(ap1.rb == ap1.gg) {
+        add_vector(vec2f(0.));
+        return;
+    }
+    let logs = log(cones);
+    add_vector(p.log_axes * (logs.xz - logs.yy));
 }
 
 @compute @workgroup_size(16, 16)
@@ -46,6 +76,10 @@ fn reduce(@builtin(global_invocation_id) id: vec3u) {
         return;
     }
     let rgb = pixel.rgb;
+    if p.size.z == SCENE_VECTOR {
+        add_scene_vector(rgb);
+        return;
+    }
     let peak = f32(p.size.w) / 100.;
     if !all(rgb >= vec3f(0.)) || !all(rgb <= vec3f(peak)) {
         return;
@@ -59,17 +93,11 @@ fn reduce(@builtin(global_invocation_id) id: vec3u) {
             );
     }
     let y = dot(p.luma_gain.xyz, channels);
-    if p.size.z == 2u {
-        // Normalize by all admitted samples, even those outside the zoomed plot.
-        atomicAdd(&totals[0], 1u);
+    if p.size.z != WAVEFORM {
         let cb = (channels.b - y) / (2. * (1. - p.luma_gain.z));
         let cr = (channels.r - y) / (2. * (1. - p.luma_gain.x));
         let d = p.direction_extent.xy;
-        let point = vec2f(dot(d, vec2f(cb, cr)), dot(vec2f(-d.y, d.x), vec2f(cb, cr)));
-        let uv = point / (2. * p.direction_extent.z) + .5;
-        if all(uv >= vec2f(0.)) && all(uv <= vec2f(1.)) {
-            atomicAdd(&bins[bin(1. - uv.y) * 256u + bin(uv.x)], 1u);
-        }
+        add_vector(vec2f(dot(d, vec2f(cb, cr)), dot(vec2f(-d.y, d.x), vec2f(cb, cr))));
     } else {
         let column = bin((f32(id.x) + .5) / f32(p.size.x));
         atomicAdd(&totals[1u + column], 1u);
@@ -93,7 +121,7 @@ fn clear(@builtin(global_invocation_id) id: vec3u) {
 
 @compute @workgroup_size(64)
 fn resolve(@builtin(global_invocation_id) id: vec3u) {
-    if p.size.z == 2u {
+    if p.size.z != WAVEFORM {
         let rgb = vector_trace(atomicLoad(&bins[id.x]), atomicLoad(&totals[0]), p.luma_gain.w);
         trace[id.x] = vec4f(max(vec3f(.025), rgb), 1.);
     } else {

@@ -98,6 +98,14 @@ fn a_uniform_cached_proxy_can_paint_but_cannot_supply_flat_scopes_or_measurement
                 .exact_rectangle(source.area())
                 .unwrap()
         });
+        workflow::select_scope(&mut harness, crate::scopes::Plot::SceneVector);
+        scope_binding::wait_scope(&mut harness);
+        harness.read(|editor| {
+            let input = editor.scope_request().unwrap();
+            assert!(input.capture().is_inspection() && !input.is_proxy());
+            let trace = scope_binding::read_trace(editor);
+            assert!(trace.iter().filter(|pixel| **pixel != trace[0]).count() > 1);
+        });
         harness.update(|editor| {
             editor.document.set_flat_zoom(4.);
             editor.document.view().set_source_exposure(1.5);

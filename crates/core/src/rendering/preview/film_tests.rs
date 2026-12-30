@@ -7,7 +7,7 @@ use std::sync::Arc;
 #[test]
 fn pixel_processing_requires_declared_geometry_not_a_particular_preceding_representation() {
     use crate::{
-        frame_raster::FrameRaster, geometry::Composition, gpu_scopes::display_trace,
+        frame_raster::FrameRaster, geometry::Composition, gpu_scopes::trace,
         grade::GradingSnapshot, grain::GrainPreset, photographic::test_inputs::AuthoredPhotograph,
         processing::InputSettings,
     };
@@ -66,7 +66,7 @@ fn pixel_processing_requires_declared_geometry_not_a_particular_preceding_repres
                 target: OutputTarget::Srgb,
                 ..Default::default()
             };
-            let trace = display_trace(root, frame.output, mapping, settings)?;
+            let trace = trace(root, frame.output, mapping, settings.into())?;
             let context = renderer.evaluation();
             let job = context.request_full(trace)?;
             context

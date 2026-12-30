@@ -341,14 +341,15 @@ fn authored_trace_and_selected_pixels_survive_disk_thumbnail_requests() {
             .request_calculation(&queue, calculation.clone())
             .await
             .unwrap();
-        let trace = crate::gpu_scopes::display_trace(
+        let trace = crate::gpu_scopes::trace(
             calculation.clone(),
             image.size(),
             crate::geometry::TextureMapping::IDENTITY,
             crate::scopes::Settings {
                 target: OutputTarget::DisplayP3,
                 ..Default::default()
-            },
+            }
+            .into(),
         )
         .unwrap();
         let evaluation = renderer.evaluation();
