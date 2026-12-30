@@ -174,9 +174,13 @@ fn weighted_neutral_picks_match_repeated_full_resolution_pixels_not_bounding_box
     ];
     let weighted = [(patch[0], 0.5), (patch[1], 1.), (patch[2], 0.5)];
     let repeated = [patch[0], patch[1], patch[1], patch[2]];
-    assert!((weighted_mean(&weighted).unwrap() - mean(&repeated).unwrap()).length() < 1e-15);
+    let patch_mean = mean(&repeated).unwrap();
+    assert!((weighted_mean(&weighted).unwrap() - patch_mean).length() < 1e-15);
 
     let weighted_balance = white_balance_weighted(&weighted).unwrap();
+    let corrected = wb_matrix(weighted_balance).unwrap() * patch_mean;
+    close_rgb(corrected, DVec3::splat(corrected.y));
+
     let repeated_balance = white_balance(&repeated).unwrap();
     assert!((weighted_balance.warmth - repeated_balance.warmth).abs() < 1e-14);
     assert!((weighted_balance.tint - repeated_balance.tint).abs() < 1e-14);
@@ -442,19 +446,47 @@ fn wb_pick_moves_the_controls_to_the_actual_correction() {
 }
 
 #[test]
-fn photo_pick_uses_linear_patch_mean_and_does_not_change_shared_state() {
-    let roll = FilmBaseline::default();
+fn photo_pick_neutralizes_the_linear_patch_mean_at_full_strength() {
     let desired = Balance {
         warmth: -0.2,
         tint: 0.13,
     };
     let cast_matrix = wb_matrix(desired).unwrap().inverse();
-    let patch = [0.04, 0.2, 1.5].map(|v| cast_matrix * DVec3::splat(v));
+    let offset = DVec3::new(0.02, -0.01, 0.);
+    let patch = [
+        cast_matrix * DVec3::splat(0.04) + offset,
+        cast_matrix * DVec3::splat(1.5) - offset,
+    ];
     let solved = white_balance(&patch).unwrap();
     close(solved.warmth, desired.warmth);
     close(solved.tint, desired.tint);
-    assert_eq!(roll, FilmBaseline::default());
     assert!(white_balance(&[]).is_err());
+}
+
+#[test]
+fn photo_pick_rejects_corrections_only_available_to_film_wb() {
+    use antitone::color::{film_wb_matrix, neutral_film_wb};
+
+    for correction in [
+        Balance {
+            warmth: 1.25,
+            tint: 0.,
+        },
+        Balance {
+            warmth: 0.,
+            tint: -1.25,
+        },
+    ] {
+        let cast = film_wb_matrix(correction).inverse() * DVec3::splat(0.2);
+        assert!(matches!(
+            white_balance(&[cast]),
+            Err(Error::UnusableSample(_))
+        ));
+
+        let film = neutral_film_wb(cast).unwrap();
+        close(film.warmth, correction.warmth);
+        close(film.tint, correction.tint);
+    }
 }
 
 #[test]
@@ -663,116 +695,6 @@ fn weighted_patch_mean_propagates_sample_read_failure() {
     assert_eq!(
         weighted_mean_iter(samples),
         Err(Error::InvalidParameter("sample read failed"))
-    );
-}
-
-#[test]
-fn layer_white_balance_fits_constant_and_varying_coverage_including_partial_strength() {
-    use antitone::sampling::adjustment_layer_white_balance;
-    let expected = Balance {
-        warmth: 0.24,
-        tint: -0.16,
-    };
-    for weights in [
-        vec![1.; 4],
-        vec![0.35; 4],
-        vec![1e-5; 4],
-        vec![1e-6; 4],
-        vec![0., 0.1, 0.35, 0.7],
-        vec![0.8, 0.6, 0.4, 0.2],
-    ] {
-        let pixels: Vec<_> = weights
-            .iter()
-            .enumerate()
-            .map(|(i, &weight)| {
-                let cast = Balance {
-                    warmth: -weight * expected.warmth,
-                    tint: -weight * expected.tint,
-                };
-                (
-                    wb_matrix(cast).unwrap() * DVec3::splat(0.15 + i as f64 * 0.08),
-                    0.25 + i as f64,
-                    weight,
-                )
-            })
-            .collect();
-        let actual = adjustment_layer_white_balance(&pixels).unwrap();
-        assert!(
-            (actual.warmth - expected.warmth).abs() < 1e-8,
-            "{weights:?}: {actual:?}"
-        );
-        assert!(
-            (actual.tint - expected.tint).abs() < 1e-8,
-            "{weights:?}: {actual:?}"
-        );
-        let corrected: Vec<_> = pixels
-            .iter()
-            .map(|&(rgb, area, weight)| {
-                (
-                    wb_matrix(Balance {
-                        warmth: weight * actual.warmth,
-                        tint: weight * actual.tint,
-                    })
-                    .unwrap()
-                        * rgb,
-                    area,
-                )
-            })
-            .collect();
-        let mean = weighted_mean(&corrected).unwrap();
-        assert!((mean - DVec3::splat(mean.y)).abs().max_element() < 1e-9);
-    }
-}
-
-#[test]
-fn layer_white_balance_rejects_uncovered_invalid_and_unreachable_patches() {
-    use antitone::sampling::adjustment_layer_white_balance;
-    assert!(adjustment_layer_white_balance(&[]).is_err());
-    assert!(adjustment_layer_white_balance(&[(DVec3::ONE, 1., 0.)]).is_err());
-    for weight in [f64::NAN, -0.1, 1.1] {
-        assert!(adjustment_layer_white_balance(&[(DVec3::ONE, 1., weight)]).is_err());
-    }
-    let cast = wb_matrix(Balance {
-        warmth: -0.5,
-        tint: 0.,
-    })
-    .unwrap()
-        * DVec3::ONE;
-    assert!(
-        adjustment_layer_white_balance(&[(cast, 1., 0.1)]).is_err(),
-        "a correction outside the layer's control range must not be silently clamped"
-    );
-}
-
-#[test]
-fn layer_white_balance_respects_fractional_patch_area_when_samples_disagree() {
-    use antitone::sampling::adjustment_layer_white_balance;
-    let a = wb_matrix(Balance {
-        warmth: -0.1,
-        tint: 0.05,
-    })
-    .unwrap()
-        * DVec3::splat(0.25);
-    let b = wb_matrix(Balance {
-        warmth: 0.08,
-        tint: -0.1,
-    })
-    .unwrap()
-        * DVec3::splat(0.3);
-    let expected_full_strength = neutral_wb(a * 0.25 + b * 0.75).unwrap();
-    let actual = adjustment_layer_white_balance(&[(a, 0.25, 0.4), (b, 0.75, 0.4)]).unwrap();
-    assert!((actual.warmth - expected_full_strength.warmth / 0.4).abs() < 1e-8);
-    assert!((actual.tint - expected_full_strength.tint / 0.4).abs() < 1e-8);
-    let repeated =
-        adjustment_layer_white_balance(&[(a, 1., 0.4), (b, 1., 0.4), (b, 1., 0.4), (b, 1., 0.4)])
-            .unwrap();
-    assert!((actual.warmth - repeated.warmth).abs() < 1e-8);
-    assert!((actual.tint - repeated.tint).abs() < 1e-8);
-    let unweighted = adjustment_layer_white_balance(&[(a, 1., 0.4), (b, 1., 0.4)]).unwrap();
-    assert!((actual.warmth - unweighted.warmth).abs() > 0.01);
-    assert_eq!(
-        adjustment_layer_white_balance(&[(DVec3::ONE, 1., 1e-5)]).unwrap(),
-        Balance::default()
     );
 }
 

@@ -1,21 +1,48 @@
 use super::*;
-use crate::photographic::stages::grading::Grading;
 use crate::{
     adjustment_layers::AdjustmentLayerCoverage,
     geometry::{SourcePoint, SourceRegion},
 };
+use glam::DVec3;
 
 #[test]
-fn weight_images_preserve_original_coordinates_for_identity_controls_and_disabled_layers() {
-    let editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
+fn layer_picks_ignore_weight_but_grading_applies_it_at_original_pixel_centres() {
+    let file = crate::raw_fixture::bayer_dng_with_rgb([350, 600, 450]);
+    let editor = crate::editor::tests::accepted_input(
+        crate::editor::tests::authored_fixture(&[file.path().to_str().unwrap()]),
+        InputSettings::Digital {},
+    );
     let gpu = measurement::query_gpu(editor.gpu.as_ref()).unwrap();
     let ready = editor.document.view().loaded().unwrap();
     let patch = SourceRegion {
-        x: ready.area().x + ready.area().width / 3,
-        y: ready.area().y + ready.area().height / 3,
-        width: ready.area().width / 3,
-        height: ready.area().height / 3,
+        x: ready.area().x + 8,
+        y: ready.area().y + 8,
+        width: 32,
+        height: 32,
     };
+    let coverage = Coverage::rectangle(patch);
+    let samples = Samples::new(gpu, &ready.capture, None, coverage, &|| false).unwrap();
+    let mut recipe = editor.document.photograph().unwrap();
+    let pick = |recipe: &ImageRecipe| {
+        layer(
+            gpu,
+            &ready.capture,
+            ready.reference.as_ref(),
+            None,
+            coverage,
+            LayerInput::new(recipe.clone(), 0),
+            &|| false,
+        )
+        .unwrap()
+    };
+    let global = pick(&recipe);
+    let input = samples
+        .mean(samples.baseline(&recipe).unwrap(), &|| false)
+        .unwrap();
+    let chroma = |rgb: DVec3| (rgb - DVec3::splat(rgb.y)).abs().max_element() / rgb.y;
+    assert!(chroma(input) > 0.01);
+    assert!(chroma(crate::color::wb_matrix(global).unwrap() * input) < 2e-6);
+
     let center = [
         f64::from(patch.x) + f64::from(patch.width) / 2.,
         f64::from(patch.y) + f64::from(patch.height) / 2.,
@@ -26,153 +53,105 @@ fn weight_images_preserve_original_coordinates_for_identity_controls_and_disable
     };
     let radial = AdjustmentLayerCoverage::Radial {
         center: SourcePoint(center),
-        radii: [f64::from(patch.width), f64::from(patch.height)],
+        radii: [24., 16.],
         angle: 0.3,
         feather: 1.,
     };
-    let samples = Samples::new(
-        gpu,
-        &ready.capture,
-        None,
-        Coverage::rectangle(patch),
-        &|| false,
-    )
-    .unwrap();
-
     for (mask, invert, strength, enabled) in [
         (AdjustmentLayerCoverage::Global {}, false, 1., true),
+        (AdjustmentLayerCoverage::Global {}, false, 0.2, true),
         (linear, true, 0.7, true),
         (radial, false, 0.65, true),
         (radial, true, 0.8, false),
         (AdjustmentLayerCoverage::Global {}, true, 0.8, true),
         (linear, false, 0., true),
     ] {
-        let selected = AdjustmentLayer {
+        let mut selected = AdjustmentLayer {
             mask,
             invert,
             strength,
             enabled,
             grade: GradeSettings::default(),
         };
-        let image = Grading::weight_image(samples.source.clone(), selected).unwrap();
+        recipe.grade = GradingSnapshot::new(vec![selected]).unwrap();
+        selected.grade.wb = pick(&recipe);
+        assert_eq!(selected.grade.wb, global, "{selected:?}");
+
+        recipe.grade = GradingSnapshot::new(vec![selected]).unwrap();
+        let image = samples.graded(&recipe).unwrap();
         let mut count = 0;
         let mut range = [1_f64, 0_f64];
         samples
             .read(image, &|| false, |point, pixel, _| {
-                let expected = selected
-                    .weight(SourcePoint([
-                        f64::from(point[0]) + 0.5,
-                        f64::from(point[1]) + 0.5,
-                    ]))
+                let weight = selected
+                    .weight(SourcePoint(point.map(|v| f64::from(v) + 0.5)))
                     .unwrap();
+                range[0] = range[0].min(weight);
+                range[1] = range[1].max(weight);
+
+                // The uniform patch receives a fraction of the WB controls, not a
+                // blend of corrected and uncorrected pixels.
+                let weighted = Balance {
+                    warmth: global.warmth * weight,
+                    tint: global.tint * weight,
+                };
+                let expected = crate::color::wb_matrix(weighted).unwrap() * input;
+                let actual = DVec3::new(pixel[0].into(), pixel[1].into(), pixel[2].into());
                 assert!(
-                    (f64::from(pixel[0]) - expected).abs() < 2e-5,
-                    "{selected:?} {point:?}: {pixel:?} != {expected}"
+                    (actual - expected).abs().max_element() / input.max_element() < 2e-6,
+                    "{selected:?} {point:?}: {actual:?} != {expected:?}"
                 );
-                assert_eq!(pixel[1], pixel[0]);
-                assert_eq!(pixel[2], pixel[0]);
-                assert_eq!(pixel[3], 0.);
-                range[0] = range[0].min(expected);
-                range[1] = range[1].max(expected);
                 count += 1;
                 Ok(())
             })
             .unwrap();
         assert_eq!(count, patch.width * patch.height);
-        if enabled
-            && strength > 0.
-            && matches!(
-                mask,
-                AdjustmentLayerCoverage::Linear { .. } | AdjustmentLayerCoverage::Radial { .. }
-            )
-        {
-            assert!(
-                range[1] - range[0] > 0.1,
-                "the fixture must distinguish spatial weights from a constant"
-            );
+        if !enabled || strength == 0. {
+            assert_eq!(range, [0.; 2]);
+        } else if matches!(mask, AdjustmentLayerCoverage::Global {}) {
+            assert_eq!(range, [if invert { 0. } else { strength }; 2]);
+        } else {
+            assert!(range[1] - range[0] > 0.1, "gradient must vary across patch");
         }
     }
 }
 
 #[test]
-fn layer_queries_reject_zero_effective_coverage_and_cancel_without_poisoning_later_queries() {
+fn layer_queries_cancel_without_poisoning_later_queries() {
     let editor = crate::editor::tests::accepted_input(
         crate::editor::tests::authored_fixture(&["patches.dng"]),
         InputSettings::Digital {},
     );
     let gpu = measurement::query_gpu(editor.gpu.as_ref()).unwrap();
-    let area = editor.document.view().loaded().unwrap().area();
+    let ready = editor.document.view().loaded().unwrap();
+    let area = ready.area();
     let coverage = Coverage::rectangle(SourceRegion {
         x: area.x + area.width / 3,
         y: area.y + area.height / 3,
         width: area.width / 3,
         height: area.height / 3,
     });
-    let input = |enabled, invert, strength| {
-        let mut recipe = editor.document.photograph().unwrap();
-        recipe.grade = GradingSnapshot::new(vec![AdjustmentLayer {
-            enabled,
-            invert,
-            strength,
-            ..AdjustmentLayer::global(GradeSettings::default())
-        }])
-        .unwrap();
-        LayerInput { recipe, index: 0 }
-    };
-    let scan = editor.source_context().unwrap().source;
-    for (enabled, invert, strength) in [(false, false, 1.), (true, false, 0.), (true, true, 1.)] {
-        assert!(matches!(
-            layer(
-                gpu,
-                &scan,
-                None,
-                None,
-                coverage,
-                input(enabled, invert, strength),
-                &|| false
-            ),
-            Err(Error::UnusableSample(_))
-        ));
-    }
-    assert!(matches!(
+    let pick = |cancelled: &dyn Fn() -> bool| {
         layer(
             gpu,
-            &scan,
-            None,
+            &ready.capture,
+            ready.reference.as_ref(),
             None,
             coverage,
-            input(true, false, 1.),
-            &|| true
-        ),
-        Err(Error::Cancelled)
-    ));
+            LayerInput::capture(&editor).unwrap(),
+            cancelled,
+        )
+    };
+    assert!(matches!(pick(&|| true), Err(Error::Cancelled)));
     let checks = std::cell::Cell::new(0);
     assert!(matches!(
-        layer(
-            gpu,
-            &scan,
-            None,
-            None,
-            coverage,
-            input(true, false, 1.),
-            &|| {
-                checks.set(checks.get() + 1);
-                checks.get() > 24
-            }
-        ),
+        pick(&|| {
+            checks.set(checks.get() + 1);
+            checks.get() > 5
+        }),
         Err(Error::Cancelled)
     ));
-    let balance = layer(
-        gpu,
-        &scan,
-        None,
-        None,
-        coverage,
-        input(true, false, 1.),
-        &|| false,
-    )
-    .unwrap();
-    assert_ne!(balance, Balance::default());
+    assert_ne!(pick(&|| false).unwrap(), Balance::default());
 }
 
 #[test]
@@ -242,7 +221,7 @@ fn white_balance_queries_include_black_camera_samples_in_a_usable_patch() {
             available,
             None,
             coverage,
-            LayerInput { recipe, index: 0 },
+            LayerInput::new(recipe, 0),
             &|| false,
         )
         .unwrap();
@@ -334,7 +313,7 @@ fn white_balance_queries_keep_signed_working_light_and_recorded_hdr_exposure() {
             scan_reference.as_ref(),
             None,
             coverage,
-            LayerInput { recipe, index: 0 },
+            LayerInput::new(recipe, 0),
             &|| false,
         )
         .unwrap();

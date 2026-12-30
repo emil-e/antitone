@@ -665,7 +665,7 @@ fn matrix_retry_probe(pixel: vec4f, position: vec2f) -> vec4f {
 }
 
 #[test]
-fn photographic_constants_and_layer_queries_can_be_captured_without_a_device() {
+fn photographic_grading_can_be_captured_without_a_device() {
     let area = SourceRegion::from([11, 17, 8, 6]);
     let layer = AdjustmentLayer::global(GradeSettings {
         exposure: 0.5,
@@ -685,13 +685,10 @@ fn photographic_constants_and_layer_queries_can_be_captured_without_a_device() {
         grid: Grid::axis_aligned([0.; 2], [1.; 2]),
     });
     let grade = input.grade().unwrap().compose(source.clone()).unwrap();
-    let weights = Grading::weight_image(source.clone(), layer).unwrap();
     assert!(Grading::stage_count(&grade) > 0);
-    for node in [grade, weights] {
-        let region = node.domain().finite().unwrap();
-        assert!(!node.same_definition(&source));
-        assert_eq!(node.region_for(&source, region).unwrap(), Some(region));
-    }
+    let region = grade.domain().finite().unwrap();
+    assert!(!grade.same_definition(&source));
+    assert_eq!(grade.region_for(&source, region).unwrap(), Some(region));
 }
 
 #[test]

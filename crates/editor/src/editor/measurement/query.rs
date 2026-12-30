@@ -16,7 +16,7 @@ use std::sync::Arc;
 pub(in crate::editor) struct Samples<'a> {
     gpu: &'a GpuHandles,
     capture: &'a CapturedSource,
-    pub(in crate::editor) source: Value,
+    source: Value,
     field: Option<Arc<GpuFlatField>>,
     coverage: Coverage,
 }
@@ -105,12 +105,11 @@ impl<'a> Samples<'a> {
 
     pub(in crate::editor) fn graded(
         &self,
-        limits: &wgpu::Limits,
         recipe: &crate::image_recipe::ImageRecipe,
     ) -> Result<Value, Error> {
         recipe.neutral.require_source(self.capture)?;
         crate::photographic::graph::measured_grade(
-            limits,
+            &self.gpu.evaluation.device().limits(),
             self.source.clone(),
             self.field.clone(),
             recipe,

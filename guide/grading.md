@@ -26,8 +26,13 @@ the shared exposure set in Conversion.
 ### White balance
 
 **Warmth** shifts between cool and warm; **Tint** shifts between green and magenta.
-The **White balance wheel** lets you adjust both at once. In **Photo**, use the
-**eyedropper** on a neutral grey area to set the selected layer’s white balance.
+The **White balance wheel** lets you adjust both at once.
+
+In **Photo**, use the **eyedropper** on an area that should be neutral grey, even
+outside the selected layer’s mask. It measures the average colour after the layers
+below, before any adjustments on the selected layer. It sets the white balance
+that would neutralize that colour at full strength. The mask and **Strength**
+still control where and how much of the correction you see.
 
 ### Tone
 

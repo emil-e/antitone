@@ -126,7 +126,7 @@ Photographic WB instead acts on the interpreted positive. Antitone uses Bradford
 
 The **Pick Gamma Balance** eyedropper characterizes the density of the area’s mean corrected scan light relative to Dmin and balances its three spans. The patch supplies a density span, not a white reference. The picker changes gamma balance only; use the Film white balance picker separately to neutralize a patch.
 
-Standalone WB picks estimate a replacement at their own scope. The Photo pick measures after preceding layers and fits the selected layer's WB before its tone and saturation controls, accounting for coverage, inversion, strength and exposure. An uncovered patch or correction outside the control range rejects. The Conversion WB pick bypasses layer grading and the existing Film white balance.
+The Photo picker measures the patch’s area-weighted mean AP1 after preceding layers, before any controls on the selected layer. It replaces that layer’s WB with the full-strength correction that neutralizes the mean. The patch can lie entirely outside the mask: mask and strength scale the correction only when applying the layer. The picker rejects corrections outside the control range. The Conversion WB pick bypasses layer grading and the existing Film white balance.
 
 ### Gamma colour pivot
 
