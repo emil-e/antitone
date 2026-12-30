@@ -5,12 +5,12 @@ mod operation;
 mod settings;
 pub use settings::*;
 
-/// AP1 colour balance tuned with Medium image MTF; not spectral layer sensitivities.
+/// AP1 colour balance for the shared core and tail.
 pub const CHANNEL_RATIO: [f64; 3] = [1., 0.56, 0.];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HalationParameters {
-    /// Gaussian sigma in original-source pixels, resolved from the accepted crop.
+    /// Core sigma in original-source pixels, resolved from the accepted crop.
     pub sigma: f64,
     /// Unnormalized red coefficient k; the redistributed fraction is k / (1 + k).
     pub strength: f64,
@@ -36,6 +36,12 @@ impl HalationParameters {
         Ok(())
     }
 
+    // The 35 mm reference pairs a 26.16 µm core with a 150 µm tail.
+    // Keep that ratio through format presets and manual Core size edits.
+    fn tail_sigma(self) -> f64 {
+        self.sigma * (150. / 26.16)
+    }
+
     pub fn fractions(self) -> [f64; 3] {
         CHANNEL_RATIO.map(|ratio| {
             let k = self.strength * ratio;
@@ -47,8 +53,7 @@ impl HalationParameters {
         if self.strength == 0. {
             Support::NONE
         } else {
-            // Match the actual f32 kernel pitch, not a rounded affine-vector length.
-            Support(pitch.map(|p| (4. * (self.sigma as f32 / p as f32)).ceil() as u32))
+            Support(crate::gaussian::support(self.tail_sigma(), pitch))
         }
     }
 }

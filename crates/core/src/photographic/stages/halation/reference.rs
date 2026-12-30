@@ -11,6 +11,24 @@ pub(crate) fn apply(
     if strength == 0. {
         return input.to_vec();
     }
+    let core = blur(input, size, sigma, coverage);
+    let tail = blur(input, size, sigma.map(|s| s * 150. / 26.16), coverage);
+    input
+        .iter()
+        .zip(core.iter().zip(tail))
+        .map(|(original, (core, tail))| {
+            let mut result = *original;
+            for (c, ratio) in [1., 0.56, 0.].into_iter().enumerate() {
+                let k = strength * ratio;
+                let redistributed = 0.98 * core[c] + 0.02 * tail[c];
+                result[c] = original[c] + k / (1. + k) * (redistributed - original[c].max(0.));
+            }
+            result
+        })
+        .collect()
+}
+
+fn blur(input: &[[f64; 4]], size: [usize; 2], sigma: [f64; 2], coverage: u32) -> Vec<[f64; 4]> {
     let mut blurred: Vec<_> = input
         .iter()
         .map(|p| [p[0].max(0.), p[1].max(0.), p[2].max(0.), p[3]])
@@ -40,7 +58,10 @@ pub(crate) fn apply(
                         sum[c] += weight * sample[c];
                     }
                 }
-                if normalization > 0. {
+                // An uncovered centre may have only vanishing subpixel taps.
+                // If even their combined mass rounds to zero on the f32 grid,
+                // the pass retains the centre rather than amplifying that dust.
+                if normalization as f32 > 0. {
                     for c in 0..3 {
                         blurred[index][c] = sum[c] / normalization;
                     }
@@ -48,16 +69,5 @@ pub(crate) fn apply(
             }
         }
     }
-    input
-        .iter()
-        .zip(blurred)
-        .map(|(original, blur)| {
-            let mut result = *original;
-            for (c, ratio) in [1., 0.56, 0.].into_iter().enumerate() {
-                let k = strength * ratio;
-                result[c] = original[c] + k / (1. + k) * (blur[c] - original[c].max(0.));
-            }
-            result
-        })
-        .collect()
+    blurred
 }
