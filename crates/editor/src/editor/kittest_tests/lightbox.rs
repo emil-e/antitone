@@ -304,7 +304,7 @@ fn photo_cards_focus_on_click_and_open_only_on_unmodified_double_click() {
 }
 
 fn filmstrip_top(h: &Harness<'_, Editor>) -> f32 {
-    egui::containers::panel::PanelState::load(&h.ctx, egui::Id::new(filmstrip::PANEL_ID))
+    egui::containers::panel::PanelState::load(&h.ctx, egui::Id::new(roll_panel::PANEL_ID))
         .expect("visible filmstrip")
         .outer_rect
         .top()

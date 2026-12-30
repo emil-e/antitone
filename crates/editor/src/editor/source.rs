@@ -315,11 +315,9 @@ impl State {
 impl Editor {
     pub(super) fn navigate_roll(&mut self, navigation: Navigation, cx: &UiContext<'_, Self>) {
         let context = self.context(cx);
-        if !self.document.viewer.navigate(navigation, &context) {
-            return;
-        }
-        self.canvas_frame = Default::default();
-        if self.document.selection().active().is_none() {
+        let had_photo = self.document.selection().active().is_some();
+        self.document.viewer.navigate(navigation, &context);
+        if had_photo && self.document.selection().active().is_none() {
             self.set_view_mode(super::viewer_ui::Mode::Photo);
             self.document.thumbnails.clear_visible();
             self.status
@@ -332,7 +330,6 @@ impl Editor {
     }
 
     pub(super) fn reinterpret_photo_source(&mut self, cx: &UiContext<'_, Self>) {
-        self.canvas_frame = Default::default();
         self.document.viewer.restart(&self.context(cx));
     }
 

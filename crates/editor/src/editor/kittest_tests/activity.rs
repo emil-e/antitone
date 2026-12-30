@@ -11,7 +11,7 @@ fn activity_footer_preserves_geometry_and_keeps_cancel_in_place_until_acknowledg
                 .outer_rect;
             let filmstrip = egui::containers::panel::PanelState::load(
                 &h.ctx,
-                egui::Id::new(crate::editor::filmstrip::PANEL_ID),
+                egui::Id::new(crate::editor::roll_panel::PANEL_ID),
             )
             .unwrap()
             .outer_rect;

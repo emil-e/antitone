@@ -9,7 +9,6 @@ pub(super) const SELECT_ACTIVE: KeyboardShortcut =
 
 #[derive(Default)]
 pub(super) struct CardResponse {
-    pub visit_changed: bool,
     pub open: bool,
 }
 
@@ -30,10 +29,8 @@ impl PhotoCardAction {
             Self::Select(modifiers) => modifiers,
             Self::Open => Modifiers::NONE,
         };
-        CardResponse {
-            visit_changed: viewer.navigate(selection(index, modifiers), cx),
-            open,
-        }
+        viewer.navigate(selection(index, modifiers), cx);
+        CardResponse { open }
     }
 
     pub fn on_click(response: &egui::Response) -> Option<Self> {
@@ -90,9 +87,6 @@ pub(super) fn select_active_shortcut(viewer: &mut Viewer, context: &egui::Contex
 
 impl Editor {
     pub(super) fn apply_card_response(&mut self, response: CardResponse) {
-        if response.visit_changed {
-            self.canvas_frame = Default::default();
-        }
         if response.open {
             self.set_view_mode(viewer_ui::Mode::Photo);
         }

@@ -729,7 +729,7 @@ fn visible_cards_keep_the_grade_through_framing_target_and_correction_changes() 
                     |ui| {
                         let mut thumbnails =
                             editor.thumbnail_pass(&context, Default::default(), cx);
-                        editor.show_filmstrip(ui, cx, &mut thumbnails, &Default::default());
+                        editor.show_roll_panel(ui, cx, &mut thumbnails, &Default::default());
                         editor.show_lightbox(ui, cx, &mut thumbnails);
                     },
                 )

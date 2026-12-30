@@ -85,7 +85,7 @@ impl Editor {
             return;
         }
         self.viewer_mode = mode;
-        self.canvas_frame = Default::default();
+        self.document.viewer.visit.canvas_frame = Default::default();
         if mode == Mode::Lightbox {
             self.document.lightbox.enter();
             self.document.view().clear();
@@ -225,8 +225,9 @@ impl Editor {
 
         let mut cancel = false;
         let mut apply = false;
-        let layout = self.canvas_frame.layout;
-        let displayed = self.canvas_frame.displayed.is_some();
+        let frame = &self.document.viewer.visit.canvas_frame;
+        let layout = frame.layout;
+        let displayed = frame.displayed.is_some();
         let navigating = layout.is_some() && !self.interaction_blocked();
 
         let tool_group = hosted

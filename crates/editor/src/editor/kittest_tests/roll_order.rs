@@ -55,7 +55,7 @@ fn filmstrip_sort_controls_navigation_and_reordering() {
         assert!(sort.right() < h.get_by_label("frame10.dng").rect().left());
 
         let height = h.update(|e| {
-            std::mem::replace(&mut e.preferences.filmstrip_height, filmstrip::MIN_HEIGHT)
+            std::mem::replace(&mut e.preferences.filmstrip_height, roll_panel::MIN_HEIGHT)
         });
         h.run_steps(3);
         assert_toolbar(&h);
@@ -125,11 +125,11 @@ fn filmstrip_sort_controls_navigation_and_reordering() {
         primary(&mut h, start, true);
         h.event(egui::Event::PointerMoved(target));
         h.step();
-        h.read(|e| assert!(e.document.filmstrip.reorder.drag.is_some()));
+        h.read(|e| assert!(e.document.filmstrip.dragging()));
         h.key_press(egui::Key::Escape);
         h.step();
         h.read(|e| {
-            assert!(e.document.filmstrip.reorder.drag.is_none());
+            assert!(!e.document.filmstrip.dragging());
             assert!(e.cropping(), "Escape belongs to the reorder, not Crop");
         });
         primary(&mut h, target, false);
@@ -190,6 +190,22 @@ fn filmstrip_sort_controls_navigation_and_reordering() {
             );
             assert_eq!(e.document.view().id(), Some(b));
         });
+
+        h.run_steps(3);
+        let start = h.get_by_label("frame2.dng").rect().center();
+        let same = h.get_by_label("frame2.dng").rect().left_center();
+        let before_first = h.get_by_label("frame1.dng").rect().left_center();
+        for (target, expected) in [(same, [d, b, c, a]), (before_first, [b, c, a, d])] {
+            primary(&mut h, start, true);
+            h.event(egui::Event::PointerMoved(target));
+            h.step();
+            h.read(|e| assert!(e.document.filmstrip.dragging()));
+            primary(&mut h, target, false);
+            h.read(|e| {
+                assert!(!e.document.filmstrip.dragging());
+                assert_eq!(e.export_ids(Scope::All), expected);
+            });
+        }
     });
 }
 
@@ -228,7 +244,7 @@ fn capture_sort_and_edge_scroll_use_the_saved_sequence() {
         h.run_steps(3);
         h.get_by_label("Newest first").click();
         wait_for(&mut h, |e| {
-            !e.document.filmstrip.reorder.sorting()
+            !e.document.roll_order.sorting()
                 && e.history_label(Direction::Undo) == Some("Sort by capture time")
         });
         h.read(|e| {
@@ -251,14 +267,14 @@ fn capture_sort_and_edge_scroll_use_the_saved_sequence() {
         primary(&mut h, start, true);
         h.event(egui::Event::PointerMoved(edge));
         h.run_steps(24);
-        h.read(|e| assert!(e.document.filmstrip.reorder.drag.is_some()));
+        h.read(|e| assert!(e.document.filmstrip.dragging()));
         assert!(
             h.get_by_label("frame-3.dng").rect().left() < before,
             "the strip did not scroll"
         );
         primary(&mut h, edge - egui::vec2(0., 180.), false);
         h.read(|e| {
-            assert!(e.document.filmstrip.reorder.drag.is_none());
+            assert!(!e.document.filmstrip.dragging());
             assert_eq!(
                 e.document
                     .accepted()
@@ -273,12 +289,12 @@ fn capture_sort_and_edge_scroll_use_the_saved_sequence() {
         primary(&mut h, start, true);
         h.hover_at(start - egui::vec2(30., 0.));
         h.step();
-        h.read(|e| assert!(e.document.filmstrip.reorder.drag.is_some()));
+        h.read(|e| assert!(e.document.filmstrip.dragging()));
         native_file_action(&mut h, crate::platform::menu::Action::PhotoInspection);
         h.step();
         h.read(|e| {
             assert!(e.fullscreen_requested());
-            assert!(e.document.filmstrip.reorder.drag.is_none());
+            assert!(!e.document.filmstrip.dragging());
             assert_eq!(
                 e.document
                     .accepted()

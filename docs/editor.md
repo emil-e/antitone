@@ -220,7 +220,7 @@ Use the viewer bar or View → **Lightbox** (G) and **Single Photo** (E) to swit
 
 [Filmstrip](../crates/editor/src/editor/filmstrip.rs) and [Lightbox](../crates/editor/src/editor/lightbox.rs) borrow the same Viewer for roll order and selection. Each manages its own focus and scrolls to reveal the active photo. Arrows move by row and column in the grid and left or right in the strip. Both use the same [card gestures](../crates/editor/src/editor/roll_selection.rs), including double-click to open Single Photo.
 
-[Editor](../crates/editor/src/editor.rs) owns the inspector tab, viewer mode and last canvas paint. The workspace shows hosted tools in Single Photo and stays there after dismissal. Opening a tool preserves the selected tab, including during Analyze review.
+[Editor](../crates/editor/src/editor.rs) owns the inspector tab and viewer mode. The [photo scope](../crates/editor/src/editor/photo_scope.rs) holds the last canvas paint for the toolbar and scopes. Switching modes clears it even when the visit continues. The workspace shows hosted tools in Single Photo and stays there after dismissal. Opening a tool preserves the selected tab, including during Analyze review.
 
 ## Fullscreen viewer
 
@@ -263,7 +263,7 @@ Viewer’s [roll selection](../crates/editor/src/editor/viewer/selection.rs) tra
 - Cmd-click toggles membership. Deselecting the active photo activates the next selected photo, or the last selected predecessor. The sole selection cannot be deselected.
 - Shift-click selects the range from the last plain selection and activates that anchor. Shift–Cmd–A selects only the active photo.
 
-Filmstrip owns [dragging and sorting](../crates/editor/src/editor/roll_order.rs) and sends Add Scans and removal requests to the workspace. Sorting by File name or Capture time makes one undoable edit if the order changes. Ties keep their previous order. The Capture time command acquires its edit before reading missing dates from RAW headers in the background, without developing pixels. Undated or unreadable photos stay at the end in either direction.
+The [bottom panel](../crates/editor/src/editor/roll_panel.rs) places the Add Scans and Sort toolbar beside Filmstrip. Filmstrip owns the drag gesture. The document’s [RollOrder](../crates/editor/src/editor/roll_order.rs) applies moves and runs sorts, so hiding the panel cancels a drag but leaves a running sort alone. Sorting by File name or Capture time makes one undoable edit if the order changes. Ties keep their previous order. The Capture time command acquires its edit before reading missing dates from RAW headers in the background, without developing pixels. Undated or unreadable photos stay at the end in either direction.
 
 A drag moves the selected photos as a block if it starts on a selected card, or one photo otherwise. Sorting and dragging preserve the active photo, selection and range anchor. Lightbox, arrow navigation, Shift-click ranges and export use the same order that Save writes.
 

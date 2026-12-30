@@ -279,7 +279,7 @@ fn source_inspection_uses_acquired_pixels_while_the_cached_proxy_is_still_select
                         layout.view(),
                         &cx.executor(),
                     );
-                    editor.canvas_frame.displayed = displayed;
+                    editor.document.viewer.visit.canvas_frame.displayed = displayed;
                 });
             });
             output.textures_delta.clear();

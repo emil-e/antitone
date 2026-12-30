@@ -7,6 +7,7 @@ mod tests;
 /// The photograph and all workspace interactions that retire on departure.
 pub(super) struct PhotoScope {
     view: PhotoView,
+    pub canvas_frame: super::canvas::Frame,
     pub panel: super::photo_panel::PhotoPanel,
     pub tools: super::tool::ToolHost,
     pub crop: super::crop_editor::ManualCrop,
@@ -44,6 +45,7 @@ impl PhotoScope {
         });
         Self {
             view,
+            canvas_frame: Default::default(),
             #[cfg(test)]
             picker,
             repair: super::repair::ManualRepair::new(photo, writer, tools.handle()),
@@ -100,7 +102,6 @@ impl Editor {
 
     #[cfg(test)]
     pub(super) fn begin_visit(&mut self, source: Option<super::SourceId>) {
-        self.canvas_frame = Default::default();
         self.document.viewer.reset(source);
     }
 }

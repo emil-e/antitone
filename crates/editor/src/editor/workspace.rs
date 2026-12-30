@@ -1,7 +1,7 @@
 //! Compose the editor surfaces and arbitrate their input in one UI pass.
 
 use super::{
-    Editor, FileAction, UiContext, filmstrip, menu, project_grade, roll_selection,
+    Editor, FileAction, UiContext, filmstrip, menu, project_grade, roll_panel, roll_selection,
     scopes::Slot as ScopeSlot, ui, viewer_ui,
 };
 use crate::platform::menu::Action;
@@ -128,7 +128,7 @@ impl Editor {
         )
     }
 
-    pub(super) fn show_filmstrip(
+    pub(super) fn show_roll_panel(
         &mut self,
         ui: &mut egui::Ui,
         cx: &UiContext<'_, Self>,
@@ -136,35 +136,47 @@ impl Editor {
         preview: &super::tool::RollPreview,
     ) {
         if self.fullscreen.is_some() {
-            self.document.filmstrip.reorder.cancel_drag(ui.ctx());
+            self.document.filmstrip.cancel_drag();
             return;
         }
         let context = self.context(cx);
         let can_add = self.file_command_available();
-        let response = self.document.filmstrip.show(
-            ui,
-            &mut self.document.viewer,
-            thumbnails,
-            &self.workspace_input,
-            &context,
-            filmstrip::Options {
-                height: &mut self.preferences.filmstrip_height,
-                can_add,
-                preview,
-            },
-        );
+        let can_remove = !self.editing();
+        let (toolbar, response) =
+            roll_panel::show(ui, &mut self.preferences.filmstrip_height, |ui, layout| {
+                let can_sort = !self.document.filmstrip.dragging()
+                    && self.document.roll_order.available(&context);
+                let toolbar = roll_panel::toolbar(ui, can_add, can_sort);
+                let strip = self.document.filmstrip.show(
+                    ui,
+                    &mut self.document.viewer,
+                    thumbnails,
+                    &self.workspace_input,
+                    &context,
+                    filmstrip::Options {
+                        layout,
+                        order: &self.document.roll_order,
+                        can_remove,
+                        preview,
+                    },
+                );
+                (toolbar, strip)
+            });
+        if let Some(sort) = toolbar.sort {
+            self.document.roll_order.sort(sort, &context);
+        }
         self.apply_card_response(response.card);
         if response.remove {
             self.request_removal(cx);
         }
-        if response.add_scans {
+        if toolbar.add_scans {
             self.file_action(FileAction::Add, cx);
         }
     }
 
     #[cfg(test)]
     pub(super) fn hidden_filmstrip(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) {
-        self.document.filmstrip.reorder.cancel_drag(ui.ctx());
+        self.document.filmstrip.cancel_drag();
         self.thumbnail_pass(ui.ctx(), Default::default(), cx);
     }
 
@@ -172,7 +184,7 @@ impl Editor {
     pub(super) fn filmstrip(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) {
         let mut preview = self.roll_preview();
         let mut thumbnails = self.thumbnail_pass(ui.ctx(), std::mem::take(&mut preview.images), cx);
-        self.show_filmstrip(ui, cx, &mut thumbnails, &preview);
+        self.show_roll_panel(ui, cx, &mut thumbnails, &preview);
     }
 
     fn show_workspace(
@@ -188,7 +200,7 @@ impl Editor {
             self.roll_preview()
         };
         let mut thumbnails = self.thumbnail_pass(ui.ctx(), std::mem::take(&mut preview.images), cx);
-        self.show_filmstrip(ui, cx, &mut thumbnails, &preview);
+        self.show_roll_panel(ui, cx, &mut thumbnails, &preview);
         self.disable_blocked_workspace(ui);
         let scope_slot = self.show_inspector(ui, cx, &pass);
         drop(pass);
@@ -212,7 +224,6 @@ impl Editor {
         if self
             .document
             .filmstrip
-            .reorder
             .handle_drag_shortcuts(ui.ctx(), workspace_available)
         {
             return;
@@ -225,7 +236,7 @@ impl Editor {
             return;
         }
 
-        let canvas_input = self.canvas_frame.input_id;
+        let canvas_input = self.document.viewer.visit.canvas_frame.input_id;
         if ui.memory(|memory| memory.focused().is_none_or(|id| Some(id) == canvas_input)) {
             roll_selection::select_active_shortcut(&mut self.document.viewer, ui.ctx());
             self.tool_shortcuts(ui, cx);

@@ -11,7 +11,8 @@ use crate::{
         filmstrip::{Filmstrip, Options},
         lightbox::Lightbox,
         measurement,
-        roll_order::Reordering,
+        roll_order::RollOrder,
+        roll_panel,
         status::Status,
         thumbnails::{Thumbnails, View},
         ui,
@@ -40,11 +41,12 @@ fn filmstrip_and_lightbox_browse_the_same_reordered_roll_without_a_workspace() {
         measurement::Services::new(correction.handle(None), None, None),
     );
     let files = files::State::default();
-    let mut strip = Filmstrip::new(Reordering::new(
+    let mut strip = Filmstrip::default();
+    let mut order = RollOrder::new(
         editing.writer(),
         Arc::new(PixelCache::new(0)),
         files.departure(),
-    ));
+    );
     let images = Thumbnails::new(editing.reader(), Default::default());
     let display = Display::default();
     let app = Application::new(|| {}, || {});
@@ -55,7 +57,8 @@ fn filmstrip_and_lightbox_browse_the_same_reordered_roll_without_a_workspace() {
     let cx = Context::new(app.executor(), &activities, &dialogs, &status);
     viewer.reset(Some(a));
     let first = viewer.view().handle();
-    let mut height = 130.;
+    let show_toolbar = std::cell::Cell::new(false);
+    let remove = std::cell::Cell::new(false);
     let show_grid = std::cell::Cell::new(false);
     let mut grid = Lightbox::default();
     grid.enter();
@@ -66,6 +69,13 @@ fn filmstrip_and_lightbox_browse_the_same_reordered_roll_without_a_workspace() {
                 if ui.ctx().cumulative_pass_nr() == 0 {
                     ui::configure_fonts(ui.ctx());
                     ui.ctx().request_repaint();
+                    return;
+                }
+                if show_toolbar.get() {
+                    let toolbar = roll_panel::toolbar(ui, false, order.available(&cx));
+                    if let Some(sort) = toolbar.sort {
+                        order.sort(sort, &cx);
+                    }
                     return;
                 }
                 let mut thumbnails = images.pass(
@@ -83,18 +93,22 @@ fn filmstrip_and_lightbox_browse_the_same_reordered_roll_without_a_workspace() {
                     grid.show(ui, viewer, &mut thumbnails, &input, &cx);
                     return;
                 }
-                strip.show(
+                let response = strip.show(
                     ui,
                     viewer,
                     &mut thumbnails,
                     &input,
                     &cx,
                     Options {
-                        height: &mut height,
-                        can_add: false,
+                        layout: ui::ContactSheetLayout::new(120., false),
+                        order: &order,
+                        can_remove: !editing.busy(),
                         preview: &Default::default(),
                     },
                 );
+                if response.remove {
+                    remove.set(true);
+                }
             },
             viewer,
         );
@@ -104,6 +118,14 @@ fn filmstrip_and_lightbox_browse_the_same_reordered_roll_without_a_workspace() {
     h.step();
     assert!(first.is_live());
     assert_eq!(h.state().selection().ids(), &[a, b]);
+    assert!(!remove.get());
+    h.key_press(egui::Key::Delete);
+    h.run_steps(2);
+    assert!(remove.get());
+    assert_eq!(editing.accepted().project.sources.len(), 3);
+
+    show_toolbar.set(true);
+    h.run_steps(3);
     h.get_by_label("Sort photos").click();
     h.run_steps(3);
     h.get_by_label("A to Z").click();
@@ -113,6 +135,8 @@ fn filmstrip_and_lightbox_browse_the_same_reordered_roll_without_a_workspace() {
         [c, b, a]
     );
     assert!(first.is_live());
+    show_toolbar.set(false);
+    h.run_steps(3);
     h.get_by_label("b.dng").click();
     h.run_steps(2);
     assert_eq!(h.state().selection().active(), Some(b));

@@ -1,10 +1,9 @@
 use super::{
     Editor,
     cache_limits::{self, CacheLimits},
-    filmstrip,
     panels::{self, ApplicationModal},
     recent_projects::RecentProjects,
-    ui,
+    roll_panel, ui,
 };
 use crate::source::source_proxies::disk;
 use serde::{Deserialize, Serialize};
@@ -132,7 +131,7 @@ impl Preferences {
                 .and_then(decode::<f32>)
                 .filter(|height| height.is_finite())
                 .map_or(defaults.filmstrip_height, |height| {
-                    height.clamp(filmstrip::MIN_HEIGHT, filmstrip::MAX_HEIGHT)
+                    height.clamp(roll_panel::MIN_HEIGHT, roll_panel::MAX_HEIGHT)
                 }),
             cache_limits,
             disk_cache_bytes: stored

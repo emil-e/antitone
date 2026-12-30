@@ -217,7 +217,7 @@ fn picker_uses_current_composition_and_navigation_without_a_private_view() {
         viewport.zoom_at(fit, 2., 2., canvas.center());
         let previous = viewport.layout_composition(canvas, normal, 2.);
         editor.document.view().set_viewport(viewport);
-        editor.canvas_frame.layout = Some((previous, 2.));
+        editor.document.viewer.visit.canvas_frame.layout = Some((previous, 2.));
         let anchor = previous.source_point(canvas.center());
         crate::application::test_support::with_application(editor, |app| {
             app.enter(|editor, cx| {

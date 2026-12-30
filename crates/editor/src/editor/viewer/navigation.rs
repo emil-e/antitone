@@ -21,11 +21,10 @@ impl Viewer {
         self.selection.only(self.selection.active());
     }
 
-    /// Returns whether the canvas belongs to a new visit. The visit is in place
-    /// on return, even if acquisition could not be scheduled.
-    pub(in crate::editor) fn navigate(&mut self, navigation: Navigation, cx: &Context<'_>) -> bool {
+    /// The visit is in place on return, even if acquisition could not be scheduled.
+    pub(in crate::editor) fn navigate(&mut self, navigation: Navigation, cx: &Context<'_>) {
         let Ok(document) = self.shared.reader.accepted() else {
-            return false;
+            return;
         };
         let roll = &document.project;
         let before = self.selection.active();
@@ -46,21 +45,21 @@ impl Viewer {
                     && (stage_changed || !self.view().matches_source())
                 {
                     self.restart(cx);
-                    return true;
+                    return;
                 }
             }
             #[cfg(test)]
             Navigation::Clear => self.selection.only(None),
         }
         if self.selection.active() == before {
-            return false;
+            return;
         }
 
         let started = Instant::now();
         let viewport = self.view().viewport();
         let Some(id) = self.selection.active() else {
             self.replace_visit();
-            return true;
+            return;
         };
         cx.status(
             roll.source(id)
@@ -78,7 +77,6 @@ impl Viewer {
             view.fit();
             view.set_source(!roll.input.ready() || self.correction_failed());
         }
-        true
     }
 
     fn correction_failed(&self) -> bool {

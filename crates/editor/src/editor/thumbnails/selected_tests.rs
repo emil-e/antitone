@@ -648,7 +648,7 @@ fn a_working_frame_retires_the_cached_proxy_only_when_it_can_paint() {
                 area,
                 1.,
             );
-            editor.canvas_frame.layout = Some((layout, 1.));
+            editor.document.viewer.visit.canvas_frame.layout = Some((layout, 1.));
             assert!(
                 editor.scope_request().is_none(),
                 "readiness and layout are not a displayed image"

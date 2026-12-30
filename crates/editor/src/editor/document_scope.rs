@@ -17,6 +17,7 @@ pub(super) struct DocumentScope {
     pub negative: super::conversion_ui::Negative,
 
     pub lightbox: super::lightbox::Lightbox,
+    pub roll_order: super::roll_order::RollOrder,
     pub filmstrip: super::filmstrip::Filmstrip,
 
     pub export: super::export::State,
@@ -290,11 +291,12 @@ impl DocumentScope {
             auto_crop,
 
             lightbox: Default::default(),
-            filmstrip: super::filmstrip::Filmstrip::new(super::roll_order::Reordering::new(
+            filmstrip: Default::default(),
+            roll_order: super::roll_order::RollOrder::new(
                 editing.writer(),
                 cache.clone(),
                 files.departure(),
-            )),
+            ),
 
             export: Default::default(),
             importing: None,

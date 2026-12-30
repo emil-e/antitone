@@ -33,12 +33,12 @@ pub(super) struct Paint {
 impl Editor {
     #[cfg(test)]
     pub(super) fn canvas_layout(&self) -> Option<(CanvasLayout, f32)> {
-        self.canvas_frame.layout
+        self.document.viewer.visit.canvas_frame.layout
     }
 
     #[cfg(test)]
     pub(super) fn displayed_frame(&self) -> Option<crate::rendering::preview::PaintedFrame> {
-        self.canvas_frame.displayed.clone()
+        self.document.viewer.visit.canvas_frame.displayed.clone()
     }
 
     fn show_canvas(
@@ -56,7 +56,7 @@ impl Editor {
                 .max(egui::vec2(1., 1.));
             let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
             let enabled = self.canvas_input_allowed(ui, rect);
-            self.canvas_frame = Frame {
+            self.document.viewer.visit.canvas_frame = Frame {
                 input_id: enabled.then_some(response.id),
                 ..Default::default()
             };
@@ -83,8 +83,9 @@ impl Editor {
                 .inner;
             if let Ok(Some(Paint { layout, displayed })) = paint {
                 let density = ui.ctx().pixels_per_point();
-                self.canvas_frame.layout = Some((layout, density));
-                self.canvas_frame.displayed = displayed;
+                let frame = &mut self.document.viewer.visit.canvas_frame;
+                frame.layout = Some((layout, density));
+                frame.displayed = displayed;
                 return Some(layout);
             } else if let Err(error) = paint {
                 canvas_message(ui, rect, error.to_string());
@@ -151,7 +152,7 @@ impl Editor {
         if let Some((status, error)) = self.preview_failure_status() {
             return Some((status, error));
         }
-        let issue = match &self.canvas_frame.displayed {
+        let issue = match &self.document.viewer.visit.canvas_frame.displayed {
             Some(frame) => self.display.renderer.as_ref()?.preview_issue(frame.view()),
             None => self.project_treatment_issue(),
         }?;
@@ -163,7 +164,7 @@ impl Editor {
     }
 
     pub(super) fn preview_failure_status(&self) -> Option<(ui::ContextualStatus, Error)> {
-        let displayed = self.canvas_frame.displayed.is_some();
+        let displayed = self.document.viewer.visit.canvas_frame.displayed.is_some();
         let error = self.document.view().failure(displayed)?;
         let preview = if displayed {
             "Preview not updated — showing previous image"
@@ -222,7 +223,7 @@ impl Editor {
                     .or(menu_zoom)
                     .or_else(|| self.photo_zoom_shortcut(ui));
                 if !self.has_hosted_tool() && empty {
-                    self.canvas_frame = Frame::default();
+                    self.document.viewer.visit.canvas_frame = Frame::default();
                     ui::viewer_surface(ui, fullscreen, |ui| {
                         let rect = ui.available_rect_before_wrap().intersect(ui.clip_rect());
                         if let Some(task) = self.activities.view() {

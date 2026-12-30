@@ -1502,7 +1502,7 @@ fn straightened_drafts_and_picks_are_transactional_and_measure_canvas_coverage()
         .view()
         .viewport_mut()
         .layout_composition(canvas, composition, 2.);
-    editor.canvas_frame.layout = Some((layout, 2.));
+    editor.document.viewer.visit.canvas_frame.layout = Some((layout, 2.));
     let viewport = editor.document.view().viewport();
     let anchor = layout.source_point(canvas.center());
     editor.preview_picker(PickerCase::Dmin);
@@ -1512,7 +1512,7 @@ fn straightened_drafts_and_picks_are_transactional_and_measure_canvas_coverage()
     assert!((selected.source_point(canvas.center()) - anchor).length() < 0.002);
     editor.finish_pick(&crate::application::UiContext::render_only());
     assert_eq!(editor.document.view().viewport(), viewport);
-    editor.canvas_frame.layout = Some((layout, 2.));
+    editor.document.viewer.visit.canvas_frame.layout = Some((layout, 2.));
     editor.preview_picker(PickerCase::Wb);
     let coverage = layout.pick_patch(canvas.center(), 32);
     let screen = layout.screen_coverage(coverage);
@@ -1566,7 +1566,7 @@ fn cropped_pickers_preserve_the_current_image_and_source_anchor() {
             .view()
             .viewport_mut()
             .layout_composition(canvas, composition, 2.);
-    editor.canvas_frame.layout = Some((original, 2.));
+    editor.document.viewer.visit.canvas_frame.layout = Some((original, 2.));
     let viewport = editor.document.view().viewport();
     let source_anchor = original.source_point(canvas.center());
     let state = (
@@ -1578,7 +1578,7 @@ fn cropped_pickers_preserve_the_current_image_and_source_anchor() {
     crate::application::test_support::with_application(editor, |app| {
         for kind in [PickerCase::Dmin, PickerCase::Gamma, PickerCase::Wb] {
             app.enter(|editor, cx| {
-                editor.canvas_frame.layout = Some((original, 2.));
+                editor.document.viewer.visit.canvas_frame.layout = Some((original, 2.));
                 editor.preview_picker(kind);
                 let layout = paint_picker(editor, canvas, cx);
                 assert_eq!(layout.composition, composition);

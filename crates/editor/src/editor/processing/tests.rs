@@ -103,7 +103,7 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
         area,
         1.,
     );
-    editor.canvas_frame.layout = Some((layout, 1.));
+    editor.document.viewer.visit.canvas_frame.layout = Some((layout, 1.));
     let selected = editor
         .selected_adjustment_layer_settings()
         .unwrap_or_default();
