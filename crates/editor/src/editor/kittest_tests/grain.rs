@@ -197,7 +197,7 @@ fn fixed_scale_presets_preserve_enablement_edits_and_history_without_saving_pres
                 );
                 assert!(rendering.halation.enabled);
                 assert!((rendering.grain.size - 0.017142857142857144).abs() < 1e-14);
-                assert!((rendering.grain.image_sigma - 0.017142857142857144).abs() < 1e-14);
+                assert!((rendering.grain.image_sigma - 0.014142857142857143).abs() < 1e-14);
                 assert!((rendering.halation.size - 0.046714285714285715).abs() < 1e-14);
                 assert_eq!(rendering.grain.amount, 0.065);
                 assert_eq!(rendering.halation.strength, 0.54);
@@ -209,7 +209,8 @@ fn fixed_scale_presets_preserve_enablement_edits_and_history_without_saving_pres
                 .click();
             h.step();
             h.update(|e| {
-                e.document.fixture().project.rendering.grain.image_sigma *= 0.5;
+                let grain = &mut e.document.fixture().project.rendering.grain;
+                grain.image_sigma = grain.size * 0.5;
             });
             enter_numeric(&mut h, "Size", "0.090");
             h.try_run_realtime().unwrap();

@@ -21,11 +21,11 @@ fn centred(values: &[f64]) -> (Vec<f64>, f64) {
 }
 
 #[test]
-fn grain_gpu_matches_the_scan_cohorts_spatial_and_rgb_direction() {
+fn grain_gpu_preserves_the_spatial_envelope_at_a_finer_custom_size() {
     pollster::block_on(async {
         let (device, queue, renderer) = context().await;
         let side = 256;
-        let mut metrics = [0.; 5];
+        let mut metrics = [0.; 3];
         for seed in [17, 77, 1234] {
             let pixels = render_configured(
                 &device,
@@ -33,22 +33,13 @@ fn grain_gpu_matches_the_scan_cohorts_spatial_and_rgb_direction() {
                 &renderer,
                 ProbeConfig {
                     side,
-                    // This envelope describes a1.8px field, not the profile's Size value.
+                    // The spatial reference used a 1.8 px field, not the preset's Size.
                     scale: 1.8 / crate::photographic::stages::grain::GRAIN_SCALE,
                     colour: 0.5,
                     ..Default::default()
                 },
                 seed,
             );
-            let signals: [Vec<f64>; 3] =
-                std::array::from_fn(|c| pixels.iter().map(|p| p[c] as f64).collect());
-            let (red, red_rms) = centred(&signals[0]);
-            let (green, green_rms) = centred(&signals[1]);
-            let (_, blue_rms) = centred(&signals[2]);
-            let rg = red.iter().zip(&green).map(|(r, g)| r * g).sum::<f64>()
-                / (side * side) as f64
-                / red_rms
-                / green_rms;
             let y: Vec<_> = pixels
                 .iter()
                 .map(|p| {
@@ -95,37 +86,34 @@ fn grain_gpu_matches_the_scan_cohorts_spatial_and_rgb_direction() {
                 })
                 .unwrap()
                 .0;
-            for (sum, value) in metrics.iter_mut().zip([
-                rg,
-                blue_rms / green_rms,
-                adjacent,
-                reduced_rms / rms,
-                median * 6000.,
-            ]) {
+            for (sum, value) in
+                metrics
+                    .iter_mut()
+                    .zip([adjacent, reduced_rms / rms, median * 6000.])
+            {
                 *sum += value / 3.;
             }
         }
-        eprintln!(
-            "scan-direction RG/blue-to-green/adjacent-Y/4x-box-retention/cycles-frame-height: {metrics:?}"
-        );
+        eprintln!("adjacent-Y/4x-box-retention/cycles-frame-height: {metrics:?}");
         // Expanded empirical envelopes from the measured sky cohort, not stock specifications.
-        // The old scalar/high-pass field fails correlation, spatial and reduction protections.
-        assert!((0.5..0.8).contains(&metrics[0]));
-        assert!((1.3..1.9).contains(&metrics[1]));
-        assert!((0.48..0.72).contains(&metrics[2]));
-        assert!((0.45..0.7).contains(&metrics[3]));
-        assert!((750.0..1300.0).contains(&metrics[4]));
+        assert!((0.48..0.72).contains(&metrics[0]));
+        assert!((0.45..0.7).contains(&metrics[1]));
+        assert!((750.0..1300.0).contains(&metrics[2]));
     });
 }
 
 #[test]
-fn grain_gpu_rgb_covariance_matches_the_cpu_gain_compensation() {
+fn grain_gpu_rgb_covariance_tracks_scans_and_matches_gain_compensation() {
     pollster::block_on(async {
         let (device, queue, renderer) = context().await;
+        let settings = crate::photographic::stages::grain::GrainPreset::ThirtyFiveMm.settings();
+        let frame_extent = 5760;
         let config = ProbeConfig {
             side: 256,
-            scale: 1.8,
-            colour: 0.5,
+            frame_extent,
+            scale: settings.size / 100. * f64::from(frame_extent),
+            amount: settings.amount,
+            colour: settings.colour,
             ..Default::default()
         };
         for footprint in [1., 4.] {
@@ -161,15 +149,32 @@ fn grain_gpu_rgb_covariance_matches_the_cpu_gain_compensation() {
                     }
                 }
             }
-            let settings = GrainSettings {
-                enabled: true,
-                size: config.scale * (100. / 6000.),
-                image_sigma: config.scale * (100. / 6000.),
-                colour: config.colour,
-                ..Default::default()
+            // Across 72 noise-corrected 35 mm frames, median RG/RB/GB correlations
+            // were 0.76/0.52/0.41 at native pitch and 0.68/0.36/0.24 after 4× averaging.
+            // Allow for finite patches and the view's approximate pixel aperture.
+            let correlation = |r: usize, c: usize| {
+                covariance[r][c] / (covariance[r][r] * covariance[c][c]).sqrt()
             };
+            let measured = [correlation(0, 1), correlation(0, 2), correlation(1, 2)];
+            let blue_green = (covariance[2][2] / covariance[1][1]).sqrt();
+            let (target, ratio) = if footprint == 1. {
+                ([0.76, 0.52, 0.41], 1.25)
+            } else {
+                ([0.68, 0.36, 0.24], 1.31)
+            };
+            for (actual, reference) in measured.into_iter().zip(target) {
+                assert!(
+                    (actual - reference).abs() < 0.06,
+                    "p={footprint}: {measured:?}"
+                );
+            }
+            assert!(
+                (blue_green - ratio).abs() < 0.08,
+                "p={footprint}: B/G={blue_green}"
+            );
+
             let expected = settings
-                .parameters([6000; 2])
+                .parameters([frame_extent; 2])
                 .unwrap()
                 .unwrap()
                 .covariance(footprint);

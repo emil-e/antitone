@@ -10,19 +10,21 @@ use super::GrainParameters;
 use crate::{Error, processing::finite_or_zero};
 
 pub const DEFAULT_SIZE: f64 = 0.040;
-pub const DEFAULT_IMAGE_SIGMA: f64 = 0.040;
+pub const DEFAULT_IMAGE_SIGMA: f64 = 0.033;
 
 pub const DEFAULT_AMOUNT: f64 = 0.065;
 pub const MIN_AMOUNT: f64 = 0.;
 pub const MAX_AMOUNT: f64 = 0.20;
 pub const MIN_SIZE: f64 = 0.005;
 pub const MAX_SIZE: f64 = 0.100;
+// Both presets reach 0.004125% at minimum Size. Leave room for rounding on repeated edits.
+const MIN_IMAGE_SIGMA: f64 = 0.004;
 pub const DEFAULT_COLOUR: f64 = 0.5;
 pub const MIN_COLOUR: f64 = 0.;
 pub const MAX_COLOUR: f64 = 1.;
 
 /// 35mm reference image sigma per grain-basis Size unit; authored sigma is independent.
-pub const MTF_SIGMA: f64 = 1.0;
+pub const MTF_SIGMA: f64 = DEFAULT_IMAGE_SIGMA / DEFAULT_SIZE;
 /// Current grain spectrum scale relative to Size; both lengths follow the same adjustment.
 pub const GRAIN_SCALE: f64 = 1.375;
 
@@ -159,7 +161,7 @@ impl GrainSettings {
                 "film emulation size must be within 0.005%..=0.100% of the cropped frame's shorter side",
             ));
         }
-        if !(MIN_SIZE..=MAX_SIZE).contains(&self.image_sigma) {
+        if !(MIN_IMAGE_SIGMA..=MAX_SIZE).contains(&self.image_sigma) {
             return Err(Error::InvalidParameter(
                 "film image sigma outside supported range",
             ));
@@ -230,7 +232,8 @@ mod tests {
         let medium = medium_settings.parameters([5600; 2]).unwrap().unwrap();
         assert!((small.grain_size - 3.08).abs() < 1e-12);
         assert!((medium.grain_size - 1.32).abs() < 1e-12);
-        assert!((medium.image_mtf_sigma - 0.96).abs() < 1e-12);
+        assert!((small.image_mtf_sigma - 1.848).abs() < 1e-12);
+        assert!((medium.image_mtf_sigma - 0.792).abs() < 1e-12);
         assert_eq!(medium.amplitude, small.amplitude);
         assert_eq!(medium.colour, small.colour);
         assert_eq!(
@@ -242,6 +245,18 @@ mod tests {
             medium.channel_variance(4.)[1] < small.channel_variance(4.)[1],
             "pixel averaging supplies the lower visible contrast, not an Amount reduction"
         );
+    }
+
+    #[test]
+    fn both_presets_keep_their_image_response_across_the_full_size_range() {
+        for preset in [GrainPreset::ThirtyFiveMm, GrainPreset::MediumFormat] {
+            let mut settings = preset.settings();
+            for size in [MAX_SIZE, MIN_SIZE, DEFAULT_SIZE] {
+                settings = settings.resized(size);
+                settings.validate().unwrap();
+                assert!((settings.image_sigma / size - 0.825).abs() < 1e-12);
+            }
+        }
     }
 
     #[test]
@@ -322,7 +337,7 @@ mod tests {
         assert_eq!(landscape.grain_size, portrait.grain_size);
         assert_eq!(landscape.image_mtf_sigma, portrait.image_mtf_sigma);
         assert!((landscape.grain_size - 1.65).abs() < 1e-12);
-        assert!((landscape.image_mtf_sigma - 1.2).abs() < 1e-12);
+        assert!((landscape.image_mtf_sigma - 0.99).abs() < 1e-12);
     }
 
     fn grain_psd(f: f64) -> f64 {
@@ -351,9 +366,9 @@ mod tests {
         let c = parameters.covariance(1.);
         // Independent Gaussian-spectrum integral for this scale and one-pixel aperture.
         assert!((c[1][1] - 0.9232917615858444).abs() < 1e-12);
-        let rg = c[0][1] / (c[0][0] * c[1][1]).sqrt();
-        assert!((0.5..0.8).contains(&rg));
-        assert!((1.3..1.9).contains(&(c[2][2] / c[1][1]).sqrt()));
+        let rb = c[0][2] / (c[0][0] * c[2][2]).sqrt();
+        assert!((0.47..0.55).contains(&rb));
+        assert!((1.19..1.33).contains(&(c[2][2] / c[1][1]).sqrt()));
         let reduced = parameters.channel_variance(4.);
         assert!((reduced[1] - 0.5089985772459611).abs() < 1e-12);
     }
@@ -449,6 +464,10 @@ mod tests {
             },
             GrainSettings {
                 size: MAX_SIZE + 1e-9,
+                ..base
+            },
+            GrainSettings {
+                image_sigma: MIN_IMAGE_SIGMA - 1e-9,
                 ..base
             },
             GrainSettings {

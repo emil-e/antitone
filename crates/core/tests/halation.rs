@@ -18,7 +18,7 @@ fn tuned_defaults_resolve_independent_halo_and_film_lengths() {
     .parameters(frame)
     .unwrap()
     .unwrap();
-    assert!((film.image_mtf_sigma - 0.864).abs() < 1e-12);
+    assert!((film.image_mtf_sigma - 0.7128).abs() < 1e-12);
     assert!((halo.sigma - 2.3544).abs() < 1e-12);
     for (actual, expected) in halo
         .fractions()
