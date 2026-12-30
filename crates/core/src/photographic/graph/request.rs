@@ -269,81 +269,23 @@ impl PhotographRequest {
         Ok(input)
     }
 
-    pub(crate) fn proxy_grid(
+    #[cfg(test)]
+    pub(crate) fn proxy_fixture(
         &self,
-        limits: &wgpu::Limits,
         source: &ProcessingSource,
-        layout: [u32; 2],
-        field: Option<Arc<GpuFlatField>>,
-    ) -> Result<Value, Error> {
-        let image = match self {
-            Self::Recipe(recipe) => composition::proxy_grid(limits, source, layout, field, recipe)?,
-            Self::Inspection(view, _) => {
-                let raster = resident::raster(source, layout);
-                resident::inspection(
-                    resident::camera_light(source, raster)?,
-                    source,
-                    field,
-                    *view,
-                )?
-            }
-            #[cfg(test)]
-            Self::Fixture(input) => {
-                let raster = resident::raster(source, layout);
-                let light = resident::camera_light(source, raster)?;
-                if let Some(program) = input.source_transform() {
-                    input.definition().compose(resident::photograph(
-                        light,
-                        source,
-                        field,
-                        program.clone(),
-                        input.grade().expect("positive grading").clone(),
-                        &input.repairs,
-                    )?)?
-                } else {
-                    resident::inspection(
-                        light,
-                        source,
-                        field,
-                        crate::photographic::stages::interpretation::InspectionView::from_parameters(
-                            input.packed_parameters()?,
-                        )?,
-                    )?
-                }
-            }
-        };
-        Ok(image)
-    }
-
-    pub(crate) fn proxy_view(
-        &self,
-        limits: &wgpu::Limits,
-        source: &ProcessingSource,
-        field: Option<Arc<GpuFlatField>>,
+        input: &AuthoredPhotograph,
         frame: crate::frame_raster::FrameRaster,
     ) -> Result<Value, Error> {
-        let processed = match self {
-            Self::Recipe(recipe) => composition::proxy_view(limits, source, field, recipe, frame)?,
-            Self::Inspection(view, _) => {
-                let neutral = self.proxy_prefix(source, field, frame)?;
-                composition::inspection_view(neutral, view.parameters()?, frame)?
-            }
-            #[cfg(test)]
-            Self::Fixture(input) if input.is_positive() => {
-                let neutral = self.proxy_prefix(source, field, frame)?;
-                let grading = input
-                    .grade()
-                    .unwrap()
-                    .for_grid(neutral.domain().grid.coverage);
-                grading.require_extent(frame.composition.area())?;
-                authoring::filtered(&grading, neutral, &input.definition(), frame, frame)?
-            }
-            #[cfg(test)]
-            Self::Fixture(input) => {
-                Self::inspection_fixture(self.proxy_prefix(source, field, frame)?, input, frame)?
-            }
-        };
-        Ok(processed)
+        let neutral = self.proxy_prefix(source, input.field.clone(), frame)?;
+        if !input.is_positive() {
+            return Self::inspection_fixture(neutral, input, frame);
+        }
+        let grading = input
+            .grade()
+            .unwrap()
+            .for_grid(neutral.domain().grid.coverage);
+        grading.require_extent(frame.composition.area())?;
+        authoring::filtered(&grading, neutral, &input.definition(), frame, frame)
     }
 }
 

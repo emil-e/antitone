@@ -74,7 +74,7 @@ fn pixels(
 }
 
 #[test]
-fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changing_prefixes() {
+fn an_effect_reaches_every_photograph_before_the_lut_without_changing_measurements() {
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let file = crate::raw::fixture::bayer_dng_with_rgb([2949, 11796, 5898]);
     let scan = crate::scan::CapturedSource::open(file.path()).unwrap();
@@ -133,17 +133,28 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
     let spatial = SourceRequest::for_frame(view).unwrap();
     let roll = || measured_baseline(light.clone(), None, &recipe);
     let roll_before = roll().unwrap();
-    let original = original_grid(&limits, &scan, None, &recipe).unwrap();
+    let mut plain = recipe.as_ref().clone();
+    plain.treatments = Default::default();
+    let baseline = |camera, finish| {
+        pollster::block_on(photograph(
+            &limits,
+            camera,
+            None,
+            &plain,
+            finish,
+            renderer.looks(),
+            Fidelity::RequireAll,
+        ))
+        .unwrap()
+    };
+    let original = baseline(Camera::Capture(&scan), Finish::CameraGrid);
     let corrections =
         Arc::new(crate::photographic::stages::flat_field::resources::Cache::new(&device));
-    let physical = original_view(&limits, &scan, None, &recipe, view).unwrap();
-    let thumbnail = proxy_view(&limits, &camera.source, None, &recipe, frame).unwrap();
-    let navigation = capture
-        .proxy_view(&limits, &camera.source, None, view)
-        .unwrap();
-    let resident = capture
-        .proxy_grid(&device.limits(), &camera.source, proxy.dimensions(), None)
-        .unwrap();
+    let physical = baseline(Camera::Capture(&scan), Finish::View(view));
+    let sampled = || Camera::Proxy(&camera.source, proxy.dimensions());
+    let thumbnail = baseline(sampled(), Finish::View(frame));
+    let navigation = baseline(sampled(), Finish::View(view));
+    let resident = baseline(sampled(), Finish::CameraGrid);
     let target = OutputTarget::Srgb;
     let display = Some(target);
     let output = super::super::preview::Preview {
@@ -156,9 +167,12 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
         |image| Suffix.compose(image),
         || {
             assert!(roll_before.same_definition(&roll().unwrap()));
-            let scene = pollster::block_on(finish_photograph(
-                original_grid(&limits, &scan, None, &recipe).unwrap(),
-                &recipe.treatments,
+            let scene = pollster::block_on(photograph(
+                &limits,
+                Camera::Capture(&scan),
+                None,
+                &recipe,
+                Finish::CameraGrid,
                 renderer.looks(),
                 Fidelity::RequireAll,
             ))

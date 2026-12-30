@@ -371,7 +371,7 @@ fn donor_search_reads_original_unrepaired_neutral_not_repaired_or_graded_output(
     );
     let region = SourceRegion::from([66, 86, 9, 9]);
     use crate::photographic::graph::composition::{
-        original_grid_from_light, original_repaired, original_unrepaired,
+        Camera, Finish, graded, original_repaired, original_unrepaired,
     };
 
     let light = crate::photographic::camera::camera_source(&scan).unwrap();
@@ -390,7 +390,14 @@ fn donor_search_reads_original_unrepaired_neutral_not_repaired_or_graded_output(
         evaluation::Grid::axis_aligned([0.; 2], [1.; 2])
     );
     assert!(search.image().same_definition(&original));
-    let scene = original_grid_from_light(&device.limits(), light.clone(), None, &recipe).unwrap();
+    let scene = graded(
+        &device.limits(),
+        Camera::Capture(&scan),
+        None,
+        &recipe,
+        Finish::CameraGrid,
+    )
+    .unwrap();
     assert!(
         scene
             .ancestors()

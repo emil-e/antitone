@@ -116,18 +116,18 @@ impl PreviewRenderer {
         })
     }
 
-    /// Original-grid positive after film effects, for tools that adjust exposure
-    /// before the creative treatments.
-    pub fn before_treatments(
+    /// Graded original samples for diagnostic patches, including repairs and denoising.
+    pub fn graded_positive(
         &self,
         source: &Arc<crate::scan::CapturedSource>,
         recipe: &crate::image_recipe::ImageRecipe,
     ) -> Result<crate::evaluation::Value, Error> {
-        composition::original_grid(
+        composition::graded(
             &self.limits,
-            source,
+            composition::Camera::Capture(source),
             self.corrections.gpu(recipe.neutral.correction())?,
             recipe,
+            composition::Finish::CameraGrid,
         )
     }
 
@@ -139,9 +139,12 @@ impl PreviewRenderer {
         source: &Arc<crate::scan::CapturedSource>,
         recipe: &crate::image_recipe::ImageRecipe,
     ) -> Result<crate::evaluation::Value, Error> {
-        composition::finish_photograph(
-            self.before_treatments(source, recipe)?,
-            &recipe.treatments,
+        composition::photograph(
+            &self.limits,
+            composition::Camera::Capture(source),
+            self.corrections.gpu(recipe.neutral.correction())?,
+            recipe,
+            composition::Finish::CameraGrid,
             &self.looks,
             Fidelity::RequireAll,
         )
@@ -167,7 +170,7 @@ impl PreviewRenderer {
         image: crate::evaluation::Value,
         treatments: &crate::colour_treatments::Treatments,
     ) -> Result<crate::evaluation::Value, Error> {
-        composition::finish_photograph(image, treatments, &self.looks, Fidelity::AllowOmissions)
+        composition::apply_treatments(image, treatments, &self.looks, Fidelity::AllowOmissions)
             .await
     }
 

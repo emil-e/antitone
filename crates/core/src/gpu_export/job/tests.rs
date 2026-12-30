@@ -157,30 +157,32 @@ fn scene_and_display_exports_share_the_captured_treatments_with_preview() {
         .cached_reproduction(selection)
         .unwrap()
         .unwrap();
-    let resources = applied_luts(&linear.definition);
-    assert_eq!(resources.len(), 2);
-    assert_eq!(resources[0].id(), lut.id());
-    assert!(Arc::ptr_eq(&resources[1], &print));
+    let luts = applied_luts(&linear.definition);
+    assert_eq!(luts.len(), 2);
+    assert_eq!(luts[0].id(), lut.id());
+    assert!(Arc::ptr_eq(&luts[1], &print));
     let drt = renderer.targets().unwrap().get(target);
     assert!(
         drt.apply(linear.definition)
             .unwrap()
             .same_definition(&rendered.definition)
     );
-    let preview = renderer
-        .preview_scene(
-            renderer.before_treatments(&source, &recipe).unwrap(),
-            &recipe.treatments,
-        )
+    let limits = renderer.evaluation().device().limits();
+    let preview = crate::photographic::graph::composition::preview::Preview {
+        limits: &limits,
+        corrections: renderer.corrections(),
+        looks: resources.looks(),
+        target: drt,
+    };
+    let request =
+        crate::photographic::graph::request::PhotographRequest::Recipe(Arc::new(recipe.clone()));
+    let output = preview
+        .original(&request, &source)
         .now_or_never()
         .unwrap()
         .unwrap();
-    assert!(Arc::ptr_eq(&resources[1], &applied_luts(&preview)[1]));
-    assert!(
-        rendered
-            .definition
-            .same_definition(&drt.apply(preview).unwrap())
-    );
+    assert!(Arc::ptr_eq(&luts[1], &applied_luts(&output)[1]));
+    assert!(rendered.definition.same_definition(&output));
 
     project.rendering.reproduction = Some(Reproduction::ColourPrint {
         negative: None,
@@ -194,12 +196,9 @@ fn scene_and_display_exports_share_the_captured_treatments_with_preview() {
             .unwrap();
         assert_eq!(&failure, issue.cause());
     }
-    let fallback = pollster::block_on(renderer.preview_scene(
-        renderer.before_treatments(&source, &missing).unwrap(),
-        &missing.treatments,
-    ))
-    .unwrap();
-    assert!(fallback.same_definition(&without_print.definition));
+    let request = crate::photographic::graph::request::PhotographRequest::Recipe(Arc::new(missing));
+    let fallback = pollster::block_on(preview.original(&request, &source)).unwrap();
+    assert!(fallback.same_definition(&drt.apply(without_print.definition).unwrap()));
 }
 
 #[test]
@@ -293,11 +292,20 @@ fn repair_demand(
     index: usize,
 ) -> Vec<crate::evaluation::CellRegion> {
     use crate::evaluation::{CellRegion, Domain, Grid, Tiling};
-    use crate::photographic::graph::composition::{original_grid_from_light, original_unrepaired};
-    recipe.neutral.require_source(scan).unwrap();
-    let light = crate::photographic::camera::camera_source(scan).unwrap();
-    let unrepaired = original_unrepaired(light.clone(), None, recipe).unwrap();
-    let scene = original_grid_from_light(&device.limits(), light, None, recipe).unwrap();
+    use crate::photographic::graph::composition::{
+        Camera, Fidelity, Finish, donor_input, photograph,
+    };
+    let unrepaired = donor_input(scan, None, recipe).unwrap();
+    let scene = pollster::block_on(photograph(
+        &device.limits(),
+        Camera::Capture(scan),
+        None,
+        recipe,
+        Finish::CameraGrid,
+        &crate::photographic::stages::look::Looks::new(device),
+        Fidelity::RequireAll,
+    ))
+    .unwrap();
     let repair = crate::photographic::stages::healing::operation::healing_image(
         &unrepaired,
         &recipe.repairs[index],

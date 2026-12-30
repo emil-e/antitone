@@ -63,20 +63,21 @@ fn changed_looks_request_a_new_photograph_but_reuse_the_upstream_gpu_product() {
     assert!(Arc::ptr_eq(&first.image, &upstream.image));
 
     let target = crate::rendering::OutputTarget::Srgb;
-    let plain_output = pollster::block_on(super::super::preview::finish_preview(
-        &PhotographRequest::Recipe(plain_recipe.clone()),
-        plain,
-        renderer.looks(),
-        renderer.drt(target),
-    ))
-    .unwrap();
-    let looked_output = pollster::block_on(super::super::preview::finish_preview(
-        &request,
-        looked,
-        renderer.looks(),
-        renderer.drt(target),
-    ))
-    .unwrap();
+    let display = |recipe| {
+        let scene = pollster::block_on(photograph(
+            &device.limits(),
+            Camera::OriginalLight(light.clone()),
+            None,
+            recipe,
+            Finish::CameraGrid,
+            renderer.looks(),
+            Fidelity::AllowOmissions,
+        ))
+        .unwrap();
+        renderer.drt(target).apply(scene).unwrap()
+    };
+    let plain_output = display(&plain_recipe);
+    let looked_output = display(&looked_recipe);
     assert!(!plain_output.same_definition(&looked_output));
     assert_ne!(
         read(&renderer, &queue, plain_output),

@@ -27,6 +27,35 @@ mod reuse;
 ))]
 mod routing;
 
+fn original_grid_from_light(
+    limits: &wgpu::Limits,
+    light: Value,
+    field: Option<Arc<GpuFlatField>>,
+    recipe: &ImageRecipe,
+) -> Result<Value, Error> {
+    let image = graded(
+        limits,
+        Camera::OriginalLight(light),
+        field,
+        recipe,
+        Finish::CameraGrid,
+    )?;
+    film_texture(image, recipe, Finish::CameraGrid)
+}
+
+#[cfg(feature = "raw")]
+fn physical_view(
+    limits: &wgpu::Limits,
+    light: Value,
+    field: Option<Arc<GpuFlatField>>,
+    recipe: &ImageRecipe,
+    frame: FrameRaster,
+) -> Result<Value, Error> {
+    let finish = Finish::View(frame);
+    let image = graded(limits, Camera::OriginalLight(light), field, recipe, finish)?;
+    film_texture(image, recipe, finish)
+}
+
 #[test]
 fn unused_film_controls_do_not_gate_a_calculation() {
     use crate::photographic::stages::{grain::GrainSettings, halation::HalationSettings};
@@ -318,7 +347,16 @@ fn a_silver_proxy_needs_no_invertible_colour_basis_but_inspection_does() {
         Some(crate::photographic::camera::SourceGeometry::new(area, [3, 1]).unwrap()),
     )
     .unwrap();
-    let image = proxy_grid(&device.limits(), &proxy, [3, 1], None, &recipe).unwrap();
+    let image = pollster::block_on(photograph(
+        &device.limits(),
+        Camera::Proxy(&proxy, [3, 1]),
+        None,
+        &recipe,
+        Finish::CameraGrid,
+        renderer.looks(),
+        Fidelity::AllowOmissions,
+    ))
+    .unwrap();
     for p in read(&renderer, &queue, image) {
         assert!(p[0] > 0. && p[0] == p[1] && p[1] == p[2], "{p:?}");
     }
@@ -591,8 +629,19 @@ fn recipe_quality_preserves_the_direct_operations_and_pixels_for_original_and_ph
     );
     let light = evaluation::source(Arc::new(PatternLight([0, 0, 1000, 800].into())));
     let direct = AuthoredPhotograph::from_recipe(&device.limits(), &recipe).unwrap();
-    let original =
-        original_grid_from_light(&device.limits(), light.clone(), None, &recipe).unwrap();
+    let complete = |recipe: &ImageRecipe, finish| {
+        pollster::block_on(photograph(
+            &device.limits(),
+            Camera::OriginalLight(light.clone()),
+            None,
+            recipe,
+            finish,
+            renderer.looks(),
+            Fidelity::RequireAll,
+        ))
+        .unwrap()
+    };
+    let original = complete(&recipe, Finish::CameraGrid);
     let original_direct = authoring::PhotographTaps::authored(
         light.clone(),
         None,
@@ -617,7 +666,7 @@ fn recipe_quality_preserves_the_direct_operations_and_pixels_for_original_and_ph
     clean.rendering.grain.enabled = false;
     clean.rendering.halation.enabled = false;
     let clean = fixture_recipe_in(&clean, id, [0, 0, 1000, 800]);
-    let clean = original_grid_from_light(&device.limits(), light.clone(), None, &clean).unwrap();
+    let clean = complete(&clean, Finish::CameraGrid);
     let clean_pixels = read(&renderer, &queue, window(clean, probe).unwrap());
     assert!(
         original_pixels
@@ -629,7 +678,7 @@ fn recipe_quality_preserves_the_direct_operations_and_pixels_for_original_and_ph
 
     let mut frame = crate::frame_raster::FrameRaster::full(recipe.composition).unwrap();
     frame.output = [29, 23];
-    let view = physical_view(&device.limits(), light.clone(), None, &recipe, frame).unwrap();
+    let view = complete(&recipe, Finish::View(frame));
     let view_direct =
         authoring::PhotographTaps::preview_with_input(light, None, &direct, frame).unwrap();
     assert_eq!(view.domain(), view_domain(frame, 8));
@@ -733,9 +782,19 @@ fn proxy_and_measurement_omit_repairs_without_stripping_the_captured_intent() {
     frame.output = [32, 24];
     let request = super::super::request::PhotographRequest::Recipe(Arc::new(recipe.clone()));
     let baseline = request.proxy_prefix(&camera, None, frame).unwrap();
-    let processed = request
-        .proxy_view(&device.limits(), &camera, None, frame)
-        .unwrap();
+    let view = |camera: &ProcessingSource, recipe: &ImageRecipe| {
+        pollster::block_on(photograph(
+            &device.limits(),
+            Camera::Proxy(camera, [32, 24]),
+            None,
+            recipe,
+            Finish::View(frame),
+            renderer.looks(),
+            Fidelity::AllowOmissions,
+        ))
+        .unwrap()
+    };
+    let processed = view(&camera, &recipe);
     assert_eq!(request.recipe().unwrap().repairs, recipe.repairs);
     let pixels = read(
         &renderer,
@@ -750,9 +809,7 @@ fn proxy_and_measurement_omit_repairs_without_stripping_the_captured_intent() {
     let clean = fixture_recipe_in(&project, id, [0, 0, 64, 48]);
     assert_ne!(recipe, clean);
     let clean_request = super::super::request::PhotographRequest::Recipe(Arc::new(clean));
-    let clean = clean_request
-        .proxy_view(&device.limits(), &camera, None, frame)
-        .unwrap();
+    let clean = view(&camera, clean_request.recipe().unwrap());
     let clean_prefix = clean_request.proxy_prefix(&camera, None, frame).unwrap();
     assert!(baseline.same_definition(&clean_prefix));
     assert!(processed.same_definition(&clean));
@@ -776,9 +833,7 @@ fn proxy_and_measurement_omit_repairs_without_stripping_the_captured_intent() {
         Some(SourceGeometry::new([area.x, area.y, area.width, area.height], [32, 24]).unwrap()),
     )
     .unwrap();
-    let changed = clean_request
-        .proxy_view(&device.limits(), &changed_camera, None, frame)
-        .unwrap();
+    let changed = view(&changed_camera, clean_request.recipe().unwrap());
     let changed = reuse::materialize(&renderer, &queue, &scope, changed, bounds);
     assert!(!Arc::ptr_eq(&repaired_proxy.image, &changed.image));
     for pixel in crate::evaluation_gpu::read_rgba32f(&device, &queue, changed.as_buffer().unwrap())

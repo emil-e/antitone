@@ -105,9 +105,10 @@ the suggestions before creating repairs.
 1. Start at the default **Sensitivity** of 50. Raise it to include weaker suggestions
    or lower it to see only the strongest. This filters the list without searching
    again; suggestions you uncheck stay unchecked.
-2. Click a colour patch to inspect that spot at **100%**. The patch can be lighter
-   or darker than the photo to make dust easier to see. Rings show where to look,
-   not the area that will be healed. Hold **H** to hide them while inspecting.
+2. Click a colour patch to inspect that spot at **100%**. Each patch adjusts
+   brightness locally and skips added film texture to make specks easier to see.
+   Rings show where to look, not the area that will be healed. Hold **H** to hide
+   them while inspecting.
 3. Uncheck anything you want to keep. Click **Create N repairs** in the drawer header
    to repair the checked suggestions currently shown. **Cancel** leaves the photo
    unchanged. If a location can't be repaired, the status message tells you.

@@ -406,7 +406,8 @@ fn digital_original_and_navigation_positive_share_as_shot_exposure_and_headroom(
                 scan.area(),
             )
             .unwrap();
-            let capture = crate::photographic::graph::request::PhotographRequest::Fixture(input);
+            let capture =
+                crate::photographic::graph::request::PhotographRequest::Fixture(input.clone());
             let original = capture
                 .original_neutral(
                     crate::photographic::camera::camera_source(&scan).unwrap(),
@@ -429,7 +430,7 @@ fn digital_original_and_navigation_positive_share_as_shot_exposure_and_headroom(
                 .proxy_prefix(&camera.source, None, presentation)
                 .unwrap();
             let processed = capture
-                .proxy_view(&device.limits(), &camera.source, None, presentation)
+                .proxy_fixture(&camera.source, &input, presentation)
                 .unwrap();
             assert!(
                 processed

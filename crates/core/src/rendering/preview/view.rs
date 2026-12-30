@@ -334,14 +334,8 @@ impl DisplayFrame {
             .fixture_display
             .as_ref()
             .expect("authored view fixture");
-        let endpoint = pollster::block_on(
-            crate::photographic::graph::composition::preview::finish_preview(
-                &capture,
-                product.definition.clone(),
-                looks,
-                targets.get(target),
-            ),
-        )?;
+        let scene = looks.apply(product.definition.clone(), input.luts())?;
+        let endpoint = targets.get(target).apply(scene)?;
         Self::from_value(device, product, capture, target, endpoint)
     }
 
