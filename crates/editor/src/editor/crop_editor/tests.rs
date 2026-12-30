@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     application::UiContext,
-    editor::{DocumentScope, history},
+    editor::{DocumentScope, Editor, history},
     geometry::Orientation,
     raw::Rect,
 };
@@ -804,7 +804,14 @@ impl Harness {
             flip_horizontal: true,
             flip_vertical: false,
         };
-        editor.open_crop(Composition::new(AREA, roll, editor.photo_orientation()).unwrap());
+        let tool = CropTool::new(
+            Composition::new(AREA, roll, editor.photo_orientation()).unwrap(),
+            editor.document.view().handle(),
+            editor.document.editing.writer(),
+            editor.document.auto_crop.suggestions(),
+        );
+        let visit = &mut editor.document.viewer.visit;
+        visit.crop = tool.install(&visit.tools.handle()).unwrap();
         {
             let state = editor.document.crop_state().unwrap();
             let mut edit = state.borrow_mut();

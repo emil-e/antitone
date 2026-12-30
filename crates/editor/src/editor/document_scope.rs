@@ -38,7 +38,7 @@ pub(super) struct DocumentScope {
     pub sampling_inputs: SamplingInputs,
     pub photo_analysis: super::photo_analysis::Analysis,
 
-    measurements: super::measurement::Services,
+    pub measurements: super::measurement::Services,
     pub viewer: super::viewer::Viewer,
     pub write: super::save::State,
     pub files: super::files::State,

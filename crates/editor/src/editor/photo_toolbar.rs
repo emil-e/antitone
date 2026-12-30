@@ -1,9 +1,33 @@
 //! Current-photo commands in the viewer bar, independent of the inspector tab.
 
 use super::{
-    Editor, UiContext, tool,
+    auto_crop::AutoCrop,
+    context::Context,
+    crop_editor::ManualCrop,
+    editing::{self, session::Editing},
+    find_dust, measurement,
+    photo_scope::PhotoScope,
+    repair, tool,
     ui::{self, ToolBar},
+    workspace_input::WorkspaceInput,
 };
+use crate::rendering::preview::PreviewRenderer;
+use antitone_dust_detection::search::FindDust;
+use std::sync::Arc;
+
+#[cfg(test)]
+mod tests;
+
+pub(super) struct PhotoToolbar<'a> {
+    pub visit: &'a mut PhotoScope,
+    pub editing: &'a Editing,
+    pub auto_crop: &'a AutoCrop,
+    pub repair_selection: &'a repair::Selection,
+    pub measurements: &'a measurement::Services,
+    pub detector: &'a FindDust,
+    pub renderer: Option<&'a Arc<PreviewRenderer>>,
+    pub input: &'a WorkspaceInput,
+}
 
 #[derive(Clone, Copy)]
 pub(super) enum Action {
@@ -60,42 +84,27 @@ const ORIENTATION_COMMANDS: [(Action, ui::Icon, &str, &str); 4] = [
     ),
 ];
 
-impl Editor {
-    pub(super) fn repairing(&self) -> bool {
-        self.document.viewer.visit.repair.active()
-    }
-
-    pub(super) fn begin_repair(&mut self) {
-        let source = self.source_capture();
-        let installed = self.document.viewer.visit.repair.install(
-            self.document.repair_selection.clone(),
-            source,
-            self.gpu.clone(),
-            self.workspace_input.clone(),
-        );
-        if installed.is_some() {
-            self.document.view().set_source(false);
-        }
-    }
-
-    pub(super) fn photo_toolbar(&self, ui: &mut egui::Ui, layout: Layout) -> Option<Action> {
+impl PhotoToolbar<'_> {
+    pub(super) fn show(
+        &self,
+        ui: &mut egui::Ui,
+        layout: Layout,
+        cx: &Context<'_>,
+    ) -> Option<Action> {
         use ui::ToolButton;
         use ui::icons::Icon;
 
-        let cropping = self.cropping();
-        let repairing = self.repairing();
-        let finding_dust = self.finding_dust();
-        let tool_active = self.has_hosted_tool();
-        let ready = !self.interaction_blocked() && self.document.view().area().is_some();
-        let commands_enabled = ready && !tool_active;
-        let tool_ready = self.tool_start_available() && self.document.view().area().is_some();
-        let crop_enabled = cropping || tool_ready;
-        let document = self.document.accepted();
-        let repair_enabled = repairing
-            || self.tool_start_available() && self.document.viewer.visit.repair.available();
-        let repairs_changed = self
-            .document
-            .view()
+        let cropping = self.visit.crop.installation.is_active();
+        let repairing = self.visit.repair.active();
+        let finding_dust = self.visit.find_dust.is_active();
+        let view = self.visit.view();
+        let has_area = view.area().is_some();
+        let commands_enabled = !cx.has_modal() && has_area && !self.visit.tools.occupied();
+        let can_start = !self.input.is_blocked();
+        let crop_enabled = cropping || can_start && has_area;
+        let repair_enabled = repairing || can_start && self.visit.repair.available();
+        let document = self.editing.accepted();
+        let repairs_changed = view
             .id()
             .and_then(|source| document.repairs(source))
             .is_some();
@@ -143,7 +152,11 @@ impl Editor {
                 cropping,
             )
             .enabled(crop_enabled)
-            .changed(self.photo_crop().is_some())
+            .changed(
+                view.handle()
+                    .selected()
+                    .is_some_and(|photo| photo.effective_crop.is_some()),
+            )
             .show(ui)
             .clicked()
             {
@@ -162,9 +175,8 @@ impl Editor {
             .enabled(repair_enabled)
             .changed(repairs_changed)
             .show(ui);
-            let needs_calibration = document.project.input.is_negative()
-                && !document.project.input.ready()
-                && self.document.view().area().is_some();
+            let needs_calibration =
+                document.project.input.is_negative() && !document.project.input.ready() && has_area;
             if repair.clicked() {
                 action = Some(Action::Repair);
             } else if needs_calibration {
@@ -180,11 +192,11 @@ impl Editor {
                 },
                 finding_dust,
             )
-            .enabled(finding_dust || self.can_start_find_dust())
+            .enabled(finding_dust || can_start && find_dust::available(&document, view))
             .show(ui);
             if find.clicked() {
                 action = Some(Action::FindDust);
-            } else if !self.find_dust_supported() {
+            } else if !document.project.input.is_negative() {
                 find.on_disabled_hover_text(
                     "Find dust is for film negatives. Use Repair to paint over blemishes.",
                 );
@@ -196,45 +208,91 @@ impl Editor {
         action
     }
 
-    pub(super) fn apply_photo_action(&mut self, action: Action, cx: &UiContext<'_, Self>) {
+    pub(super) fn apply(&mut self, action: Action, cx: &Context<'_>) {
         match action {
-            Action::Crop => {
-                if self.cropping() {
-                    self.dispatch_tool(tool::Action::Dismiss, cx);
-                } else {
-                    self.begin_crop();
-                }
+            Action::Crop if !self.visit.crop.installation.is_active() => {
+                self.begin_crop(&cx.status_handle())
             }
-            Action::FindDust => {
-                if self.finding_dust() {
-                    self.dispatch_tool(tool::Action::Dismiss, cx);
-                } else {
-                    self.begin_find_dust(cx);
-                }
-            }
-            Action::Repair => {
-                if self.repairing() {
-                    self.dispatch_tool(tool::Action::Dismiss, cx);
-                } else {
-                    self.begin_repair();
-                }
+            Action::Repair if !self.visit.repair.active() => self.begin_repair(),
+            Action::FindDust if !self.visit.find_dust.is_active() => self.begin_find_dust(cx),
+            Action::Crop | Action::Repair | Action::FindDust => {
+                self.visit.tools.handle().action(tool::Action::Dismiss, cx);
             }
             _ => {
-                let result = self.edit_photo_geometry("Photo orientation", |orientation, _| {
-                    match action {
-                        Action::TurnLeft => orientation.turn_counterclockwise(),
-                        Action::TurnRight => orientation.turn_clockwise(),
-                        Action::FlipHorizontal => orientation.flip_horizontal ^= true,
-                        Action::FlipVertical => orientation.flip_vertical ^= true,
-                        _ => unreachable!(),
-                    }
-                    Ok(())
-                });
-                if let Err(error) = result {
-                    self.status
-                        .set(format!("Photo orientation rejected: {error}"));
+                let view = self.visit.view();
+                let result = editing::edit_photo_geometry(
+                    &self.editing.writer(),
+                    &view.handle(),
+                    "Photo orientation",
+                    |orientation, _| {
+                        match action {
+                            Action::TurnLeft => orientation.turn_counterclockwise(),
+                            Action::TurnRight => orientation.turn_clockwise(),
+                            Action::FlipHorizontal => orientation.flip_horizontal ^= true,
+                            Action::FlipVertical => orientation.flip_vertical ^= true,
+                            _ => unreachable!(),
+                        }
+                        Ok(())
+                    },
+                );
+                match result {
+                    Ok(true) => view.fit(),
+                    Ok(false) => {}
+                    Err(error) => cx
+                        .status_handle()
+                        .set(format!("Photo orientation rejected: {error}")),
                 }
             }
+        }
+    }
+
+    fn begin_crop(&mut self, status: &super::status::Handle) {
+        if !self.input.is_blocked()
+            && let Some(crop) = ManualCrop::open(
+                self.visit.view(),
+                self.editing.writer(),
+                self.auto_crop.suggestions(),
+                &self.visit.tools.handle(),
+                status,
+            )
+        {
+            self.visit.crop = crop;
+        }
+    }
+
+    fn begin_repair(&mut self) {
+        let (source, gpu) = self
+            .measurements
+            .inputs(self.visit.view().handle(), self.editing.reader());
+        self.visit.repair.install(
+            self.repair_selection.clone(),
+            source,
+            gpu,
+            self.input.clone(),
+        );
+    }
+
+    pub(super) fn dust_services(&self) -> find_dust::Services {
+        find_dust::Services::new(
+            self.detector.clone(),
+            self.renderer.cloned(),
+            self.measurements.current(),
+        )
+    }
+
+    fn begin_find_dust(&mut self, cx: &Context<'_>) {
+        let view = self.visit.view();
+        if self.input.is_blocked() || !find_dust::available(&self.editing.accepted(), view) {
+            return;
+        }
+        match self.dust_services().install(
+            view,
+            self.editing.writer(),
+            &self.visit.tools.handle(),
+            cx,
+        ) {
+            Ok(installation) => self.visit.find_dust = installation,
+            Err(error) => cx.status_handle().set(error),
         }
     }
 }

@@ -73,11 +73,25 @@ impl Editor {
         viewing.parameters(&self.input(), self.document.source_preview(source))
     }
 
+    pub(in crate::editor) fn photo_toolbar(&mut self) -> photo_toolbar::PhotoToolbar<'_> {
+        photo_toolbar::PhotoToolbar {
+            visit: &mut self.document.viewer.visit,
+            editing: &self.document.editing,
+            auto_crop: &self.document.auto_crop,
+            repair_selection: &self.document.repair_selection,
+            measurements: &self.document.measurements,
+            detector: &self.dust_search,
+            renderer: self.display.renderer.as_ref(),
+            input: &self.workspace_input,
+        }
+    }
+
     pub(super) fn show_viewer_bar(
         &mut self,
         ui: &mut egui::Ui,
         cx: &UiContext<'_, Self>,
     ) -> Option<Zoom> {
+        let context = self.context(cx);
         let hosted = self.tool_presentation();
         let show_mode_switch = hosted.is_none();
         let fullscreen = self.fullscreen.is_some();
@@ -115,7 +129,7 @@ impl Editor {
                         .id_salt("photo-toolbar")
                         .max_rect(rect),
                 );
-                self.photo_toolbar(&mut toolbar, layout)
+                self.photo_toolbar().show(&mut toolbar, layout, &context)
             });
             let mut navigation = ui.new_child(
                 egui::UiBuilder::new()
@@ -140,7 +154,6 @@ impl Editor {
                 } else {
                     let project = self.document.project_snapshot();
                     let correction = self.document.correction.handle(self.correction_cache());
-                    let context = self.context(cx);
                     self.document
                         .viewer
                         .visit
@@ -166,7 +179,7 @@ impl Editor {
             ui.ctx().request_repaint();
         }
         if let Some(action) = toolbar {
-            self.apply_photo_action(action, cx);
+            self.photo_toolbar().apply(action, &context);
             ui.ctx().request_repaint();
         }
         bar.zoom

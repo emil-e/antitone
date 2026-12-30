@@ -99,6 +99,7 @@ impl Capture {
 }
 
 impl Editor {
+    #[cfg(test)]
     pub(super) fn source_capture(&self) -> Capture {
         Capture::new(
             self.document.view().handle(),
@@ -115,6 +116,7 @@ impl Editor {
         self.source_capture().capture()
     }
 
+    #[cfg(test)]
     pub(super) fn source_provider(&self) -> Option<Arc<dyn crate::source::SourceProvider>> {
         Some(self.document.acquisition.as_ref()?.photos.sources.clone())
     }
