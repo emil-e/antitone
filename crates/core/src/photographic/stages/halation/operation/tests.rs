@@ -130,7 +130,44 @@ fn tuned_default_impulse_matches_oracle_across_tile_boundaries() {
     let root = parameters.compose(source(Arc::new(data.clone()))).unwrap();
     let tiled = render(&device, &queue, root.clone(), [7, 5]);
     assert_reference(&tiled, &data, parameters);
+    // At 2160 cells per 24 mm, 14 cells is about 156 µm, past the core's 10-cell radius.
+    let fringe = tiled[20 * 41 + 34];
+    assert!(fringe[0] > fringe[1] && fringe[1] > 0.);
     assert_eq!(tiled, render(&device, &queue, root, size));
+}
+
+#[test]
+fn maximum_size_redistributes_a_bright_line_through_the_last_tail_tap() {
+    let (device, queue) = context();
+    // A one-row raster extends vertically as a constant stripe. At 5756 cells
+    // per short side the widest core ends at 116 and the tail at 661.
+    let mut pixels = vec![[0.; 4]; 1325];
+    pixels[662] = [1024., 0., 0., 0.];
+    let data = fixture([1325, 1], [1.; 2], 0, pixels);
+    let params = HalationParameters {
+        sigma: 5756. * 0.005,
+        strength: 1.,
+    };
+    let root = params.compose(source(Arc::new(data))).unwrap();
+    let result = render(&device, &queue, root.clone(), [127, 1]);
+    assert_eq!(result, render(&device, &queue, root, [1325, 1]));
+    let sigma = 5756. * 0.005 * 150. / 26.16;
+    let tap = |d: i32| (-0.5 * (f64::from(d) / sigma).powi(2)).exp();
+    let mass = (-661..=661).map(tap).sum::<f64>();
+    for d in [117, 165, 660, 661] {
+        let expected = 1024. * 0.5 * 0.02 * tap(d) / mass;
+        for i in [662 - d, 662 + d] {
+            let red = f64::from(result[i as usize][0]);
+            assert!(
+                (red - expected).abs() < 3e-6 * expected,
+                "{d}: {red} vs {expected}"
+            );
+        }
+    }
+    assert_eq!(result[0][0], 0.);
+    assert_eq!(result[1324][0], 0.);
+    let total = result.iter().map(|p| f64::from(p[0])).sum::<f64>();
+    assert!((total / 1024. - 1.).abs() < 3e-6);
 }
 
 #[test]
@@ -243,8 +280,8 @@ fn signed_hdr_and_declared_pitch_match_independent_reference_across_tiles_and_ed
             ]
         })
         .collect();
-    for pitch in [[1.; 2], [2.25, 3.5]] {
-        let data = fixture(size, pitch, 0, pixels.clone());
+    for (pitch, coverage) in [([1.; 2], 0), ([2.25, 3.5], 0), ([2.25, 3.5], 4)] {
+        let data = fixture(size, pitch, coverage, pixels.clone());
         for (sigma, strength) in [
             (0.08, 0.2),
             (0.8493218002880191, 0.2),
@@ -258,7 +295,7 @@ fn signed_hdr_and_declared_pitch_match_independent_reference_across_tiles_and_ed
             let tiled = render(&device, &queue, root, [13, 11]);
             assert_eq!(
                 whole, tiled,
-                "real neighbours across tiles, sigma {sigma} pitch {pitch:?}"
+                "real neighbours across tiles, sigma {sigma} pitch {pitch:?} coverage {coverage}"
             );
         }
     }
@@ -440,7 +477,8 @@ struct Plane;
 impl Source for Plane {
     fn domain(&self) -> Domain {
         Domain {
-            bounds: Some([0, 0, 64, 64].into()),
+            // Both the MTF and the wide halo must see an uninterrupted plane.
+            bounds: Some([-32, 0, 128, 112].into()),
             grid: Grid::axis_aligned([0.; 2], [1.; 2]),
         }
     }
@@ -462,14 +500,14 @@ fn upstream_mtf_and_halation_preserve_signed_light_through_a_shared_graph() {
     let (device, queue) = crate::gpu::test_device();
     let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
     let input = source(Arc::new(Plane));
-    let mtf = gaussian::blur(input, 1.).unwrap();
+    let mtf = crate::gaussian::operation::blur(input, 1.).unwrap();
     let root = HalationParameters {
         sigma: 1.5,
         strength: 0.5,
     }
     .compose(mtf)
     .unwrap();
-    let region = CellRegion::new([24, 20], [8, 8]);
+    let region = CellRegion::new([24, 48], [8, 8]);
     let evaluation = context
         .request(
             root,
@@ -497,16 +535,21 @@ fn upstream_mtf_and_halation_preserve_signed_light_through_a_shared_graph() {
         .unwrap()
         .unwrap();
     assert_eq!(pixels.len(), (region.width * region.height) as usize);
-    let weight = |offset: i32| (-0.5 * (f64::from(offset) / 1.5).powi(2)).exp();
-    let normalization = (-6..=6).map(weight).sum::<f64>();
+    // An affine input is unchanged by MTF. Only the red ramp crosses zero
+    // within the neighbourhood, so its halo reduces to two 1D sums.
+    let red_mean = |x: i32, sigma: f64| {
+        let radius = (4. * sigma).ceil() as i32;
+        let weight = |i: i32| (-0.5 * (f64::from(i) / sigma).powi(2)).exp();
+        (-radius..=radius)
+            .map(|i| (f64::from(x + i) / 8. - 3.).max(0.) * weight(i))
+            .sum::<f64>()
+            / (-radius..=radius).map(weight).sum::<f64>()
+    };
     for (index, pixel) in pixels.iter().enumerate() {
         let x = region.x + (index % 8) as i32;
         let y = region.y + (index / 8) as i32;
         let red = f64::from(x) / 8. - 3.;
-        let positive = (-6..=6)
-            .map(|offset| (f64::from(x + offset) / 8. - 3.).max(0.) * weight(offset))
-            .sum::<f64>()
-            / normalization;
+        let positive = 0.98 * red_mean(x, 1.5) + 0.02 * red_mean(x, 1.5 * 150. / 26.16);
         let expected = [
             red + (positive - red.max(0.)) / 3.,
             f64::from(y) / 4. + 2.,

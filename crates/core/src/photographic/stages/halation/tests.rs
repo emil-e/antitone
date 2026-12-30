@@ -7,17 +7,30 @@ fn impulse_matches_authored_channel_fractions_and_discrete_taps() {
     let sigma = 1. / (2. * 2_f64.ln()).sqrt();
     let normalization: f64 = 1. + 2. * (0.5 + 1. / 16. + 1. / 512. + 1. / 65536.);
     let center_weight = 1. / normalization.powi(2);
-    let mut input = vec![[0.; 4]; 121];
-    input[60] = [1., 2., 4., 13.];
-    let output = apply(&input, [11, 11], [sigma; 2], 0.2, 0);
+    // The tail extends 20 cells. Keep the whole response inside the test image.
+    let tail_weight = |d: i32| 0.5_f64.powf((f64::from(d) * 26.16 / 150.).powi(2));
+    let tail_center = 1. / (-20..=20).map(tail_weight).sum::<f64>().powi(2);
+    let center = 21 * 43 + 21;
+    let mut input = vec![[0.; 4]; 43 * 43];
+    input[center] = [1., 2., 4., 13.];
+    let output = apply(&input, [43, 43], [sigma; 2], 0.2, 0);
     for (c, alpha) in [1. / 6., 14. / 139., 0.].into_iter().enumerate() {
-        let peak = input[60][c];
-        assert!((output[60][c] - peak * (1. - alpha + alpha * center_weight)).abs() < 1e-14);
-        assert!((output[61][c] - peak * alpha * center_weight * 0.5).abs() < 1e-14);
-        assert_eq!(output[65][c], 0.);
+        let peak = input[center][c];
+        let direct = peak * (1. - alpha);
+        for (offset, core) in [
+            (0, center_weight),
+            (1, center_weight * 0.5),
+            (5, 0.),
+            (20, 0.),
+        ] {
+            let weight = 0.98 * core + 0.02 * tail_center * tail_weight(offset);
+            let expected = peak * alpha * weight + if offset == 0 { direct } else { 0. };
+            assert!((output[center + offset as usize][c] - expected).abs() < 1e-14);
+        }
+        assert_eq!(output[center + 21][c], 0.);
         assert!((output.iter().map(|p| p[c]).sum::<f64>() - peak).abs() < 1e-14);
     }
-    assert_eq!(output[60][3], 13.);
+    assert_eq!(output[center][3], 13.);
 }
 
 #[test]
@@ -57,8 +70,9 @@ fn scale_and_support_use_declared_raster_pitch() {
         sigma: 7.5,
         strength: 0.2,
     };
-    assert_eq!(parameters.support([1.; 2]), Support([30; 2]));
-    assert_eq!(parameters.support([2., 4.]), Support([15, 8]));
+    // Four times the wide sigma is just over 172: include the outermost tap.
+    assert_eq!(parameters.support([1.; 2]), Support([173; 2]));
+    assert_eq!(parameters.support([2., 4.]), Support([87, 44]));
     assert_eq!(
         HalationParameters {
             strength: 0.,

@@ -1,7 +1,7 @@
 use super::HalationParameters;
 use crate::{Error, processing::finite_or_zero};
 
-// Appearance fit with Medium image MTF, rounded to control precision; not stock calibration.
+// Appearance fit with the 35 mm image MTF, not stock calibration.
 pub const DEFAULT_SIZE: f64 = 0.109;
 pub const DEFAULT_STRENGTH: f64 = 0.54;
 pub const MIN_SIZE: f64 = 0.01;
@@ -13,7 +13,7 @@ pub const MAX_STRENGTH: f64 = 1.;
 #[cfg_attr(feature = "project", serde(deny_unknown_fields))]
 pub struct HalationSettings {
     pub enabled: bool,
-    /// Gaussian sigma as a percentage of the accepted crop's shorter side.
+    /// Core sigma as a percentage of the accepted crop's shorter side.
     pub size: f64,
     /// Red coefficient k, not the final redistributed fraction k / (1 + k).
     #[cfg_attr(feature = "project", serde(with = "crate::project::zero_number"))]

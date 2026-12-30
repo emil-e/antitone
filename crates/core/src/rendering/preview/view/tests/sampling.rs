@@ -359,13 +359,14 @@ fn display_grid_filtering_agrees_across_viewport_seams() {
         }
         // Use source-unit sigmas large enough to reach neighbouring display cells
         // in both grids, independently of the default photographic effect sizes.
-        let pipeline = Assembly::authored(|image, output| {
-            let image = ImageMtfParameters { sigma: 16. }.compose(image)?;
-            let image = HalationParameters {
-                sigma: 12.,
-                strength: 0.54,
-            }
-            .compose(image)?;
+        let mtf = ImageMtfParameters { sigma: 16. };
+        let halo = HalationParameters {
+            sigma: 12.,
+            strength: 0.54,
+        };
+        let pipeline = Assembly::authored(move |image, output| {
+            let image = mtf.compose(image)?;
+            let image = halo.compose(image)?;
             match output {
                 Some(output) => output.compose(image),
                 None => Ok(image),
@@ -383,7 +384,10 @@ fn display_grid_filtering_agrees_across_viewport_seams() {
             .unwrap()
             .with_definition(pipeline)
         };
-        let acquire = |frame| {
+        let acquire = |frame: FrameRaster| {
+            let pitch = frame.cell_pitch();
+            let [mx, my] = mtf.support(pitch).0;
+            let [hx, hy] = halo.support(pitch).0;
             PreparedRaster::prefix(
                 &device,
                 &queue,
@@ -392,7 +396,7 @@ fn display_grid_filtering_agrees_across_viewport_seams() {
                 None,
                 SourceRequest::new(frame, InputSettings::Digital {}, matrix, None)
                     .unwrap()
-                    .with_margin(16),
+                    .with_margin((mx + hx).max(my + hy)),
                 || false,
             )
             .unwrap()
@@ -493,9 +497,9 @@ fn explicit_finer_grid_resolves_subpixel_mtf_and_halation_toward_native_response
                             None => Ok(image),
                         }
                     });
-                    let fine = digital_samples(frame)
-                        .with_working_size([output * 8, 10])
-                        .with_margin(32);
+                    let fine = digital_samples(frame).with_working_size([output * 8, 10]);
+                    let pitch = fine.working_frame().cell_pitch();
+                    let fine = fine.with_margin(mtf.support(pitch).0[0] + halo.support(pitch).0[0]);
                     let source = ready_source(&device, &renderer, fine, frequency);
                     let clean = modulation(
                         &render(&device, &queue, source.clone(), Assembly::default()),
@@ -540,7 +544,9 @@ fn explicit_finer_grid_resolves_subpixel_mtf_and_halation_toward_native_response
                             1.
                         };
                         let h = if name != "mtf" {
-                            1. + halo.fractions()[c] * (native_gaussian(halo.sigma, angular) - 1.)
+                            let core = native_gaussian(halo.sigma, angular);
+                            let tail = native_gaussian(f64::from(side) * 0.00625, angular);
+                            1. + halo.fractions()[c] * (0.98 * core + 0.02 * tail - 1.)
                         } else {
                             1.
                         };
