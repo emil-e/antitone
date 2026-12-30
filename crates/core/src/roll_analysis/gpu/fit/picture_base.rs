@@ -98,7 +98,8 @@ mod tests {
         roll_analysis::gpu::{
             CameraSampler,
             fit::{
-                BaseSource, FrameMeasurements, MIN_PICTURE_SAMPLES, fit_inversion, sample_frame,
+                BaseSource, FrameMeasurements, MIN_PICTURE_SAMPLES, fit_inversion, rebate_row,
+                sample_frame,
             },
         },
         scan::{AnalysisInput, CapturedSource},
@@ -179,10 +180,47 @@ mod tests {
         );
 
         let rebate = shadow * 1.10;
-        measurements.rebate = vec![rebate; 100];
+        measurements.rebate = rebate_row([rebate; 100]);
         let (inversion, source) = fit(&measurements, &areas).unwrap().unwrap();
         assert_eq!(source, BaseSource::Rebate);
         assert_eq!(inversion.negative().calibration.dmin, rebate);
+
+        // The same slightly low reference needs protection with a quiet
+        // rebate, but its 3% shortfall is within the scatter of a noisy one.
+        let low = shadow * 0.97;
+        measurements.rebate = rebate_row([low; 80]);
+        let (quiet, _) = fit(&measurements, &areas).unwrap().unwrap();
+        assert!(quiet.negative().calibration.dmin.cmpge(shadow).all());
+
+        measurements.rebate = rebate_row([low * 0.99, low * 1.01].repeat(40));
+        let (noisy, source) = fit(&measurements, &areas).unwrap().unwrap();
+        assert_eq!(source, BaseSource::Rebate);
+        assert!(
+            noisy
+                .negative()
+                .calibration
+                .dmin
+                .abs_diff_eq(low, f64::EPSILON)
+        );
+
+        // A single qualifying column on either side alternates between
+        // differently illuminated rebates. The same values in raster order
+        // must not suppress the real shadow when every pair crosses the image.
+        measurements.rebate = sampler
+            .sample_rebate(
+                area,
+                |site| site.x == area.x || site.x == area.x + area.width - 1,
+                || false,
+            )
+            .unwrap()
+            .unwrap();
+        assert_eq!(measurements.rebate.len(), 2 * area.height as usize);
+        for (i, site) in measurements.rebate.iter_mut().enumerate() {
+            site.light = low * if i % 2 == 0 { 0.99 } else { 1.01 };
+        }
+        let (strips, source) = fit(&measurements, &areas).unwrap().unwrap();
+        assert_eq!(source, BaseSource::Rebate);
+        assert!(strips.negative().calibration.dmin.cmpge(shadow).all());
 
         let mut interior = Areas::default();
         interior.edit_picture(Coverage::rectangle([20, 20, 24, 24].into()));

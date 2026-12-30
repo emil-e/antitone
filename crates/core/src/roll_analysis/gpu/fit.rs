@@ -56,10 +56,29 @@ pub fn supported_frames<'a>(
     Ok(frames)
 }
 
+/// Corrected light and its position on the statistical grid, in raster order.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RebateSample {
+    pub light: DVec3,
+    pub(super) grid: [u32; 2],
+}
+
+#[cfg(test)]
+fn rebate_row(light: impl IntoIterator<Item = DVec3>) -> Vec<RebateSample> {
+    light
+        .into_iter()
+        .enumerate()
+        .map(|(x, light)| RebateSample {
+            light,
+            grid: [x as u32, 0],
+        })
+        .collect()
+}
+
 /// Corrected original-site samples admitted by the captured spatial support.
 pub struct FrameMeasurements {
     pub camera_to_ap1: DMat3,
-    pub rebate: Vec<DVec3>,
+    pub rebate: Vec<RebateSample>,
     pub picture: Vec<DVec3>,
 }
 
@@ -135,7 +154,10 @@ pub fn fit_inversion(
         camera_to_ap1: frame.measurements.camera_to_ap1,
         picture: &frame.measurements.picture,
     }))?;
-    let rebate = frames.iter().flat_map(|frame| &frame.measurements.rebate);
+    let rebate = frames
+        .iter()
+        .flat_map(|frame| &frame.measurements.rebate)
+        .map(|site| &site.light);
     let (film_base, source) = if let Some(base) = shadows::rebate_reference(rebate) {
         (base, BaseSource::Rebate)
     } else {
@@ -155,7 +177,7 @@ pub fn fit_inversion(
             "roll analysis requires a negative input",
         ))?
         .validate()?;
-    let Some(negative) = guard_shadows(frames, field, negative, cancelled)? else {
+    let Some(negative) = guard_shadows(frames, field, negative, source, cancelled)? else {
         return Ok(None);
     };
     let negative = negative.validate()?;
@@ -179,8 +201,19 @@ fn guard_shadows(
     frames: &[InversionFrame<'_>],
     field: Option<&FlatField>,
     mut negative: NegativeInput,
+    source: BaseSource,
     cancelled: &(impl Fn() -> bool + Sync),
 ) -> Result<Option<NegativeInput>, Error> {
+    let guard = match source {
+        BaseSource::Rebate => {
+            let rebates = frames
+                .iter()
+                .map(|frame| frame.measurements.rebate.as_slice());
+            shadows::ShadowGuard::from_rebate(negative, rebates)
+        }
+        BaseSource::PictureShadows => shadows::ShadowGuard::undiscounted(negative),
+    };
+
     // All frames test the same original base. Collect in source order so
     // worker completion order cannot decide which error or cancellation wins.
     let measure = |frame: &InversionFrame<'_>| {
@@ -191,7 +224,7 @@ fn guard_shadows(
             return Ok(Some(1.));
         }
         let support = SamplingEligibility::new(frame.grid.area(), frame.areas, frame.regions)?;
-        shadows::frame_scale(frame.grid, field, &support, negative, cancelled)
+        shadows::frame_scale(frame.grid, field, &support, &guard, cancelled)
     };
     let scales: Vec<_> = frames.par_iter().map(measure).collect();
     let mut scale = 1.;
@@ -340,7 +373,7 @@ mod tests {
         // samples by itself. Each original site votes once in the pooled median.
         let peer = FrameMeasurements {
             camera_to_ap1: scan.info().transforms.unity,
-            rebate: vec![expected * 1.1; 80],
+            rebate: rebate_row([expected * 1.1; 80]),
             picture: vec![],
         };
         let other = InversionFrame {
@@ -365,7 +398,7 @@ mod tests {
         let base = DVec3::splat(1800. / 4031.);
         let first = FrameMeasurements {
             camera_to_ap1: scan.info().transforms.unity,
-            rebate: vec![base; 80],
+            rebate: rebate_row([base; 80]),
             picture: vec![base * DVec3::new(0.25, 0.38, 0.43); 512],
         };
         let second = FrameMeasurements {

@@ -127,7 +127,10 @@ fn rebate_sampling_uses_corrected_original_sites_in_order() {
         let expected = raw
             .corrected(Some(&field), [area.x + column as u32, area.y + 1])
             .unwrap();
-        assert!((measured - expected).abs().max_element() < 2e-6 * expected.abs().max_element());
+        assert_eq!(measured.grid, [column as u32, 1]);
+        assert!(
+            (measured.light - expected).abs().max_element() < 2e-6 * expected.abs().max_element()
+        );
     }
 }
 

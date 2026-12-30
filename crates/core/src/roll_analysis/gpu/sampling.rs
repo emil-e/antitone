@@ -114,14 +114,25 @@ impl<'a> CameraSampler<'a> {
         area: crate::geometry::SourceRegion,
         inside: impl FnMut(crate::geometry::SourceRegion) -> bool,
         mut cancelled: impl FnMut() -> bool,
-    ) -> Result<Option<Vec<DVec3>>, Error> {
+    ) -> Result<Option<Vec<fit::RebateSample>>, Error> {
         let Some(sites) =
             self.input
                 .select_eligible(area, MAX_SAMPLES_PER_FRAME, inside, &mut cancelled)?
         else {
             return Ok(None);
         };
-        self.read_centres(sites, &mut cancelled)
+        let Some(light) = self.read_centres(sites.clone(), &mut cancelled)? else {
+            return Ok(None);
+        };
+        let width = self.input.size()[0] as usize;
+        let samples = sites
+            .into_iter()
+            .zip(light)
+            .map(|(index, light)| fit::RebateSample {
+                light,
+                grid: [(index % width) as u32, (index / width) as u32],
+            });
+        Ok(Some(samples.collect()))
     }
 
     /// Interpret every site of the direct photo raster, preserving source row order.
