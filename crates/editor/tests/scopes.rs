@@ -4,12 +4,12 @@ mod calculation;
 mod render_fixture;
 use antitone::{
     crop::Crop,
-    evaluation::Context,
+    evaluation::{self, CellRegion, Context, Domain, Grid, Source, Value},
     frame_raster::FrameRaster,
     geometry::{Composition, FramePoint, Orientation, QuarterTurns, SourceRaster, SourceRegion},
     gpu::submission::Queue,
-    gpu_scopes::texture_trace,
-    rendering::{OutputTarget, preview::DisplayTexture},
+    gpu_scopes::display_trace,
+    rendering::OutputTarget,
     scopes::{self, BINS, PLANE_LEN, Plot, Settings},
 };
 use std::sync::Arc;
@@ -42,6 +42,50 @@ async fn device() -> (wgpu::Device, antitone::gpu::submission::Queue) {
         .unwrap()
 }
 
+// The fourth component carries coverage (bit 3), other sample metadata,
+// or a negative invalid-sample marker, rather than presentation opacity.
+struct TargetRaster {
+    bounds: CellRegion,
+    pixels: Vec<[f32; 4]>,
+}
+
+impl Source for TargetRaster {
+    fn identity(&self) -> Option<evaluation::RetainedKey> {
+        let bits = bytemuck::cast_slice::<_, u32>(&self.pixels);
+        Some(evaluation::RetainedKey::new((
+            "scope fixture",
+            self.bounds,
+            bits.to_vec(),
+        )))
+    }
+
+    fn domain(&self) -> Domain {
+        let mut grid = Grid::axis_aligned([0.; 2], [1.; 2]);
+        grid.coverage = 8;
+        Domain {
+            bounds: Some(self.bounds),
+            grid,
+        }
+    }
+
+    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, evaluation::Error> {
+        let mut pixels = Vec::new();
+        for y in region.y..region.bottom() {
+            let start = self.bounds.index([region.x, y]);
+            pixels.extend_from_slice(&self.pixels[start..start + region.width as usize]);
+        }
+        Ok(pixels)
+    }
+}
+
+fn target_raster(size: [u32; 2], pixels: &[[f32; 4]]) -> Value {
+    assert_eq!(pixels.len(), (size[0] * size[1]) as usize);
+    evaluation::source(Arc::new(TargetRaster {
+        bounds: CellRegion::new([0, 0], size),
+        pixels: pixels.to_vec(),
+    }))
+}
+
 struct Fixture {
     context: Context,
     queue: Queue,
@@ -56,44 +100,12 @@ impl Fixture {
         }
     }
 
-    fn texture(
-        &self,
-        target: OutputTarget,
-        [width, height]: [u32; 2],
-        pixels: &[[f32; 4]],
-    ) -> Arc<DisplayTexture> {
-        let image = pollster::block_on(DisplayTexture::new(
-            self.context.device(),
-            width,
-            height,
-            target,
-        ))
-        .unwrap();
-        self.queue.write_texture(
-            image.linear.as_image_copy(),
-            bytemuck::cast_slice(pixels),
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(width * 16),
-                rows_per_image: Some(height),
-            },
-            image.linear.size(),
-        );
-        self.queue.submit([]);
-        Arc::new(image)
-    }
-
-    fn evaluate(
-        &self,
-        image: &Arc<DisplayTexture>,
-        frame: FrameRaster,
-        settings: Settings,
-    ) -> Vec<[f32; 4]> {
+    fn evaluate(&self, image: Value, frame: FrameRaster, settings: Settings) -> Vec<[f32; 4]> {
         let mapping =
             frame
                 .composition
                 .texture_mapping(frame.min, frame.max, frame.composition.area());
-        let value = texture_trace(image, frame.output, mapping, settings).unwrap();
+        let value = display_trace(image, frame.output, mapping, settings).unwrap();
         let trace = pollster::block_on(calculation::trace(&self.context, &self.queue, value));
         let pixels = calculation::trace_pixels(self.context.device(), &self.queue, &trace);
         assert_eq!(pixels.len(), PLANE_LEN);
@@ -101,8 +113,7 @@ impl Fixture {
     }
 
     fn whole(&self, size: [u32; 2], pixels: &[[f32; 4]], settings: Settings) -> Vec<[f32; 4]> {
-        let image = self.texture(settings.target, size, pixels);
-        self.evaluate(&image, full_frame(size), settings)
+        self.evaluate(target_raster(size, pixels), full_frame(size), settings)
     }
 }
 
@@ -147,7 +158,7 @@ fn sdr_ramp(target: OutputTarget, size: [u32; 2]) -> Vec<[f32; 4]> {
                     .decode((f64::from(code) + 0.5) / f64::from(BINS))
                     .unwrap() as f32
             });
-            [r, g, b, 1.]
+            [r, g, b, 8.]
         })
         .collect()
 }
@@ -161,15 +172,15 @@ fn gpu_waveform_matches_scalar_rgb_and_luma_with_unusable_samples_omitted() {
     for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
         let mut pixels = sdr_ramp(target, size);
         pixels[..9].copy_from_slice(&[
-            [0., 0., 0., 1.],
-            [1., 1., 1., 1.],
-            [f32::NAN, 0.1, 0.2, 1.],
-            [f32::INFINITY, 0., 0., 1.],
-            [-0.01, 0., 0., 1.],
-            [1.01, 0., 0., 1.],
+            [0., 0., 0., 8.],
+            [1., 1., 1., 8.],
+            [f32::NAN, 0.1, 0.2, 8.],
+            [f32::INFINITY, 0., 0., 8.],
+            [-0.01, 0., 0., 8.],
+            [1.01, 0., 0., 8.],
             [0., 0., 0., -1.],
             [0., 0., 0., 0.],
-            [0., 0., 0., f32::NAN],
+            [0., f32::NAN, 0., 8.],
         ]);
         let settings = Settings {
             target,
@@ -185,8 +196,8 @@ fn unusable_samples_do_not_dim_or_add_to_the_trace() {
     let gpu = Fixture::new();
     let size = [1, 1024];
     // One coloured sample in 512 valid ones keeps both instruments below saturation.
-    let mut pixels = vec![[0., 0., 0., 1.]; 1024];
-    pixels[0] = [0.42, 0.26, 0.18, 1.];
+    let mut pixels = vec![[0., 0., 0., 8.]; 1024];
+    pixels[0] = [0.42, 0.26, 0.18, 8.];
     for plot in [Plot::Rgb, Plot::Vector] {
         let settings = Settings {
             plot,
@@ -196,7 +207,7 @@ fn unusable_samples_do_not_dim_or_add_to_the_trace() {
         let baseline = gpu.whole(size, &pixels, settings);
         check_trace(&baseline, full_frame(size), &pixels, settings);
         assert!(baseline.iter().any(|pixel| (0.1..0.9).contains(&pixel[0])));
-        for excluded in [[0., 0., 0., -1.], [1.01, 0., 0., 1.]] {
+        for excluded in [[0., 0., 0., -1.], [0.2, 0.3, 0.4, 7.], [1.01, 0., 0., 8.]] {
             pixels[512..].fill(excluded);
             let actual = gpu.whole(size, &pixels, settings);
             assert!(actual == baseline, "{plot:?} excluded {excluded:?}");
@@ -208,9 +219,9 @@ fn unusable_samples_do_not_dim_or_add_to_the_trace() {
 fn hdr_waveform_bins_absolute_luminance_and_keeps_highlights_valid() {
     let gpu = Fixture::new();
     let pixels = [
-        [2.52, 2.52, 2.52, 1.], // 252 nit neutral
-        [10., 0., 0., 1.],      // 1000 nit red; Y = 262.7 nit in BT.2020
-        [10.01, 0., 0., 1.],    // beyond the selected peak
+        [2.52, 2.52, 2.52, 8.], // 252 nit neutral
+        [10., 0., 0., 8.],      // 1000 nit red; Y = 262.7 nit in BT.2020
+        [10.01, 0., 0., 8.],    // beyond the selected peak
     ];
     let size = [3, 1];
     let settings = Settings {
@@ -249,8 +260,8 @@ fn gpu_vector_projection_amplification_and_boundary_tolerance_match_scalar() {
             [0., 1., 0.],
             [1., 1., 0.],
         ] {
-            let pixels = [[rgb[0], rgb[1], rgb[2], 1.]];
-            let image = gpu.texture(target, [1, 1], &pixels);
+            let pixels = [[rgb[0], rgb[1], rgb[2], 8.]];
+            let image = target_raster([1, 1], &pixels);
             for amplification in [1, 2, 4, 8] {
                 let settings = Settings {
                     target,
@@ -258,7 +269,7 @@ fn gpu_vector_projection_amplification_and_boundary_tolerance_match_scalar() {
                     amplification,
                 };
                 let (expected, _, counts) = scopes::reference([1, 1], &pixels, settings).unwrap();
-                let trace = gpu.evaluate(&image, full_frame([1, 1]), settings);
+                let trace = gpu.evaluate(image.clone(), full_frame([1, 1]), settings);
                 let mut hits = trace
                     .iter()
                     .enumerate()
@@ -292,8 +303,8 @@ fn vector_intensity_tracks_chroma_density_not_zoomed_bin_occupancy() {
         for amplification in [1_u32, 2, 4, 8] {
             // Equal density occupies gain² more bins; saturated red lies outside
             // the enlarged plot but must still count in the denominator.
-            let mut pixels = vec![[1., 0., 0., 1.]; valid as usize];
-            pixels[..64 / amplification.pow(2) as usize].fill([0.2, 0.18, 0.18, 1.]);
+            let mut pixels = vec![[1., 0., 0., 8.]; valid as usize];
+            pixels[..64 / amplification.pow(2) as usize].fill([0.2, 0.18, 0.18, 8.]);
             let settings = Settings {
                 target,
                 plot: Plot::Vector,
@@ -322,7 +333,7 @@ fn sdr_waveform_places_middle_grey_at_its_encoded_level() {
             target,
             ..Default::default()
         };
-        let trace = gpu.whole([1, 1], &[[0.18, 0.18, 0.18, 1.]], settings);
+        let trace = gpu.whole([1, 1], &[[0.18, 0.18, 0.18, 8.]], settings);
         // 18% linear is about 46.14% encoded, both in RGB and in luma.
         assert_eq!(trace[137 * BINS as usize + 128], [1.; 4]);
         assert_eq!(trace[209 * BINS as usize + 128], [0.; 4]);
@@ -342,8 +353,8 @@ fn composed_scope_traces_follow_frame_centres_not_the_source_bounding_rectangle(
     let source = SourceRaster::new(area, size).unwrap();
     for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
         let mut pixels = sdr_ramp(target, size);
-        pixels[0] = [f32::NAN, 0., 0., 1.];
-        let image = gpu.texture(target, size, &pixels);
+        pixels[0] = [f32::NAN, 0., 0., 8.];
+        let image = target_raster(size, &pixels);
         let crop = Crop::from_region(SourceRegion {
             x: 15,
             y: 37,
@@ -414,7 +425,7 @@ fn composed_scope_traces_follow_frame_centres_not_the_source_bounding_rectangle(
                             plot,
                             amplification: 1,
                         };
-                        let actual = gpu.evaluate(&image, frame, settings);
+                        let actual = gpu.evaluate(image.clone(), frame, settings);
                         check_trace(&actual, frame, &mapped, settings);
                     }
                 }

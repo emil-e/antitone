@@ -410,6 +410,93 @@ fn physical_support_completes_without_backend_or_another_paint() {
 }
 
 #[test]
+fn flat_and_photo_previews_complete_independently_and_closing_flat_only_retires_its_work() {
+    use crate::application::test_support::TestApplication;
+    use std::{
+        cell::RefCell,
+        sync::atomic::{AtomicUsize, Ordering},
+    };
+
+    for dismiss in [false, true] {
+        let (editor, photo) = fixture();
+        let state = RefCell::new(Some(editor));
+        let repaints = Arc::new(AtomicUsize::new(0));
+        let notify = repaints.clone();
+        let mut app = TestApplication::new(&state, move || {
+            notify.fetch_add(1, Ordering::Relaxed);
+        });
+        let source = crate::editor::tests::captured_fixture();
+        let reference = Arc::downgrade(&source);
+        let composition =
+            Composition::new(source.area(), Default::default(), Default::default()).unwrap();
+        let mut frame = FrameRaster::full(composition).unwrap();
+        frame.output = [16, 12];
+        let hold = crate::background::testing::pause();
+        app.enter(|editor, cx| {
+            editor.request_working(photo, cx);
+            editor.install_flat_fixture(
+                Some(crate::editor::flat::Reference {
+                    path: source.path().to_owned(),
+                    source: source.clone(),
+                    preview: editor.display.photo_preview(),
+                }),
+                None,
+            );
+            let flat = editor.document.flat_edit().unwrap();
+            flat.borrow_mut()
+                .reference
+                .as_mut()
+                .unwrap()
+                .preview
+                .working
+                .request_in(demand(frame, source, inspection(0.5)), &cx.executor());
+        });
+        app.pump();
+        if dismiss {
+            app.update(Editor::finish_flat_edit);
+            app.pump();
+            assert!(reference.upgrade().is_none());
+        }
+        drop(hold);
+        app.run_until(Duration::from_secs(15), |e| {
+            e.document.view().preview().working.support_ready()
+                && e.document.flat_edit().is_none_or(|flat| {
+                    flat.borrow()
+                        .reference
+                        .as_ref()
+                        .unwrap()
+                        .preview
+                        .working
+                        .support_ready()
+                })
+        });
+        app.read(|e| {
+            let photo = &e.document.view().preview().working;
+            assert!(photo.completed_capture().unwrap() == &inspection(0.));
+            if dismiss {
+                assert!(e.document.flat_edit().is_none());
+            } else {
+                let flat = e.document.flat_edit().unwrap();
+                let flat = flat.borrow();
+                let working = &flat.reference.as_ref().unwrap().preview.working;
+                assert!(working.completed_capture().unwrap() == &inspection(0.5));
+                assert_eq!(working.current_frame(), Some(frame));
+                assert!(
+                    working
+                        .regional()
+                        .unwrap()
+                        .matches_camera(&reference.upgrade().unwrap())
+                );
+            }
+        });
+        assert_eq!(
+            repaints.load(Ordering::Relaxed),
+            if dismiss { 1 } else { 2 }
+        );
+    }
+}
+
+#[test]
 fn captured_recipe_pixels_survive_live_edits_and_repeated_presentation() {
     let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
     editor.set_dmin(Some(DVec3::splat(0.8)));

@@ -415,63 +415,6 @@ impl UiFixture for crate::application::test_support::TestApplication<'_, Editor>
 }
 
 #[test]
-fn original_view_worker_renders_the_captured_source() {
-    pollster::block_on(async {
-        let instance = crate::gpu::instance();
-        let adapter = instance.request_adapter(&Default::default()).await.unwrap();
-        let (device, queue) = crate::gpu::submission::request_device(&adapter, &Default::default())
-            .await
-            .unwrap();
-        let mut editor = Editor::new(&device, &queue);
-        editor.disable_thumbnails();
-        editor = complete_document_operation(editor, Duration::from_secs(15), |editor, cx| {
-            editor.add_raws(
-                vec![
-                    PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
-                        .join("tests/fixtures/raw/roll-0.dng"),
-                ],
-                cx,
-            )
-        });
-        assert!(
-            editor.document.view().loaded().is_some(),
-            "{}",
-            editor.status
-        );
-        let view = ViewRequest {
-            area: editor.document.view().loaded().unwrap().area(),
-            output: [16, 16],
-            frame: None,
-        };
-        let capture = crate::rendering::preview::PhotographRequest::inspection(
-            ProcessingParameters::source(),
-        )
-        .unwrap();
-        let source = editor.source_context().unwrap().source;
-        let composition =
-            Composition::new(view.area, Default::default(), Default::default()).unwrap();
-        let request = Arc::new(original_view::Demand {
-            capture: capture.clone(),
-            target: OutputTarget::Srgb,
-            view,
-            composition,
-            source,
-        });
-
-        let frame =
-            original_view::OriginalView::prepare(request, editor.display.renderer.clone().unwrap())
-                .await
-                .unwrap()
-                .expect("completed reconstruction");
-        assert!(frame.matches_photograph(&capture));
-        assert_eq!(frame.frame().output, view.output);
-        let pixels = crate::preview_readback::frame_pixels(&device, &queue, &frame);
-        assert!(pixels.iter().all(|pixel| pixel[3] == 1.));
-        assert!(pixels.iter().any(|pixel| pixel[1] > 0.));
-    });
-}
-
-#[test]
 fn every_picker_preserves_precise_edge_navigation_and_orientation_on_entry() {
     let mut editor = fixture();
     with_registered_photo(&mut editor);
@@ -722,19 +665,10 @@ pub(super) fn paused_reference_fixture(
     reference: NativePhoto,
     region: Option<Rect>,
 ) {
-    let renderer = editor.document.view().preview().renderer().unwrap();
-    // Controller fixtures may use a synthetic registration for the working
-    // photo. The independent reference always displays its actual capture.
-    let key = crate::source::SourceKey::for_load(
-        reference.capture.path(),
-        reference.capture.file().clone(),
-        reference.capture.info(),
-    );
-    let proxy = fixture_proxy(&renderer, Arc::new(camera_proxy(&reference.capture)), &key);
-    let view = Some(canvas::ReferenceImage {
+    let view = Some(flat::Reference {
         path: reference.key.path().to_owned(),
         source: reference.capture,
-        proxy,
+        preview: editor.display.photo_preview(),
     });
     editor.install_flat_fixture(view, region.map(Coverage::rectangle));
 }

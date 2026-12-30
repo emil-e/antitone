@@ -230,10 +230,10 @@ Original-sample processing defines the result for export. [Composition](../crate
 
 | Consumer | Camera light | Where reconstruction happens |
 | --- | --- | --- |
-| Export and original-sample tools | Original | After the requested processing, including display rendering when selected |
-| Normal canvas | Original | After interpretation and repair, before grading |
+| Export | Original | After the requested processing, including display rendering when selected |
+| Working view (positive) | Original | After interpretation and repair, before grading |
 | Graded navigation card | Reduced camera proxy | Before flat-field correction and interpretation; finish on the proxy grid |
-| Provisional canvas | Reduced camera proxy | The same early reduction, then reconstruct the positive onto the view grid before grading |
+| Provisional view (positive) | Reduced camera proxy | The same early reduction, then reconstruct the positive onto the view grid before grading |
 
 On the normal canvas, [noise reduction](#negative-noise-reduction) runs **after** reconstruction from Fit through 1:1, saving work on smaller grids. Above 1:1 it runs **before** enlargement so repeated display pixels cannot distort the grain estimate. In either case grading, MTF, halation, footprint-integrated grain, colour treatments and display rendering run on the view grid. Filters read real neighbours beyond the viewport.
 
@@ -241,7 +241,7 @@ A [proxy](../crates/core/src/photographic/camera/measurement.rs) averages develo
 
 Even with original camera input, grading the average can differ from averaging the graded pixels. A mask at the footprint centre does not integrate its original-sample weights. At Fit, a blur narrower than a view pixel can be understated; zooming in resolves finer effects. Grain’s footprint approximation omits signal–grain correlation within a pixel. These are preview approximations. The appearance goal is the same photograph in the file, potentially with better-resolved detail. [Geometry](geometry.md#process-before-averaging) explains coverage and [diagnostics](diagnostics.md#stable-float32-view-grading) covers comparisons.
 
-Source inspection similarly reconstructs linear AP1 from corrected camera light without inversion, applying its own [viewing white and exposure](colour-and-output.md#source-inspection-has-its-own-exposure-convention) before pinned ACES.
+Source inspection reconstructs linear AP1 from corrected camera light without inversion, then applies [viewing white and exposure](colour-and-output.md#source-inspection-has-its-own-exposure-convention) before pinned ACES. [Flat](flat-field.md#choose-the-illuminated-support) uses this view without the roll’s correction.
 
 ### What gets computed and reused
 

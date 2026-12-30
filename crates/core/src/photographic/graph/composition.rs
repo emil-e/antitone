@@ -622,6 +622,7 @@ pub(super) fn graded_source(
     film_effects(grading.compose(neutral)?, None, None, 0, None)
 }
 
+#[cfg(all(test, feature = "project", feature = "render"))]
 pub(crate) fn inspection_original(
     source: Value,
     field: Option<Arc<GpuFlatField>>,

@@ -181,6 +181,7 @@ fn physical_view_underlay_chart_fills_only_missing_detail_with_one_coherent_targ
         let roll = FilmBaseline::default();
         let mut full = frame(&scan);
         full.output = [16, 16];
+        let full_grid = crate::geometry::SourceRaster::new(scan.area(), full.output).unwrap();
         let detail_frame = FrameRaster::new(
             full.composition,
             full.min,
@@ -317,12 +318,26 @@ fn physical_view_underlay_chart_fills_only_missing_detail_with_one_coherent_targ
                     let actual = image(&device, &queue, &composite.image);
                     let dmap = detail.mapping(requested);
                     let bmap = base.mapping(requested);
+                    let mut visible_detail = Vec::new();
                     for y in 0..requested.output[1] {
                         for x in 0..requested.output[0] {
                             let uv = [
                                 (f64::from(x) + 0.5) / f64::from(requested.output[0]),
                                 (f64::from(y) + 0.5) / f64::from(requested.output[1]),
                             ];
+                            // The authored detail covers the left half of the full
+                            // grid. Count its samples independently of the compositor.
+                            let centre =
+                                requested.source_point([f64::from(x) + 0.5, f64::from(y) + 0.5]);
+                            let [column, row] =
+                                full_grid.raster_point(centre).0.map(|v| v.floor() as u32);
+                            let width = detail_frame.output[0];
+                            visible_detail.push(if column < width {
+                                detail_values[(row * width + column) as usize]
+                            } else {
+                                [0.; 4]
+                            });
+
                             let d = sample(&detail_values, detail_frame.output, mapped(dmap, uv));
                             let b = sample(&base_values, [8, 8], mapped(bmap, uv));
                             let alpha = d[3] + b[3] * (1. - d[3]);
@@ -344,16 +359,11 @@ fn physical_view_underlay_chart_fills_only_missing_detail_with_one_coherent_targ
                         target,
                         ..Default::default()
                     };
-                    let trace = texture_trace(
-                        composite.texture(),
-                        requested.output,
-                        TextureMapping::IDENTITY,
-                        settings,
-                    )
-                    .unwrap();
-                    let [_, totals] = histogram(renderer.evaluation(), &queue, trace);
-                    let (_, columns, _) =
-                        crate::scopes::reference(requested.output, &actual, settings).unwrap();
+                    let [_, totals] = waveform(&queue, &detail, requested, settings);
+                    let (_, columns, counts) =
+                        crate::scopes::reference(requested.output, &visible_detail, settings)
+                            .unwrap();
+                    assert!(counts.valid > 0 && counts.valid < visible_detail.len() as u32);
                     assert_eq!(&totals[1..], &columns);
                     if epoch == 0 && target == OutputTarget::Srgb && requested == full {
                         let mut held = composite.clone();

@@ -26,8 +26,8 @@ use crate::project_fixtures::ProjectFixture;
 #[cfg(test)]
 use crate::raw::Rect;
 use crate::rendering::OutputTarget;
-use crate::rendering::preview::OriginalViewRequest as ViewRequest;
 use crate::rendering::preview::Presentation;
+#[cfg(test)]
 use crate::scan::CapturedSource;
 #[cfg(test)]
 use crate::viewport::Viewport;
@@ -86,9 +86,9 @@ mod photo_panel;
 mod processing;
 mod treatments;
 mod white_balance;
+use canvas::controls as viewer_ui;
 #[cfg(test)]
 use canvas::interactive::{self as working_view, WorkingView};
-use canvas::{controls as viewer_ui, original as original_view};
 mod selected_preview;
 mod viewer;
 use selected_preview::SelectionTiming;

@@ -63,7 +63,7 @@ fn capture_tool(harness: &mut Harness<'_, Editor>, name: &str, size: egui::Vec2)
     });
     harness.update(|editor| {
         if let Some(state) = editor.document.flat_edit() {
-            state.borrow_mut().view.paint_observer = Some(timing.clone());
+            state.borrow_mut().observe_paint(timing.clone());
         } else {
             editor.set_selection_timing(Some(timing.clone()));
         }

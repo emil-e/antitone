@@ -1,7 +1,7 @@
 //! Convert calculated sample coverage to presentation opacity at the texture boundary.
 
 use crate::evaluation::{Grid, TextureWrite};
-#[cfg(all(feature = "raw", feature = "project"))]
+#[cfg(all(test, feature = "raw", feature = "project"))]
 use crate::{Error, evaluation::*};
 
 pub(crate) fn pixels(grid: Grid) -> TextureWrite {
@@ -11,7 +11,7 @@ pub(crate) fn pixels(grid: Grid) -> TextureWrite {
     }
 }
 
-#[cfg(all(feature = "raw", feature = "project"))]
+#[cfg(all(test, feature = "raw", feature = "project"))]
 fn external(fragment: &mut Fragment, size: [u32; 2], writable: bool) -> PlannedImage {
     let bounds = CellRegion::new([0, 0], size);
     PlannedImage {
@@ -28,7 +28,7 @@ fn external(fragment: &mut Fragment, size: [u32; 2], writable: bool) -> PlannedI
     }
 }
 
-#[cfg(all(feature = "raw", feature = "project"))]
+#[cfg(all(test, feature = "raw", feature = "project"))]
 pub(crate) fn present_sized(
     context: &Context,
     encoder: &mut wgpu::CommandEncoder,

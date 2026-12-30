@@ -104,7 +104,6 @@ enum Origin {
         definition: Value,
         pixels: Box<GpuImage>,
     },
-    Reference,
     Navigation(composite::Composite),
     #[cfg(test)]
     Fixture {
@@ -268,7 +267,7 @@ impl DisplayFrame {
             Origin::Photograph { definition, .. } => Some(definition),
             #[cfg(test)]
             Origin::Fixture { recording, .. } => Some(recording.endpoint()),
-            _ => None,
+            Origin::Navigation(_) => None,
         }
     }
 
@@ -427,23 +426,6 @@ impl DisplayFrame {
         }))
     }
 
-    pub(crate) fn reference(
-        image: Arc<DisplayTexture>,
-        spec: SourceRequest,
-        capture: PhotographRequest,
-        target: OutputTarget,
-    ) -> Arc<Self> {
-        Arc::new(Self {
-            image,
-            spec,
-            capture,
-            target,
-            origin: Origin::Reference,
-            #[cfg(test)]
-            product: None,
-        })
-    }
-
     #[cfg(test)]
     pub(crate) fn matches_capture(
         &self,
@@ -486,7 +468,6 @@ impl DisplayFrame {
     pub fn completion(&self) -> Completion {
         match &self.origin {
             Origin::Photograph { pixels, .. } => Some(pixels.completion()),
-            Origin::Reference => None,
             Origin::Navigation(composite) => composite.submitted.get(),
             #[cfg(test)]
             Origin::Fixture { submitted, .. } => submitted.get(),

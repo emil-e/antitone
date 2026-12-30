@@ -210,11 +210,11 @@ During navigation, [paint preparation](../crates/core/src/rendering/preview/view
 
 A failed preview keeps usable previous pixels and reports the failure in the existing status bar, with diagnostics on hover. Editing remains available; a changed preview request starts a new attempt, and changing photos retires the failure. The Single Photo viewer bar shows a spinner during photo loading and preview updates.
 
-The viewer bar precedes the [canvas](../crates/editor/src/editor/canvas.rs), so navigation readouts use the previous paint’s layout, available even before pixels arrive. Each canvas pass replaces that record; opening or closing a tool leaves it intact. [Scopes](scopes.md) follow the current pass’s [requested photograph and visible region](../crates/editor/src/editor/canvas/request.rs), even when the canvas shows older pixels or none. Flat supplies its own painted reference.
+The viewer bar precedes the [canvas](../crates/editor/src/editor/canvas.rs), so navigation readouts use the previous paint’s layout, available even before pixels arrive. Each canvas pass replaces that record; opening or closing a tool leaves it intact. [Scopes](scopes.md) follow the current pass’s [requested photograph and visible region](../crates/editor/src/editor/canvas/request.rs), even when the canvas shows older pixels or none.
 
 Crop uses the same Fit and detail rendering as Photo. Its [viewport](../crates/editor/src/viewport.rs) shows the uncropped photograph beneath the draft. When straightening, it requests the rectangle enclosing the visible area and maps that image back under the handles. Fit covers only its own composition, so a cropped rendering cannot supply newly exposed margins.
 
-Analyze requests source inspection of the uncropped photograph without changing Viewer’s normal mode. The rectangle selects [which original samples to measure](roll-analysis.md#1-choose-what-to-sample), independently of the displayed pixels. Measurement pickers also use the working view. Flat paints its own [original-sample reconstruction](../crates/editor/src/editor/canvas/original.rs) of the reference, even before a photo is imported.
+Analyze requests source inspection of the uncropped photograph without changing Viewer’s normal mode. The rectangle selects [which original samples to measure](roll-analysis.md#1-choose-what-to-sample), independently of the displayed pixels. Measurement pickers also use the working view. [Flat](flat-field.md#choose-the-illuminated-support) owns a separate `PhotoPreview` and viewport for source inspection of its reference, even before a photo is imported.
 
 ## Lightbox and single-photo views
 
@@ -241,19 +241,18 @@ The editor uses several image representations for different jobs:
 | Representation | Purpose |
 | --- | --- |
 | Decoded capture | Sensor measurements and metadata for camera-light evaluation |
-| Original-grid camera light | Measurement, refinement and export |
+| Original-grid camera light | Measurement, working views and export |
 | Source proxy | Reduced, unbalanced camera RGB for the provisional canvas and navigation cards |
 | Graded proxy | Positive navigation cards with current grading, look and framing |
 | Physical-view calculation | Preview-quality photograph on the requested grid |
 | Target-linear display frame | Ready for canvas presentation without further grading |
-| Original-sample regional result | Precision-tool refinement |
 | Embedded camera preview | Roll navigation placeholder and Digital brightness reference |
 
 Each [Viewer visit](../crates/editor/src/editor/viewer/camera.rs) checks for a [shared source proxy](architecture.md#source-acquisition-and-retention) alongside capture acquisition. It can reuse a card’s live GPU upload even with zero optional retention. Otherwise it looks for [RGB16F samples](../crates/source/src/pixels.rs) (up to 512 pixels on the long edge) in CPU memory, then on disk. A resident hit with ready shaders can paint in the same pass as selection; header inspection and disk reads finish asynchronously. Digital needs the registration’s starting exposure before using a cached preview.
 
 On a miss, cards can request and sample a capture. Viewer requests its working image directly instead of generating a provisional image first. A compatible disk hit can still supply a fallback after the capture arrives. The [preview](../crates/editor/src/editor/canvas/preview.rs) prefers a drawable working image.
 
-Both canvases can show a [provisional preview](../crates/editor/src/editor/canvas/fallback.rs): Photo while its working view loads, Flat while it reconstructs the original samples. Measurement and export consume original data regardless of the displayed preview.
+Photo and Flat can both show a [provisional preview](../crates/editor/src/editor/canvas/fallback.rs) while their working views load. Measurement and export consume original data regardless of the displayed preview.
 
 An embedded preview is already camera-rendered and carries a **Camera** badge. The filmstrip and Lightbox use it only when no usable processed thumbnail is available. The preview worker decodes it onto source axes without waiting for project orientation. Cards apply the current scan and photo orientation without reloading it, but the placeholder keeps the camera's crop. Its colour-managed luminance can seed [Digital starting brightness](processing.md#digital-starting-brightness), but RAW pixels still supply inversion, correction, measurements and exports.
 

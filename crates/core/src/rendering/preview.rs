@@ -17,10 +17,7 @@ pub use source_proxies::{GpuSourceProxies, GpuSourceProxy};
 mod view;
 
 #[cfg(all(feature = "raw", feature = "project"))]
-pub use crate::{
-    photographic::graph::{composition::TreatmentIssue, request::PhotographRequest},
-    refinement::ViewRequest as OriginalViewRequest,
-};
+pub use crate::photographic::graph::{composition::TreatmentIssue, request::PhotographRequest};
 pub use calculation::CameraCalculation;
 pub use presentation::{Draw, Presentation};
 #[cfg(all(feature = "raw", feature = "project"))]

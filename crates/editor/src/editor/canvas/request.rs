@@ -2,11 +2,13 @@
 //! of which preview (if any) can already be drawn.
 use super::{fallback, interactive};
 use crate::{
+    Error,
+    evaluation::Value,
     frame_raster::FrameRaster,
     geometry::TextureMapping,
     rendering::{
         OutputTarget,
-        preview::{DisplayFrame, GpuSourceProxy, PaintedFrame, PhotographRequest},
+        preview::{GpuSourceProxy, PhotographRequest, PreviewRenderer},
     },
     scan::CapturedSource,
 };
@@ -16,7 +18,6 @@ use std::sync::Arc;
 pub(in crate::editor) enum ImageSource {
     Native(Arc<CapturedSource>),
     Proxy(Arc<GpuSourceProxy>),
-    Reference(Arc<DisplayFrame>),
 }
 
 impl ImageSource {
@@ -24,7 +25,6 @@ impl ImageSource {
         match (self, other) {
             (Self::Native(a), Self::Native(b)) => Arc::ptr_eq(a, b) || a.identity() == b.identity(),
             (Self::Proxy(a), Self::Proxy(b)) => a.same_source(b),
-            (Self::Reference(a), Self::Reference(b)) => Arc::ptr_eq(a, b),
             _ => false,
         }
     }
@@ -71,24 +71,30 @@ impl ImageRequest {
         }
     }
 
-    // Flat owns a separate reconstruction. Its exact bound image is the input,
-    // never a request to process the selected photograph.
-    pub(super) fn reference(painted: &PaintedFrame) -> Self {
-        let view = painted.view();
-        Self {
-            source: ImageSource::Reference(view.clone()),
-            capture: view.capture().clone(),
-            target: view.target(),
-            frame: view.frame(),
-            mapping: painted.mapping(),
-            visible: painted.size(),
+    pub(in crate::editor) async fn resolve(
+        &self,
+        renderer: &PreviewRenderer,
+    ) -> Result<Value, Error> {
+        match &self.source {
+            ImageSource::Native(source) => {
+                renderer
+                    .working_image(source, &self.capture, self.frame, self.target)
+                    .await
+            }
+            ImageSource::Proxy(proxy) => {
+                renderer
+                    .proxy_image(proxy, &self.capture, self.frame, self.target)
+                    .await
+            }
         }
     }
 
+    #[cfg(test)]
     pub(in crate::editor) fn source(&self) -> &ImageSource {
         &self.source
     }
 
+    #[cfg(test)]
     pub(in crate::editor) fn capture(&self) -> &PhotographRequest {
         &self.capture
     }
@@ -97,6 +103,7 @@ impl ImageRequest {
         self.target
     }
 
+    #[cfg(test)]
     pub(in crate::editor) fn frame(&self) -> FrameRaster {
         self.frame
     }
@@ -112,11 +119,6 @@ impl ImageRequest {
     #[cfg(test)]
     pub(in crate::editor) fn is_proxy(&self) -> bool {
         matches!(self.source, ImageSource::Proxy(_))
-    }
-
-    #[cfg(test)]
-    pub(in crate::editor) fn is_reference(&self) -> bool {
-        matches!(self.source, ImageSource::Reference(_))
     }
 
     pub(in crate::editor) fn same_calculation(&self, other: &Self) -> bool {

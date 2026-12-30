@@ -21,7 +21,7 @@ fn reference_viewing_white_follows_the_scanning_pixels_not_the_photo_input() {
         harness.read(|e| {
             let state = e.document.flat_edit().unwrap();
             let state = state.borrow();
-            let source = &state.view.ready.as_ref().unwrap().source;
+            let source = &state.reference.as_ref().unwrap().source;
             let transform = source
                 .info()
                 .viewing()
@@ -39,6 +39,95 @@ fn reference_viewing_white_follows_the_scanning_pixels_not_the_photo_input() {
                     .view()
                     .matches_photograph(&expected)
             );
+        });
+    });
+}
+
+#[test]
+fn a_uniform_cached_proxy_can_paint_but_cannot_supply_flat_scopes_or_measurements() {
+    editor_harness(|mut harness, _| {
+        let path = fixture("bare-light.dng");
+        let source = CapturedSource::open(&path).unwrap();
+        let key = crate::source::SourceKey::for_load(&path, source.file().clone(), source.info());
+        // The real reference has opposing red and green gradients.
+        let uniform = crate::scan::SourceProxy::from_cached(
+            [1, 1],
+            vec![[0.25, 0.25, 0.25, 1.]],
+            source.info().transforms.unity,
+        )
+        .unwrap();
+        let _lease = harness.update(|editor| {
+            editor.scopes.visible = true;
+            editor.preferences.scopes_visible = true;
+            editor.document.view().preview_mut().working.proxy_only = true;
+            editor
+                .document
+                .cache
+                .publish_proxy(key, Arc::new(uniform))
+                .unwrap()
+        });
+        harness.enter(|editor, cx| editor.begin_flat_edit(path, None, cx));
+        wait_for(&mut harness, |editor| editor.displayed_frame().is_some());
+        scope_binding::wait_scope(&mut harness);
+        let region = harness.read(|editor| {
+            let state = editor.document.flat_edit().unwrap();
+            let state = state.borrow();
+            let reference = state.reference.as_ref().unwrap();
+            assert!(Arc::ptr_eq(
+                reference.preview.fallback.rendered().unwrap(),
+                editor.displayed_frame().unwrap().view()
+            ));
+            let input = editor.scope_request().unwrap();
+            let crate::editor::canvas::ImageSource::Native(native) = input.source() else {
+                panic!("scope demand followed the provisional proxy");
+            };
+            assert!(Arc::ptr_eq(native, &reference.source));
+            let trace = scope_binding::read_trace(editor);
+            assert_eq!(
+                editor.scopes.settings(input.target()).plot,
+                crate::scopes::Plot::Vector
+            );
+            let occupied = trace.iter().filter(|pixel| **pixel != trace[0]).count();
+            assert!(
+                occupied > 1,
+                "the uniform proxy would produce only one chroma bin"
+            );
+            state
+                .region
+                .unwrap()
+                .exact_rectangle(source.area())
+                .unwrap()
+        });
+        harness.update(|editor| {
+            editor.document.set_flat_zoom(4.);
+            editor.document.view().set_source_exposure(1.5);
+        });
+        harness.step();
+        scope_binding::wait_scope(&mut harness);
+        harness.read(|editor| {
+            let frame = editor.scope_request().unwrap().frame();
+            assert_ne!(frame.bounds().unwrap(), source.area());
+            assert_eq!(
+                editor
+                    .test_pick_region()
+                    .unwrap()
+                    .exact_rectangle(source.area()),
+                Some(region)
+            );
+        });
+        harness.get_by_label("Apply").click();
+        harness.step();
+        wait_for(&mut harness, |editor| !editor.interaction_blocked());
+        harness.read(|editor| {
+            let document = editor.document.accepted();
+            let field = &document.project.input.flat_field().unwrap().map;
+            assert_eq!(
+                field.area(),
+                [region.x, region.y, region.width, region.height]
+            );
+            let left = field.gain([96., 160.]).unwrap();
+            let right = field.gain([288., 160.]).unwrap();
+            assert!(left.x > right.x && left.y < right.y && left.z > right.z);
         });
     });
 }
@@ -78,7 +167,8 @@ fn standalone_reference_supplies_the_painted_canvas_and_scopes_at_both_layouts()
                 );
                 let state = editor.document.flat_edit().unwrap();
                 let state = state.borrow();
-                let reference = &state.view.ready.as_ref().unwrap().source;
+                let ready = state.reference.as_ref().unwrap();
+                let reference = &ready.source;
                 let layout = editor.canvas_layout().unwrap().0;
                 assert_eq!(
                     layout.composition,
@@ -88,7 +178,11 @@ fn standalone_reference_supplies_the_painted_canvas_and_scopes_at_both_layouts()
                 let painted = editor.displayed_frame().expect("reference paint product");
                 let view = painted.view();
                 let input = editor.scope_request().unwrap();
-                assert!(input.is_reference());
+                let crate::editor::canvas::ImageSource::Native(source) = input.source() else {
+                    panic!("Flat scopes must follow the native reference request");
+                };
+                assert!(Arc::ptr_eq(source, reference));
+                assert_eq!(Some(input.frame()), ready.preview.working.current_frame());
                 scope_binding::assert_trace(editor);
                 assert_eq!(input.mapping(), painted.mapping());
                 assert_eq!(input.frame(), view.frame());
@@ -122,8 +216,7 @@ fn standalone_reference_supplies_the_painted_canvas_and_scopes_at_both_layouts()
                     .flat_edit()
                     .unwrap()
                     .borrow_mut()
-                    .view
-                    .paint_observer = Some(timing.clone())
+                    .observe_paint(timing.clone())
             });
             harness.step();
             let image = harness.render().unwrap();

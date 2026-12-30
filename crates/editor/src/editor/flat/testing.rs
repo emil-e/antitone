@@ -10,6 +10,12 @@ impl FlatField {
     }
 }
 
+impl FlatTool {
+    pub(in crate::editor) fn observe_paint(&mut self, timing: Arc<SelectionTiming>) {
+        self.reference.as_mut().unwrap().preview.timing = Some(timing);
+    }
+}
+
 impl Editor {
     pub(in crate::editor) fn begin_flat_edit(
         &self,
@@ -54,21 +60,18 @@ impl Editor {
 
     pub(in crate::editor) fn install_flat_fixture(
         &mut self,
-        ready: Option<canvas::ReferenceImage>,
+        ready: Option<Reference>,
         region: Option<Coverage>,
     ) {
-        let mut reference = canvas::SourceView::new(&self.display);
-        reference.ready = ready;
         let tool = FlatTool {
             settings: self.document.flat.settings.clone(),
-            view: reference,
+            reference: ready,
             region,
             task: None,
             viewport: Default::default(),
             drag: Default::default(),
             activities: self.activities.handle(),
             changes: Rc::downgrade(&self.document.flat.changes),
-            cache: self.correction_cache(),
         };
         self.document.flat.install(tool).unwrap();
     }

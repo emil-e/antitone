@@ -145,52 +145,53 @@ fn bar_and_canvas_are_stable_across_tools_source_quality_loading_and_errors() {
             assert_eq!(current, *tool_fit.get_or_insert(current));
             editor.finish_pick(&crate::application::UiContext::render_only());
         }
-        let input = editor.document.view().loaded().unwrap();
-        let reference = Some(canvas::ReferenceImage {
-            path: input.key.path().to_owned(),
-            source: input.capture.clone(),
-            proxy: editor
-                .document
-                .view()
-                .preview()
-                .developed_proxy()
-                .cloned()
-                .unwrap(),
+        crate::application::test_support::with_application(editor, |app| {
+            app.update(flat_fixture);
+            warm(app, &context, size);
+            assert_eq!(
+                app.read(|editor| editor.canvas_layout().unwrap().0.canvas),
+                canvas
+            );
+            assert_eq!(
+                labels(app, &context, size, vec![])
+                    .iter()
+                    .find(|(label, _)| label == "Fit")
+                    .unwrap()
+                    .1,
+                tool_fit.unwrap()
+            );
+            app.update(|editor| {
+                editor.end_tool();
+                editor.begin_crop();
+            });
+            warm(app, &context, size);
+            assert_eq!(
+                app.read(|editor| editor.document.crop_edit().unwrap().layout.unwrap().canvas),
+                canvas
+            );
+            app.update(|editor| {
+                editor.hosted_action(tool::Action::Dismiss);
+                editor.document.view().set_source(true);
+                editor.document.view().set_source_exposure(12.3);
+                editor
+                    .status
+                    .set("Rejected measurement; accepted processing unchanged");
+            });
+            warm(app, &context, size);
+            assert_eq!(
+                app.read(|editor| editor.canvas_layout().unwrap().0.canvas),
+                canvas
+            );
+            app.update(|editor| {
+                editor.document.view().take_loaded();
+                editor.set_test_busy(true);
+            });
+            let busy = labels(app, &context, size, vec![]);
+            assert_eq!(busy.iter().find(|(s, _)| s == "Fit").unwrap().1, fit);
+            app.update(|editor| editor.set_test_busy(false));
+            let empty = labels(app, &context, size, vec![]);
+            assert_eq!(empty.iter().find(|(s, _)| s == "Fit").unwrap().1, fit);
         });
-        editor.install_flat_fixture(reference, None);
-        warm(&mut editor, &context, size);
-        assert_eq!(editor.canvas_layout().unwrap().0.canvas, canvas);
-        assert_eq!(
-            labels(&mut editor, &context, size, vec![])
-                .iter()
-                .find(|(label, _)| label == "Fit")
-                .unwrap()
-                .1,
-            tool_fit.unwrap()
-        );
-        editor.end_tool();
-        editor.begin_crop();
-        warm(&mut editor, &context, size);
-        assert_eq!(
-            editor.document.crop_edit().unwrap().layout.unwrap().canvas,
-            canvas
-        );
-        editor.hosted_action(tool::Action::Dismiss);
-        editor.document.view().set_source(true);
-        editor.document.view().set_source_exposure(12.3);
-        editor
-            .status
-            .set("Rejected measurement; accepted processing unchanged");
-        warm(&mut editor, &context, size);
-        assert_eq!(editor.canvas_layout().unwrap().0.canvas, canvas);
-        let ready = editor.document.view().take_loaded();
-        editor.set_test_busy(true);
-        let busy = labels(&mut editor, &context, size, vec![]);
-        assert_eq!(busy.iter().find(|(s, _)| s == "Fit").unwrap().1, fit);
-        editor.set_test_busy(false);
-        let empty = labels(&mut editor, &context, size, vec![]);
-        assert_eq!(empty.iter().find(|(s, _)| s == "Fit").unwrap().1, fit);
-        editor.document.view().set_loaded(ready);
     }
 }
 
@@ -596,92 +597,90 @@ fn numeric_enter_and_escape_are_handled_before_picker_or_crop_shortcuts() {
                 height: 32,
             })));
         }
-        warm(&mut editor, &context, size);
-        if !cropping {
-            let text = labels(&mut editor, &context, size, vec![]);
-            click(
-                &mut editor,
-                &context,
-                size,
+        crate::application::test_support::with_application(editor, |app| {
+            warm(app, &context, size);
+            if !cropping {
+                let text = labels(app, &context, size, vec![]);
+                click(
+                    app,
+                    &context,
+                    size,
+                    text.iter()
+                        .find(|(s, _)| s == "Source inspection")
+                        .unwrap()
+                        .1
+                        .center(),
+                );
+            }
+            let numeric = |text: &[(String, egui::Rect)]| {
                 text.iter()
-                    .find(|(s, _)| s == "Source inspection")
-                    .unwrap()
+                    .find(|(s, _)| {
+                        if cropping {
+                            s.ends_with('°')
+                        } else {
+                            s.parse::<f64>().is_ok()
+                        }
+                    })
+                    .unwrap_or_else(|| {
+                        panic!("numeric missing: cropping={cropping} labels={text:?}")
+                    })
                     .1
-                    .center(),
+                    .center()
+            };
+            let text = labels(app, &context, size, vec![]);
+            click(app, &context, size, numeric(&text));
+            assert!(context.egui_wants_keyboard_input());
+            frame(app, &context, size, vec![egui::Event::Text("12".into())]);
+            frame(app, &context, size, key(egui::Key::Enter));
+            frame(app, &context, size, vec![]);
+            let accepted = app.read(|editor| {
+                assert!(!editor.interaction_blocked());
+                assert!(editor.document.crop_edit().is_some() || editor.test_pick().is_some());
+                if cropping {
+                    assert!(editor.document.crop_edit().unwrap().draft.angle.abs() > 0.1);
+                } else {
+                    assert_eq!(editor.document.view().viewing().exposure, 12.);
+                }
+                (
+                    editor.test_pick_region(),
+                    editor.document.crop_edit().map(|edit| edit.draft),
+                    editor.document.view().viewing().exposure,
+                )
+            });
+            let text = labels(app, &context, size, vec![]);
+            click(app, &context, size, numeric(&text));
+            assert!(
+                context.egui_wants_keyboard_input(),
+                "second numeric click: cropping={cropping} labels={text:?}"
             );
-        }
-        let numeric = |text: &[(String, egui::Rect)]| {
-            text.iter()
-                .find(|(s, _)| {
-                    if cropping {
-                        s.ends_with('°')
-                    } else {
-                        s.parse::<f64>().is_ok()
-                    }
-                })
-                .unwrap_or_else(|| panic!("numeric missing: cropping={cropping} labels={text:?}"))
-                .1
-                .center()
-        };
-        let text = labels(&mut editor, &context, size, vec![]);
-        click(&mut editor, &context, size, numeric(&text));
-        assert!(context.egui_wants_keyboard_input());
-        frame(
-            &mut editor,
-            &context,
-            size,
-            vec![egui::Event::Text("12".into())],
-        );
-        frame(&mut editor, &context, size, key(egui::Key::Enter));
-        frame(&mut editor, &context, size, vec![]);
-        assert!(!editor.interaction_blocked());
-        assert!(editor.document.crop_edit().is_some() || editor.test_pick().is_some());
-        if cropping {
-            assert!(editor.document.crop_edit().unwrap().draft.angle.abs() > 0.1);
-        } else {
-            assert_eq!(editor.document.view().viewing().exposure, 12.);
-        }
-        let accepted = (
-            editor.test_pick_region(),
-            editor.document.crop_edit().map(|edit| edit.draft),
-            editor.document.view().viewing().exposure,
-        );
-        let text = labels(&mut editor, &context, size, vec![]);
-        click(&mut editor, &context, size, numeric(&text));
-        assert!(
-            context.egui_wants_keyboard_input(),
-            "second numeric click: cropping={cropping} labels={text:?}"
-        );
-        frame(
-            &mut editor,
-            &context,
-            size,
-            vec![egui::Event::Text("5".into())],
-        );
-        assert!(
-            context.egui_wants_keyboard_input(),
-            "numeric text lost focus: cropping={cropping}"
-        );
-        assert_eq!(
-            (
-                editor.test_pick_region(),
-                editor.document.crop_edit().map(|edit| edit.draft),
-                editor.document.view().viewing().exposure
-            ),
-            accepted,
-            "pending text changed state: cropping={cropping}"
-        );
-        frame(&mut editor, &context, size, key(egui::Key::Escape));
-        frame(&mut editor, &context, size, vec![]);
-        assert_eq!(
-            (
-                editor.test_pick_region(),
-                editor.document.crop_edit().map(|edit| edit.draft),
-                editor.document.view().viewing().exposure
-            ),
-            accepted
-        );
-        assert!(editor.document.crop_edit().is_some() || editor.test_pick().is_some());
+            frame(app, &context, size, vec![egui::Event::Text("5".into())]);
+            assert!(
+                context.egui_wants_keyboard_input(),
+                "numeric text lost focus: cropping={cropping}"
+            );
+            assert_eq!(
+                app.read(|editor| (
+                    editor.test_pick_region(),
+                    editor.document.crop_edit().map(|edit| edit.draft),
+                    editor.document.view().viewing().exposure
+                )),
+                accepted,
+                "pending text changed state: cropping={cropping}"
+            );
+            frame(app, &context, size, key(egui::Key::Escape));
+            frame(app, &context, size, vec![]);
+            assert_eq!(
+                app.read(|editor| (
+                    editor.test_pick_region(),
+                    editor.document.crop_edit().map(|edit| edit.draft),
+                    editor.document.view().viewing().exposure
+                )),
+                accepted
+            );
+            app.read(|editor| {
+                assert!(editor.document.crop_edit().is_some() || editor.test_pick().is_some())
+            });
+        });
     }
 }
 
@@ -854,60 +853,66 @@ fn geometry_tool_actions_stay_reachable_across_tabs_without_losing_the_draft() {
         }
         let draft = editor.document.crop_edit().map(|edit| edit.draft);
         let region = editor.test_pick_region();
-        for tab in [
-            crate::editor::ui::InspectorTab::Conversion,
-            crate::editor::ui::InspectorTab::Photo,
-            crate::editor::ui::InspectorTab::Rendering,
-        ] {
-            editor.inspector_tab = tab;
-            warm(&mut editor, &context, size);
-            let output = frame(&mut editor, &context, size, vec![]);
-            assert_tool_actions_fit(&output, &context, identity);
-            let labels = ui_labels(output.clone());
-            let bounds = |label| labels.iter().find(|(name, _)| name == label).unwrap().1;
-            let tabs = bounds("Conversion");
-            assert!(bounds(drawer).bottom() <= tabs.top());
+        crate::application::test_support::with_application(editor, |app| {
+            for tab in [
+                crate::editor::ui::InspectorTab::Conversion,
+                crate::editor::ui::InspectorTab::Photo,
+                crate::editor::ui::InspectorTab::Rendering,
+            ] {
+                app.update(|editor| editor.inspector_tab = tab);
+                warm(app, &context, size);
+                let output = frame(app, &context, size, vec![]);
+                assert_tool_actions_fit(&output, &context, identity);
+                let labels = ui_labels(output.clone());
+                let bounds = |label| labels.iter().find(|(name, _)| name == label).unwrap().1;
+                let tabs = bounds("Conversion");
+                assert!(bounds(drawer).bottom() <= tabs.top());
 
-            if cropping {
-                use crate::editor::ui::test_support::named_rect;
-                let reset = named_rect(&output, "Reset draft");
-                let guides = named_rect(&output, "Show thirds guides");
-                let frame = output
-                    .shapes
-                    .iter()
-                    .find_map(|clipped| match &clipped.shape {
-                        egui::Shape::Rect(shape)
-                            if shape.fill != egui::Color32::TRANSPARENT
-                                && shape.rect.contains_rect(reset)
-                                && shape.rect.contains_rect(guides)
-                                && shape.rect.bottom() <= tabs.top() =>
-                        {
-                            Some(shape.rect)
-                        }
-                        _ => None,
-                    })
-                    .expect("the drawer frame surrounds its controls");
-                let top = reset.top() - frame.top();
-                let bottom = frame.bottom() - guides.bottom();
-                assert!(
-                    (top - bottom).abs() <= 0.5,
-                    "Crop drawer insets: top {top}, bottom {bottom}"
-                );
+                if cropping {
+                    use crate::editor::ui::test_support::named_rect;
+                    let reset = named_rect(&output, "Reset draft");
+                    let guides = named_rect(&output, "Show thirds guides");
+                    let frame = output
+                        .shapes
+                        .iter()
+                        .find_map(|clipped| match &clipped.shape {
+                            egui::Shape::Rect(shape)
+                                if shape.fill != egui::Color32::TRANSPARENT
+                                    && shape.rect.contains_rect(reset)
+                                    && shape.rect.contains_rect(guides)
+                                    && shape.rect.bottom() <= tabs.top() =>
+                            {
+                                Some(shape.rect)
+                            }
+                            _ => None,
+                        })
+                        .expect("the drawer frame surrounds its controls");
+                    let top = reset.top() - frame.top();
+                    let bottom = frame.bottom() - guides.bottom();
+                    assert!(
+                        (top - bottom).abs() <= 0.5,
+                        "Crop drawer insets: top {top}, bottom {bottom}"
+                    );
+                }
+                app.read(|editor| {
+                    assert_eq!(editor.document.crop_edit().map(|edit| edit.draft), draft);
+                    assert_eq!(editor.test_pick_region(), region);
+                });
             }
-            assert_eq!(editor.document.crop_edit().map(|edit| edit.draft), draft);
-            assert_eq!(editor.test_pick_region(), region);
-        }
-        let text = labels(&mut editor, &context, size, vec![]);
-        click(
-            &mut editor,
-            &context,
-            size,
-            text.iter().find(|(s, _)| s == "Cancel").unwrap().1.center(),
-        );
-        assert!(editor.document.crop_edit().is_none() && editor.test_pick().is_none());
-        assert_eq!(editor.document.view().showing_source(), source);
-        assert_eq!(editor.document.accepted().project, project);
-        assert_eq!(editor.preferences.sections.get(section), Some(&false));
+            let text = labels(app, &context, size, vec![]);
+            click(
+                app,
+                &context,
+                size,
+                text.iter().find(|(s, _)| s == "Cancel").unwrap().1.center(),
+            );
+            app.read(|editor| {
+                assert!(editor.document.crop_edit().is_none() && editor.test_pick().is_none());
+                assert_eq!(editor.document.view().showing_source(), source);
+                assert_eq!(editor.document.accepted().project, project);
+                assert_eq!(editor.preferences.sections.get(section), Some(&false));
+            });
+        });
     }
 }
 
@@ -1124,61 +1129,70 @@ fn geometry_busy_guards_and_crop_apply_use_the_original_transactions() {
         } else {
             flat_fixture(&mut editor);
         }
-        warm(&mut editor, &context, size);
-        if !cropping {
-            let output = frame(&mut editor, &context, size, vec![]);
-            assert!(
-                output
-                    .platform_output
-                    .accesskit_update
-                    .unwrap()
-                    .nodes
-                    .iter()
-                    .find(|(_, node)| node.label() == Some("Apply"))
-                    .unwrap()
-                    .1
-                    .is_disabled()
-            );
-            editor.set_test_pick_region(Some(Coverage::rectangle(Rect {
-                x: 20,
-                y: 30,
-                width: 32,
-                height: 32,
-            })));
-        }
-        let draft = editor.document.crop_edit().map(|edit| edit.draft);
-        editor.set_test_busy(true);
-        let output = frame(&mut editor, &context, size, vec![]);
-        for name in ["Cancel", "Apply"] {
-            assert!(
-                output
-                    .platform_output
-                    .accesskit_update
-                    .as_ref()
-                    .unwrap()
-                    .nodes
-                    .iter()
-                    .find(|(_, node)| node.label() == Some(name))
-                    .unwrap()
-                    .1
-                    .is_disabled()
-            );
-        }
-        frame(&mut editor, &context, size, key(egui::Key::Escape));
-        assert_eq!(editor.document.crop_edit().map(|edit| edit.draft), draft);
-        // Flat Apply is exercised with a live workflow, not a render-only fixture.
-        if cropping {
-            editor.set_test_busy(false);
-            let text = labels(&mut editor, &context, size, vec![]);
-            click(
-                &mut editor,
-                &context,
-                size,
-                text.iter().find(|(s, _)| s == "Apply").unwrap().1.center(),
-            );
-            assert!(editor.document.crop_edit().is_none());
-            assert!(editor.document.view().viewport().zoom.is_none());
-        }
+        crate::application::test_support::with_application(editor, |app| {
+            warm(app, &context, size);
+            if !cropping {
+                let output = frame(app, &context, size, vec![]);
+                assert!(
+                    output
+                        .platform_output
+                        .accesskit_update
+                        .unwrap()
+                        .nodes
+                        .iter()
+                        .find(|(_, node)| node.label() == Some("Apply"))
+                        .unwrap()
+                        .1
+                        .is_disabled()
+                );
+                app.update(|editor| {
+                    editor.set_test_pick_region(Some(Coverage::rectangle(Rect {
+                        x: 20,
+                        y: 30,
+                        width: 32,
+                        height: 32,
+                    })))
+                });
+            }
+            let draft = app.update(|editor| {
+                editor.set_test_busy(true);
+                editor.document.crop_edit().map(|edit| edit.draft)
+            });
+            let output = frame(app, &context, size, vec![]);
+            for name in ["Cancel", "Apply"] {
+                assert!(
+                    output
+                        .platform_output
+                        .accesskit_update
+                        .as_ref()
+                        .unwrap()
+                        .nodes
+                        .iter()
+                        .find(|(_, node)| node.label() == Some(name))
+                        .unwrap()
+                        .1
+                        .is_disabled()
+                );
+            }
+            frame(app, &context, size, key(egui::Key::Escape));
+            app.read(|editor| {
+                assert_eq!(editor.document.crop_edit().map(|edit| edit.draft), draft)
+            });
+            if cropping {
+                app.update(|editor| editor.set_test_busy(false));
+                let text = labels(app, &context, size, vec![]);
+                click(
+                    app,
+                    &context,
+                    size,
+                    text.iter().find(|(s, _)| s == "Apply").unwrap().1.center(),
+                );
+                app.read(|editor| {
+                    assert!(editor.document.crop_edit().is_none());
+                    assert!(editor.document.view().viewport().zoom.is_none());
+                });
+            }
+        });
     }
 }
 
@@ -1192,58 +1206,69 @@ fn source_inspection_is_hidden_outside_source_view_without_losing_its_value() {
     editor.document.view().set_source(false);
     editor.document.view().set_source_exposure(7.25);
     let context = egui::Context::default();
-    warm(&mut editor, &context, size);
-    let canvas = editor.canvas_layout().unwrap().0.canvas;
-    let text = labels(&mut editor, &context, size, vec![]);
-    assert!(
-        !text
-            .iter()
-            .any(|(s, _)| s == "Source inspection" || s.starts_with("Source +"))
-    );
-    click(
-        &mut editor,
-        &context,
-        size,
-        text.iter()
-            .find(|(s, _)| s == "View source")
-            .unwrap()
-            .1
-            .center(),
-    );
-    let text = labels(&mut editor, &context, size, vec![]);
-    assert!(text.iter().any(|(s, _)| s == "Source +7.25 EV"));
-    click(
-        &mut editor,
-        &context,
-        size,
-        text.iter()
-            .find(|(s, _)| s == "Source inspection")
-            .unwrap()
-            .1
-            .center(),
-    );
-    assert!(egui::Popup::is_any_open(&context));
-    editor.document.view().set_source(false);
-    warm(&mut editor, &context, size);
-    assert!(!egui::Popup::is_any_open(&context));
-    assert_eq!(editor.document.view().viewing().exposure, 7.25);
-    assert_eq!(editor.canvas_layout().unwrap().0.canvas, canvas);
+    crate::application::test_support::with_application(editor, |app| {
+        warm(app, &context, size);
+        let canvas = app.read(|editor| editor.canvas_layout().unwrap().0.canvas);
+        let text = labels(app, &context, size, vec![]);
+        assert!(
+            !text
+                .iter()
+                .any(|(s, _)| s == "Source inspection" || s.starts_with("Source +"))
+        );
+        click(
+            app,
+            &context,
+            size,
+            text.iter()
+                .find(|(s, _)| s == "View source")
+                .unwrap()
+                .1
+                .center(),
+        );
+        let text = labels(app, &context, size, vec![]);
+        assert!(text.iter().any(|(s, _)| s == "Source +7.25 EV"));
+        click(
+            app,
+            &context,
+            size,
+            text.iter()
+                .find(|(s, _)| s == "Source inspection")
+                .unwrap()
+                .1
+                .center(),
+        );
+        assert!(egui::Popup::is_any_open(&context));
+        app.update(|editor| editor.document.view().set_source(false));
+        warm(app, &context, size);
+        assert!(!egui::Popup::is_any_open(&context));
+        assert_eq!(
+            app.read(|editor| editor.document.view().viewing().exposure),
+            7.25
+        );
+        assert_eq!(
+            app.read(|editor| editor.canvas_layout().unwrap().0.canvas),
+            canvas
+        );
 
-    // In a narrow window the readout is the first thing the bar gives up, with the value still
-    // retained for the popup once a wider window has room for it.
-    let narrow = egui::vec2(800., 600.);
-    editor.document.view().set_source(true);
-    warm(&mut editor, &context, narrow);
-    let text = labels(&mut editor, &context, narrow, vec![]);
-    assert!(
-        !text.iter().any(|(s, _)| s.starts_with("Source +")),
-        "the narrow bar drops the exposure readout before its actions"
-    );
-    assert!(
-        editor.document.view().showing_source(),
-        "source viewing stays active without the readout"
-    );
-    assert_eq!(editor.document.view().viewing().exposure, 7.25);
+        // In a narrow window the readout is the first thing the bar gives up, with the value still
+        // retained for the popup once a wider window has room for it.
+        let narrow = egui::vec2(800., 600.);
+        app.update(|editor| editor.document.view().set_source(true));
+        warm(app, &context, narrow);
+        let text = labels(app, &context, narrow, vec![]);
+        assert!(
+            !text.iter().any(|(s, _)| s.starts_with("Source +")),
+            "the narrow bar drops the exposure readout before its actions"
+        );
+        assert!(
+            app.read(|editor| editor.document.view().showing_source()),
+            "source viewing stays active without the readout"
+        );
+        assert_eq!(
+            app.read(|editor| editor.document.view().viewing().exposure),
+            7.25
+        );
+    });
 }
 
 #[test]

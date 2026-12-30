@@ -169,27 +169,6 @@ impl GpuSourceProxies {
         self.upload(renderer, key, pixels, false).await.map(Some)
     }
 
-    /// A native lease is already available; never wait for a disk lookup.
-    pub async fn sample(
-        &self,
-        renderer: &PreviewRenderer,
-        key: &SourceKey,
-        source: Arc<CapturedSource>,
-    ) -> Result<Arc<GpuSourceProxy>, Error> {
-        if let Some(upload) = self.current(renderer, key) {
-            return upload.await;
-        }
-        let pixels = self
-            .cpu
-            .sample(
-                key,
-                source,
-                crate::photo_acquisition::sample_proxy(renderer.evaluation(), renderer.queue()),
-            )
-            .await?;
-        self.upload(renderer, key, pixels, false).await
-    }
-
     pub(crate) async fn acquire(
         &self,
         renderer: &PreviewRenderer,

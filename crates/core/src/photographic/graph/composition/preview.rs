@@ -46,38 +46,6 @@ impl Preview<'_> {
             .map_err(Error::Gpu)
     }
 
-    pub(crate) async fn original(
-        &self,
-        capture: &PhotographRequest,
-        source: &Arc<CapturedSource>,
-    ) -> Result<Value, Error> {
-        let field = self.field(capture).await?;
-        let scene = match capture {
-            PhotographRequest::Recipe(recipe) => {
-                self.positive(Camera::Capture(source), field, recipe, Finish::CameraGrid)
-                    .await?
-            }
-            PhotographRequest::Inspection(view, _) => inspection_original(
-                camera_source(source)?,
-                field,
-                source.info().transforms.unity,
-                *view,
-            )?,
-            #[cfg(test)]
-            PhotographRequest::Fixture(input) => {
-                return authoring::original_chain(
-                    source,
-                    None,
-                    field,
-                    input,
-                    self.looks,
-                    self.target,
-                );
-            }
-        };
-        self.target.apply(scene)
-    }
-
     pub(crate) async fn working(
         &self,
         capture: &PhotographRequest,

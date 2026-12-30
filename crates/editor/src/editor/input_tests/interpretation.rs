@@ -233,7 +233,7 @@ fn correction_reference_is_independent_of_imported_camera() {
             editor
                 .document
                 .flat_edit()
-                .is_some_and(|edit| edit.borrow().view.ready.is_some())
+                .is_some_and(|edit| edit.borrow().reference.is_some())
         });
         app.enter(|editor, cx| editor.apply_flat_edit(cx));
         app.run_until(Duration::from_secs(15), |editor| {
@@ -270,7 +270,7 @@ fn correction_reference_is_independent_of_imported_camera() {
             editor
                 .document
                 .flat_edit()
-                .is_some_and(|edit| edit.borrow().view.ready.is_some())
+                .is_some_and(|edit| edit.borrow().reference.is_some())
         });
         app.enter(|editor, cx| editor.apply_flat_edit(cx));
         app.run_until(Duration::from_secs(15), |editor| {

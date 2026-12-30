@@ -1,4 +1,4 @@
-//! Compare production regional refinement of an authored RAW against explicitly composed stages.
+//! Compare tiled original-grid reconstruction of an authored RAW against explicitly composed stages.
 
 use crate::evaluation::{Context, Region, Tiling, Value, diagnostics};
 use crate::geometry::Composition;

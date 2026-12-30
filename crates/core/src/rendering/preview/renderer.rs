@@ -68,54 +68,6 @@ impl PreviewRenderer {
         })
     }
 
-    /// Compose the captured tool view and return its blocking reconstruction job.
-    pub async fn original_view(
-        self: &Arc<Self>,
-        source: &Arc<crate::scan::CapturedSource>,
-        capture: &super::PhotographRequest,
-        target: crate::rendering::OutputTarget,
-        view: super::OriginalViewRequest,
-    ) -> Result<
-        impl FnOnce(
-            crate::cancellation::Cancellation,
-        ) -> Result<Option<Arc<super::DisplayFrame>>, Error>
-        + use<>,
-        Error,
-    > {
-        let original = self.preview(target)?.original(capture, source).await?;
-        let renderer = self.clone();
-        let capture = capture.clone();
-        let identity = crate::photographic::camera::identity::Identity::camera(source.identity());
-        Ok(move |stop: crate::cancellation::Cancellation| {
-            let frame = match view.frame {
-                Some(frame) => frame,
-                None => {
-                    let composition = crate::geometry::Composition::new(
-                        view.area,
-                        Default::default(),
-                        Default::default(),
-                    )?;
-                    let mut frame = crate::frame_raster::FrameRaster::full(composition)?;
-                    frame.output = view.output;
-                    frame
-                }
-            };
-            let spec = crate::photographic::graph::view_source::SourceRequest::for_frame(frame)?
-                .with_identity(identity);
-            crate::refinement::refine_definition(
-                &renderer.evaluation,
-                renderer.evaluation.device(),
-                &renderer.queue,
-                original,
-                (target, view),
-                || stop.is_cancelled(),
-            )
-            .map(|texture| {
-                texture.map(|image| super::DisplayFrame::reference(image, spec, capture, target))
-            })
-        })
-    }
-
     /// Graded original samples for diagnostic patches, including repairs and denoising.
     pub fn graded_positive(
         &self,
@@ -218,13 +170,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn original_reconstruction_submits_on_the_supplied_queue() {
+    fn working_inspection_submits_on_the_supplied_queue_and_applies_flat_field() {
+        use crate::flat_field::FlatField;
+        use crate::frame_raster::FrameRaster;
+        use crate::geometry::Composition;
         use crate::photographic::parameters::ProcessingParameters;
         use crate::rendering::{
             OutputTarget,
-            preview::{OriginalViewRequest, PhotographRequest},
+            preview::{PhotographRequest, readback::image_pixels},
         };
-        use std::{sync::mpsc, time::Duration};
+        use std::sync::atomic::{AtomicBool, Ordering};
 
         let (device, queue) = crate::gpu::test_device();
         let renderer = PreviewRenderer::new(
@@ -232,39 +187,46 @@ mod tests {
             queue.clone(),
             Arc::new(Looks::new(&device)),
         );
-        let file = crate::raw::fixture::bayer_dng();
+        let file = crate::raw::fixture::bayer_dng_with_rgb([2949, 11796, 5898]);
         let raw = crate::scan::CapturedSource::open(file.path()).unwrap();
-        let capture = PhotographRequest::inspection(ProcessingParameters::source()).unwrap();
-        let view = OriginalViewRequest {
-            area: raw.area(),
+        let area = raw.area();
+        let composition = Composition::new(area, Default::default(), Default::default()).unwrap();
+        let frame = FrameRaster {
             output: [16, 16],
-            frame: None,
+            ..FrameRaster::full(composition).unwrap()
         };
-        let (submitted, submissions) = mpsc::channel();
-        let (completed, result) = mpsc::channel();
-        let _submissions_observation = queue.observe_submissions(move || {
-            let _ = submitted.send(());
-        });
-        std::thread::scope(|scope| {
-            scope.spawn(move || {
-                completed
-                    .send(pollster::block_on(renderer.original_view(
-                        &raw,
-                        &capture,
-                        OutputTarget::Srgb,
-                        view,
-                    ))
-                    .unwrap()(Default::default()))
-                    .unwrap();
+        let render = |map| {
+            let capture = PhotographRequest::inspection(ProcessingParameters::source())
+                .unwrap()
+                .with_inspection_correction(map);
+            let work = pollster::block_on(renderer.working_view(
+                &raw,
+                &capture,
+                frame,
+                OutputTarget::Srgb,
+                frame.output,
+            ))
+            .unwrap();
+            let submitted = Arc::new(AtomicBool::new(false));
+            let observed = submitted.clone();
+            let _observation = queue.observe_submissions(move || {
+                observed.store(true, Ordering::Relaxed);
             });
-            submissions.recv_timeout(Duration::from_secs(15)).unwrap();
-            let frame = result
-                .recv_timeout(Duration::from_secs(15))
-                .unwrap()
-                .unwrap()
-                .unwrap();
-            assert_eq!(frame.frame().output, view.output);
-        });
+            let detail = pollster::block_on(work).unwrap().detail;
+            assert!(submitted.load(Ordering::Relaxed));
+            assert_eq!(detail.frame(), frame);
+            image_pixels(&device, &queue, detail.texture())[8 * 16 + 8][1]
+        };
+
+        let map = FlatField::from_nodes(
+            [area.x, area.y, area.width, area.height],
+            [2, 2],
+            vec![glam::DVec3::splat(1.5); 4],
+        )
+        .unwrap();
+        let plain = render(None);
+        let corrected = render(Some(Arc::new(map)));
+        assert!(plain > 0. && corrected > plain, "{plain} → {corrected}");
     }
 
     #[test]

@@ -111,7 +111,7 @@ fn the_reference_closes_on_apply_but_the_component_owns_the_pending_correction()
                     Arc::new(crate::source::PixelCache::new(0)),
                     None,
                 )),
-                crate::editor::canvas::SourceView::new(&display),
+                display.photo_preview(),
                 &cx,
             )
             .unwrap();

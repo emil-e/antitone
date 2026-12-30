@@ -4,9 +4,8 @@ use super::{ImageRequest, Plot, Settings};
 use crate::{
     Error,
     application::{Executor, Task},
-    editor::canvas::ImageSource,
     evaluation::{Completion, GpuImage},
-    gpu_scopes::{display_trace, texture_trace},
+    gpu_scopes::display_trace,
     paint::{TraceDisplay, TracePaint},
     rendering::preview::PreviewRenderer,
 };
@@ -25,26 +24,8 @@ impl Request {
 
     async fn evaluate(&self, renderer: &PreviewRenderer) -> Result<GpuImage, Error> {
         let input = &self.image;
-        let frame = input.frame();
-        let capture = input.capture();
-        let target = input.target();
-        let visible = input.visible();
-        let mapping = input.mapping();
-        let trace = match input.source() {
-            ImageSource::Native(source) => {
-                let image = renderer
-                    .working_image(source, capture, frame, target)
-                    .await?;
-                display_trace(image, visible, mapping, self.settings)?
-            }
-            ImageSource::Proxy(proxy) => {
-                let image = renderer.proxy_image(proxy, capture, frame, target).await?;
-                display_trace(image, visible, mapping, self.settings)?
-            }
-            ImageSource::Reference(reference) => {
-                texture_trace(reference.texture(), visible, mapping, self.settings)?
-            }
-        };
+        let image = input.resolve(renderer).await?;
+        let trace = display_trace(image, input.visible(), input.mapping(), self.settings)?;
         let evaluation = renderer.evaluation();
         let job = evaluation.request_full(trace)?.without_retention();
         let mut images = evaluation

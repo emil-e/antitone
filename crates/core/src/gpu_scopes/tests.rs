@@ -2,7 +2,6 @@ use super::*;
 use crate::{
     evaluation::{self, Context, Region, Source},
     gpu::submission::Queue,
-    gpu_scopes::testing::read_words,
     rendering::OutputTarget,
 };
 
@@ -27,22 +26,9 @@ fn evaluate(
         .unwrap()
         .pop()
         .unwrap();
-    let words = read_words(device, queue, image.buffer());
-    assert_eq!(words.len(), 4 * PLANE_LEN);
-    bytemuck::cast_slice(&words).to_vec()
-}
-
-fn upload(queue: &Queue, texture: &wgpu::Texture, pixels: &[[f32; 4]]) {
-    queue.write_texture(
-        texture.as_image_copy(),
-        bytemuck::cast_slice(pixels),
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(texture.width() * 16),
-            rows_per_image: Some(texture.height()),
-        },
-        texture.size(),
-    );
+    let pixels = crate::evaluation_gpu::read_rgba32f(device, queue, image.buffer());
+    assert_eq!(pixels.len(), PLANE_LEN);
+    pixels
 }
 
 struct Ramp;
@@ -54,7 +40,7 @@ impl Source for Ramp {
 
     fn domain(&self) -> Domain {
         let mut grid = Grid::axis_aligned([0.; 2], [1.; 2]);
-        grid.coverage = 1;
+        grid.coverage = 8;
         Domain {
             bounds: Some(CellRegion::new([0, 0], [320, 192])),
             grid,
@@ -79,15 +65,15 @@ impl Source for Ramp {
 }
 
 #[test]
-fn evaluated_trace_matches_mapped_texture_bins_and_total() {
+fn vector_density_tracks_the_capped_mapped_population_and_bin_counts() {
     let (device, queue) = crate::gpu::test_device();
     let context = Context::new(&device, Default::default());
     let input = evaluation::source(Arc::new(Ramp));
-    let bounds = input.domain().finite().unwrap();
-    let mut pixels = Ramp.read(bounds).unwrap();
-    for pixel in &mut pixels {
-        pixel[3] = if pixel[3] == 8. { 1. } else { 0. };
-    }
+    let image = context.request_full(input.clone()).unwrap();
+    let pixels = pollster::block_on(context.request_images(&queue, vec![image]))
+        .unwrap()
+        .pop()
+        .unwrap();
     let visible = [1920, 1280];
     let samples = [1024, 683];
     let rotated = TextureMapping {
@@ -104,24 +90,15 @@ fn evaluated_trace_matches_mapped_texture_bins_and_total() {
         (OutputTarget::Rec2020_1000, 8, rotated),
         (OutputTarget::Srgb, 1, uncovered),
     ] {
-        let texture = Arc::new(
-            pollster::block_on(DisplayTexture::new(
-                &device,
-                bounds.width,
-                bounds.height,
-                target,
-            ))
-            .unwrap(),
-        );
-        upload(&queue, &texture.linear, &pixels);
-        queue.submit([]);
         let settings = Settings {
             target,
             plot: Plot::Vector,
             amplification: gain,
         };
-        let reference = texture_trace(&texture, samples, mapping, settings).unwrap();
-        let [bins, totals] = testing::histogram(&context, &queue, reference);
+        let trace = display_trace(input.clone(), visible, mapping, settings).unwrap();
+        let capped = display_trace(input.clone(), samples, mapping, settings).unwrap();
+        assert!(trace.same_definition(&capped));
+        let [bins, totals] = testing::histogram(&context, &queue, &capped, pixels.buffer());
         let total = totals[0];
         if mapping == uncovered {
             // Entirely within the uncovered left edge.
@@ -130,11 +107,15 @@ fn evaluated_trace_matches_mapped_texture_bins_and_total() {
             assert!(total > 0 && total < samples[0] * samples[1]);
             assert!(bins.iter().filter(|&&b| b > 0).count() > 100);
         }
+        if mapping == TextureMapping::IDENTITY {
+            // Centre sampling excludes 115 columns at the left and the top 85
+            // over-peak rows. Below the blue band, 221 more columns exceed white.
+            assert_eq!(total, (128 - 85) * (1024 - 115) + (683 - 128) * (803 - 115));
+        }
         if gain > 1 {
             assert!(bins.iter().sum::<u32>() < total);
         }
 
-        let trace = display_trace(input.clone(), visible, mapping, settings).unwrap();
         let actual = evaluate(&device, &queue, &context, trace);
         for (i, rgba) in actual.iter().enumerate() {
             let share = bins[i] as f32 / total.max(1) as f32;
@@ -188,7 +169,7 @@ impl Source for Primaries {
 
     fn domain(&self) -> Domain {
         let mut grid = Grid::axis_aligned([0.; 2], [1.; 2]);
-        grid.coverage = 1;
+        grid.coverage = 8;
         Domain {
             bounds: Some(CellRegion::new([0, 0], [2, 128])),
             grid,
@@ -212,7 +193,7 @@ impl Source for Primaries {
 }
 
 #[test]
-fn waveform_normalizes_rgb_and_luma_per_visible_column_for_both_inputs() {
+fn waveform_normalizes_rgb_and_luma_per_visible_column() {
     let (device, queue) = crate::gpu::test_device();
     let context = Context::new(&device, Default::default());
     let visible = [2, 128];
@@ -227,63 +208,21 @@ fn waveform_normalizes_rgb_and_luma_per_visible_column_for_both_inputs() {
         amplification: 1,
     };
     let input = evaluation::source(Arc::new(Primaries));
-    let mut pixels = Primaries.read(input.domain().finite().unwrap()).unwrap();
-    for pixel in &mut pixels {
-        pixel[3] /= 8.;
+    let trace = display_trace(input, visible, mapping, settings).unwrap();
+    let actual = evaluate(&device, &queue, &context, trace);
+    let at = |x, y| actual[plot().index([x, y])];
+    // Mirroring puts blue on the left. Only 64 samples there are covered
+    // and within range. sRGB luma is 7.22% for blue and 21.26% for red.
+    for (x, channel, luma_row, total) in [(64, 2, 237, 64.), (192, 0, 201, 128.)] {
+        let one = (1_f32 + 1000. / total).log2() * 0.18;
+        assert!((at(x, 0)[channel] - one).abs() < 1e-6);
+        assert!((at(x, luma_row)[3] - one).abs() < 1e-6);
+        assert_eq!(at(x, 255), [1.; 4]);
     }
-    let reference = Arc::new(
-        pollster::block_on(DisplayTexture::new(&device, 2, 128, settings.target)).unwrap(),
-    );
-    upload(&queue, &reference.linear, &pixels);
-    queue.submit([]);
-    let texture = texture_trace(&reference, visible, mapping, settings).unwrap();
-    drop(reference);
-
-    let raster = display_trace(input, visible, mapping, settings).unwrap();
-    for trace in [raster, texture] {
-        let actual = evaluate(&device, &queue, &context, trace);
-        let at = |x, y| actual[plot().index([x, y])];
-        // Mirroring puts blue on the left. Only 64 samples there are covered
-        // and within range. sRGB luma is 7.22% for blue and 21.26% for red.
-        for (x, channel, luma_row, total) in [(64, 2, 237, 64.), (192, 0, 201, 128.)] {
-            let one = (1_f32 + 1000. / total).log2() * 0.18;
-            assert!((at(x, 0)[channel] - one).abs() < 1e-6);
-            assert!((at(x, luma_row)[3] - one).abs() < 1e-6);
-            assert_eq!(at(x, 255), [1.; 4]);
-        }
-        // Linear 18% green encodes to 46.14% with 32.99% luma.
-        assert_eq!(at(64, 137)[1], at(64, 0)[2]);
-        assert_eq!(at(64, 171)[3], at(64, 0)[2]);
-        assert_eq!(actual.iter().flatten().filter(|&&d| d > 0.).count(), 14);
-    }
-}
-
-#[test]
-fn reference_keys_share_waveform_modes_without_retaining_or_aliasing_images() {
-    let (device, _queue) = crate::gpu::test_device();
-    let settings = Settings::default();
-    let reference = || {
-        Arc::new(pollster::block_on(DisplayTexture::new(&device, 1, 1, settings.target)).unwrap())
-    };
-    let key = |image: &Arc<DisplayTexture>, plot| {
-        texture_trace(
-            image,
-            [1; 2],
-            TextureMapping::IDENTITY,
-            Settings { plot, ..settings },
-        )
-        .unwrap()
-        .identity()
-        .unwrap()
-        .clone()
-    };
-    let image = reference();
-    let weak = Arc::downgrade(&image);
-    let rgb = key(&image, Plot::Rgb);
-    assert_eq!(rgb, key(&image, Plot::Luma));
-    drop(image);
-    assert!(weak.upgrade().is_none());
-    assert_ne!(rgb, key(&reference(), Plot::Rgb));
+    // Linear 18% green encodes to 46.14% with 32.99% luma.
+    assert_eq!(at(64, 137)[1], at(64, 0)[2]);
+    assert_eq!(at(64, 171)[3], at(64, 0)[2]);
+    assert_eq!(actual.iter().flatten().filter(|&&d| d > 0.).count(), 14);
 }
 
 #[test]

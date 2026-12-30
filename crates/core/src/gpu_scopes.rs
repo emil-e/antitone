@@ -3,18 +3,14 @@ use crate::{
     Error,
     evaluation::{
         Binding, CellRegion, Domain, Error as EvaluationError, Fragment, Grid, Operation,
-        PlannedImage, Read, Resource, RetainedKey, Shared, Storage, Tiling, Value, Work, WorkUnits,
+        PlannedImage, Read, Resource, RetainedKey, Storage, Tiling, Value, Work, WorkUnits,
         aligned_units,
         value::{self, Access, Calculation, GpuRasterKernel},
     },
     geometry::TextureMapping,
-    rendering::preview::DisplayTexture,
     scopes::{BINS, Basis, PLANE_LEN, Plot, Settings},
 };
-use std::{
-    hash::{Hash, Hasher},
-    sync::{Arc, Weak},
-};
+use std::sync::Arc;
 
 /// Measure a target-linear photographic value on the visible pixel grid, capped
 /// at 1024 samples on the longest side. The affine mapping takes normalized
@@ -28,27 +24,23 @@ pub fn display_trace(
     mapping: TextureMapping,
     settings: Settings,
 ) -> Result<Value, Error> {
-    let source = Input::Raster(image.domain().finite()?);
-    let trace = Trace::new(source, visible, mapping, settings)?;
-    Ok(Value::from_operation(domain(), [image], trace))
-}
-
-/// Measure an already submitted target-linear reference without a photographic
-/// value. The texture must remain immutable and belong to the evaluator's device.
-/// Mapping and trace channels follow [`display_trace`].
-pub fn texture_trace(
-    image: &Arc<DisplayTexture>,
-    visible: [u32; 2],
-    mapping: TextureMapping,
-    settings: Settings,
-) -> Result<Value, Error> {
-    if image.target() != settings.target {
-        return Err(Error::InvalidParameter(
-            "scope target differs from reference",
-        ));
+    let source = image.domain().finite()?;
+    let samples = sample_size(visible);
+    let settings = accumulation_settings(settings.validate(samples)?);
+    if [mapping.origin, mapping.x_axis, mapping.y_axis]
+        .into_iter()
+        .flatten()
+        .any(|v| !v.is_finite())
+    {
+        return Err(Error::InvalidParameter("nonfinite scope mapping"));
     }
-    let trace = Trace::new(Input::Reference(image.clone()), visible, mapping, settings)?;
-    Ok(Value::from_operation(domain(), [], trace))
+    let trace = Trace {
+        source,
+        samples,
+        mapping,
+        settings,
+    };
+    Ok(Value::from_operation(domain(), [image], trace))
 }
 
 /// RGB and luma share the four waveform channels.
@@ -76,71 +68,19 @@ fn plot() -> CellRegion {
     CellRegion::new([0, 0], [BINS; 2])
 }
 
-#[derive(Clone)]
-enum Input {
-    Raster(CellRegion),
-    Reference(Arc<DisplayTexture>),
-}
-
-// A retained trace can identify its immutable reference without pinning its pixels.
-#[derive(Debug)]
-struct ReferenceIdentity(Weak<DisplayTexture>);
-
-impl PartialEq for ReferenceIdentity {
-    fn eq(&self, other: &Self) -> bool {
-        self.0.ptr_eq(&other.0)
-    }
-}
-
-impl Hash for ReferenceIdentity {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        self.0.as_ptr().hash(state);
-    }
-}
-
-#[derive(Clone)]
+#[derive(Clone, Copy)]
 struct Trace {
-    source: Input,
+    source: CellRegion,
     samples: [u32; 2],
     mapping: TextureMapping,
     settings: Settings,
 }
 
-impl Trace {
-    fn new(
-        source: Input,
-        visible: [u32; 2],
-        mapping: TextureMapping,
-        settings: Settings,
-    ) -> Result<Self, Error> {
-        let samples = sample_size(visible);
-        let settings = accumulation_settings(settings.validate(samples)?);
-        if [mapping.origin, mapping.x_axis, mapping.y_axis]
-            .into_iter()
-            .flatten()
-            .any(|v| !v.is_finite())
-        {
-            return Err(Error::InvalidParameter("nonfinite scope mapping"));
-        }
-        Ok(Self {
-            source,
-            samples,
-            mapping,
-            settings,
-        })
-    }
-}
-
 impl Operation for Trace {
     fn key(&self) -> Option<RetainedKey> {
-        let reference = match &self.source {
-            Input::Raster(_) => None,
-            Input::Reference(texture) => Some(ReferenceIdentity(Arc::downgrade(texture))),
-        };
         let map = self.mapping;
         Some(RetainedKey::new((
             "display trace",
-            reference,
             self.settings.target,
             (self.settings.plot == Plot::Vector).then_some(self.settings.amplification),
             self.samples,
@@ -153,10 +93,7 @@ impl Operation for Trace {
     }
 
     fn reads(&self, _: CellRegion) -> Result<Vec<Read>, EvaluationError> {
-        Ok(match self.source {
-            Input::Raster(region) => vec![Read::new(0, region)],
-            Input::Reference(_) => vec![],
-        })
+        Ok(vec![Read::new(0, self.source)])
     }
 
     fn work_units(&self, out: CellRegion, _: Tiling) -> Result<WorkUnits, EvaluationError> {
@@ -171,16 +108,11 @@ impl Operation for Trace {
         out: CellRegion,
         _: Tiling,
     ) -> Result<Option<Calculation>, EvaluationError> {
-        let reads = self.reads(out)?.into_iter().map(|read| {
-            inputs[read.input]
-                .request(read.region)
-                .map(Calculation::input)
-        });
         Calculation::new(
             domain,
             out,
-            reads.collect::<Result<_, _>>()?,
-            value::Operation::gpu_raster((*self).clone()),
+            vec![Calculation::input(inputs[0].request(self.source)?)],
+            value::Operation::gpu_raster(*self),
         )
         .map(Some)
     }
@@ -193,7 +125,13 @@ impl GpuRasterKernel for Trace {
         inputs: &[PlannedImage],
         output: PlannedImage,
     ) -> Result<(), EvaluationError> {
-        self.encode(fragment, inputs, output).map(|_| ())
+        let [image] = inputs else {
+            return Err(EvaluationError::InvalidParameter(
+                "expected one scope input",
+            ));
+        };
+        self.encode(fragment, *image, output);
+        Ok(())
     }
 }
 
@@ -201,41 +139,15 @@ impl Trace {
     fn encode(
         &self,
         fragment: &mut Fragment,
-        inputs: &[PlannedImage],
+        image: PlannedImage,
         output: PlannedImage,
-    ) -> Result<[Resource; 2], EvaluationError> {
-        let (code, mut bindings) = match (&self.source, inputs) {
-            (Input::Raster(_), [image]) => {
-                let layout = fragment.uniform(&[
-                    image.region.width,
-                    image.region.height,
-                    image.domain.grid.coverage,
-                    0,
-                ]);
-                (
-                    concat!(
-                        include_str!("rendering/attachment_pixel.wgsl"),
-                        include_str!("gpu_scopes/buffer.wgsl"),
-                        include_str!("gpu_scopes/trace.wgsl"),
-                    ),
-                    vec![(0, Binding::Read(image.resource)), (4, layout)],
-                )
-            }
-            (Input::Reference(texture), []) => {
-                let view = texture.linear.create_view(&Default::default());
-                (
-                    concat!(
-                        include_str!("gpu_scopes/texture.wgsl"),
-                        include_str!("gpu_scopes/trace.wgsl")
-                    ),
-                    vec![(0, Binding::Shared(Shared::Texture(view)))],
-                )
-            }
-            _ => return Err(EvaluationError::InvalidParameter("unexpected scope inputs")),
-        };
-        let code: Arc<str> = code.into();
-        let parameters =
-            fragment.uniform(&Parameters::new(self.samples, self.mapping, self.settings));
+    ) -> [Resource; 2] {
+        let code: Arc<str> = concat!(
+            include_str!("rendering/attachment_pixel.wgsl"),
+            include_str!("gpu_scopes/trace.wgsl"),
+        )
+        .into();
+        let parameters = fragment.uniform(&Parameters::new(image, *self));
         let (planes, totals) = match self.settings.plot {
             Plot::Vector => (1, 1),
             Plot::Rgb | Plot::Luma => (4, BINS + 1),
@@ -250,16 +162,16 @@ impl Trace {
             count,
         );
 
-        bindings.extend([
-            (1, parameters.clone()),
-            (2, Binding::Write(bins)),
-            (3, Binding::Write(total)),
-        ]);
         let [w, h] = self.samples;
         fragment.work.push(Work::Compute {
             code: code.clone(),
             entry: "reduce",
-            bindings,
+            bindings: vec![
+                (0, Binding::Read(image.resource)),
+                (1, parameters.clone()),
+                (2, Binding::Write(bins)),
+                (3, Binding::Write(total)),
+            ],
             groups: [w.div_ceil(16), h.div_ceil(16), 1],
             sampling_work: 1,
             initialize: None,
@@ -273,17 +185,18 @@ impl Trace {
                 (1, parameters),
                 (2, Binding::Write(bins)),
                 (3, Binding::Write(total)),
-                (5, Binding::Write(output.resource)),
+                (4, Binding::Write(output.resource)),
             ],
             PLANE_LEN as u32,
         );
-        Ok([bins, total])
+        [bins, total]
     }
 }
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct Parameters {
+    source: [u32; 4],
     size: [u32; 4],
     luma_gain: [f32; 4],
     direction_extent: [f32; 4],
@@ -292,12 +205,24 @@ struct Parameters {
 }
 
 impl Parameters {
-    fn new(size: [u32; 2], mapping: TextureMapping, settings: Settings) -> Self {
+    fn new(image: PlannedImage, trace: Trace) -> Self {
+        let Trace {
+            samples,
+            mapping,
+            settings,
+            ..
+        } = trace;
         let basis = Basis::new(settings.target);
         Self {
+            source: [
+                image.region.width,
+                image.region.height,
+                image.domain.grid.coverage,
+                0,
+            ],
             size: [
-                size[0],
-                size[1],
+                samples[0],
+                samples[1],
                 match settings.plot {
                     Plot::Rgb => 0,
                     Plot::Luma => 1,

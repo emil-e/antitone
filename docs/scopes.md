@@ -12,7 +12,7 @@ The vectorscope derives two chroma coordinates from the same channels and target
 
 Pan and zoom isolate the visible region — a face, for example — while Fit covers the displayed composition. Waveform x follows left-to-right position within that visible region, never the letterbox or canvas. Crop, orientation and straightening use the same affine composition mapping as the viewer.
 
-Scopes follow the image beneath tool artwork. Auto-crop shows the full oriented scan; manual Crop can show source content beyond its draft frame. Measurement pickers leave the image unchanged; Flat supplies its own reference. These viewing choices leave Analyze’s sampling populations unchanged.
+Scopes follow the image beneath tool artwork. Auto-crop shows the full oriented scan; manual Crop can show source content beyond its draft frame. Measurement pickers leave the image unchanged. [Flat](flat-field.md#choose-the-illuminated-support) shows the bare-light reference in its own viewport. These viewing choices leave Analyze’s sampling populations unchanged.
 
 Reduction samples at most 1024 points along the longest visible edge, so it can miss a tiny highlight or colour patch. The plots omit uncovered and unusable samples rather than treating them as black. This cap limits sampling, not the size of the photographic raster.
 
@@ -30,7 +30,7 @@ The Scopes disclosure collapses the plot and suspends its work. The header switc
 
 ## Working on this area
 
-The [canvas](../crates/editor/src/editor/canvas/request.rs) supplies the photograph and visible mapping separately from any drawable frame. Each [panel](../crates/editor/src/editor/scopes/reduction.rs) extends the target-linear photographic value with a [trace calculation](../crates/core/src/gpu_scopes.rs). Flat’s immutable texture enters the same reduction directly. The output grid is the plot: even a request for one corner needs the whole sample population.
+Every [canvas request](../crates/editor/src/editor/canvas/request.rs) pairs the visible mapping and photographic intent with a native capture or, until it arrives, a camera proxy. Each [panel](../crates/editor/src/editor/scopes/reduction.rs) adds a [trace calculation](../crates/core/src/gpu_scopes.rs) to the requested target-linear image rather than sampling the painted texture. The output grid is the plot: even a request for one corner needs the whole sample population.
 
 The panel replaces pending demand and waits for its previous GPU submission before starting another. A queue-ready trace triggers repaint. The [paint callback](../crates/editor/src/paint/trace.rs) reads the trace buffer directly; RGB and luma select channels of one waveform result.
 

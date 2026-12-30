@@ -133,7 +133,7 @@ fn flat_reference_survives_browsing_and_apply_uses_its_captured_reference() {
             let state = editor.document.flat_edit().unwrap();
             let state = state.borrow();
             (
-                state.view.ready.as_ref().unwrap().source.clone(),
+                state.reference.as_ref().unwrap().source.clone(),
                 state.region.unwrap(),
             )
         });
@@ -151,7 +151,7 @@ fn flat_reference_survives_browsing_and_apply_uses_its_captured_reference() {
                 let state = state.borrow();
                 assert!(Arc::ptr_eq(
                     &reference,
-                    &state.view.ready.as_ref().unwrap().source
+                    &state.reference.as_ref().unwrap().source
                 ));
                 assert_eq!(state.region, Some(region));
                 assert_eq!(editor.document.accepted().project, before);

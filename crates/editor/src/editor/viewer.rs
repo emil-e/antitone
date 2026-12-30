@@ -23,8 +23,10 @@ use crate::{
 use std::{
     cell::{Cell, RefCell},
     rc::{Rc, Weak},
-    sync::Arc,
 };
+
+#[cfg(test)]
+use std::sync::Arc;
 
 mod camera;
 mod navigation;
@@ -32,7 +34,7 @@ mod selection;
 pub(super) use navigation::Navigation;
 pub(super) use selection::{Gesture, Selection};
 mod paint;
-pub(super) use paint::{SourceViewing, ViewingSettings};
+pub(super) use paint::ViewingSettings;
 #[cfg(test)]
 mod standalone;
 #[cfg(test)]
@@ -60,12 +62,10 @@ pub(super) struct Handle(Weak<RefCell<PhotoHandle>>);
 
 impl Handle {
     /// A reference tool starts with an empty surface on the viewer's display.
-    pub(super) fn reference_view(
-        &self,
-    ) -> Option<(Option<Acquisition>, super::canvas::SourceView)> {
+    pub(super) fn reference_view(&self) -> Option<(Option<Acquisition>, PhotoPreview)> {
         let state = self.current().0.upgrade()?;
         let sources = state.shared.acquisition.borrow().clone();
-        let view = super::canvas::SourceView::from_preview(&state.visit.borrow().preview);
+        let view = state.visit.borrow().preview.for_visit();
         Some((sources, view))
     }
 
@@ -96,7 +96,6 @@ struct Visit {
     id: Option<Rc<SourceId>>,
     source: source::State,
     camera: camera::Camera,
-    timing: Option<Arc<super::SelectionTiming>>,
     viewport: Viewport,
     preview: PhotoPreview,
 }

@@ -197,35 +197,11 @@ impl PhotoHandle {
         let result = request
             .inspect_err(|_| viewer.clear())
             .and_then(|capture| viewer.image(canvas, view, capture, executor));
-        let image = match result {
-            Ok(image) => image,
-            Err(error) => {
-                canvas
-                    .ui
-                    .new_child(
-                        egui::UiBuilder::new()
-                            .max_rect(view.layout.canvas)
-                            .layout(egui::Layout::top_down(egui::Align::Min)),
-                    )
-                    .label(format!("{subject} unavailable: {error}"));
-                return View::default();
-            }
-        };
-        let displayed = if let Some(drawable) = image.drawable {
-            drawable.paint(canvas, viewer.selection_timing())
-        } else {
-            if view.visible().is_positive() {
-                canvas.ui.label(if viewer.updating(false) {
-                    "Loading preview…"
-                } else {
-                    "Preview unavailable"
-                });
-            }
-            None
-        };
-        View {
-            requested: image.requested,
-            displayed,
-        }
+        viewer
+            .0
+            .visit
+            .borrow()
+            .preview
+            .paint(canvas, view, subject, result)
     }
 }

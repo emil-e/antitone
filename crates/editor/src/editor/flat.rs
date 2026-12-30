@@ -21,7 +21,10 @@ use crate::{
     source::{InspectionRequest, Priority},
     viewport::Viewport,
 };
-use canvas::area::{AreaChange, AreaDrag, AreaView, Selection};
+use canvas::{
+    area::{AreaChange, AreaDrag, AreaView, Selection},
+    preview::{PhotoPreview, Pixels},
+};
 
 use std::{
     cell::RefCell,
@@ -277,34 +280,27 @@ impl FlatField {
         path: PathBuf,
         region: Option<Rect>,
         sources: Option<crate::acquisition::Acquisition>,
-        view: canvas::SourceView,
+        preview: PhotoPreview,
         cx: &Context<'_>,
     ) -> Option<()> {
         if !self.tools.is_live() || !cx.input_available() || self.project().is_none() {
             return None;
         }
         let activity = cx.activity(ActivityOptions::new("Preparing reference…").modal())?;
-        let display = view.renderer();
         let tool = self.install(FlatTool {
             settings: self.settings.clone(),
-            view,
+            reference: None,
             region: region.map(Coverage::rectangle),
             task: None,
             viewport: Default::default(),
             drag: Default::default(),
             activities: cx.activities(),
             changes: Rc::downgrade(&self.changes),
-            cache: display
-                .as_ref()
-                .map(|display| display.corrections().clone()),
         })?;
         let owner = Rc::downgrade(&tool);
         let installation = self.installation.borrow().clone();
         let task = cx.spawn(async move |cx| {
-            let result = match sources.zip(display) {
-                Some((sources, display)) => preview(path, sources, display).await,
-                None => Err("Reference services unavailable".to_owned()),
-            };
+            let result = prepare_reference(path, sources, preview, &cx).await;
             drop(activity);
             if !installation.is_active() {
                 return;
@@ -315,7 +311,7 @@ impl FlatField {
                     let selected = {
                         let mut edit = owner.borrow_mut();
                         edit.region = edit.region.or(suggestion.map(Coverage::rectangle));
-                        edit.view.ready = Some(image);
+                        edit.reference = Some(image);
                         edit.region.is_some()
                     };
                     cx.status(if selected {
@@ -352,16 +348,21 @@ impl FlatField {
     }
 }
 
+pub(super) struct Reference {
+    pub path: PathBuf,
+    pub source: Arc<CapturedSource>,
+    pub preview: PhotoPreview,
+}
+
 pub(super) struct FlatTool {
     settings: viewer::ViewingSettings,
-    pub(super) view: canvas::SourceView,
+    pub(super) reference: Option<Reference>,
     pub(super) region: Option<Coverage>,
     pub(super) task: Option<Task<()>>,
     viewport: Viewport,
     drag: AreaDrag,
     activities: activity::Handle,
     changes: Weak<Changes>,
-    cache: Option<Arc<correction::Cache>>,
 }
 
 impl tool::Tool for FlatTool {
@@ -373,7 +374,7 @@ impl tool::Tool for FlatTool {
             },
             actions: tool::Actions::Confirm(tool::Primary {
                 label: "Apply".into(),
-                enabled: self.view.ready.is_some()
+                enabled: self.reference.is_some()
                     && self.region.is_some()
                     && !self.activities.has_modal(),
             }),
@@ -387,10 +388,13 @@ impl tool::Tool for FlatTool {
     }
 
     fn drawer(&mut self, body: &mut ui::DrawerBody<'_>, _cx: &Context<'_>) {
-        if let Some(ready) = self.view.ready.as_ref() {
+        if let Some(ready) = &self.reference {
             let path = &ready.path;
             body.status(&path.file_name().unwrap_or_default().to_string_lossy())
                 .on_hover_text(path.display().to_string());
+            if let Some(error) = ready.preview.working.error() {
+                body.status(&format!("Reference preview failed: {error}"));
+            }
         }
         if self.region.is_none() {
             body.guidance("Select the lit area. Include the centre, not the holder.");
@@ -403,14 +407,29 @@ impl tool::Tool for FlatTool {
         canvas: &mut crate::canvas::Canvas<'_>,
         cx: &Context<'_>,
     ) -> Option<canvas::Paint> {
-        let area = self.view.ready.as_ref()?.source.area();
-        let composition = Composition::new(area, Default::default(), Default::default())
+        let Reference {
+            source, preview, ..
+        } = self.reference.as_mut()?;
+        let composition = Composition::new(source.area(), Default::default(), Default::default())
             .expect("prepared source area");
         let blocked = cx.has_modal();
         let view = AreaView::new(canvas, &mut self.viewport, composition, blocked);
         let layout = view.layout;
         let viewing = self.settings.get();
-        let image = self.view.paint(canvas, layout, viewing, cx);
+        let capture = crate::photographic::parameters::ProcessingParameters::source_preview(
+            viewing.exposure,
+            source.info().viewing().transform(viewing.white_balance),
+        )
+        .and_then(PhotographRequest::inspection);
+        let pixels = Pixels {
+            native: Some(source),
+            cached: None,
+        };
+        let result = capture.and_then(|capture| {
+            preview.image(canvas, layout.view(), pixels, capture, &cx.executor())
+        });
+        let image = preview.paint(canvas, layout.view(), "Source inspection", result);
+
         if let Some(AreaChange::Patch(region) | AreaChange::Area(region)) =
             view.select(&mut self.drag, self.region, Selection::ImageSample)
         {
@@ -433,7 +452,7 @@ impl tool::Tool for FlatTool {
         if cx.has_modal() {
             return Stay;
         }
-        let (Some(reference), Some(coverage)) = (self.view.ready.as_ref(), self.region) else {
+        let (Some(reference), Some(coverage)) = (self.reference.as_ref(), self.region) else {
             return Stay;
         };
         let Some(region) = coverage.exact_rectangle(reference.source.area()) else {
@@ -445,17 +464,18 @@ impl tool::Tool for FlatTool {
         let Some(changes) = self.changes.upgrade() else {
             return Finish;
         };
-        let Some(display) = self.view.renderer() else {
+        let Some(display) = reference.preview.renderer() else {
             cx.status("Reference services unavailable");
             return Stay;
         };
+        let cache = display.corrections().clone();
         let measurement = estimate(
             reference.source.clone(),
             reference.path.clone(),
             region,
             display,
         );
-        match changes.start(measurement, self.cache.clone(), cx) {
+        match changes.start(measurement, Some(cache), cx) {
             Ok(()) | Err(Error::Cancelled) => Finish,
             Err(error) => {
                 cx.status(error.to_string());
@@ -554,11 +574,15 @@ async fn prepare(
     Ok(resources)
 }
 
-async fn preview(
+async fn prepare_reference(
     path: PathBuf,
-    acquisition: crate::acquisition::Acquisition,
-    display: Arc<PreviewRenderer>,
-) -> Result<(canvas::ReferenceImage, Option<Rect>), String> {
+    acquisition: Option<crate::acquisition::Acquisition>,
+    mut preview: PhotoPreview,
+    cx: &Context<'_>,
+) -> Result<(Reference, Option<Rect>), String> {
+    let Some((acquisition, display)) = acquisition.zip(preview.renderer()) else {
+        return Err("Reference services unavailable".to_owned());
+    };
     let request = InspectionRequest::capture(path.clone())
         .await
         .map_err(|error| error.to_string())?;
@@ -568,6 +592,12 @@ async fn preview(
         .await
         .map_err(|error| format!("{}: {error}", path.display()))?;
     let key = header.into_key();
+    let lookup = key.clone();
+    let renderer = display.clone();
+    preview.prepare_proxy(
+        async move { acquisition.proxies.cached(&renderer, &lookup).await },
+        &cx.executor(),
+    );
     let source = sources
         .load_source(key.clone(), Priority::Foreground)
         .await
@@ -594,16 +624,11 @@ async fn preview(
     .await
     .map_err(|_| "Reference support worker panicked".to_owned())?
     .map_err(|error| error.to_string())?;
-    let proxy = acquisition
-        .proxies
-        .sample(&display, &key, source.clone())
-        .await
-        .map_err(|error| error.to_string())?;
     Ok((
-        canvas::ReferenceImage {
+        Reference {
             path,
             source,
-            proxy,
+            preview,
         },
         region,
     ))

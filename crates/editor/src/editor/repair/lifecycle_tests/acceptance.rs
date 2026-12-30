@@ -759,28 +759,11 @@ fn graph_completion_keeps_photo_basis_and_does_not_invalidate_an_independent_ref
                 .unwrap();
             assert_eq!(**completed, recipe);
 
-            assert!(
-                e.document
-                    .flat_edit()
-                    .unwrap()
-                    .borrow()
-                    .view
-                    .test_original()
-                    .task
-                    .is_none()
-            );
-            assert!(Arc::ptr_eq(
-                &e.document
-                    .flat_edit()
-                    .unwrap()
-                    .borrow()
-                    .view
-                    .ready
-                    .as_ref()
-                    .unwrap()
-                    .source,
-                &reference_scan
-            ));
+            let flat = e.document.flat_edit().unwrap();
+            let flat = flat.borrow();
+            let reference = flat.reference.as_ref().unwrap();
+            assert!(reference.preview.working.requested_source().is_none());
+            assert!(Arc::ptr_eq(&reference.source, &reference_scan));
             completed.clone()
         });
         // The completed photo's AP1 basis must survive even while the reference is active.

@@ -489,8 +489,7 @@ fn reference_view_zoom_pan_and_cancel_leave_the_working_view_and_render_products
                     .flat_edit()
                     .unwrap()
                     .borrow()
-                    .view
-                    .ready
+                    .reference
                     .as_ref()
                     .unwrap()
                     .path,
@@ -503,8 +502,7 @@ fn reference_view_zoom_pan_and_cancel_leave_the_working_view_and_render_products
                     .flat_edit()
                     .unwrap()
                     .borrow()
-                    .view
-                    .ready
+                    .reference
                     .as_ref()
                     .unwrap()
                     .source
@@ -641,8 +639,7 @@ fn reference_rendering_progresses_while_modal_input_is_reserved() {
                 .flat_edit()
                 .unwrap()
                 .borrow()
-                .view
-                .ready
+                .reference
                 .is_some()
         });
         h.update(|editor| {
@@ -651,53 +648,23 @@ fn reference_rendering_progresses_while_modal_input_is_reserved() {
                 .flat_edit()
                 .unwrap()
                 .borrow_mut()
-                .view
-                .test_original_mut()
-                .leave();
+                .reference
+                .as_mut()
+                .unwrap()
+                .preview
+                .clear();
             editor.set_test_busy(true);
         });
         h.step();
-        wait_for(&mut h, |editor| {
-            let state = editor.document.flat_edit().unwrap();
-            let state = state.borrow();
-            let original = state.view.test_original();
-            original.request().is_some() || original.task.is_some()
-        });
-        h.step();
-        h.read(|editor| {
-            assert!(editor.interaction_blocked());
-            let state = editor.document.flat_edit().unwrap();
-            let state = state.borrow();
-            let original = state.view.test_original();
-            assert!(
-                original.task.is_some() || original.settled().is_some(),
-                "input reservation does not prevent reference rendering"
-            );
-        });
-        wait_for(&mut h, |editor| {
-            editor
-                .document
-                .flat_edit()
-                .unwrap()
-                .borrow()
-                .view
-                .test_original()
-                .settled()
-                .is_some()
-        });
+        wait_settled(&mut h);
         h.update(|editor| {
             assert!(editor.interaction_blocked());
-            let rendered = editor
-                .document
-                .flat_edit()
-                .unwrap()
-                .borrow()
-                .view
-                .test_original()
-                .rendered()
-                .unwrap();
+            let state = editor.document.flat_edit().unwrap();
+            let state = state.borrow();
+            let working = &state.reference.as_ref().unwrap().preview.working;
+            assert!(working.support_ready());
             assert!(Arc::ptr_eq(
-                &rendered,
+                working.displayed.as_ref().unwrap(),
                 editor.displayed_frame().unwrap().view()
             ));
             editor.set_test_busy(false);
@@ -898,8 +865,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
                         .flat_edit()
                         .unwrap()
                         .borrow()
-                        .view
-                        .ready
+                        .reference
                         .as_ref()
                         .unwrap()
                         .source
@@ -915,8 +881,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
                         .flat_edit()
                         .unwrap()
                         .borrow()
-                        .view
-                        .ready
+                        .reference
                         .as_ref()
                         .unwrap()
                         .source
@@ -949,8 +914,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
                         .flat_edit()
                         .unwrap()
                         .borrow()
-                        .view
-                        .ready
+                        .reference
                         .as_ref()
                         .unwrap()
                         .source

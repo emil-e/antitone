@@ -1,5 +1,5 @@
 use super::*;
-use crate::gpu_scopes::{display_trace, testing::histogram, texture_trace};
+use crate::gpu_scopes::{display_trace, testing::histogram};
 use crate::grade::GradeSettings;
 use crate::photographic::graph::view_source::SourceRequest;
 use crate::photographic::stages::flat_field::GpuFlatField;
@@ -174,6 +174,49 @@ fn read(
     drop(mapped);
     staging.unmap();
     result
+}
+
+fn waveform(
+    queue: &crate::gpu::submission::Queue,
+    view: &DisplayFrame,
+    requested: FrameRaster,
+    settings: crate::scopes::Settings,
+) -> [Vec<u32>; 2] {
+    // The fixture supplies the neutral raster explicitly. Measure the display
+    // calculation from that same input, without its presentation attachment.
+    let product = view.product.as_ref().unwrap();
+    let context = product.context();
+    let evaluate = |root| {
+        let job = context.request_full(root).unwrap();
+        let result = context
+            .record_image(job, vec![product.supplied().unwrap()])
+            .unwrap();
+        result.submit(queue, |_| Ok(()), || || {}).unwrap();
+        result
+    };
+    let display = view.definition().unwrap();
+    let trace = display_trace(
+        display.clone(),
+        requested.output,
+        view.mapping(requested),
+        settings,
+    )
+    .unwrap();
+    let result = evaluate(trace.clone());
+    let pixels = evaluate(display.clone());
+    let [bins, totals] = histogram(context, queue, &trace, pixels.buffer());
+    let columns = &totals[1..];
+    let actual = read(context.device(), queue, result.buffer());
+    assert_eq!(actual.len(), crate::scopes::PLANE_LEN);
+    for (i, rgba) in actual.iter().enumerate() {
+        let total = columns[i % columns.len()].max(1) as f32;
+        for (channel, &value) in rgba.iter().enumerate() {
+            let count = bins[channel * crate::scopes::PLANE_LEN + i] as f32;
+            let density = ((1. + count / total * 1000.).log2() * 0.18).min(1.);
+            assert!((value - density).abs() < 1e-6);
+        }
+    }
+    [bins, totals]
 }
 
 #[test]
@@ -443,40 +486,12 @@ fn physical_view_acquisition_and_publication_preserve_original_reference_and_tar
                 target: OutputTarget::Srgb,
                 ..Default::default()
             };
-            let mapping = TextureMapping::IDENTITY;
-            let reference = texture_trace(&partial.image, frame.output, mapping, settings).unwrap();
-            let [bins, totals] = histogram(renderer.evaluation(), &queue, reference);
+            let [bins, totals] = waveform(&queue, &partial, frame, settings);
             let (expected_bins, expected_columns, expected_counts) =
                 crate::scopes::reference(frame.output, &actual, settings).unwrap();
             assert_eq!(expected_counts.valid, frame.output[0] * frame.output[1] - 1);
             assert_eq!(&totals[1..], &expected_columns);
             assert_eq!(bins, expected_bins);
-
-            // The authored fixture supplies its neutral raster explicitly. Measure
-            // the display calculation from that same input, without its attachment.
-            let trace = display_trace(
-                partial.definition().unwrap().clone(),
-                frame.output,
-                mapping,
-                settings,
-            )
-            .unwrap();
-            let product = partial.product.as_ref().unwrap();
-            let context = product.context();
-            let job = context.request_full(trace).unwrap();
-            let result = context
-                .record_image(job, vec![product.supplied().unwrap()])
-                .unwrap();
-            result.submit(&queue, |_| Ok(()), || || {}).unwrap();
-            let trace = read(&device, &queue, result.buffer());
-            for (i, rgba) in trace.iter().enumerate() {
-                let total = expected_columns[i % expected_columns.len()].max(1) as f32;
-                for (channel, &value) in rgba.iter().enumerate() {
-                    let count = expected_bins[channel * crate::scopes::PLANE_LEN + i] as f32;
-                    let density = ((1. + count / total * 1000.).log2() * 0.18).min(1.);
-                    assert!((value - density).abs() < 1e-6);
-                }
-            }
 
             let stopped = Arc::new(std::sync::atomic::AtomicBool::new(false));
             let signal = stopped.clone();

@@ -8,12 +8,15 @@ fn vector_trace(count: u32, total: u32, gain: f32) -> vec3f {
 }
 
 struct Parameters {
+    source: vec4u, // width, height, coverage flags, padding
     size: vec4u, // width, height, plot, target peak in nits
     luma_gain: vec4f,
     direction_extent: vec4f,
     uv_x: vec4f,
     uv_y: vec4f,
 }
+@group(0) @binding(0)
+var<storage, read> image: array<vec4f>;
 @group(0) @binding(1)
 var<uniform> p: Parameters;
 @group(0) @binding(2)
@@ -36,9 +39,9 @@ fn reduce(@builtin(global_invocation_id) id: vec3u) {
     if any(mapped < vec2f(0.)) || any(mapped > vec2f(1.)) {
         return;
     }
-    let source_size = image_size();
+    let source_size = p.source.xy;
     let xy = min(vec2u(mapped * vec2f(source_size)), source_size - vec2u(1));
-    let pixel = image_pixel(xy);
+    let pixel = attachment_pixel(image[xy.y * source_size.x + xy.x], p.source.z);
     if !(pixel.a > 0.) {
         return;
     }
@@ -77,7 +80,7 @@ fn reduce(@builtin(global_invocation_id) id: vec3u) {
     }
 }
 
-@group(0) @binding(5)
+@group(0) @binding(4)
 var<storage, read_write> trace: array<vec4f>;
 
 @compute @workgroup_size(64)

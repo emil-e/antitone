@@ -44,10 +44,9 @@ impl ViewCompositor {
         frame: FrameRaster,
         previous: Option<&Arc<DisplayFrame>>,
     ) -> Result<Arc<DisplayFrame>, Error> {
-        // Never recursively reconstruct an old composite, mix revisions, or repaint a reference
-        // as though it were neutral working support. Only immutable matching colour parents.
-        if matches!(detail.origin, Origin::Navigation(_) | Origin::Reference)
-            || matches!(underlay.origin, Origin::Navigation(_) | Origin::Reference)
+        // Use matching photographs directly so navigation never resamples an old composite.
+        if detail.is_composite()
+            || underlay.is_composite()
             || !detail.spec.same_source(&underlay.spec)
             || frame.composition.area() != detail.spec.area
             || detail.capture != underlay.capture

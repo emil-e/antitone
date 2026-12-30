@@ -124,11 +124,11 @@ impl PhotoView {
     }
 
     pub(in crate::editor) fn set_selection_timing(&self, timing: Option<Arc<SelectionTiming>>) {
-        self.0.visit.borrow_mut().timing = timing;
+        self.0.visit.borrow_mut().preview.timing = timing;
     }
 
     pub(in crate::editor) fn selection_timing(&self) -> Option<Arc<SelectionTiming>> {
-        self.0.visit.borrow().timing.clone()
+        self.0.visit.borrow().preview.timing.clone()
     }
 
     pub(in crate::editor) fn source_arrived(

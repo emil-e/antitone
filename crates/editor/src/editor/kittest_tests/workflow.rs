@@ -91,13 +91,19 @@ pub(super) fn wait_settled(harness: &mut Harness<'_, Editor>) {
     wait_for(harness, |e| {
         if let Some(state) = e.document.flat_edit() {
             let state = state.borrow();
-            let original = state.view.test_original();
-            assert!(!original.failed(), "{}", e.status);
-            return original
-                .wanted
-                .as_ref()
-                .is_some_and(|demand| demand.target == e.document.target())
-                && original.settled().is_some();
+            let Some(reference) = &state.reference else {
+                return false;
+            };
+            let working = &reference.preview.working;
+            assert!(working.error().is_none(), "{:?}", working.error());
+            return !working.updating
+                && working.displayed.as_ref().is_some_and(|view| {
+                    view.target() == e.document.target()
+                        && working
+                            .capture()
+                            .is_some_and(|capture| view.matches_photograph(capture))
+                        && Some(view.frame()) == working.current_frame()
+                });
         }
         if e.document.view().revision().is_none() {
             return false;

@@ -466,12 +466,18 @@ fn ending_reference_fullscreen_does_not_restore_its_view_over_the_working_photo(
     let reference = editor.document.view().loaded().unwrap();
     super::super::tests::paused_reference_fixture(&mut editor, reference, None);
     editor.document.set_flat_zoom(3.);
-    frame(&mut editor, &context, Some(false), key(egui::Key::F));
-    assert!(editor.fullscreen.is_some());
-    editor.finish_flat_edit();
-    frame(&mut editor, &context, Some(false), vec![]);
-    assert!(editor.fullscreen.is_some());
-    assert_eq!(editor.document.view().viewport(), working);
+    crate::application::test_support::with_application(editor, |app| {
+        frame(app, &context, Some(false), key(egui::Key::F));
+        app.update(|editor| {
+            assert!(editor.fullscreen.is_some());
+            editor.finish_flat_edit();
+        });
+        frame(app, &context, Some(false), vec![]);
+        app.read(|editor| {
+            assert!(editor.fullscreen.is_some());
+            assert_eq!(editor.document.view().viewport(), working);
+        });
+    });
 }
 
 #[test]

@@ -1,7 +1,7 @@
 //! Preview production for one photograph. The caller supplies live edits as a
 //! photographic snapshot and chooses placement independently of image readiness.
 use super::{
-    ImageRequest, draw_size, fallback,
+    ImageRequest, View, draw_size, fallback,
     interactive::{Demand, WorkingView},
     preview_frame,
 };
@@ -87,6 +87,7 @@ impl Display {
             presentation: self.presentation.clone(),
             fallback: Default::default(),
             proxy: None,
+            timing: None,
             #[cfg(test)]
             proxy_gate: None,
         }
@@ -158,6 +159,7 @@ pub(in crate::editor) struct PhotoPreview {
     pub(in crate::editor) presentation: Result<Presentation, Error>,
     pub working: WorkingView,
     pub fallback: fallback::Preview,
+    pub timing: Option<Arc<crate::editor::SelectionTiming>>,
     proxy: Option<Task<Result<Option<Arc<GpuSourceProxy>>, Error>>>,
     #[cfg(test)]
     pub proxy_gate: Option<futures_channel::oneshot::Receiver<Result<(), Error>>>,
@@ -180,6 +182,7 @@ impl PhotoPreview {
             presentation: self.presentation.clone(),
             fallback: Default::default(),
             proxy: None,
+            timing: None,
             #[cfg(test)]
             proxy_gate: None,
         }
@@ -358,6 +361,45 @@ impl PhotoPreview {
                 },
             }),
         })
+    }
+
+    pub(in crate::editor) fn paint(
+        &self,
+        canvas: &mut Canvas<'_>,
+        view: ImageView,
+        subject: &str,
+        result: Result<Preview, Error>,
+    ) -> View {
+        let image = match result {
+            Ok(image) => image,
+            Err(error) => {
+                canvas
+                    .ui
+                    .new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(view.layout.canvas)
+                            .layout(egui::Layout::top_down(egui::Align::Min)),
+                    )
+                    .label(format!("{subject} unavailable: {error}"));
+                return View::default();
+            }
+        };
+        let displayed = if let Some(drawable) = image.drawable {
+            drawable.paint(canvas, self.timing.clone())
+        } else {
+            if view.visible().is_positive() {
+                canvas.ui.label(if self.updating(false) {
+                    "Loading preview…"
+                } else {
+                    "Preview unavailable"
+                });
+            }
+            None
+        };
+        View {
+            requested: image.requested,
+            displayed,
+        }
     }
 
     fn rendered_paint(

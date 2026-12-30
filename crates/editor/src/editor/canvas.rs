@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     canvas::{Canvas, Zoom},
-    rendering::preview::{PaintedFrame, PhotographRequest},
+    rendering::preview::PaintedFrame,
     viewport::CanvasLayout,
 };
 
@@ -9,12 +9,13 @@ pub(super) mod area;
 pub(super) mod controls;
 mod fallback;
 pub(super) mod interactive;
-pub(super) mod original;
 pub(super) mod outline;
 pub(super) mod preview;
 mod request;
 
-pub(super) use request::{ImageRequest, ImageSource};
+pub(super) use request::ImageRequest;
+#[cfg(test)]
+pub(super) use request::ImageSource;
 
 #[cfg(test)]
 mod tests;
@@ -140,21 +141,6 @@ fn canvas_message(ui: &egui::Ui, rect: egui::Rect, message: impl ToString) {
         egui::FontId::proportional(14.),
         ui.visuals().text_color(),
     );
-}
-
-fn preview_mapping(image: egui::Rect, draw: egui::Rect) -> crate::geometry::TextureMapping {
-    use crate::geometry::TextureMapping;
-    if draw == image {
-        return TextureMapping::IDENTITY;
-    }
-    let extent = image.size();
-    let origin = (draw.min - image.min) / extent;
-    let max = (draw.max - image.min) / extent;
-    TextureMapping {
-        origin: [origin.x, origin.y],
-        x_axis: [max.x - origin.x, 0.],
-        y_axis: [0., max.y - origin.y],
-    }
 }
 
 impl Editor {
@@ -326,176 +312,6 @@ impl Editor {
 
         if response.clicked() {
             self.file_action(FileAction::Add, cx);
-        }
-    }
-}
-
-/// Reference tools admit a drawable reference from their own independent acquisition.
-pub(super) struct ReferenceImage {
-    pub path: PathBuf,
-    pub source: Arc<crate::scan::CapturedSource>,
-    pub proxy: Arc<crate::rendering::preview::GpuSourceProxy>,
-}
-
-pub(super) struct SourceView {
-    pub ready: Option<ReferenceImage>,
-    renderer: Option<Arc<crate::rendering::preview::PreviewRenderer>>,
-    presentation: Result<crate::rendering::preview::Presentation, Error>,
-
-    original: original_view::OriginalView,
-    preview: fallback::Preview,
-    #[cfg(test)]
-    pub paint_observer: Option<Arc<SelectionTiming>>,
-}
-
-impl SourceView {
-    #[cfg(test)]
-    pub(super) fn new(display: &preview::Display) -> Self {
-        Self::from_preview(&display.photo_preview())
-    }
-
-    pub(super) fn from_preview(preview: &preview::PhotoPreview) -> Self {
-        Self {
-            ready: None,
-            renderer: preview.renderer(),
-            presentation: preview.presentation.clone(),
-
-            original: Default::default(),
-            preview: Default::default(),
-            #[cfg(test)]
-            paint_observer: None,
-        }
-    }
-
-    pub(super) fn renderer(&self) -> Option<Arc<crate::rendering::preview::PreviewRenderer>> {
-        self.renderer.clone()
-    }
-
-    #[cfg(test)]
-    pub fn test_original(&self) -> &original_view::OriginalView {
-        &self.original
-    }
-    #[cfg(test)]
-    pub fn test_original_mut(&mut self) -> &mut original_view::OriginalView {
-        &mut self.original
-    }
-
-    pub(super) fn paint(
-        &mut self,
-        canvas: &mut Canvas<'_>,
-        layout: CanvasLayout,
-        viewing: viewer::SourceViewing,
-        cx: &context::Context<'_>,
-    ) -> View {
-        let Some(ReferenceImage { source, proxy, .. }) = &self.ready else {
-            return View::default();
-        };
-        let viewer::SourceViewing {
-            exposure,
-            white_balance,
-        } = viewing;
-        let status = cx.status_handle();
-        let executor = cx.executor();
-        let preview = source.info().viewing();
-        let capture = match crate::photographic::parameters::ProcessingParameters::source_preview(
-            exposure,
-            preview.transform(white_balance),
-        )
-        .and_then(PhotographRequest::inspection)
-        {
-            Ok(capture) => capture,
-            Err(error) => {
-                canvas
-                    .ui
-                    .label(format!("Source inspection unavailable: {error}"));
-                return View::default();
-            }
-        };
-        let ppp = canvas.ui.ctx().pixels_per_point();
-        let composition = layout.composition;
-        let view = ViewRequest {
-            area: layout.visible_area(),
-            output: layout.output_size(layout.visible_area(), ppp),
-            frame: None,
-        };
-        self.original.observe(original_view::Demand {
-            capture: capture.clone(),
-            target: canvas.destination.target,
-            view,
-            composition,
-            source: source.clone(),
-        });
-        if let Some(renderer) = &self.renderer {
-            self.original
-                .request_with(Some(renderer), &status, canvas.ui.ctx(), &executor);
-        }
-        let original = self.original.rendered();
-        let draw = layout.image.intersect(layout.canvas);
-        let presentation = match &mut self.presentation {
-            Ok(presentation) => {
-                presentation.set_composite(canvas.destination.linear_srgb_to_composite);
-                presentation
-            }
-            Err(error) => {
-                status.set(error.to_string());
-                canvas.ui.label("Preview unavailable");
-                return View::default();
-            }
-        };
-        let visible = if let Some(rendered) = original {
-            self.preview.clear();
-            let mapping = rendered.mapping(layout.frame_raster(ppp));
-            Some((rendered, mapping))
-        } else {
-            let frame = match preview_frame(composition, proxy.size()) {
-                Ok(frame) => frame,
-                Err(error) => {
-                    status.set(error.to_string());
-                    return View::default();
-                }
-            };
-            let demand = fallback::Demand {
-                proxy: proxy.clone(),
-                frame,
-                capture,
-                target: canvas.destination.target,
-            };
-            self.preview
-                .request_frame(demand, self.renderer.clone(), &executor)
-                .map(|rendered| (rendered, preview_mapping(layout.image, draw)))
-        };
-        let paint = visible.and_then(|(rendered, mapping)| {
-            ImagePaint::display_frame(
-                presentation,
-                rendered,
-                mapping,
-                self.renderer.as_ref()?.queue().clone(),
-                canvas.ui.ctx().clone(),
-            )
-            .map_err(|error| status.set(error.to_string()))
-            .ok()
-        });
-        let Some(paint) = paint else {
-            canvas.ui.label(if self.preview.pending() {
-                "Loading preview…"
-            } else {
-                "Preview unavailable"
-            });
-            return View::default();
-        };
-        let size = draw_size(draw, ppp);
-        let displayed = paint.displayed(size);
-        #[cfg(test)]
-        let paint = match self.paint_observer.clone() {
-            Some(observer) => paint.on_paint(move || observer.painted(preview::PaintStage::Ready)),
-            None => paint,
-        };
-        canvas
-            .painter()
-            .add(egui_wgpu::Callback::new_paint_callback(draw, paint));
-        View {
-            requested: displayed.as_ref().map(ImageRequest::reference),
-            displayed,
         }
     }
 }
