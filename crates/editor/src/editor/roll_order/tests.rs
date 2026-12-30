@@ -1,5 +1,6 @@
 use super::*;
 use crate::editor::{
+    Editor, OutputTarget,
     export::{Draft, Scope},
     history::Direction,
 };
@@ -110,15 +111,18 @@ fn capture_sort_includes_a_cold_date_without_an_as_shot_white_for_digital() {
             e.select_roll_photo(1, egui::Modifiers::COMMAND, cx);
             let visit = e.visit_lifetime();
             assert!(e.document.accepted().source_key(new).is_err());
-            e.sort_photos(Sort::CaptureNewest, cx);
-            assert!(e.document.roll_order.sorting());
+            e.document
+                .filmstrip
+                .reorder
+                .sort(Sort::CaptureNewest, &e.context(cx));
+            assert!(e.document.filmstrip.reorder.sorting());
             assert!(!e.interaction_blocked());
             assert_eq!(e.export_ids(Scope::All), [old, missing, new, undated]);
             assert_eq!(e.history_label(Direction::Undo), None);
             visit
         });
         app.run_until(std::time::Duration::from_secs(15), |e| {
-            !e.document.roll_order.sorting()
+            !e.document.filmstrip.reorder.sorting()
         });
 
         app.read(|e| {
@@ -173,9 +177,14 @@ fn capture_sort_includes_a_cold_date_without_an_as_shot_white_for_digital() {
     let mut editor = editor_with_source_provider();
     editor.document.install(reopened);
     crate::application::test_support::with_application(editor, |app| {
-        app.enter(|e, cx| e.sort_photos(Sort::CaptureOldest, cx));
+        app.enter(|e, cx| {
+            e.document
+                .filmstrip
+                .reorder
+                .sort(Sort::CaptureOldest, &e.context(cx))
+        });
         app.run_until(std::time::Duration::from_secs(15), |e| {
-            !e.document.roll_order.sorting()
+            !e.document.filmstrip.reorder.sorting()
         });
         app.read(|e| {
             assert_eq!(e.export_ids(Scope::All), [new, old, missing, undated]);
@@ -216,9 +225,14 @@ fn file_dates_from_inspection_are_reused_across_input_modes_without_orientation(
     editor.document.fixture().project.input = crate::processing::InputSettings::Digital {};
     crate::application::test_support::with_application(editor, |app| {
         let mut sort = || {
-            app.enter(|e, cx| e.sort_photos(Sort::CaptureOldest, cx));
+            app.enter(|e, cx| {
+                e.document
+                    .filmstrip
+                    .reorder
+                    .sort(Sort::CaptureOldest, &e.context(cx))
+            });
             app.run_until(std::time::Duration::from_secs(15), |e| {
-                !e.document.roll_order.sorting()
+                !e.document.filmstrip.reorder.sorting()
             });
             app.read(|e| assert_eq!(e.export_ids(Scope::All), [older, newer]));
         };
@@ -250,7 +264,12 @@ fn header_completion_does_not_change_order_without_a_sort_command() {
     let sorted = by_name(&captured.project, false);
     let sources = editor.source_provider().unwrap();
     crate::application::test_support::with_application(editor, |app| {
-        app.enter(|e, cx| e.sort_photos(Sort::NameAscending, cx));
+        app.enter(|e, cx| {
+            e.document
+                .filmstrip
+                .reorder
+                .sort(Sort::NameAscending, &e.context(cx))
+        });
         captured.inspect_fixture(last, sources.clone());
         std::fs::remove_file(path).unwrap();
         assert_eq!(
@@ -285,8 +304,11 @@ fn cancelling_or_changing_the_roll_while_reading_dates_cannot_publish_a_sort() {
         let (editor, _files) = unsorted_roll();
         crate::application::test_support::with_application(editor, |app| {
             let expected = app.enter(|e, cx| {
-                e.sort_photos(Sort::CaptureNewest, cx);
-                assert!(e.document.roll_order.sorting());
+                e.document
+                    .filmstrip
+                    .reorder
+                    .sort(Sort::CaptureNewest, &e.context(cx));
+                assert!(e.document.filmstrip.reorder.sorting());
                 if cancel {
                     e.activities.view().unwrap().request_cancel();
                 } else {
@@ -299,7 +321,7 @@ fn cancelling_or_changing_the_roll_while_reading_dates_cannot_publish_a_sort() {
                 e.export_ids(Scope::All)
             });
             app.run_until(std::time::Duration::from_secs(15), |e| {
-                !e.document.roll_order.sorting()
+                !e.document.filmstrip.reorder.sorting()
             });
             app.read(|e| {
                 assert_eq!(e.export_ids(Scope::All), expected);
@@ -324,15 +346,18 @@ fn starting_an_unrelated_edit_before_the_first_poll_supersedes_capture_sort() {
         let before = app.read(|e| e.export_ids(Scope::All));
         for supersede in [true, false] {
             app.enter(|e, cx| {
-                e.sort_photos(Sort::CaptureNewest, cx);
-                assert!(e.document.roll_order.sorting());
+                e.document
+                    .filmstrip
+                    .reorder
+                    .sort(Sort::CaptureNewest, &e.context(cx));
+                assert!(e.document.filmstrip.reorder.sorting());
                 assert!(!e.editing());
                 if supersede {
                     drop(e.edit_project("Exposure").unwrap());
                 }
             });
             app.run_until(std::time::Duration::from_secs(15), |e| {
-                !e.document.roll_order.sorting()
+                !e.document.filmstrip.reorder.sorting()
             });
             app.read(|e| {
                 if supersede {
@@ -367,7 +392,11 @@ fn dropping_a_selected_block_and_sort_each_make_one_history_entry() {
     crate::editor::source::testing::capture_selected_demand(&mut editor);
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
-            editor.sort_photos(Sort::NameAscending, cx);
+            editor
+                .document
+                .filmstrip
+                .reorder
+                .sort(Sort::NameAscending, &editor.context(cx));
             editor.select_roll_photo(0, egui::Modifiers::COMMAND, cx);
             let visit = editor.visit_lifetime();
             assert_eq!(editor.export_ids(Scope::All), [d, b, c, a]);
@@ -375,14 +404,18 @@ fn dropping_a_selected_block_and_sort_each_make_one_history_entry() {
             let mut draft = Draft::new(OutputTarget::Srgb, directory.path().to_owned());
             draft.scope = Scope::All;
             let export = editor.capture_export(&draft).unwrap();
-            editor.document.roll_order.drag = Some(Drag::new(
+            editor.document.filmstrip.reorder.drag = Some(Drag::new(
                 editor.document.accepted().project.source_ids().collect(),
                 d,
                 editor.document.selection(),
                 String::new(),
                 None,
             ));
-            editor.drop_photo_order(2);
+            editor
+                .document
+                .filmstrip
+                .reorder
+                .drop_at(2, &editor.context(cx));
             assert_eq!(
                 editor
                     .document
@@ -447,23 +480,23 @@ fn dropping_at_the_same_position_is_not_an_edit() {
     else {
         panic!("two photos")
     };
-    editor.document.roll_order.drag = Some(Drag::new(
+    editor.document.filmstrip.reorder.drag = Some(Drag::new(
         vec![a, b],
         a,
         editor.document.selection(),
         String::new(),
         None,
     ));
-    editor.drop_photo_order(0);
-    assert_eq!(
-        editor
-            .document
-            .accepted()
-            .project
-            .source_ids()
-            .collect::<Vec<_>>(),
-        [a, b]
-    );
-
-    assert_eq!(editor.history_label(Direction::Undo), None);
+    crate::application::test_support::with_application(editor, |app| {
+        app.enter(|editor, cx| {
+            editor
+                .document
+                .filmstrip
+                .reorder
+                .drop_at(0, &editor.context(cx));
+            assert!(editor.document.filmstrip.reorder.drag.is_none());
+            assert_eq!(editor.export_ids(Scope::All), [a, b]);
+            assert_eq!(editor.history_label(Direction::Undo), None);
+        });
+    });
 }

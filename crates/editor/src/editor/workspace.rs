@@ -1,6 +1,9 @@
 //! Compose the editor surfaces and arbitrate their input in one UI pass.
 
-use super::{Editor, UiContext, menu, project_grade, scopes::Slot as ScopeSlot, ui, viewer_ui};
+use super::{
+    Editor, FileAction, UiContext, filmstrip, menu, project_grade, roll_selection,
+    scopes::Slot as ScopeSlot, ui, viewer_ui,
+};
 use crate::platform::menu::Action;
 use std::time::Duration;
 
@@ -125,6 +128,53 @@ impl Editor {
         )
     }
 
+    pub(super) fn show_filmstrip(
+        &mut self,
+        ui: &mut egui::Ui,
+        cx: &UiContext<'_, Self>,
+        thumbnails: &mut super::thumbnails::Pass<'_>,
+        preview: &super::tool::RollPreview,
+    ) {
+        if self.fullscreen.is_some() {
+            self.document.filmstrip.reorder.cancel_drag(ui.ctx());
+            return;
+        }
+        let context = self.context(cx);
+        let can_add = self.file_command_available();
+        let response = self.document.filmstrip.show(
+            ui,
+            &mut self.document.viewer,
+            thumbnails,
+            &self.workspace_input,
+            &context,
+            filmstrip::Options {
+                height: &mut self.preferences.filmstrip_height,
+                can_add,
+                preview,
+            },
+        );
+        self.apply_card_response(response.card);
+        if response.remove {
+            self.request_removal(cx);
+        }
+        if response.add_scans {
+            self.file_action(FileAction::Add, cx);
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn hidden_filmstrip(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) {
+        self.document.filmstrip.reorder.cancel_drag(ui.ctx());
+        self.thumbnail_pass(ui.ctx(), Default::default(), cx);
+    }
+
+    #[cfg(test)]
+    pub(super) fn filmstrip(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) {
+        let mut preview = self.roll_preview();
+        let mut thumbnails = self.thumbnail_pass(ui.ctx(), std::mem::take(&mut preview.images), cx);
+        self.show_filmstrip(ui, cx, &mut thumbnails, &preview);
+    }
+
     fn show_workspace(
         &mut self,
         ui: &mut egui::Ui,
@@ -161,7 +211,8 @@ impl Editor {
         let workspace_available = !self.workspace_input.is_blocked();
         if self
             .document
-            .roll_order
+            .filmstrip
+            .reorder
             .handle_drag_shortcuts(ui.ctx(), workspace_available)
         {
             return;
@@ -176,7 +227,7 @@ impl Editor {
 
         let canvas_input = self.canvas_frame.input_id;
         if ui.memory(|memory| memory.focused().is_none_or(|id| Some(id) == canvas_input)) {
-            self.select_active_shortcut(ui.ctx());
+            roll_selection::select_active_shortcut(&mut self.document.viewer, ui.ctx());
             self.tool_shortcuts(ui, cx);
             if !self.showing_lightbox() {
                 self.roll_navigation_shortcut(ui.ctx(), cx);

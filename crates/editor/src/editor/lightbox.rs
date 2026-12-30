@@ -144,7 +144,10 @@ impl Editor {
                             && response.has_focus()
                             && self.workspace_input.shortcuts_allowed(ui.ctx())
                         {
-                            self.select_active_shortcut(ui.ctx());
+                            super::roll_selection::select_active_shortcut(
+                                &mut self.document.viewer,
+                                ui.ctx(),
+                            );
                             if let Some(target) = navigate(ui.ctx(), index, columns, order.len()) {
                                 action =
                                     Some((target, PhotoCardAction::Select(egui::Modifiers::NONE)));
@@ -162,7 +165,9 @@ impl Editor {
         if let Some((index, action)) = action {
             let refocus =
                 matches!(action, PhotoCardAction::Select(modifiers) if modifiers.is_none());
-            self.activate_photo_card(index, action, cx);
+            let context = self.context(cx);
+            let response = action.apply(index, &mut self.document.viewer, &context);
+            self.apply_card_response(response);
             if refocus {
                 // The selected tile may be outside the virtualized rows in this pass.
                 self.document.lightbox.focus_active = true;

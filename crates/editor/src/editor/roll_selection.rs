@@ -1,10 +1,17 @@
 use super::*;
 use egui::{Key, KeyboardShortcut, Modifiers};
+use viewer::{Gesture, Navigation, Viewer};
 
 pub(super) const TOGGLE_CLICK: Modifiers = Modifiers::COMMAND;
 pub(super) const RANGE_CLICK: Modifiers = Modifiers::SHIFT;
 pub(super) const SELECT_ACTIVE: KeyboardShortcut =
     KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::A);
+
+#[derive(Default)]
+pub(super) struct CardResponse {
+    pub visit_changed: bool,
+    pub open: bool,
+}
 
 pub(super) enum PhotoCardAction {
     Select(Modifiers),
@@ -12,6 +19,23 @@ pub(super) enum PhotoCardAction {
 }
 
 impl PhotoCardAction {
+    pub fn apply(
+        self,
+        index: usize,
+        viewer: &mut Viewer,
+        cx: &context::Context<'_>,
+    ) -> CardResponse {
+        let open = matches!(self, Self::Open);
+        let modifiers = match self {
+            Self::Select(modifiers) => modifiers,
+            Self::Open => Modifiers::NONE,
+        };
+        CardResponse {
+            visit_changed: viewer.navigate(selection(index, modifiers), cx),
+            open,
+        }
+    }
+
     pub fn on_click(response: &egui::Response) -> Option<Self> {
         if !response.clicked() {
             return None;
@@ -46,49 +70,46 @@ pub(super) fn take_navigation_step(context: &egui::Context) -> Option<isize> {
     step
 }
 
-use viewer::{Gesture, Navigation};
+fn selection(index: usize, modifiers: Modifiers) -> Navigation {
+    let gesture = if modifiers.matches_any(RANGE_CLICK) {
+        Gesture::Range
+    } else if modifiers.matches_logically(TOGGLE_CLICK) {
+        Gesture::Toggle
+    } else {
+        Gesture::Plain
+    };
+    Navigation::Select(index, gesture)
+}
+
+pub(super) fn select_active_shortcut(viewer: &mut Viewer, context: &egui::Context) {
+    if context.input_mut(|input| input.consume_shortcut(&SELECT_ACTIVE)) {
+        viewer.select_active_only();
+        context.request_repaint();
+    }
+}
 
 impl Editor {
-    pub(super) fn activate_photo_card(
-        &mut self,
-        index: usize,
-        action: PhotoCardAction,
-        cx: &UiContext<'_, Self>,
-    ) {
-        match action {
-            PhotoCardAction::Select(modifiers) => self.select_roll_photo(index, modifiers, cx),
-            PhotoCardAction::Open => {
-                self.select_roll_photo(index, Modifiers::NONE, cx);
-                self.set_view_mode(viewer_ui::Mode::Photo);
-            }
+    pub(super) fn apply_card_response(&mut self, response: CardResponse) {
+        if response.visit_changed {
+            self.canvas_frame = Default::default();
+        }
+        if response.open {
+            self.set_view_mode(viewer_ui::Mode::Photo);
         }
     }
 
+    #[cfg(test)]
     pub(super) fn select_roll_photo(
         &mut self,
         index: usize,
         modifiers: egui::Modifiers,
         cx: &UiContext<'_, Self>,
     ) {
-        let gesture = if modifiers.matches_any(RANGE_CLICK) {
-            Gesture::Range
-        } else if modifiers.matches_logically(TOGGLE_CLICK) {
-            Gesture::Toggle
-        } else {
-            Gesture::Plain
-        };
-        self.navigate_roll(Navigation::Select(index, gesture), cx);
+        self.navigate_roll(selection(index, modifiers), cx);
     }
 
     pub(super) fn browse_adjacent_roll_photo(&mut self, step: isize, cx: &UiContext<'_, Self>) {
         self.navigate_roll(Navigation::Step(step), cx);
-    }
-
-    pub(super) fn select_active_shortcut(&mut self, context: &egui::Context) {
-        if context.input_mut(|input| input.consume_shortcut(&SELECT_ACTIVE)) {
-            self.select_active_photo_only();
-            context.request_repaint();
-        }
     }
 
     pub(super) fn roll_navigation_shortcut(
@@ -103,6 +124,7 @@ impl Editor {
         }
     }
 
+    #[cfg(test)]
     pub(super) fn select_active_photo_only(&mut self) {
         self.document.viewer.select_active_only();
     }

@@ -1,6 +1,10 @@
 use super::editing::{ProjectEdit, session::Writer};
-use super::*;
+use super::{
+    ActivityOptions, Document, SourceId, context::Context, files::Departure, thumbnails, ui, viewer,
+};
+use crate::Error;
 use crate::source::CaptureTime;
+use std::sync::Arc;
 use std::{cmp::Ordering, collections::HashSet};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -108,13 +112,33 @@ fn natural_cmp(mut left: &[u8], mut right: &[u8]) -> Ordering {
     left.len().cmp(&right.len())
 }
 
-#[derive(Default)]
-pub(super) struct View {
+pub(super) struct Reordering {
+    writer: Writer,
+    cache: Arc<crate::source::PixelCache>,
+    departure: Departure,
     sort_task: Option<crate::application::Task<()>>,
     pub drag: Option<Drag>,
 }
 
-impl View {
+impl Reordering {
+    pub fn new(
+        writer: Writer,
+        cache: Arc<crate::source::PixelCache>,
+        departure: Departure,
+    ) -> Self {
+        Self {
+            writer,
+            cache,
+            departure,
+            sort_task: None,
+            drag: None,
+        }
+    }
+
+    pub fn editing(&self) -> bool {
+        self.writer.reader().busy()
+    }
+
     pub fn handle_drag_shortcuts(
         &mut self,
         context: &egui::Context,
@@ -286,23 +310,25 @@ impl Drag {
     }
 }
 
-impl Editor {
-    pub(super) fn reorder_available(&self) -> bool {
-        !self.editing() && !self.workspace_input.is_blocked() && !self.document.roll_order.sorting()
+impl Reordering {
+    fn available(&self, cx: &Context<'_>) -> bool {
+        cx.input_available() && !self.editing() && !self.sorting()
     }
 
-    pub(super) fn sort_photos(&mut self, sort: Sort, cx: &UiContext<'_, Self>) {
-        let document = self.document.accepted();
-        if !self.reorder_available()
-            || self.document.roll_order.drag.is_some()
-            || document.project.sources.len() < 2
-        {
+    pub fn sort(&mut self, sort: Sort, cx: &Context<'_>) {
+        if !self.available(cx) || self.drag.is_some() {
+            return;
+        }
+        let Ok(document) = self.writer.reader().accepted() else {
+            return;
+        };
+        if document.project.sources.len() < 2 {
             return;
         }
         match sort {
             Sort::NameAscending | Sort::NameDescending => {
                 let order = by_name(&document.project, sort == Sort::NameDescending);
-                self.reorder_now("Sort by file name", &order);
+                self.reorder_now("Sort by file name", &order, cx);
             }
             Sort::CaptureOldest | Sort::CaptureNewest => {
                 self.sort_by_capture_time(&document, sort == Sort::CaptureNewest, cx);
@@ -310,21 +336,16 @@ impl Editor {
         }
     }
 
-    fn sort_by_capture_time(
-        &mut self,
-        document: &Document,
-        newest_first: bool,
-        cx: &UiContext<'_, Self>,
-    ) {
-        let writer = self.document.editing.writer();
+    fn sort_by_capture_time(&mut self, document: &Document, newest_first: bool, cx: &Context<'_>) {
+        let writer = self.writer.clone();
         let edit = match writer.edit("Sort by capture time") {
             Ok(edit) => edit,
             Err(error) => {
-                self.status.set(error.to_string());
+                cx.status(error.to_string());
                 return;
             }
         };
-        let departure = self.document.files.departure();
+        let departure = self.departure.clone();
         let photos: Vec<_> = document
             .project
             .sources
@@ -332,15 +353,17 @@ impl Editor {
             .map(|source| (source.id, document.photo_facts(source).file.clone()))
             .collect();
 
-        let cache = self.document.cache.clone();
-        let activity =
-            self.activities
-                .start(ActivityOptions::new("Reading capture times…").cancellable(
-                    "Cancel sorting",
-                    "Cancelling sort…",
-                    crate::cancellation::Cancellation::default(),
-                ));
-        let task = self.context(cx).spawn(async move |cx| {
+        let cache = self.cache.clone();
+        let Some(activity) =
+            cx.activity(ActivityOptions::new("Reading capture times…").cancellable(
+                "Cancel sorting",
+                "Cancelling sort…",
+                crate::cancellation::Cancellation::default(),
+            ))
+        else {
+            return;
+        };
+        let task = cx.spawn(async move |cx| {
             let cancel = async {
                 activity.cancelled().await;
                 Err("Sort cancelled")
@@ -386,31 +409,35 @@ impl Editor {
             }
         });
         if task.is_none() {
-            self.status.set("Application stopped");
+            cx.status("Application stopped");
         }
-        self.document.roll_order.sort_task = task;
+        self.sort_task = task;
     }
 
-    pub(super) fn drop_photo_order(&mut self, slot: usize) {
-        let Some(drag) = self.document.roll_order.drag.take() else {
+    pub fn drop_at(&mut self, slot: usize, cx: &Context<'_>) {
+        let Some(drag) = self.drag.take() else {
             return;
         };
-        let document = self.document.accepted();
-        if !self.reorder_available() || !drag.current(document.project.source_ids()) {
+        if !self.available(cx) {
             return;
         }
-        if let Some(order) = drag.reordered(slot) {
-            self.reorder_now("Reorder photos", &order);
+        let Ok(document) = self.writer.reader().accepted() else {
+            return;
+        };
+        if drag.current(document.project.source_ids())
+            && let Some(order) = drag.reordered(slot)
+        {
+            self.reorder_now("Reorder photos", &order, cx);
         }
     }
 
-    fn reorder_now(&self, label: &'static str, order: &[SourceId]) {
-        let writer = self.document.editing.writer();
-        if let Err(error) = writer
+    fn reorder_now(&self, label: &'static str, order: &[SourceId], cx: &Context<'_>) {
+        if let Err(error) = self
+            .writer
             .edit(label)
-            .and_then(|edit| apply_order(&writer, edit, order))
+            .and_then(|edit| apply_order(&self.writer, edit, order))
         {
-            self.status.set(error.to_string());
+            cx.status(error.to_string());
         }
     }
 }

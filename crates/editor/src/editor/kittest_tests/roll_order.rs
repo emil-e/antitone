@@ -125,11 +125,11 @@ fn filmstrip_sort_controls_navigation_and_reordering() {
         primary(&mut h, start, true);
         h.event(egui::Event::PointerMoved(target));
         h.step();
-        h.read(|e| assert!(e.document.roll_order.drag.is_some()));
+        h.read(|e| assert!(e.document.filmstrip.reorder.drag.is_some()));
         h.key_press(egui::Key::Escape);
         h.step();
         h.read(|e| {
-            assert!(e.document.roll_order.drag.is_none());
+            assert!(e.document.filmstrip.reorder.drag.is_none());
             assert!(e.cropping(), "Escape belongs to the reorder, not Crop");
         });
         primary(&mut h, target, false);
@@ -228,7 +228,7 @@ fn capture_sort_and_edge_scroll_use_the_saved_sequence() {
         h.run_steps(3);
         h.get_by_label("Newest first").click();
         wait_for(&mut h, |e| {
-            !e.document.roll_order.sorting()
+            !e.document.filmstrip.reorder.sorting()
                 && e.history_label(Direction::Undo) == Some("Sort by capture time")
         });
         h.read(|e| {
@@ -251,14 +251,14 @@ fn capture_sort_and_edge_scroll_use_the_saved_sequence() {
         primary(&mut h, start, true);
         h.event(egui::Event::PointerMoved(edge));
         h.run_steps(24);
-        h.read(|e| assert!(e.document.roll_order.drag.is_some()));
+        h.read(|e| assert!(e.document.filmstrip.reorder.drag.is_some()));
         assert!(
             h.get_by_label("frame-3.dng").rect().left() < before,
             "the strip did not scroll"
         );
         primary(&mut h, edge - egui::vec2(0., 180.), false);
         h.read(|e| {
-            assert!(e.document.roll_order.drag.is_none());
+            assert!(e.document.filmstrip.reorder.drag.is_none());
             assert_eq!(
                 e.document
                     .accepted()
@@ -273,12 +273,12 @@ fn capture_sort_and_edge_scroll_use_the_saved_sequence() {
         primary(&mut h, start, true);
         h.hover_at(start - egui::vec2(30., 0.));
         h.step();
-        h.read(|e| assert!(e.document.roll_order.drag.is_some()));
+        h.read(|e| assert!(e.document.filmstrip.reorder.drag.is_some()));
         native_file_action(&mut h, crate::platform::menu::Action::PhotoInspection);
         h.step();
         h.read(|e| {
             assert!(e.fullscreen_requested());
-            assert!(e.document.roll_order.drag.is_none());
+            assert!(e.document.filmstrip.reorder.drag.is_none());
             assert_eq!(
                 e.document
                     .accepted()

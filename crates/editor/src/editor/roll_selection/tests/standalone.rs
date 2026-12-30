@@ -1,0 +1,116 @@
+use crate::{
+    application::Application,
+    editor::{
+        Activities, Document,
+        canvas::preview::Display,
+        context::Context,
+        correction,
+        dialogs::Dialogs,
+        editing::session::Editing,
+        files,
+        filmstrip::{Filmstrip, Options},
+        measurement,
+        roll_order::Reordering,
+        status::Status,
+        thumbnails::{Thumbnails, View},
+        ui,
+        viewer::Viewer,
+        workspace_input::WorkspaceInput,
+    },
+    project::Source,
+    source::PixelCache,
+};
+use egui_kittest::{Harness, kittest::Queryable};
+use std::sync::Arc;
+
+#[test]
+fn filmstrip_browses_and_reorders_without_a_workspace() {
+    let mut document = Document::default();
+    let [a, b, c] = ["c.dng", "b.dng", "a.dng"]
+        .map(|name| document.register(Source::new(name.into())).unwrap());
+    let editing = Editing::new(document).unwrap();
+    let correction = correction::State::default();
+    let mut viewer = Viewer::new(
+        editing.writer(),
+        Default::default(),
+        None,
+        correction.failures(),
+        &Default::default(),
+        measurement::Services::new(correction.handle(None), None, None),
+    );
+    let files = files::State::default();
+    let mut strip = Filmstrip::new(Reordering::new(
+        editing.writer(),
+        Arc::new(PixelCache::new(0)),
+        files.departure(),
+    ));
+    let images = Thumbnails::new(editing.reader(), Default::default());
+    let display = Display::default();
+    let app = Application::new(|| {}, || {});
+    let input = WorkspaceInput::default();
+    let activities = Activities::new(input.clone());
+    let dialogs = Dialogs::new(input.clone());
+    let status = Status::default();
+    let cx = Context::new(app.executor(), &activities, &dialogs, &status);
+    viewer.reset(Some(a));
+    let first = viewer.view().handle();
+    let mut height = 130.;
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(900., 650.))
+        .build_ui_state(
+            |ui, viewer: &mut Viewer| {
+                if ui.ctx().cumulative_pass_nr() == 0 {
+                    ui::configure_fonts(ui.ctx());
+                    ui.ctx().request_repaint();
+                    return;
+                }
+                let mut thumbnails = images.pass(
+                    Default::default(),
+                    &display,
+                    View {
+                        active: viewer.selection().active(),
+                        viewing: viewer.view().viewing(),
+                        correction: correction.handle(None),
+                    },
+                    ui.ctx(),
+                    cx.executor(),
+                );
+                strip.show(
+                    ui,
+                    viewer,
+                    &mut thumbnails,
+                    &input,
+                    &cx,
+                    Options {
+                        height: &mut height,
+                        can_add: false,
+                        preview: &Default::default(),
+                    },
+                );
+            },
+            viewer,
+        );
+    h.run_steps(3);
+    h.get_by_label("b.dng")
+        .click_modifiers(egui::Modifiers::COMMAND);
+    h.step();
+    assert!(first.is_live());
+    assert_eq!(h.state().selection().ids(), &[a, b]);
+    h.get_by_label("Sort photos").click();
+    h.run_steps(3);
+    h.get_by_label("A to Z").click();
+    h.run_steps(3);
+    assert_eq!(
+        editing.accepted().project.source_ids().collect::<Vec<_>>(),
+        [c, b, a]
+    );
+    assert!(first.is_live());
+    h.get_by_label("b.dng").click();
+    h.run_steps(2);
+    assert_eq!(h.state().selection().active(), Some(b));
+    assert!(!first.is_live());
+    h.key_press(egui::Key::ArrowLeft);
+    h.run_steps(2);
+    assert_eq!(h.state().view().id(), Some(c));
+    assert_eq!(h.state().selection().ids(), &[c]);
+}

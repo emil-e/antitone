@@ -187,6 +187,10 @@ impl Viewer {
         Handle(Rc::downgrade(&self.current))
     }
 
+    pub(super) fn roll(&self) -> Option<Arc<Document>> {
+        self.shared.reader.accepted().ok()
+    }
+
     pub(super) fn selection(&self) -> &Selection {
         &self.selection
     }

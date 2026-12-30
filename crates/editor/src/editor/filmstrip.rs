@@ -1,10 +1,13 @@
 use super::{
-    Editor, FileAction, SourceId, UiContext,
-    roll_order::{self, Drag, Sort, View},
-    roll_selection::{PhotoCardAction, take_navigation_step},
+    SourceId,
+    context::Context,
+    roll_order::{self, Drag, Reordering, Sort},
+    roll_selection::{CardResponse, PhotoCardAction, select_active_shortcut, take_navigation_step},
     thumbnails,
     tool::RollPreview,
     ui::{CONTROL_HEIGHT, ContactSheetLayout, Icon, Reveal, ToolBar, focused_delete, icons},
+    viewer::Viewer,
+    workspace_input::WorkspaceInput,
 };
 use std::ops::Range;
 
@@ -12,248 +15,238 @@ pub(super) const MIN_HEIGHT: f32 = 52.;
 pub(super) const MAX_HEIGHT: f32 = 240.;
 pub(super) const PANEL_ID: &str = "thumbnail-filmstrip";
 
-#[derive(Default)]
-pub(super) struct State {
+pub(super) struct Filmstrip {
     reveal: Reveal,
     focus_photo: Option<SourceId>,
+    pub reorder: Reordering,
 }
 
-impl Editor {
-    pub(super) fn show_filmstrip(
-        &mut self,
-        ui: &mut egui::Ui,
-        cx: &UiContext<'_, Self>,
-        thumbnails: &mut thumbnails::Pass<'_>,
-        preview: &RollPreview,
-    ) {
-        if self.fullscreen.is_some() {
-            self.document.roll_order.cancel_drag(ui.ctx());
-            return;
-        }
-        let actions = show_cards(self, ui, thumbnails, preview);
-        if actions.remove {
-            self.request_removal(cx);
-        }
-        if let Some(slot) = actions.drop_slot {
-            self.drop_photo_order(slot);
-            ui.ctx().request_repaint();
-        }
-
-        if let Some((index, action)) = actions.select {
-            self.activate_photo_card(index, action, cx);
-            ui.ctx().request_repaint();
-        } else if let Some((index, target)) = actions.navigate {
-            self.select_roll_photo(index, egui::Modifiers::NONE, cx);
-            self.document.filmstrip.focus_photo = Some(target);
-            ui.ctx().request_repaint();
-        }
-        if let Some(sort) = actions.sort {
-            self.sort_photos(sort, cx);
-        }
-        if actions.add_scans {
-            self.file_action(FileAction::Add, cx);
-        }
-    }
-
-    #[cfg(test)]
-    pub(super) fn hidden_filmstrip(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) {
-        self.document.roll_order.cancel_drag(ui.ctx());
-        self.thumbnail_pass(ui.ctx(), Default::default(), cx);
-    }
-
-    #[cfg(test)]
-    pub(super) fn filmstrip(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) {
-        let mut preview = self.roll_preview();
-        let mut thumbnails = self.thumbnail_pass(ui.ctx(), std::mem::take(&mut preview.images), cx);
-        self.show_filmstrip(ui, cx, &mut thumbnails, &preview);
-    }
+pub(super) struct Options<'a> {
+    pub height: &'a mut f32,
+    pub can_add: bool,
+    pub preview: &'a RollPreview,
 }
 
 #[derive(Default)]
-struct Actions {
-    select: Option<(usize, PhotoCardAction)>,
-    navigate: Option<(usize, SourceId)>,
-    remove: bool,
-    drop_slot: Option<usize>,
-    sort: Option<Sort>,
-    add_scans: bool,
+pub(super) struct Response {
+    pub card: CardResponse,
+    pub add_scans: bool,
+    pub remove: bool,
 }
 
-fn show_cards(
-    editor: &mut Editor,
-    ui: &mut egui::Ui,
-    thumbnails: &mut thumbnails::Pass<'_>,
-    preview: &RollPreview,
-) -> Actions {
-    let mut actions = Actions::default();
-    let resized_height = panel(ui, editor.preferences.filmstrip_height, |ui, layout| {
-        let document = editor.document.accepted();
-        let project = &document.project;
-        let can_drag = ui.is_enabled() && project.sources.len() > 1 && editor.reorder_available();
-        let gap = ToolBar::GAP;
-        let size = ((ui.available_height() - gap) * 0.5)
-            .floor()
-            .clamp(1., CONTROL_HEIGHT);
-        let card_gap = ui.spacing().item_spacing.x;
-        ui.spacing_mut().item_spacing.x = gap;
-        ui.allocate_ui_with_layout(
-            egui::vec2(CONTROL_HEIGHT, 2. * size + gap),
-            egui::Layout::top_down(egui::Align::Center),
-            |ui| {
-                let spacing = ui.spacing_mut();
-                spacing.item_spacing.y = gap;
-                spacing.interact_size.y = size;
-
-                actions.add_scans = icons::button_at(
-                    ui,
-                    Icon::Add,
-                    editor.file_command_available(),
-                    "Add Scans…",
-                    "Add Scans…",
-                    size,
-                )
-                .clicked();
-                let can_sort = can_drag && editor.document.roll_order.drag.is_none();
-                actions.sort = roll_order::sort_control(ui, can_sort, size);
-            },
-        );
-        ui.spacing_mut().item_spacing.x = card_gap;
-        ui.add(egui::Separator::default().spacing(1.));
-
-        let order: Vec<_> = project.source_ids().collect();
-        let view = &mut editor.document.roll_order;
-        if !can_drag
-            || view
-                .drag
-                .as_ref()
-                .is_some_and(|drag| !drag.current(order.iter().copied()))
-        {
-            view.cancel_drag(ui.ctx());
+impl Filmstrip {
+    pub fn new(reorder: Reordering) -> Self {
+        Self {
+            reveal: Default::default(),
+            focus_photo: None,
+            reorder,
         }
-
-        let active = editor.document.selection().active();
-        let target = active
-            .filter(|_| editor.document.roll_order.drag.is_none())
-            .and_then(|id| {
-                let index = order.iter().position(|source| *source == id)?;
-                let start = index as f32 * layout.pitch();
-                Some((id, start, start + layout.size().x))
-            });
-        let focus_photo = editor.document.filmstrip.focus_photo.take();
-        let mut reveal = std::mem::take(&mut editor.document.filmstrip.reveal);
-        visible_cards(
-            ui,
-            layout,
-            order.len(),
-            &mut reveal,
-            target,
-            |ui, content, indices| {
-                let pitch = layout.pitch();
-                for index in indices {
-                    let id = order[index];
-                    let active = editor.document.selection().active() == Some(id);
-                    let selected = editor.document.selection().contains(id);
-                    let card = layout.begin(
-                        ui,
-                        content.min + egui::vec2(index as f32 * pitch, 0.),
-                        ui.id().with(id.0),
-                        selected,
-                        active,
-                        ui.is_enabled().then(|| {
-                            if can_drag {
-                                egui::Sense::click_and_drag()
-                            } else {
-                                egui::Sense::click()
-                            }
-                        }),
-                    );
-
-                    let starts_drag =
-                        can_drag && card.response.drag_started_by(egui::PointerButton::Primary);
-                    let source = project.source(id).expect("filmstrip source");
-                    let path = document.source_path(id).expect("filmstrip locator");
-                    let contents = thumbnails::card::Card {
-                        image: thumbnails.lookup(source),
-                        warning: preview
-                            .warnings
-                            .iter()
-                            .find(|(source, _)| *source == id)
-                            .map(|(_, reason)| reason.clone()),
-                        outline: preview
-                            .outlines
-                            .iter()
-                            .find(|(source, _)| *source == id)
-                            .map(|(_, points)| points),
-                    };
-                    let name = path.file_name().unwrap_or_default().to_string_lossy();
-                    let drag_preview = starts_drag
-                        .then(|| contents.image.camera_preview.clone())
-                        .flatten();
-                    let error = contents.show(ui, &card, &name);
-
-                    let response = card.response;
-                    if focus_photo == Some(id) && response.enabled() {
-                        response.request_focus();
-                    }
-                    let drag = &mut editor.document.roll_order.drag;
-                    if starts_drag {
-                        *drag = Some(Drag::new(
-                            order.to_vec(),
-                            id,
-                            editor.document.viewer.selection(),
-                            name.into_owned(),
-                            drag_preview,
-                        ));
-                    } else if drag.is_none() {
-                        if let Some(action) = PhotoCardAction::on_click(&response) {
-                            actions.select = Some((index, action));
-                        }
-                        if response.secondary_clicked() && !selected {
-                            actions.select =
-                                Some((index, PhotoCardAction::Select(egui::Modifiers::NONE)));
-                        }
-                    }
-                    if drag.as_ref().is_some_and(|drag| drag.contains(id)) {
-                        ui.painter().rect_filled(
-                            response.rect,
-                            4.,
-                            egui::Color32::from_black_alpha(100),
-                        );
-                    }
-
-                    let dragging = drag.is_some();
-                    if !dragging
-                        && response.enabled()
-                        && response.has_focus()
-                        && editor.workspace_input.shortcuts_allowed(ui.ctx())
-                    {
-                        editor.select_active_shortcut(ui.ctx());
-                        if !editor.editing() && focused_delete(&response, &editor.workspace_input) {
-                            actions.remove = true;
-                        } else if actions.select.is_none()
-                            && let Some(step) = take_navigation_step(ui.ctx())
-                            && let Some(index) = index.checked_add_signed(step)
-                            && let Some(&target) = order.get(index)
-                        {
-                            actions.navigate = Some((index, target));
-                        }
-                    }
-                    actions.remove |= card_menu(&response, dragging, selected && !editor.editing());
-                    if !dragging {
-                        let help = error.unwrap_or_else(|| path.display().to_string());
-                        response.on_hover_text(&help).on_disabled_hover_text(help);
-                    }
-                }
-                actions.drop_slot =
-                    drag_feedback(&mut editor.document.roll_order, ui, content, pitch);
-            },
-        );
-        editor.document.filmstrip.reveal = reveal;
-    });
-    if let Some(height) = resized_height {
-        editor.preferences.filmstrip_height = height;
     }
-    actions
+
+    pub fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        viewer: &mut Viewer,
+        thumbnails: &mut thumbnails::Pass<'_>,
+        input: &WorkspaceInput,
+        cx: &Context<'_>,
+        options: Options<'_>,
+    ) -> Response {
+        let Some(document) = viewer.roll() else {
+            return Response::default();
+        };
+        let project = &document.project;
+        let mut response = Response::default();
+        let mut select = None;
+        let mut drop_slot = None;
+        let mut sort = None;
+        let Options {
+            height,
+            can_add,
+            preview,
+        } = options;
+        let resized_height = panel(ui, *height, |ui, layout| {
+            let editing = self.reorder.editing();
+            let can_drag = ui.is_enabled()
+                && project.sources.len() > 1
+                && !editing
+                && !input.is_blocked()
+                && !self.reorder.sorting();
+            let can_sort = can_drag && self.reorder.drag.is_none();
+            (response.add_scans, sort) = controls(ui, can_add, can_sort);
+
+            if !can_drag
+                || self
+                    .reorder
+                    .drag
+                    .as_ref()
+                    .is_some_and(|drag| !drag.current(project.source_ids()))
+            {
+                self.reorder.cancel_drag(ui.ctx());
+            }
+            let target = viewer
+                .selection()
+                .active()
+                .filter(|_| self.reorder.drag.is_none())
+                .and_then(|id| {
+                    let index = viewer.selection().active_index(project)?;
+                    let start = index as f32 * layout.pitch();
+                    Some((id, start, start + layout.size().x))
+                });
+            let focus_photo = self.focus_photo.take();
+            visible_cards(
+                ui,
+                layout,
+                project.sources.len(),
+                &mut self.reveal,
+                target,
+                |ui, content, indices| {
+                    let pitch = layout.pitch();
+                    for index in indices {
+                        let source = &project.sources[index];
+                        let id = source.id;
+                        let active = viewer.selection().active() == Some(id);
+                        let selected = viewer.selection().contains(id);
+                        let card = layout.begin(
+                            ui,
+                            content.min + egui::vec2(index as f32 * pitch, 0.),
+                            ui.id().with(id.0),
+                            selected,
+                            active,
+                            ui.is_enabled().then(|| {
+                                if can_drag {
+                                    egui::Sense::click_and_drag()
+                                } else {
+                                    egui::Sense::click()
+                                }
+                            }),
+                        );
+
+                        let starts_drag =
+                            can_drag && card.response.drag_started_by(egui::PointerButton::Primary);
+                        let path = document.source_path(id).expect("filmstrip locator");
+                        let contents = thumbnails::card::Card {
+                            image: thumbnails.lookup(source),
+                            warning: preview
+                                .warnings
+                                .iter()
+                                .find(|(source, _)| *source == id)
+                                .map(|(_, reason)| reason.clone()),
+                            outline: preview
+                                .outlines
+                                .iter()
+                                .find(|(source, _)| *source == id)
+                                .map(|(_, points)| points),
+                        };
+                        let name = path.file_name().unwrap_or_default().to_string_lossy();
+                        let drag_preview = starts_drag
+                            .then(|| contents.image.camera_preview.clone())
+                            .flatten();
+                        let error = contents.show(ui, &card, &name);
+
+                        let card_response = card.response;
+                        if focus_photo == Some(id) && card_response.enabled() {
+                            card_response.request_focus();
+                        }
+                        let drag = &mut self.reorder.drag;
+                        if starts_drag {
+                            *drag = Some(Drag::new(
+                                project.source_ids().collect(),
+                                id,
+                                viewer.selection(),
+                                name.into_owned(),
+                                drag_preview,
+                            ));
+                        } else if drag.is_none() {
+                            if let Some(action) = PhotoCardAction::on_click(&card_response) {
+                                select = Some((index, action));
+                            }
+                            if card_response.secondary_clicked() && !selected {
+                                select =
+                                    Some((index, PhotoCardAction::Select(egui::Modifiers::NONE)));
+                            }
+                        }
+                        if drag.as_ref().is_some_and(|drag| drag.contains(id)) {
+                            ui.painter().rect_filled(
+                                card_response.rect,
+                                4.,
+                                egui::Color32::from_black_alpha(100),
+                            );
+                        }
+
+                        let dragging = drag.is_some();
+                        if !dragging
+                            && card_response.enabled()
+                            && card_response.has_focus()
+                            && input.shortcuts_allowed(ui.ctx())
+                        {
+                            select_active_shortcut(viewer, ui.ctx());
+                            if !editing && focused_delete(&card_response, input) {
+                                response.remove = true;
+                            } else if select.is_none()
+                                && let Some(step) = take_navigation_step(ui.ctx())
+                                && let Some(index) = index.checked_add_signed(step)
+                                && let Some(target) = project.sources.get(index)
+                            {
+                                select =
+                                    Some((index, PhotoCardAction::Select(egui::Modifiers::NONE)));
+                                self.focus_photo = Some(target.id);
+                            }
+                        }
+                        response.remove |=
+                            card_menu(&card_response, dragging, selected && !editing);
+                        if !dragging {
+                            let help = error.unwrap_or_else(|| path.display().to_string());
+                            card_response
+                                .on_hover_text(&help)
+                                .on_disabled_hover_text(help);
+                        }
+                    }
+                    drop_slot = drag_feedback(&mut self.reorder, ui, content, pitch);
+                },
+            );
+        });
+        if let Some(resized) = resized_height {
+            *height = resized;
+        }
+        if let Some(slot) = drop_slot {
+            self.reorder.drop_at(slot, cx);
+            ui.ctx().request_repaint();
+        }
+        if let Some((index, action)) = select {
+            response.card = action.apply(index, viewer, cx);
+            ui.ctx().request_repaint();
+        }
+        if let Some(sort) = sort {
+            self.reorder.sort(sort, cx);
+        }
+        response
+    }
+}
+
+fn controls(ui: &mut egui::Ui, can_add: bool, can_sort: bool) -> (bool, Option<Sort>) {
+    let gap = ToolBar::GAP;
+    let size = ((ui.available_height() - gap) * 0.5)
+        .floor()
+        .clamp(1., CONTROL_HEIGHT);
+    let card_gap = ui.spacing().item_spacing.x;
+    ui.spacing_mut().item_spacing.x = gap;
+    let buttons = ui.allocate_ui_with_layout(
+        egui::vec2(CONTROL_HEIGHT, 2. * size + gap),
+        egui::Layout::top_down(egui::Align::Center),
+        |ui| {
+            let spacing = ui.spacing_mut();
+            spacing.item_spacing.y = gap;
+            spacing.interact_size.y = size;
+
+            let add = icons::button_at(ui, Icon::Add, can_add, "Add Scans…", "Add Scans…", size)
+                .clicked();
+            (add, roll_order::sort_control(ui, can_sort, size))
+        },
+    );
+    ui.spacing_mut().item_spacing.x = card_gap;
+    ui.add(egui::Separator::default().spacing(1.));
+    buttons.inner
 }
 
 fn panel(
@@ -318,7 +311,12 @@ fn visible_cards(
     reveal.observe(output.state.offset.x, output.inner_rect.width());
 }
 
-fn drag_feedback(view: &mut View, ui: &egui::Ui, content: egui::Rect, pitch: f32) -> Option<usize> {
+fn drag_feedback(
+    view: &mut Reordering,
+    ui: &egui::Ui,
+    content: egui::Rect,
+    pitch: f32,
+) -> Option<usize> {
     let drag = view.drag.as_ref()?;
     let (focused, released, held) = ui.input(|input| {
         (

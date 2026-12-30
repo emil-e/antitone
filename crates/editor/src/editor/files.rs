@@ -82,6 +82,7 @@ struct DepartureState {
     closing: bool,
 }
 
+#[derive(Clone)]
 pub(super) struct Departure(std::rc::Weak<std::cell::RefCell<DepartureState>>);
 
 impl Departure {

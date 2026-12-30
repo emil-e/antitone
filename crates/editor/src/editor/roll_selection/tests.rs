@@ -1,6 +1,7 @@
 use super::*;
 
 mod interactions;
+mod standalone;
 
 fn fixture(index: usize) -> Editor {
     let mut editor = crate::editor::tests::fixture();

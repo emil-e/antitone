@@ -142,7 +142,7 @@ impl Editor {
                 return;
             }
         };
-        self.document.roll_order.drag = None;
+        self.document.filmstrip.reorder.drag = None;
         self.document.retain_source_evidence();
         let accepted = self.document.accepted();
         let project = &accepted.project;
