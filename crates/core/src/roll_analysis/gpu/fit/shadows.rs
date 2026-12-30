@@ -1,4 +1,4 @@
-use super::SamplingEligibility;
+use super::{RebateSample, SamplingEligibility};
 use crate::{
     Error, flat_field::FlatField, processing::NegativeInput, raw::Rect, scan::AnalysisInput,
 };
@@ -89,20 +89,26 @@ impl ShadowGuard {
 
     pub(super) fn from_rebate<'a>(
         negative: NegativeInput,
-        rebates: impl Iterator<Item = &'a [DVec3]> + Clone,
+        rebates: impl Iterator<Item = &'a [RebateSample]> + Clone,
     ) -> Self {
-        // Consecutive samples in raster order reduce the influence of slow
-        // illumination changes. Never difference across a frame boundary.
-        let pairs = rebates.flat_map(|sites| sites.windows(2));
+        // A narrow rebate can alternate between opposite edges in raster order.
+        // Allow gaps from stratified sampling without measuring shading as grain.
+        const MAX_PAIR_DISTANCE: u32 = 8;
+        let pairs = rebates.flat_map(|sites| sites.windows(2)).filter(|pair| {
+            let [x, y] = pair[0].grid;
+            let [next_x, next_y] = pair[1].grid;
+            x.abs_diff(next_x).pow(2) + y.abs_diff(next_y).pow(2) <= MAX_PAIR_DISTANCE.pow(2)
+        });
         let count = pairs.clone().count();
 
         // A roll can meet the base minimum mostly through isolated sites.
-        // Require a majority of that minimum to have a same-frame predecessor.
+        // Require a majority of that minimum to have a nearby predecessor.
         if count <= MIN_REBATE_SITES / 2 {
             return Self::undiscounted(negative);
         }
 
-        let differences = pairs.map(|pair| transmission(pair[0] - pair[1], negative).abs());
+        let differences =
+            pairs.map(|pair| transmission(pair[0].light - pair[1].light, negative).abs());
         let mut channel = Vec::with_capacity(count);
         let mut estimate = |c: usize| {
             channel.clear();
@@ -218,6 +224,7 @@ fn supported_scale(
 
 #[cfg(test)]
 mod tests {
+    use super::super::rebate_row;
     use super::*;
     use crate::processing::Calibration;
 
@@ -239,8 +246,8 @@ mod tests {
         let base = DVec3::new(0.5, 0.25, 0.125);
         let negative = NegativeInput::from(Calibration { dmin: base });
         let step = base * DVec3::new(0.01, 0., 0.);
-        let mut rebate = [base - step, base + step].repeat(40);
-        rebate[7] = base * 1.5;
+        let mut rebate = rebate_row([base - step, base + step].repeat(40));
+        rebate[7].light = base * 1.5;
         let guard = ShadowGuard::from_rebate(negative, std::iter::once(rebate.as_slice()));
         let ratio = |r, g| guard.ratio(base * DVec3::new(r, g, 0.2));
 
@@ -256,7 +263,7 @@ mod tests {
         let base = DVec3::new(0.5, 0.25, 0.125);
         let negative = NegativeInput::black_and_white(Calibration { dmin: base });
         let ratio = |step: DVec3| {
-            let rebate = [base - step, base + step].repeat(40);
+            let rebate = rebate_row([base - step, base + step].repeat(40));
             let guard = ShadowGuard::from_rebate(negative, std::iter::once(rebate.as_slice()));
             guard.ratio(base * 1.04)
         };
@@ -270,9 +277,9 @@ mod tests {
         let negative = NegativeInput::from(Calibration { dmin: base });
         // Enough sites for the pooled base but only a few within-frame pairs.
         let mut rebates: Vec<_> = (0..64)
-            .map(|i| vec![base * if i % 2 == 0 { 0.9 } else { 1.1 }])
+            .map(|i| rebate_row([base * if i % 2 == 0 { 0.9 } else { 1.1 }]))
             .collect();
-        rebates.push([base * 0.95, base * 1.05].repeat(4));
+        rebates.push(rebate_row([base * 0.95, base * 1.05].repeat(4)));
         let guard = ShadowGuard::from_rebate(negative, rebates.iter().map(Vec::as_slice));
         assert_eq!(guard.ratio(base * 1.04), 1.04);
     }
@@ -333,7 +340,7 @@ mod tests {
         let base = negative.calibration.dmin;
         let measurements = FrameMeasurements {
             camera_to_ap1: matrix,
-            rebate: [base * 0.95, base * 1.05].repeat(6),
+            rebate: rebate_row([base * 0.95, base * 1.05].repeat(6)),
             picture: vec![],
         };
         let frame = |areas| InversionFrame {
@@ -383,8 +390,8 @@ mod tests {
         for y in 12..15 {
             pixels[y * 16 + 12..y * 16 + 15].fill(base * 1.2);
         }
-        let guard = |pixels: &[DVec3; 256]| {
-            let ratios = pixels.map(|p| shadow.ratio(p));
+        let scale_for = |pixels: &[DVec3; 256], guard: &ShadowGuard| {
+            let ratios = pixels.map(|p| guard.ratio(p));
             supported_scale(
                 dimensions,
                 &ratios,
@@ -394,15 +401,29 @@ mod tests {
             .unwrap()
             .unwrap()
         };
-        assert_eq!(guard(&pixels), 1.);
+        assert_eq!(scale_for(&pixels, &shadow), 1.);
         // Two sites across and several down, deliberately between non-overlapping tiles.
         for y in 3..9 {
             pixels[y * 16 + 5..y * 16 + 7].fill(base * 1.04);
         }
-        let scale = guard(&pixels);
+        let scale = scale_for(&pixels, &shadow);
         assert!(scale > 1.04 && scale < 1.041, "scale was {scale}");
         assert!(shadow.ratio(base * 1.04) < scale);
         assert!(shadow.ratio(base * 1.18) > scale);
+
+        // Each row has one local pair and a distant strip. Counting the
+        // jumps would erase the shadow; ignoring the local pairs would leave
+        // the full 4% uplift instead of discounting the 1% differences.
+        let rebate: Vec<_> = (0..40)
+            .flat_map(|y| {
+                [(0, 0.99), (4, 1.), (100, 1.1)].map(|(x, ratio)| RebateSample {
+                    light: base * ratio,
+                    grid: [x, y],
+                })
+            })
+            .collect();
+        let noisy = ShadowGuard::from_rebate(negative, std::iter::once(rebate.as_slice()));
+        assert!((1.03..1.035).contains(&scale_for(&pixels, &noisy)));
     }
 
     #[test]

@@ -271,7 +271,7 @@ fn nominal_crop_and_authored_areas_do_not_admit_light_into_either_analysis_popul
             assert_eq!(frame.rebate.len(), MAX_SAMPLES_PER_FRAME);
             for p in &frame.rebate {
                 assert!(
-                    (*p - 3000. / 4031.).abs().max_element() <= 2. / 65535.,
+                    (p.light - 3000. / 4031.).abs().max_element() <= 2. / 65535.,
                     "non-rebate sample {p:?}"
                 );
             }

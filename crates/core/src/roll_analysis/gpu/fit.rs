@@ -56,10 +56,29 @@ pub fn supported_frames<'a>(
     Ok(frames)
 }
 
+/// Corrected light and its position on the statistical grid, in raster order.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RebateSample {
+    pub light: DVec3,
+    pub(super) grid: [u32; 2],
+}
+
+#[cfg(test)]
+fn rebate_row(light: impl IntoIterator<Item = DVec3>) -> Vec<RebateSample> {
+    light
+        .into_iter()
+        .enumerate()
+        .map(|(x, light)| RebateSample {
+            light,
+            grid: [x as u32, 0],
+        })
+        .collect()
+}
+
 /// Corrected original-site samples admitted by the captured spatial support.
 pub struct FrameMeasurements {
     pub camera_to_ap1: DMat3,
-    pub rebate: Vec<DVec3>,
+    pub rebate: Vec<RebateSample>,
     pub picture: Vec<DVec3>,
 }
 
@@ -135,7 +154,10 @@ pub fn fit_inversion(
         camera_to_ap1: frame.measurements.camera_to_ap1,
         picture: &frame.measurements.picture,
     }))?;
-    let rebate = frames.iter().flat_map(|frame| &frame.measurements.rebate);
+    let rebate = frames
+        .iter()
+        .flat_map(|frame| &frame.measurements.rebate)
+        .map(|site| &site.light);
     let (film_base, source) = if let Some(base) = shadows::rebate_reference(rebate) {
         (base, BaseSource::Rebate)
     } else {
@@ -351,7 +373,7 @@ mod tests {
         // samples by itself. Each original site votes once in the pooled median.
         let peer = FrameMeasurements {
             camera_to_ap1: scan.info().transforms.unity,
-            rebate: vec![expected * 1.1; 80],
+            rebate: rebate_row([expected * 1.1; 80]),
             picture: vec![],
         };
         let other = InversionFrame {
@@ -376,7 +398,7 @@ mod tests {
         let base = DVec3::splat(1800. / 4031.);
         let first = FrameMeasurements {
             camera_to_ap1: scan.info().transforms.unity,
-            rebate: vec![base; 80],
+            rebate: rebate_row([base; 80]),
             picture: vec![base * DVec3::new(0.25, 0.38, 0.43); 512],
         };
         let second = FrameMeasurements {
