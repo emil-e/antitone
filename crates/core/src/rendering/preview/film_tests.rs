@@ -28,7 +28,6 @@ fn pixel_processing_requires_declared_geometry_not_a_particular_preceding_repres
             DMat3::IDENTITY,
             None,
         )
-        .await
         .unwrap();
         let grade = AuthoredPhotograph::new(
             &device.limits(),
@@ -61,29 +60,22 @@ fn pixel_processing_requires_declared_geometry_not_a_particular_preceding_repres
             output: [2, 2],
             ..FrameRaster::full(composition).unwrap()
         };
-        let scope_request = |image: &Arc<CameraCalculation>, input: &AuthoredPhotograph| {
+        let scope_request = async |image: &Arc<CameraCalculation>, input: &AuthoredPhotograph| {
             let root = image.legacy_calculation(input)?;
-            ScopeRequest::camera(image.clone(), root, frame, Default::default())
+            ScopeRequest::camera(image.clone(), &queue, root, frame, Default::default()).await
         };
-        assert!(scope_request(&image, &clean).is_ok());
-        assert!(scope_request(&image, &film).is_err());
-        let mut encoder = device.create_command_encoder(&Default::default());
+        assert!(image.latest_texture().is_none());
+        let root = image.legacy_calculation(&clean).unwrap();
+        let texture = image.request_calculation(&queue, root).await.unwrap();
+        scope_request(&image, &clean).await.unwrap();
+        assert!(scope_request(&image, &film).await.is_err());
+
+        let root = image.legacy_calculation(&clean).unwrap();
+        let repeated = image.request_calculation(&queue, root).await.unwrap();
         assert!(
-            image
-                .prepare_processing(&device, &mut encoder, &clean)
-                .unwrap()
+            Arc::ptr_eq(&texture, &repeated),
+            "rejected processing must leave the previous result available"
         );
-        assert!(
-            image
-                .prepare_processing(&device, &mut encoder, &film)
-                .is_err()
-        );
-        assert!(
-            !image
-                .prepare_processing(&device, &mut encoder, &clean)
-                .unwrap()
-        );
-        queue.submit([encoder.finish()]);
         drop(image);
         for region in [[120, 73, 8, 8], [120, 73, 2, 2]] {
             let image = CameraCalculation::new_shared(
@@ -95,21 +87,14 @@ fn pixel_processing_requires_declared_geometry_not_a_particular_preceding_repres
                 DMat3::IDENTITY,
                 Some(SourceGeometry::new(region, [2, 2]).unwrap()),
             )
-            .await
             .unwrap();
             let image = Arc::new(image);
             image.require_processing(&film).unwrap();
-            assert!(scope_request(&image, &film).is_ok());
-            let mut encoder = device.create_command_encoder(&Default::default());
+            scope_request(&image, &film).await.unwrap();
+            let root = image.legacy_calculation(&film).unwrap();
+            let texture = image.request_calculation(&queue, root).await.unwrap();
             assert!(
-                image
-                    .prepare_processing(&device, &mut encoder, &film)
-                    .unwrap()
-            );
-            queue.submit([encoder.finish()]);
-            device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-            assert!(
-                crate::rendering::preview::readback::image_pixels(&device, &queue, image.texture())
+                crate::rendering::preview::readback::image_pixels(&device, &queue, &texture)
                     .iter()
                     .flatten()
                     .all(|v| v.is_finite())
@@ -158,9 +143,8 @@ fn cropped_frame_not_grade_source_or_tile_dimensions_controls_film_scale() {
             DMat3::IDENTITY,
             Some(SourceGeometry::new([0, 0, 64, 64], [64, 64]).unwrap()),
         )
-        .await
         .unwrap();
-        let render = |grade, area, frame_size| {
+        let render = async |grade, area, frame_size| {
             let pipeline = AuthoredPhotograph::compose(
                 InputTransform::new(InputSettings::Digital {}, DMat3::IDENTITY).unwrap(),
                 grade,
@@ -182,17 +166,14 @@ fn cropped_frame_not_grade_source_or_tile_dimensions_controls_film_scale() {
                 )
                 .unwrap(),
             );
-            let mut encoder = device.create_command_encoder(&Default::default());
-            image
-                .encode_processing(&device, &mut encoder, &input)
-                .unwrap();
-            queue.submit([encoder.finish()]);
-            crate::rendering::preview::readback::image_pixels(&device, &queue, image.texture())
+            let root = image.legacy_calculation(&input).unwrap();
+            let (texture, _) = image.render_calculation(&queue, root).await.unwrap();
+            crate::rendering::preview::readback::image_pixels(&device, &queue, &texture)
         };
-        let expected = render(fresh, large, [3200, 2400]);
-        let actual = render(shared.clone(), large, [3200, 2400]);
-        let other_source = render(shared.clone(), small, [3200, 2400]);
-        let other_frame = render(shared, large, [3200, 1200]);
+        let expected = render(fresh, large, [3200, 2400]).await;
+        let actual = render(shared.clone(), large, [3200, 2400]).await;
+        let other_source = render(shared.clone(), small, [3200, 2400]).await;
+        let other_frame = render(shared, large, [3200, 1200]).await;
         let difference = |a: &[[f32; 4]], b: &[[f32; 4]]| {
             a.iter()
                 .zip(b)

@@ -12,7 +12,12 @@ fn fresh_resident_camera_reuses_warm_programs_after_the_startup_handles_retire()
         let (device, queue) = crate::gpu::submission::request_device(&adapter, &Default::default())
             .await
             .unwrap();
-        let evaluation = crate::evaluation::Context::new(&device, Default::default());
+        let evaluation = crate::evaluation::Context::new(
+            &device,
+            crate::evaluation::CachePolicy {
+                generated_bytes: 1 << 20,
+            },
+        );
         let looks = Arc::new(crate::photographic::stages::look::Looks::new(&device));
         let targets = crate::photographic::stages::display_rendering::Targets::new(&device, &queue)
             .await
@@ -30,7 +35,6 @@ fn fresh_resident_camera_reuses_warm_programs_after_the_startup_handles_retire()
             DMat3::IDENTITY,
             None,
         )
-        .await
         .unwrap();
         drop(targets);
         let compiled = evaluation.compiled_program_count();
@@ -46,17 +50,19 @@ fn fresh_resident_camera_reuses_warm_programs_after_the_startup_handles_retire()
             )
             .unwrap(),
         ] {
-            let mut encoder = device.create_command_encoder(&Default::default());
-            image
-                .encode_processing(&device, &mut encoder, &input)
-                .unwrap();
+            let root = image.legacy_calculation(&input).unwrap();
+            image.request_calculation(&queue, root).await.unwrap();
+            assert_eq!(
+                evaluation.retained_bytes(),
+                0,
+                "resident cards must not keep an optional copy of the output buffer"
+            );
             assert_eq!(
                 evaluation.compiled_program_count(),
                 compiled,
-                "camera paint must use the warmed endpoint (positive: {})",
+                "camera request must use the warmed endpoint (positive: {})",
                 input.is_positive()
             );
-            queue.submit([encoder.finish()]);
         }
         device
             .poll(wgpu::PollType::Wait {

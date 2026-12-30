@@ -32,7 +32,7 @@ pub(crate) mod execution;
     )
 ))]
 pub mod preview;
-#[cfg(all(feature = "gpu", feature = "raw"))]
+#[cfg(all(test, feature = "gpu", feature = "raw"))]
 pub(crate) mod recorded_image;
 
 pub use crate::color::OutputTarget;

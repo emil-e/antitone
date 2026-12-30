@@ -21,7 +21,7 @@ pub use crate::{
     photographic::graph::{composition::TreatmentIssue, request::PhotographRequest},
     refinement::ViewRequest as OriginalViewRequest,
 };
-pub use calculation::{CameraCalculation, PreparedCamera};
+pub use calculation::CameraCalculation;
 pub use presentation::{Draw, Presentation};
 #[cfg(all(feature = "raw", feature = "project"))]
 pub use renderer::{
@@ -46,24 +46,12 @@ pub(crate) mod readback;
 
 /// Target-linear output storage, independent of how its pixels are produced.
 pub struct DisplayTexture {
-    device_limits: wgpu::Limits,
     pub linear: wgpu::Texture,
     target: OutputTarget,
     bindings: std::sync::Mutex<presentation::Bindings>,
 }
 
 impl DisplayTexture {
-    #[cfg(all(
-        test,
-        feature = "gpu",
-        feature = "raw",
-        feature = "project",
-        feature = "render"
-    ))]
-    pub(crate) fn device_limits(&self) -> &wgpu::Limits {
-        &self.device_limits
-    }
-
     pub async fn new(
         device: &wgpu::Device,
         width: u32,
@@ -100,16 +88,19 @@ impl DisplayTexture {
         if let Some(error) = scope.pop().await {
             return Err(Error::Gpu(error.to_string()));
         }
-        Ok(Self::from_texture(device, linear, target))
+        Ok(Self::from_texture(linear, target))
     }
 
-    pub(super) fn from_texture(
-        device: &wgpu::Device,
-        linear: wgpu::Texture,
+    fn from_delivery(
+        image: &crate::evaluation::GpuImage,
         target: OutputTarget,
-    ) -> Self {
+    ) -> std::sync::Arc<Self> {
+        let texture = image.texture().expect("display request includes a texture");
+        std::sync::Arc::new(Self::from_texture(texture.clone(), target))
+    }
+
+    fn from_texture(linear: wgpu::Texture, target: OutputTarget) -> Self {
         Self {
-            device_limits: device.limits(),
             linear,
             target,
             bindings: Default::default(),

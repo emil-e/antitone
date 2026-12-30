@@ -159,7 +159,7 @@ fn local_stage_cost_at_live_preview_and_refinement_tile_sizes() {
             let output = device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("performance working output"),
                 size: u64::from(n) * 16,
-                usage: wgpu::BufferUsages::STORAGE,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
             let image = CameraCalculation::new_shared(
@@ -171,14 +171,10 @@ fn local_stage_cost_at_live_preview_and_refinement_tile_sizes() {
                 DMat3::IDENTITY,
                 Some(geometry),
             )
-            .await
             .unwrap();
 
             assert_eq!(source.byte_len(), u64::from(n) * 8);
-            assert_eq!(
-                image.processing_byte_len(),
-                (u64::from(n) * 8, u64::from(n) * 16)
-            );
+            assert_eq!(image.source_byte_len(), source.byte_len());
             for photographic in [false, true] {
                 for &count in counts {
                     let mut preparation = Vec::new();
@@ -232,18 +228,23 @@ fn local_stage_cost_at_live_preview_and_refinement_tile_sizes() {
                     let processing = (0..samples)
                         .map(|_| completion(&device, &queue, encode))
                         .collect();
+                    // Re-evaluate the photograph on each pass rather than timing a texture lookup.
+                    let render = async || {
+                        let start = Instant::now();
+                        let root = image.legacy_calculation(&input).unwrap();
+                        let (texture, _) = image.render_calculation(&queue, root).await.unwrap();
+                        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+                        let elapsed = start.elapsed().as_secs_f64() * 1000.;
+                        assert_eq!(texture.size(), size);
+                        elapsed
+                    };
                     for _ in 0..warmups {
-                        completion(&device, &queue, |encoder| {
-                            image.encode_processing(&device, encoder, &input).unwrap()
-                        });
+                        render().await;
                     }
-                    let rendered = (0..samples)
-                        .map(|_| {
-                            completion(&device, &queue, |encoder| {
-                                image.encode_processing(&device, encoder, &input).unwrap()
-                            })
-                        })
-                        .collect();
+                    let mut rendered = Vec::new();
+                    for _ in 0..samples {
+                        rendered.push(render().await);
+                    }
                     println!(
                         "local_performance size={size:?} photographic={photographic} count={count} cpu_resource_prepare_median_ms={:.3} processing_completion_median_ms={:.3} processing_aces_completion_median_ms={:.3} source_bytes={} working_bytes={} grade_bytes={}",
                         median(preparation),

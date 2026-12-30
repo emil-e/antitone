@@ -182,7 +182,16 @@ impl PreviewRenderer {
     ) -> Result<bool, Error> {
         let device = self.evaluation.device();
         frame.ensure_submitted(device, &self.queue, &|| {});
-        while frame.in_flight() {
+        self.finish_submission(&frame.completion(), cancelled)
+    }
+
+    fn finish_submission(
+        &self,
+        completion: &crate::evaluation::Completion,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<bool, Error> {
+        let device = self.evaluation.device();
+        while completion.in_flight() {
             device
                 .poll(wgpu::PollType::wait_indefinitely())
                 .map_err(|error| Error::Gpu(error.to_string()))?;

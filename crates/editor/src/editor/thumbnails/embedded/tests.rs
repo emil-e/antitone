@@ -1057,6 +1057,8 @@ fn filmstrip_camera_preview_replaces_loading_only_and_cannot_become_selected_rea
         let (device, queue) = crate::gpu::submission::request_device(&adapter, &Default::default())
             .await
             .unwrap();
+        editor.document.thumbnails.processed.gpu =
+            Some(crate::editor::display::DisplayFixture::for_device(&device).renderer(&queue));
         CameraCalculation::new(
             &device,
             &queue,
@@ -1077,7 +1079,7 @@ fn filmstrip_camera_preview_replaces_loading_only_and_cannot_become_selected_rea
         .cache
         .insert(image_key.clone(), Ok(Product::camera(Arc::new(proper))));
     let preparing = frame(&mut editor);
-    if !editor.thumbnail_images().composing.is_empty() {
+    if !editor.thumbnail_images().composing.borrow().is_empty() {
         assert!(
             preparing.iter().any(|label| label == "Camera preview"),
             "the camera placeholder covers pending shader preparation"

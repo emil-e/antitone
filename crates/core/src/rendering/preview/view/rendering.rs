@@ -89,14 +89,7 @@ impl Request {
             .into_iter()
             .zip(images)
             .map(|((spec, value), image)| {
-                DisplayFrame::evaluated(
-                    self.context.device(),
-                    spec,
-                    self.capture.clone(),
-                    self.target,
-                    value,
-                    image,
-                )
+                DisplayFrame::evaluated(spec, self.capture.clone(), self.target, value, image)
             })
             .collect()
     }

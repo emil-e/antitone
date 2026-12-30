@@ -12,9 +12,7 @@ use antitone::{
     rendering::preview::CameraCalculation,
     scopes::{self, PLANE_LEN, Plot, Settings},
 };
-use antitone_editor::paint::ScopePaint;
-use calculation::{ImageCalculations, ScopeCalculations};
-use egui_wgpu::CallbackTrait;
+use calculation::scope_paint;
 use glam::DMat3;
 use std::sync::Arc;
 
@@ -195,8 +193,6 @@ fn grading_and_viewport_edits_keep_a_trace_but_other_sources_and_graticules_do_n
     }
     pollster::block_on(async {
         let (device, queue) = device().await;
-        let context = egui::Context::default();
-        let resources = egui_wgpu::CallbackResources::default();
         for change in [
             Change::Grade,
             Change::Viewport,
@@ -227,14 +223,15 @@ fn grading_and_viewport_edits_keep_a_trace_but_other_sources_and_graticules_do_n
                 ..Default::default()
             };
             let parameters = ProcessingParameters::source();
-            let first = ScopePaint::new(
-                gpu.clone(),
-                image.clone(),
-                parameters,
+            let first = scope_paint(
+                &gpu,
+                &image,
+                &queue,
+                calculation::inspection(parameters)(&image).unwrap(),
                 full_frame([7, 3]),
                 settings,
-                context.clone(),
-            );
+            )
+            .await;
             let mut encoder = device.create_command_encoder(&Default::default());
             first.prepare_frame(&device, &mut encoder);
             let mut requested_image = image.clone();
@@ -290,14 +287,15 @@ fn grading_and_viewport_edits_keep_a_trace_but_other_sources_and_graticules_do_n
             } else {
                 parameters
             };
-            let latest = ScopePaint::new(
-                gpu.clone(),
-                requested_image.clone(),
-                latest_parameters,
+            let latest = scope_paint(
+                &gpu,
+                &requested_image,
+                &queue,
+                calculation::inspection(latest_parameters)(&requested_image).unwrap(),
                 requested_frame,
                 requested_settings,
-                context.clone(),
-            );
+            )
+            .await;
             latest.prepare_frame(&device, &mut encoder);
             assert_eq!(gpu.reduction_count(), 1, "retain the outstanding-job bound");
             assert!(
@@ -311,17 +309,7 @@ fn grading_and_viewport_edits_keep_a_trace_but_other_sources_and_graticules_do_n
                 "held bins must not be reported as current"
             );
             let pixels = paint_pixels(&device, &queue, encoder, |pass| {
-                let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(256., 256.));
-                latest.paint(
-                    egui::PaintCallbackInfo {
-                        viewport: rect,
-                        clip_rect: rect,
-                        pixels_per_point: 1.,
-                        screen_size_px: [256, 256],
-                    },
-                    pass,
-                    &resources,
-                );
+                calculation::paint_callback(&latest, pass, [256, 256]);
             });
             if matches!(change, Change::Grade | Change::Viewport | Change::Sampling) {
                 assert!(
@@ -545,51 +533,63 @@ fn gpu_vector_projection_amplification_and_boundary_tolerance_match_scalar() {
 }
 
 #[test]
-fn shared_preparation_and_scope_cache_reuse_rendering_without_reviving_retired_results() {
+fn scopes_reuse_submitted_textures_without_reviving_retired_results() {
     pollster::block_on(async {
         let (device, queue) = device().await;
         let renderer = crate::render_fixture::RenderFixture::new(&device, &queue)
             .await
             .unwrap();
         let gpu = Arc::new(GpuScopes::new(&device).await.unwrap());
-        let image = Arc::new(
-            CameraCalculation::new_shared(
-                renderer.evaluation().clone(),
-                renderer.looks().clone(),
-                renderer.drt(OutputTarget::DisplayP3),
-                [7, 3],
-                &[[2000, 3000, 4000, 0]; 21],
-                DMat3::IDENTITY,
-                None,
+        let camera = |pixel| {
+            Arc::new(
+                CameraCalculation::new_shared(
+                    renderer.evaluation().clone(),
+                    renderer.looks().clone(),
+                    renderer.drt(OutputTarget::DisplayP3),
+                    [7, 3],
+                    &[pixel; 21],
+                    DMat3::IDENTITY,
+                    None,
+                )
+                .unwrap(),
             )
-            .await
-            .unwrap(),
-        );
+        };
+        let image = camera([2000, 3000, 4000, 0]);
         let parameters = ProcessingParameters::source();
-        let context = egui::Context::default();
+        let inspection = calculation::inspection(parameters);
+        let frame = full_frame([7, 3]);
         let settings = Settings {
             plot: Plot::Vector,
             ..Default::default()
         };
-        let paint = |settings| {
-            ScopePaint::new(
-                gpu.clone(),
-                image.clone(),
-                parameters,
-                full_frame([7, 3]),
+        let paint = async |image: &Arc<CameraCalculation>, settings| {
+            scope_paint(
+                &gpu,
+                image,
+                &queue,
+                inspection(image).unwrap(),
+                frame,
                 settings,
-                context.clone(),
             )
+            .await
         };
         let mut encoder = device.create_command_encoder(&Default::default());
-        paint(settings).prepare_frame(&device, &mut encoder);
+        paint(&image, settings)
+            .await
+            .prepare_frame(&device, &mut encoder);
+        let root = inspection(&image).unwrap();
+        let rendered = image.texture_for(&root).unwrap();
+        let viewer = image
+            .request_calculation(&queue, root.clone())
+            .await
+            .unwrap();
         assert!(
-            !image
-                .prepare_authored(&device, &mut encoder, &calculation::inspection(parameters))
-                .unwrap(),
-            "viewer must reuse scope preparation"
+            Arc::ptr_eq(&rendered, &viewer),
+            "viewer must reuse scope pixels"
         );
-        paint(settings).prepare_frame(&device, &mut encoder);
+        paint(&image, settings)
+            .await
+            .prepare_frame(&device, &mut encoder);
         assert_eq!(gpu.reduction_count(), 1);
         queue.submit([encoder.finish()]);
         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
@@ -607,11 +607,11 @@ fn shared_preparation_and_scope_cache_reuse_rendering_without_reviving_retired_r
                 .is_none()
         );
         let mut encoder = device.create_command_encoder(&Default::default());
-        paint(zoom).prepare_frame(&device, &mut encoder);
+        paint(&image, zoom)
+            .await
+            .prepare_frame(&device, &mut encoder);
         assert!(
-            !image
-                .prepare_authored(&device, &mut encoder, &calculation::inspection(parameters))
-                .unwrap(),
+            Arc::ptr_eq(&rendered, &image.texture_for(&root).unwrap()),
             "scope zoom must not rerender ACES"
         );
         gpu.invalidate();
@@ -622,75 +622,41 @@ fn shared_preparation_and_scope_cache_reuse_rendering_without_reviving_retired_r
                 .is_none(),
             "late completion must not reinstall after suspension"
         );
-        let previous_image = image.clone();
-        let image = Arc::new(
-            CameraCalculation::new_shared(
-                renderer.evaluation().clone(),
-                renderer.looks().clone(),
-                renderer.drt(OutputTarget::DisplayP3),
-                [7, 3],
-                &[[4000, 5000, 6000, 0]; 21],
-                DMat3::IDENTITY,
-                None,
-            )
+        let image = camera([4000, 5000, 6000, 0]);
+        assert!(gpu.status(&image, parameters, frame, settings).is_none());
+        assert!(image.latest_texture().is_none());
+        let root = inspection(&image).unwrap();
+        let replacement = image
+            .request_calculation(&queue, root.clone())
             .await
-            .unwrap(),
-        );
-        let paint = |settings| {
-            ScopePaint::new(
-                gpu.clone(),
-                image.clone(),
-                parameters,
-                full_frame([7, 3]),
-                settings,
-                context.clone(),
-            )
-        };
-        assert!(
-            gpu.status(&image, parameters, full_frame([7, 3]), settings)
-                .is_none()
-        );
-        assert!(!Arc::ptr_eq(&previous_image, &image));
+            .unwrap();
+        assert!(!Arc::ptr_eq(&rendered, &replacement));
         let mut encoder = device.create_command_encoder(&Default::default());
-        assert!(
-            image
-                .prepare_authored(&device, &mut encoder, &calculation::inspection(parameters))
-                .unwrap()
-        );
-        paint(settings).prepare_frame(&device, &mut encoder);
+        paint(&image, settings)
+            .await
+            .prepare_frame(&device, &mut encoder);
+        assert!(Arc::ptr_eq(
+            &replacement,
+            &image.texture_for(&root).unwrap()
+        ));
         queue.submit([encoder.finish()]);
         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
         assert_eq!(gpu.reduction_count(), 3);
-        let other = Arc::new(
-            CameraCalculation::new_shared(
-                renderer.evaluation().clone(),
-                renderer.looks().clone(),
-                renderer.drt(OutputTarget::DisplayP3),
-                [7, 3],
-                &[[2000, 3000, 4000, 0]; 21],
-                DMat3::IDENTITY,
-                None,
-            )
-            .await
-            .unwrap(),
-        );
-        assert!(
-            gpu.status(&other, parameters, full_frame([7, 3]), settings)
-                .is_none()
-        );
+        let other = camera([2000, 3000, 4000, 0]);
+        assert!(gpu.status(&other, parameters, frame, settings).is_none());
         let bad = Settings {
             amplification: 3,
             ..settings
         };
         let mut encoder = device.create_command_encoder(&Default::default());
-        paint(bad).prepare_frame(&device, &mut encoder);
-        assert!(
-            gpu.status(&image, parameters, full_frame([7, 3]), bad)
-                .unwrap()
-                .is_err()
-        );
+        paint(&image, bad)
+            .await
+            .prepare_frame(&device, &mut encoder);
+        assert!(gpu.status(&image, parameters, frame, bad).unwrap().is_err());
         let failed_count = gpu.reduction_count();
-        paint(bad).prepare_frame(&device, &mut encoder);
+        paint(&image, bad)
+            .await
+            .prepare_frame(&device, &mut encoder);
         assert_eq!(gpu.reduction_count(), failed_count);
         queue.submit([encoder.finish()]);
     });
@@ -861,15 +827,15 @@ fn rapid_requests_and_hide_show_coalesce_until_completion_and_luma_reuses_bins()
             .unwrap(),
         );
         let parameters = ProcessingParameters::source();
-        let context = egui::Context::default();
+        let root = calculation::inspection(parameters)(&image).unwrap();
         let paint = |settings| {
-            ScopePaint::new(
-                gpu.clone(),
-                image.clone(),
-                parameters,
+            scope_paint(
+                &gpu,
+                &image,
+                &queue,
+                root.clone(),
                 full_frame([7, 3]),
                 settings,
-                context.clone(),
             )
         };
         let waveform = Settings::default();
@@ -879,17 +845,18 @@ fn rapid_requests_and_hide_show_coalesce_until_completion_and_luma_reuses_bins()
             ..waveform
         };
         let mut encoder = device.create_command_encoder(&Default::default());
-        paint(waveform).prepare_frame(&device, &mut encoder);
+        paint(waveform).await.prepare_frame(&device, &mut encoder);
         for amplification in [1, 2, 4, 8, 4, 2, 8] {
             paint(Settings {
                 amplification,
                 ..latest
             })
+            .await
             .prepare_frame(&device, &mut encoder);
         }
         assert_eq!(gpu.reduction_count(), 1);
         gpu.invalidate();
-        paint(latest).prepare_frame(&device, &mut encoder);
+        paint(latest).await.prepare_frame(&device, &mut encoder);
         assert_eq!(
             gpu.reduction_count(),
             1,
@@ -902,7 +869,7 @@ fn rapid_requests_and_hide_show_coalesce_until_completion_and_luma_reuses_bins()
                 .is_none()
         );
         let mut encoder = device.create_command_encoder(&Default::default());
-        paint(latest).prepare_frame(&device, &mut encoder);
+        paint(latest).await.prepare_frame(&device, &mut encoder);
         queue.submit([encoder.finish()]);
         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
         assert_eq!(gpu.reduction_count(), 2);
@@ -912,7 +879,7 @@ fn rapid_requests_and_hide_show_coalesce_until_completion_and_luma_reuses_bins()
         );
         assert_eq!(read(&device, &queue, &gpu.totals)[0], 21);
         let mut encoder = device.create_command_encoder(&Default::default());
-        paint(waveform).prepare_frame(&device, &mut encoder);
+        paint(waveform).await.prepare_frame(&device, &mut encoder);
         queue.submit([encoder.finish()]);
         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
         let luma = Settings {
@@ -921,7 +888,7 @@ fn rapid_requests_and_hide_show_coalesce_until_completion_and_luma_reuses_bins()
         };
         let before = gpu.reduction_count();
         let mut encoder = device.create_command_encoder(&Default::default());
-        paint(luma).prepare_frame(&device, &mut encoder);
+        paint(luma).await.prepare_frame(&device, &mut encoder);
         assert_eq!(gpu.reduction_count(), before);
         assert_eq!(
             gpu.status(&image, parameters, full_frame([7, 3]), luma),
@@ -931,7 +898,7 @@ fn rapid_requests_and_hide_show_coalesce_until_completion_and_luma_reuses_bins()
 
         // Discard a frame after recording its scope but before submitting it.
         let mut abandoned = device.create_command_encoder(&Default::default());
-        paint(latest).prepare_frame(&device, &mut abandoned);
+        paint(latest).await.prepare_frame(&device, &mut abandoned);
         assert_eq!(gpu.reduction_count(), before + 1);
         drop(abandoned);
         assert!(
@@ -939,7 +906,7 @@ fn rapid_requests_and_hide_show_coalesce_until_completion_and_luma_reuses_bins()
                 .is_none()
         );
         let mut encoder = device.create_command_encoder(&Default::default());
-        paint(latest).prepare_frame(&device, &mut encoder);
+        paint(latest).await.prepare_frame(&device, &mut encoder);
         assert_eq!(gpu.reduction_count(), before + 2);
         queue.submit([encoder.finish()]);
         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();

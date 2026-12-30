@@ -32,7 +32,7 @@ impl Completion {
 
 /// A stable image lease, ready for subsequent work on the same queue.
 pub struct GpuImage {
-    pixels: BufferImage,
+    pub(super) pixels: BufferImage,
     texture: Option<wgpu::Texture>,
     completion: Completion,
 }
@@ -56,11 +56,6 @@ impl GpuImage {
 }
 
 impl Context {
-    /// Adopt a submitted buffer for explicit low-level recording.
-    pub fn adopt_submitted(&self, image: GpuImage) -> RecordedImage {
-        RecordedImage::ready(self, image.pixels)
-    }
-
     pub(super) fn attachment(
         &self,
         evaluation: &Evaluation,
@@ -92,28 +87,25 @@ impl Context {
             .resolve(self.device(), &plan.tiles[0].fragment.work, compilation)?;
         Ok(Some(plan))
     }
-}
 
-impl RecordedImage {
     pub(super) fn deliver(
-        self,
+        &self,
         queue: &antitone_gpu::submission::Queue,
+        (pixels, mut producer): (BufferImage, Option<Producer>),
         attachment: Option<Plan>,
     ) -> Result<GpuImage, Error> {
         let attachment = attachment
-            .map(|plan| {
-                self.context
-                    .executor()
-                    .prepare_compiled(self.context.device(), plan)
-            })
+            .map(|plan| self.executor().prepare_compiled(self.device(), plan))
             .transpose()?;
-        let completion = if attachment.is_some() || self.has_pending_work() {
+        let completion = if attachment.is_some() || producer.is_some() {
             let (completion, signal) = Completion::pending();
-            self.submit(
+            self.submit_image(
                 queue,
+                &pixels,
+                &mut producer,
                 |encoder| {
                     if let Some(target) = &attachment {
-                        target.encode_work(self.context.device(), encoder, &[self.buffer()])?;
+                        target.encode_work(self.device(), encoder, &[&pixels])?;
                     }
                     Ok(())
                 },
@@ -124,9 +116,51 @@ impl RecordedImage {
             Completion::default()
         };
         Ok(GpuImage {
-            pixels: self.pixels,
+            pixels,
             texture: attachment.map(|target| target.output_texture().clone()),
             completion,
         })
+    }
+
+    /// Take the producer and publish only after the combined submission succeeds.
+    pub(super) fn submit_image<F>(
+        &self,
+        queue: &antitone_gpu::submission::Queue,
+        pixels: &BufferImage,
+        producer: &mut Option<Producer>,
+        encode: impl FnOnce(&mut wgpu::CommandEncoder) -> Result<(), Error>,
+        notification: impl FnOnce() -> F,
+    ) -> Result<(), Error>
+    where
+        F: FnOnce() + Send + 'static,
+    {
+        let device = self.device();
+        let mut encoder = device.create_command_encoder(&Default::default());
+        let encoded = producer
+            .as_ref()
+            .map(|work| {
+                work.commands
+                    .encode_result_owned(device, &mut encoder, pixels)
+            })
+            .transpose()?;
+        encode(&mut encoder)?;
+        let complete = notification();
+        let (counts, resources) = encoded.map(|work| (work.counts, work.resources)).unzip();
+        queue.submit_with_completion([encoder.finish()], move || {
+            drop(resources);
+            complete();
+        });
+
+        let retain = if let Some(producer) = producer.take() {
+            producer.commands.submitted();
+            producer.retain
+        } else {
+            false
+        };
+        if let (Some(mut counts), BufferImage::Produced(image)) = (counts, pixels) {
+            counts.cost.materialize(&image.image);
+        }
+        pixels.submitted(&self.products, retain);
+        Ok(())
     }
 }

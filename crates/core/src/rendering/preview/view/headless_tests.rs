@@ -1,5 +1,5 @@
 use super::{FrameRaster, OutputTarget, PhotographRequest, rendering};
-use crate::photographic::camera;
+use crate::photographic::{camera, parameters::ProcessingParameters};
 use crate::processing::InputSettings;
 use crate::project::{Project, Source, SourceId};
 use crate::rendering::preview::{GpuSourceProxy, PreviewRenderer, readback::image_pixels};
@@ -10,12 +10,7 @@ use std::time::Duration;
 
 #[test]
 fn preview_paths_reject_a_different_file_with_the_same_camera_facts() {
-    use crate::{
-        Error,
-        evaluation::Context,
-        photographic::{parameters::ProcessingParameters, stages::look::Looks},
-        source::FileKey,
-    };
+    use crate::{Error, evaluation::Context, photographic::stages::look::Looks, source::FileKey};
 
     let original = crate::raw::fixture::bayer_dng_with_rgb([2949, 11796, 5898]);
     let other = crate::raw::fixture::bayer_dng_with_rgb([4000, 10000, 20000]);
@@ -224,17 +219,41 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
 
     let target = OutputTarget::Srgb;
     let proxy = upload();
-    let resident = renderer.resident_proxy(proxy.clone(), target).unwrap();
-    let mut encoder = device.create_command_encoder(&Default::default());
-    resident.encode(
-        &device,
-        &mut encoder,
-        crate::photographic::parameters::ProcessingParameters::source(),
-    );
-    queue.submit([encoder.finish()]);
-    let camera = image_pixels(&device, &queue, resident.texture());
-    let centre = camera.len() / 2;
-    assert!(camera[centre][1] > 0. && camera[centre][3] == 1.);
+    let centre = {
+        let resident = renderer.resident_proxy(proxy.clone(), target).unwrap();
+        let inspection = |parameters| {
+            let prefix = resident.inspection(parameters, None).unwrap();
+            resident.output(prefix, &Default::default()).unwrap()
+        };
+        let source = inspection(ProcessingParameters::source());
+        let original =
+            pollster::block_on(resident.request_calculation(&queue, source.clone())).unwrap();
+        let camera = image_pixels(&device, &queue, &original);
+        let centre = camera.len() / 2;
+        assert!(camera[centre][1] > 0. && camera[centre][3] == 1.);
+
+        let darker = inspection(ProcessingParameters::source_inspection(-1.).unwrap());
+        assert!(resident.texture_for(&darker).is_none());
+        let changed =
+            pollster::block_on(resident.request_calculation(&queue, darker.clone())).unwrap();
+        assert!(Arc::ptr_eq(
+            &resident.texture_for(&darker).unwrap(),
+            &changed
+        ));
+        assert!(Arc::ptr_eq(&resident.latest_texture().unwrap(), &changed));
+        assert!(resident.texture_for(&source).is_none());
+        let dimmed = image_pixels(&device, &queue, &changed)[centre];
+        assert!(dimmed[1] > 0. && dimmed[1] < camera[centre][1] && dimmed[3] == 1.);
+        assert_eq!(
+            image_pixels(&device, &queue, &original),
+            camera,
+            "an earlier consumer must still see its original pixels"
+        );
+        let previous = Arc::downgrade(&original);
+        drop(original);
+        assert!(previous.upgrade().is_none());
+        centre
+    };
 
     let exposure = Some(crate::photo_acquisition::digital_reference(
         &raw,

@@ -92,7 +92,6 @@ fn retained_cards_and_evaluation_do_not_displace_one_another() {
                 glam::DMat3::IDENTITY,
                 None,
             )
-            .await
             .unwrap(),
         );
         let store = renderer.evaluation.materializations();
@@ -168,8 +167,8 @@ fn retained_cards_and_evaluation_do_not_displace_one_another() {
             limits.gpu_bytes
         );
         assert_eq!(
-            image.texture().linear.width(),
-            256,
+            image.size(),
+            [256, 256],
             "released optional ownership does not revoke the card consumer"
         );
         let completed = produce().await;
@@ -349,10 +348,7 @@ fn authored_scopes_reuse_selected_processing_across_disk_thumbnail_requests() {
             composition,
             crate::geometry::FramePoint([0., 0.]),
             crate::geometry::FramePoint(composition.size().map(f64::from)),
-            [
-                image.texture().linear.width(),
-                image.texture().linear.height(),
-            ],
+            image.size(),
         )
         .unwrap();
         let settings = crate::scopes::Settings {
@@ -360,24 +356,26 @@ fn authored_scopes_reuse_selected_processing_across_disk_thumbnail_requests() {
             ..Default::default()
         };
         let gpu = Arc::new(crate::gpu_scopes::GpuScopes::new(&device).await.unwrap());
-        let scope = crate::paint::ScopePaint::with_calculation(
-            gpu.clone(),
+        let request = crate::gpu_scopes::ScopeRequest::camera(
             image.clone(),
+            &queue,
             calculation.clone(),
             scope_frame,
             settings,
-            egui::Context::default(),
         )
+        .await
         .unwrap();
+        let texture = image.texture_for(&calculation).unwrap();
+        let scope =
+            crate::paint::ScopePaint::for_request(gpu.clone(), request, egui::Context::default());
         let job = tests::service_job(key.clone(), paths[2].clone(), true);
         let mut encoder = device.create_command_encoder(&Default::default());
         scope.prepare_frame(&device, &mut encoder);
-        assert!(
-            !image
-                .prepare_calculation(&device, &mut encoder, &calculation)
-                .unwrap()
-        );
         queue.submit([encoder.finish()]);
+        assert!(Arc::ptr_eq(
+            &texture,
+            &image.texture_for(&calculation).unwrap()
+        ));
         tests::complete_service_request(&mut seeded, &document, job);
         assert_eq!(seeded.ready_count(&document, OutputTarget::DisplayP3), 1);
         wait(&device, &queue);
@@ -385,7 +383,7 @@ fn authored_scopes_reuse_selected_processing_across_disk_thumbnail_requests() {
             gpu.status_calculation(&image, &calculation, scope_frame, settings),
             Some(Ok(()))
         );
-        let pixels = crate::preview_readback::image_pixels(&device, &queue, image.texture());
+        let pixels = crate::preview_readback::image_pixels(&device, &queue, &texture);
         assert!(
             pixels
                 .iter()
@@ -420,19 +418,19 @@ fn authored_scopes_reuse_selected_processing_across_disk_thumbnail_requests() {
         assert_eq!(restarted.ready_count(&document, OutputTarget::DisplayP3), 1);
         let mut encoder = device.create_command_encoder(&Default::default());
         scope.prepare_frame(&device, &mut encoder);
-        assert!(
-            !image
-                .prepare_calculation(&device, &mut encoder, &calculation)
-                .unwrap()
-        );
         queue.submit([encoder.finish()]);
+        let reused = image
+            .request_calculation(&queue, calculation.clone())
+            .await
+            .unwrap();
+        assert!(Arc::ptr_eq(&texture, &reused));
         wait(&device, &queue);
         assert_eq!(
             gpu.status_calculation(&image, &calculation, scope_frame, settings),
             Some(Ok(()))
         );
         assert_eq!(
-            crate::preview_readback::image_pixels(&device, &queue, image.texture()),
+            crate::preview_readback::image_pixels(&device, &queue, &reused),
             pixels
         );
     });

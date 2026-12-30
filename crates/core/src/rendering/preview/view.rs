@@ -239,9 +239,10 @@ impl DisplayFrame {
         feature = "render"
     ))]
     pub fn processing(&self) -> AuthoredPhotograph {
-        self.capture
-            .processing(self.image.device_limits())
-            .expect("rendered capture was admitted")
+        let PhotographRequest::Fixture(input) = &self.capture else {
+            panic!("expected an authored view fixture");
+        };
+        input.clone()
     }
 
     #[cfg(all(
@@ -363,22 +364,14 @@ impl DisplayFrame {
     }
 
     pub(super) fn evaluated(
-        device: &wgpu::Device,
         spec: SourceRequest,
         capture: PhotographRequest,
         target: OutputTarget,
         definition: Value,
         pixels: GpuImage,
     ) -> Arc<Self> {
-        let texture = pixels
-            .texture()
-            .expect("display request includes a texture");
         Arc::new(Self {
-            image: Arc::new(DisplayTexture::from_texture(
-                device,
-                texture.clone(),
-                target,
-            )),
+            image: DisplayTexture::from_delivery(&pixels, target),
             spec,
             capture,
             target,

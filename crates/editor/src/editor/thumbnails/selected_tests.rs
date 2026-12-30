@@ -352,18 +352,12 @@ fn cached_selected_images_do_not_alias_filmstrip_processing() {
                 let selected = preview_image(editor, &inspection);
                 let before = image_pixels(&device, &queue, &selected);
                 assert!(before.iter().all(|pixel| pixel[3] == 1.));
-                assert!(!Arc::ptr_eq(image.texture(), &selected));
 
                 let photograph = positive_capture(editor);
                 let root = pollster::block_on(image.capture_calculation(&photograph)).unwrap();
-                let mut encoder = device.create_command_encoder(&Default::default());
-                assert!(
-                    image
-                        .prepare_calculation(&device, &mut encoder, &root)
-                        .unwrap()
-                );
-                queue.submit([encoder.finish()]);
-                let card = image_pixels(&device, &queue, image.texture());
+                let texture = pollster::block_on(image.request_calculation(&queue, root)).unwrap();
+                assert!(!Arc::ptr_eq(&texture, &selected));
+                let card = image_pixels(&device, &queue, &texture);
                 assert!(card.iter().all(|pixel| pixel[3] == 1.));
                 assert!(
                     card.iter()

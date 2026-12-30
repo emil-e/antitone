@@ -1,14 +1,6 @@
 //! Connect scope reductions to egui's paint and repaint lifecycle.
 
-use antitone::{
-    Error,
-    evaluation::Value,
-    frame_raster::FrameRaster,
-    gpu_scopes::{GpuScopes, ScopeDraw, ScopeRequest},
-    photographic::parameters::ProcessingParameters,
-    rendering::preview::CameraCalculation,
-    scopes::Settings,
-};
+use antitone::gpu_scopes::{GpuScopes, ScopeDraw, ScopeRequest};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -20,45 +12,13 @@ pub struct ScopePaint {
 }
 
 impl ScopePaint {
-    pub(crate) fn for_request(
-        gpu: Arc<GpuScopes>,
-        request: ScopeRequest,
-        context: egui::Context,
-    ) -> Self {
+    pub fn for_request(gpu: Arc<GpuScopes>, request: ScopeRequest, context: egui::Context) -> Self {
         Self {
             gpu,
             request,
             context,
             draw: Mutex::new(None),
         }
-    }
-
-    pub fn new(
-        gpu: Arc<GpuScopes>,
-        image: Arc<CameraCalculation>,
-        parameters: ProcessingParameters,
-        frame: FrameRaster,
-        settings: Settings,
-        context: egui::Context,
-    ) -> Self {
-        let calculation = image
-            .inspection(parameters, None)
-            .and_then(|prefix| image.output(prefix, &Default::default()))
-            .expect("admitted source-view transform");
-        Self::with_calculation(gpu, image, calculation, frame, settings, context)
-            .expect("admitted source-view storage")
-    }
-
-    pub fn with_calculation(
-        gpu: Arc<GpuScopes>,
-        image: Arc<CameraCalculation>,
-        calculation: Value,
-        frame: FrameRaster,
-        settings: Settings,
-        context: egui::Context,
-    ) -> Result<Self, Error> {
-        let request = ScopeRequest::camera(image, calculation, frame, settings)?;
-        Ok(Self::for_request(gpu, request, context))
     }
 
     #[doc(hidden)]

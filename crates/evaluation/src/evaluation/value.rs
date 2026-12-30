@@ -40,18 +40,17 @@ pub struct Value {
     pub(super) reuse: bool,
 }
 
-/// A weak calculation handle; descriptions do not retain physical producer resources.
-#[derive(Clone)]
-/// Non-owning reference to a captured value and its requested coverage.
-pub struct WeakValue {
+#[cfg(test)]
+struct WeakValue {
     definition: std::sync::Weak<Definition>,
     demand: Option<Output>,
     access: Access,
     reuse: bool,
 }
 
+#[cfg(test)]
 impl WeakValue {
-    pub fn upgrade(&self) -> Option<Value> {
+    fn upgrade(&self) -> Option<Value> {
         Some(Value {
             definition: self.definition.upgrade()?,
             demand: self.demand.clone(),
@@ -62,7 +61,8 @@ impl WeakValue {
 }
 
 impl Value {
-    pub fn downgrade(&self) -> WeakValue {
+    #[cfg(test)]
+    fn downgrade(&self) -> WeakValue {
         WeakValue {
             definition: Arc::downgrade(&self.definition),
             demand: self.demand.clone(),

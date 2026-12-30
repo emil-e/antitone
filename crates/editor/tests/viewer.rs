@@ -22,9 +22,9 @@ use antitone::{
         Calibration, Characteristic, FilmBaseline, InputSettings, NegativeInput, Pipeline,
     },
     rendering::OutputTarget,
-    rendering::preview::{CameraCalculation, DisplayTexture},
+    rendering::preview::CameraCalculation,
 };
-use calculation::ImageCalculations;
+use antitone_editor::paint::ImagePaint;
 use glam::{DMat3, DVec3};
 
 #[test]
@@ -132,15 +132,17 @@ fn corrected_viewer_shares_the_field_and_matches_both_cpu_output_targets() {
             )
             .await
             .unwrap();
-            assert_eq!(image.processing_byte_len(), (64 * 8, 64 * 16));
+            assert_eq!(image.source_byte_len(), 64 * 8);
+            assert!(image.latest_texture().is_none());
             for (parameters, working) in &cases {
-                let mut encoder = device.create_command_encoder(&Default::default());
-                image
-                    .encode_authored(&device, &mut encoder, parameters)
+                let rendered = image
+                    .request_calculation(&queue, parameters(&image).unwrap())
+                    .await
                     .unwrap();
-                queue.submit([encoder.finish()]);
+                assert_eq!(rendered.size(), [8, 8]);
                 let expected = CpuRenderer::new(target).unwrap().render(working).unwrap();
-                let actual = read(&device, &queue, &image.texture().linear).await;
+                let actual = read(&device, &queue, &rendered.linear).await;
+                assert_eq!(actual.len(), expected.len());
                 for (a, b) in actual.iter().zip(expected) {
                     for c in 0..3 {
                         assert!(
@@ -150,10 +152,12 @@ fn corrected_viewer_shares_the_field_and_matches_both_cpu_output_targets() {
                     }
                 }
             }
-            let mut encoder = device.create_command_encoder(&Default::default());
-            image.encode(&device, &mut encoder, ProcessingParameters::source());
-            queue.submit([encoder.finish()]);
-            let actual = read(&device, &queue, &image.texture().linear).await;
+            let source = calculation::inspection(ProcessingParameters::source());
+            let texture = image
+                .request_calculation(&queue, source(&image).unwrap())
+                .await
+                .unwrap();
+            let actual = read(&device, &queue, &texture.linear).await;
             let uncorrected: Vec<_> = pixels
                 .iter()
                 .map(|p| matrix * (DVec3::new(p[0] as f64, p[1] as f64, p[2] as f64) / 65535.))
@@ -333,10 +337,8 @@ fn reusable_gpu_viewer_matches_cpu_targets_and_extended_srgb_presentation() {
                 CameraCalculation::new(&device, &queue, [4, 2], &pixels, matrix, None, target)
                     .await
                     .unwrap();
-            assert_eq!(
-                image.processing_byte_len(),
-                (pixels.len() as u64 * 8, pixels.len() as u64 * 16)
-            );
+            assert_eq!(image.source_byte_len(), pixels.len() as u64 * 8);
+            assert_eq!(image.size(), [4, 2]);
             assert!(
                 CameraCalculation::new(&device, &queue, [4, 2], &pixels[..7], matrix, None, target)
                     .await
@@ -345,16 +347,6 @@ fn reusable_gpu_viewer_matches_cpu_targets_and_extended_srgb_presentation() {
             let presentation = antitone::rendering::preview::Presentation::new(&device)
                 .await
                 .unwrap();
-            let rendered = DisplayTexture::new(&device, 4, 2, target).await.unwrap();
-            assert_eq!(rendered.size(), [4, 2]);
-            assert!(
-                antitone_editor::paint::ImagePaint::finished_texture(
-                    &presentation,
-                    &rendered,
-                    [0., 0., 1., 1.],
-                )
-                .is_ok()
-            );
             for (parameters, working) in [
                 (
                     calculation::inspection(ProcessingParameters::source()),
@@ -378,13 +370,14 @@ fn reusable_gpu_viewer_matches_cpu_targets_and_extended_srgb_presentation() {
                 (films[0].0.clone(), &films[0].1),
                 (films[1].0.clone(), &films[1].1),
             ] {
-                let mut encoder = device.create_command_encoder(&Default::default());
-                image
-                    .encode_authored(&device, &mut encoder, &parameters)
+                let rendered = image
+                    .request_calculation(&queue, parameters(&image).unwrap())
+                    .await
                     .unwrap();
-                queue.submit([encoder.finish()]);
+                assert_eq!(rendered.size(), [4, 2]);
                 let expected = CpuRenderer::new(target).unwrap().render(working).unwrap();
-                let actual = read(&device, &queue, &image.texture().linear).await;
+                let actual = read(&device, &queue, &rendered.linear).await;
+                assert_eq!(actual.len(), expected.len());
                 saw_highlight |= actual
                     .iter()
                     .any(|pixel| pixel[..3].iter().any(|&v| v > 1.));
@@ -415,9 +408,7 @@ fn reusable_gpu_viewer_matches_cpu_targets_and_extended_srgb_presentation() {
                     ([0., 0., 1., 1.], [0, 1, 2, 3, 4, 5, 6, 7]),
                     ([0.25, 0., 0.5, 1.], [1, 1, 2, 2, 5, 5, 6, 6]),
                 ] {
-                    let draw = presentation
-                        .bind(&image.texture().linear, target, uv)
-                        .unwrap();
+                    let draw = ImagePaint::finished_texture(&presentation, &rendered, uv).unwrap();
                     let mut encoder = device.create_command_encoder(&Default::default());
                     {
                         let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -433,7 +424,7 @@ fn reusable_gpu_viewer_matches_cpu_targets_and_extended_srgb_presentation() {
                             })],
                             ..Default::default()
                         });
-                        draw.paint(&mut pass.forget_lifetime());
+                        calculation::paint_callback(&draw, &mut pass.forget_lifetime(), [4, 2]);
                     }
                     queue.submit([encoder.finish()]);
                     let output = read(&device, &queue, &texture).await;
@@ -697,11 +688,14 @@ fn gpu_yellows_retain_hue_and_continuity_across_exposure() {
                 CameraCalculation::new(&device, &queue, [321, 3], &pixels, matrix, None, target)
                     .await
                     .unwrap();
-            let mut encoder = device.create_command_encoder(&Default::default());
-            image.encode(&device, &mut encoder, ProcessingParameters::source());
-            queue.submit([encoder.finish()]);
-            let actual = read(&device, &queue, &image.texture().linear).await;
+            let source = calculation::inspection(ProcessingParameters::source());
+            let texture = image
+                .request_calculation(&queue, source(&image).unwrap())
+                .await
+                .unwrap();
+            let actual = read(&device, &queue, &texture.linear).await;
             let expected = CpuRenderer::new(target).unwrap().render(&inputs).unwrap();
+            assert_eq!(actual.len(), expected.len());
             for (actual, expected) in actual.iter().zip(expected) {
                 assert!(
                     actual[0].min(actual[1]) > actual[2] + 1e-6,

@@ -41,9 +41,11 @@ pub(crate) use working::RunWorkingSet;
 pub(crate) use crate::numeric_fixture;
 pub(crate) use cache::RetainedBuffer;
 pub use cache::RetainedKey;
+#[cfg(any(test, feature = "test-fixtures"))]
+pub use context::RecordedImage;
 pub use context::{BlockProbe, InputLayoutChanges, Traversal};
 pub use context::{CachePolicy, Context, Evaluation, Region};
-pub use context::{Completion, GpuImage, RecordedImage};
+pub use context::{Completion, GpuImage};
 #[cfg(test)]
 pub(crate) use context::{Production, Worker};
 pub use execute::{Sink, WorkCounts};

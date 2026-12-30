@@ -187,7 +187,6 @@ fn scrolled_thumbnail_edges_match_crops_of_the_unclipped_gpu_image() {
                 glam::DMat3::IDENTITY,
                 None,
             )
-            .await
             .unwrap(),
         );
         for height in [80., 140., 210.] {

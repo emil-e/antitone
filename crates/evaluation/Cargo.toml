@@ -6,6 +6,9 @@ rust-version = "1.95"
 publish = false
 license.workspace = true
 
+[features]
+test-fixtures = []
+
 [dependencies]
 antitone-gpu = { path = "../gpu" }
 blocking = "=1.6.1"

@@ -1101,22 +1101,9 @@ impl Executor {
         );
     }
 
-    pub fn prepare(self, device: &wgpu::Device, plan: Plan) -> Result<Recorded, Error> {
-        self.prepare_using(device, plan, Compilation::Allow)
-    }
-
-    pub(super) fn prepare_using(
-        self,
-        device: &wgpu::Device,
-        plan: Plan,
-        compilation: Compilation,
-    ) -> Result<Recorded, Error> {
+    pub fn prepare(mut self, device: &wgpu::Device, plan: Plan) -> Result<Recorded, Error> {
         Self::validate_recording(&plan)?;
-        Self::admit(&device.limits(), &plan)?;
-        for tile in &plan.tiles {
-            self.programs
-                .resolve(device, &tile.fragment.work, compilation)?;
-        }
+        self.compile(device, &plan)?;
         self.prepare_compiled(device, plan)
     }
 
@@ -1410,6 +1397,7 @@ impl Recorded {
         texture
     }
 
+    #[cfg(any(test, feature = "test-fixtures"))]
     pub(super) fn scheduled_bytes(&self) -> u64 {
         self.plan.scheduled_bytes()
     }
@@ -1608,6 +1596,7 @@ impl Recorded {
             .find(|value| &value.key == key)
     }
 
+    #[cfg(any(test, feature = "test-fixtures"))]
     pub(super) fn cached_image_for_operation(
         &self,
         mut matches: impl FnMut(&RetainedKey) -> bool,
@@ -1624,6 +1613,7 @@ impl Recorded {
         self.executor.submitted();
     }
 
+    #[cfg(any(test, feature = "test-fixtures"))]
     pub(super) fn image_inputs(&self) -> impl Iterator<Item = &Arc<ImageValue>> {
         self.executor
             .used_images

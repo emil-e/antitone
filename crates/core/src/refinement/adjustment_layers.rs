@@ -425,26 +425,22 @@ fn real_raw_adjustment_layer_preview_tiles_and_refinement() {
                         scan.info().transforms.unity,
                         Some(geometry),
                     )
-                    .await
                     .unwrap();
+                    assert_eq!(image.source_byte_len(), source.byte_len());
 
-                    assert_eq!(
-                        image.processing_byte_len(),
-                        (source.byte_len(), output.size())
-                    );
-                    completion(&device, &queue, |encoder| {
-                        image.encode_processing(&device, encoder, &input).unwrap()
-                    });
-                    let rendered_ms = median(
-                        (0..3)
-                            .map(|_| {
-                                completion(&device, &queue, |encoder| {
-                                    image.encode_processing(&device, encoder, &input).unwrap()
-                                })
-                            })
-                            .collect(),
-                    );
-                    let rendered = read_image(&device, &queue, image.texture());
+                    let render = async || {
+                        let start = Instant::now();
+                        let root = image.legacy_calculation(&input).unwrap();
+                        let (texture, _) = image.render_calculation(&queue, root).await.unwrap();
+                        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+                        (start.elapsed().as_secs_f64() * 1000., texture)
+                    };
+                    render().await;
+                    let (first, _) = render().await;
+                    let (second, _) = render().await;
+                    let (third, texture) = render().await;
+                    let rendered_ms = median(vec![first, second, third]);
+                    let rendered = read_image(&device, &queue, &texture);
                     let expected = CpuRenderer::new(target).unwrap().render(&working).unwrap();
                     assert_eq!(rendered.len(), expected.len());
                     let mut worst = 0_f32;

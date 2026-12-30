@@ -259,17 +259,6 @@ impl PhotographRequest {
     }
 
     #[cfg(test)]
-    pub(crate) fn processing(&self, limits: &wgpu::Limits) -> Result<AuthoredPhotograph, Error> {
-        let input = match self {
-            Self::Recipe(recipe) => AuthoredPhotograph::from_recipe(limits, recipe)?,
-            Self::Inspection(view, _) => AuthoredPhotograph::from(view.parameters()?),
-            #[cfg(test)]
-            Self::Fixture(input) => input.clone(),
-        };
-        Ok(input)
-    }
-
-    #[cfg(test)]
     pub(crate) fn proxy_fixture(
         &self,
         source: &ProcessingSource,

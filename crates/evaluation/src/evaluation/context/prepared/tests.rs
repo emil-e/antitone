@@ -142,7 +142,7 @@ fn drawable_encoding_uses_prepared_scratch_and_only_submission_publishes() {
         );
         assert_eq!(submissions.load(Ordering::SeqCst), 0);
         assert!(published().is_none());
-        assert!(recorded.inspect_recording(|recording| recording.is_some()));
+        assert!(recorded.has_pending_work());
 
         let signal = complete.clone();
         recorded
@@ -159,12 +159,12 @@ fn drawable_encoding_uses_prepared_scratch_and_only_submission_publishes() {
         "abandoning or recording a prepared result must not allocate evaluation scratch"
     );
     assert_eq!(submissions.load(Ordering::SeqCst), 1);
-    assert!(recorded.inspect_recording(|recording| recording.is_none()));
+    assert!(!recorded.has_pending_work());
     assert!(Arc::ptr_eq(&published().unwrap().image, &image.image));
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
     assert!(complete.load(Ordering::Acquire));
     assert_eq!(
-        read_buffer(&device, &queue, &recorded.pixels),
+        read_buffer(&device, &queue, recorded.buffer()),
         (0..32)
             .map(|i| [(i % 8) as f32, (i / 8) as f32, -2., 8.])
             .collect::<Vec<_>>()
@@ -184,7 +184,7 @@ fn submitted_resident_draws_respect_result_retention_and_compete_only_once() {
     );
     let input = source(Arc::new(Pixels(Arc::default())));
     let _resident = context
-        .produce_image_on_worker(request(&context, input.clone()), &queue)
+        .request_image_on_worker(request(&context, input.clone()), &queue, || false)
         .unwrap();
     let draw = |evaluation| {
         let image = context.record_image(evaluation, vec![]).unwrap();
@@ -392,7 +392,7 @@ fn pending_batch_does_not_start_early_or_submit_only_the_resident_member() {
     let warm = source(0, &warm_reads);
     let cold = source(1, &cold_reads);
     let _input = context
-        .produce_image_on_worker(request(&context, warm.clone()), &queue)
+        .request_image_on_worker(request(&context, warm.clone()), &queue, || false)
         .unwrap();
     let warm = request(&context, shifted(warm, 3.));
     let cold = request(&context, shifted(cold, 7.)).with_texture(mapped_alpha(5));
@@ -670,45 +670,39 @@ fn shifted(source: Value, delta: f32) -> Value {
 }
 
 #[test]
-fn resident_recordings_defer_cold_processing_and_attachment_programs_but_not_warm_draws() {
+fn resident_images_defer_cold_processing_and_attachment_programs_but_not_warm_draws() {
     use futures_util::FutureExt;
-    let (device, _) = crate::evaluation::test_device();
+    let (device, queue) = crate::evaluation::test_device();
     let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
-    let domain = Pixels(Arc::default()).domain();
-    let evaluation = request(&context, shifted(borrowed_input(domain), 3.));
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: None,
-        size: wgpu::Extent3d {
-            width: 8,
-            height: 4,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba32Float,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-        view_formats: &[],
-    });
-    let write = TextureWrite {
-        code: "fn attachment_pixel(p: vec4f, argument: u32) -> vec4f { return p; }",
-        parameter: 0,
-    };
-    for attachment in [None, Some((&texture, write))] {
-        let draw = || context.request_recording(evaluation.clone(), vec![], attachment);
+    let input = source(Arc::new(Pixels(Arc::default())));
+    let _resident = context
+        .request_image_on_worker(request(&context, input.clone()), &queue, || false)
+        .unwrap();
+
+    for texture in [false, true] {
+        let draw = |delta| {
+            let evaluation = request(&context, shifted(input.clone(), delta));
+            let evaluation = if texture {
+                evaluation.with_texture(mapped_alpha(5))
+            } else {
+                evaluation
+            };
+            context.request_resident_images(&queue, vec![evaluation])
+        };
         let before = context.compiled_program_count();
-        let paused = worker::testing::pause();
-        let mut pending = Box::pin(draw());
+        let mut pending = Box::pin(draw(3.));
         assert!(pending.as_mut().now_or_never().is_none());
         assert_eq!(context.compiled_program_count(), before);
-        drop(paused);
-        pollster::block_on(pending).unwrap();
+        pollster::block_on(pending)
+            .unwrap()
+            .expect("resident input");
         assert!(context.compiled_program_count() > before);
-        let _hold = worker::testing::pause();
-        draw()
+        // A different uniform value needs a fresh result, not a cached buffer.
+        draw(4.)
             .now_or_never()
-            .expect("warm recording dispatched a worker")
-            .unwrap();
+            .expect("warm draw dispatched a worker")
+            .unwrap()
+            .expect("resident input");
     }
 }
 
@@ -724,7 +718,7 @@ fn compiled_consumers_share_one_upload_only_while_the_batch_needs_it() {
         identity: 1,
     }));
     let _resident = context
-        .produce_image_on_worker(request(&context, other.clone()), &queue)
+        .request_image_on_worker(request(&context, other.clone()), &queue, || false)
         .unwrap();
     let requests = vec![
         request(&context, shifted(input.clone(), 3.)),

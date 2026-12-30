@@ -68,12 +68,15 @@ impl Parameters {
 }
 
 #[derive(Clone)]
-struct Key {
-    #[cfg(all(feature = "raw", feature = "project"))]
-    rendered_source: Option<(crate::photographic::graph::view_source::SourceRequest, bool)>,
-    image: Weak<DisplayTexture>,
-    calculation: Option<crate::evaluation::value::WeakValue>,
+enum Source {
+    Camera(Weak<CameraCalculation>),
+    Frame(crate::photographic::graph::view_source::SourceRequest, bool),
+}
 
+#[derive(Clone)]
+struct Key {
+    source: Source,
+    image: Weak<DisplayTexture>,
     settings: Settings,
     frame: FrameRaster,
     mapping: TextureMapping,
@@ -87,22 +90,15 @@ fn accumulation_settings(mut settings: Settings) -> Settings {
 }
 
 impl Key {
-    fn new(
-        image: &Arc<CameraCalculation>,
-        root: &Value,
+    fn camera(
+        source: Weak<CameraCalculation>,
+        texture: &Arc<DisplayTexture>,
         frame: FrameRaster,
         settings: Settings,
     ) -> Self {
-        let canonical = image
-            .prepared_definition()
-            .filter(|old| old.same_definition(root))
-            .unwrap_or_else(|| root.clone());
         Self {
-            #[cfg(all(feature = "raw", feature = "project"))]
-            rendered_source: None,
-            image: Arc::downgrade(image.texture()),
-            calculation: Some(canonical.downgrade()),
-
+            source: Source::Camera(source),
+            image: Arc::downgrade(texture),
             settings: accumulation_settings(settings),
             frame,
             mapping: frame.composition.texture_mapping(
@@ -121,10 +117,8 @@ impl Key {
         settings: Settings,
     ) -> Self {
         Self {
-            rendered_source: Some((view.spec.clone(), view.capture.is_inspection())),
+            source: Source::Frame(view.spec.clone(), view.capture.is_inspection()),
             image: Arc::downgrade(&view.image),
-            calculation: None,
-
             settings: accumulation_settings(settings),
             frame,
             mapping,
@@ -136,24 +130,14 @@ impl Key {
             && self.image.ptr_eq(&request.image)
             && self.frame == request.frame
             && self.mapping == request.mapping
-            && match (&self.calculation, &request.calculation) {
-                (None, None) => true,
-                (Some(a), Some(b)) => a
-                    .upgrade()
-                    .zip(b.upgrade())
-                    .is_some_and(|(a, b)| a.same_definition(&b)),
-                _ => false,
-            }
     }
 
     fn can_hold(&self, request: &Self) -> bool {
-        let same_source = self.image.ptr_eq(&request.image);
-        #[cfg(all(feature = "raw", feature = "project"))]
-        let same_source = match (&self.rendered_source, &request.rendered_source) {
-            (Some((a, a_inspection)), Some((b, b_inspection))) => {
+        let same_source = match (&self.source, &request.source) {
+            (Source::Frame(a, a_inspection), Source::Frame(b, b_inspection)) => {
                 a_inspection == b_inspection && a.same_source(b)
             }
-            (None, None) => same_source,
+            (Source::Camera(a), Source::Camera(b)) => a.ptr_eq(b),
             _ => false,
         };
         same_source
@@ -501,7 +485,13 @@ impl GpuScopes {
         frame: FrameRaster,
         settings: Settings,
     ) -> Option<Result<(), String>> {
-        self.status_for(&Key::new(image, calculation, frame, settings))
+        let texture = image.texture_for(calculation)?;
+        self.status_for(&Key::camera(
+            Arc::downgrade(image),
+            &texture,
+            frame,
+            settings,
+        ))
     }
 
     #[cfg(all(feature = "raw", feature = "project"))]
@@ -542,8 +532,8 @@ pub(crate) mod testing;
 
 enum ScopeSource {
     Camera {
-        image: Arc<CameraCalculation>,
-        root: Value,
+        source: Weak<CameraCalculation>,
+        texture: Arc<DisplayTexture>,
     },
     #[cfg(all(feature = "raw", feature = "project"))]
     Frame {
@@ -561,15 +551,19 @@ pub struct ScopeRequest {
 }
 
 impl ScopeRequest {
-    pub fn camera(
+    pub async fn camera(
         image: Arc<CameraCalculation>,
+        queue: &Queue,
         root: Value,
         frame: FrameRaster,
         settings: Settings,
     ) -> Result<Self, Error> {
-        image.require_calculation(&root)?;
+        let texture = image.request_calculation(queue, root).await?;
         Ok(Self {
-            source: ScopeSource::Camera { image, root },
+            source: ScopeSource::Camera {
+                source: Arc::downgrade(&image),
+                texture,
+            },
             frame,
             settings,
         })
@@ -681,15 +675,10 @@ impl GpuScopes {
         wake: &(impl Fn() + Clone + Send + 'static),
     ) -> ScopeDraw {
         let (key, texture) = match &request.source {
-            ScopeSource::Camera { image, root } => {
-                image
-                    .prepare_calculation(device, encoder, root)
-                    .expect("validated rendering resources");
-                (
-                    Key::new(image, root, request.frame, request.settings),
-                    image.texture(),
-                )
-            }
+            ScopeSource::Camera { source, texture } => (
+                Key::camera(source.clone(), texture, request.frame, request.settings),
+                texture,
+            ),
             #[cfg(all(feature = "raw", feature = "project"))]
             ScopeSource::Frame {
                 view,
