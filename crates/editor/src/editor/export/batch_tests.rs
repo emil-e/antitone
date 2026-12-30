@@ -2,7 +2,7 @@ use super::*;
 mod admission;
 mod collisions;
 mod content;
-use crate::editor::{Thumbnails, tests::complete_document_operation};
+use crate::editor::tests::complete_document_operation;
 use crate::{application::test_support::with_application, cancellation::Cancellation};
 use std::time::Duration;
 
@@ -14,8 +14,7 @@ fn fixture() -> Editor {
             .await
             .unwrap();
         let mut editor = Editor::new(&device, &queue);
-        editor.document.thumbnails =
-            (Thumbnails::default()).with_sources(editor.document.cache.clone());
+        editor.disable_thumbnails();
         editor = complete_document_operation(editor, Duration::from_secs(30), |editor, cx| {
             editor.add_raws(
                 ["roll-0.dng", "roll-1.dng"]

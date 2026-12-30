@@ -386,7 +386,7 @@ fn disabled_cards_keep_actionable_error_tooltips() {
             editor.document.view().set_id(Some(selected));
             editor.set_test_busy(true);
             let image_key = super::tests::key(&editor.document.accepted(), selected);
-            editor.document.thumbnails.processed.cache.insert(
+            editor.thumbnail_images_mut().processed.cache.insert(
                 image_key,
                 Err("Source unavailable: actionable detail".into()),
             );

@@ -229,7 +229,7 @@ fn an_uninitialized_viewer_does_not_paint_through_an_alternate_proxy_renderer() 
 
 #[test]
 fn source_inspection_uses_acquired_pixels_while_the_cached_proxy_is_still_selected() {
-    let mut editor = super::super::tests::authored_fixture(&["patches.dng"]);
+    let editor = super::super::tests::authored_fixture(&["patches.dng"]);
     editor.document.view().set_source(false);
     editor.document.view().set_source_exposure(0.75);
     editor
@@ -239,8 +239,8 @@ fn source_inspection_uses_acquired_pixels_while_the_cached_proxy_is_still_select
     let expected = PhotographRequest::inspection(editor.source_parameters(0.75).unwrap()).unwrap();
     let ready = editor.document.view().take_loaded().unwrap();
     let area = ready.area();
-    editor.document.thumbnails = editor.thumbnails_without_disk();
-    editor.document.thumbnails.seed(
+    editor.use_test_thumbnails(None);
+    editor.thumbnail_images_mut().seed(
         ready.key.info(),
         ready.key.file().clone(),
         Arc::new(crate::editor::tests::camera_proxy(&ready.capture)),

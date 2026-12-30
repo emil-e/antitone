@@ -68,8 +68,7 @@ fn authored_history_restores_import_crop_repair_local_and_analysis_before_consum
     ))
     .unwrap();
     let mut editor = Editor::new(&device, &queue);
-    editor.document.thumbnails =
-        (Thumbnails::default()).with_sources(editor.document.cache.clone());
+    editor.disable_thumbnails();
     let root =
         PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/raw");
     let empty = editor.history_snapshot();

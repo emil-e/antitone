@@ -35,7 +35,18 @@ pub(in crate::editor) struct Display {
     pub renderer: Option<Arc<PreviewRenderer>>,
     pub presentation: Result<Presentation, Error>,
     compositor: Option<Arc<ViewCompositor>>,
-    effective_target: Option<OutputTarget>,
+    pub output: DisplayTarget,
+}
+
+/// The window may select a different output than the project requests.
+/// Asynchronous renders need to observe that selection between paints.
+#[derive(Clone, Default)]
+pub(in crate::editor) struct DisplayTarget(std::rc::Rc<std::cell::Cell<Option<OutputTarget>>>);
+
+impl DisplayTarget {
+    pub(in crate::editor) fn resolve(&self, requested: OutputTarget) -> OutputTarget {
+        self.0.get().unwrap_or(requested)
+    }
 }
 
 impl Default for Display {
@@ -44,7 +55,7 @@ impl Default for Display {
             renderer: None,
             compositor: None,
             presentation: Err(Error::Gpu("viewer presentation not initialized".into())),
-            effective_target: None,
+            output: Default::default(),
         }
     }
 }
@@ -63,7 +74,7 @@ impl Display {
             presentation: pollster::block_on(Presentation::new(renderer.evaluation().device())),
             compositor: compositor(&renderer),
             renderer: Some(renderer),
-            effective_target: None,
+            output: Default::default(),
         }
     }
 
@@ -79,14 +90,14 @@ impl Display {
     }
 
     pub(in crate::editor) fn set_output(&mut self, target: OutputTarget, transform: glam::DMat3) {
-        self.effective_target = Some(target);
+        self.output.0.set(Some(target));
         if let Ok(presentation) = &mut self.presentation {
             presentation.set_composite(transform);
         }
     }
 
     pub(in crate::editor) fn target(&self, requested: OutputTarget) -> OutputTarget {
-        self.effective_target.unwrap_or(requested)
+        self.output.resolve(requested)
     }
 
     pub(in crate::editor) fn destination(&self, requested: OutputTarget) -> Destination {

@@ -177,7 +177,7 @@ fn workload(
     let directory = tempfile::tempdir().map_err(|e| e.to_string())?;
     let disk =
         crate::source::source_proxies::disk::DiskCache::at(directory.path().join("thumbnails"));
-    editor.document.thumbnails = (thumbnails::Thumbnails::with_provider(
+    *editor.thumbnail_images_mut() = (thumbnails::ThumbnailImages::with_provider(
         device,
         queue,
         &renderers,
@@ -365,7 +365,7 @@ fn workload(
                 );
             }
             while app.read(|e| {
-                e.document.thumbnails.work.pending() || e.document.thumbnails.embedded.pending()
+                e.thumbnail_images().work.pending() || e.thumbnail_images().embedded.pending()
             }) {
                 monitor.check()?;
                 if start.elapsed() > Duration::from_secs(90) {
@@ -393,8 +393,8 @@ fn workload(
         app.update(|editor| {
             editor.document.view().preview_mut().working.clear();
             editor.document = super::document::Document::default().into();
-            editor.document.thumbnails.processed.cancel();
-            editor.document.thumbnails.processed.services.take();
+            editor.thumbnail_images_mut().processed.cancel();
+            editor.thumbnail_images_mut().processed.services.take();
         });
         scheduler.close();
         app.close_execution();

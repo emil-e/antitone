@@ -1,7 +1,7 @@
 use super::{
     Editor, UiContext,
     roll_selection::PhotoCardAction,
-    thumbnails::{ThumbnailProvider, card},
+    thumbnails::{Pass, card},
     ui,
 };
 
@@ -67,9 +67,8 @@ impl Editor {
         &mut self,
         ui: &mut egui::Ui,
         cx: &UiContext<'_, Self>,
-    ) -> ThumbnailProvider {
-        let mut demand = ThumbnailProvider::default();
-        let executor = cx.executor();
+        thumbnails: &mut Pass<'_>,
+    ) {
         let focus_active = std::mem::take(&mut self.document.lightbox.focus_active);
         let preferred_width = TILE_WIDTHS[self.document.lightbox.size];
         let mut action = None;
@@ -123,7 +122,7 @@ impl Editor {
                             ui.is_enabled().then(egui::Sense::click),
                         );
                         let contents = card::Card {
-                            image: demand.lookup(self, source, &path, &executor),
+                            image: thumbnails.lookup(source),
                             warning: None,
                             outline: None,
                         };
@@ -170,10 +169,6 @@ impl Editor {
             }
             ui.ctx().request_repaint();
         }
-        if let Some(id) = self.document.view().id() {
-            demand.prioritize(id);
-        }
-        demand
     }
 }
 

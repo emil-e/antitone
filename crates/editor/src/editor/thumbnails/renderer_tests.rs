@@ -6,7 +6,7 @@ fn calculation_retention_honors_the_settings_before_and_after_display_setup() {
     let (device, queue) = super::recipe_tests::gpu();
     let renderers = Arc::new(DisplayFixture::for_device(&device));
     let mut editor = Editor::state();
-    editor.document.thumbnails.processed.gpu =
+    editor.thumbnail_images_mut().processed.gpu =
         Some(thumbnail_renderer(&device, &queue, &renderers));
     editor.gpu = Some(crate::editor::GpuHandles {
         evaluation: renderers.evaluation().clone(),
@@ -69,7 +69,7 @@ fn retained_cards_and_evaluation_do_not_displace_one_another() {
         let renderers = Arc::new(DisplayFixture::for_device(&device));
         let mut editor = Editor::state();
         editor.document.install(super::tests::fixture());
-        editor.document.thumbnails.processed.gpu =
+        editor.thumbnail_images_mut().processed.gpu =
             Some(thumbnail_renderer(&device, &queue, &renderers));
         editor.gpu = Some(crate::editor::GpuHandles {
             evaluation: renderers.evaluation().clone(),
@@ -128,13 +128,12 @@ fn retained_cards_and_evaluation_do_not_displace_one_another() {
         let id = editor.document.accepted().project.sources[0].id;
         let card_key = super::tests::key(&editor.document.accepted(), id);
         editor
-            .document
-            .thumbnails
+            .thumbnail_images_mut()
             .processed
             .cache
             .insert(card_key, Ok(Product::camera(image.clone())));
         editor.apply_cache_budgets();
-        let card_bytes = editor.document.thumbnails.processed.cache.measured_bytes() as u64;
+        let card_bytes = editor.thumbnail_images().processed.cache.measured_bytes() as u64;
         assert!(card_bytes >= 256 * 256 * 8 && card_bytes < limits.gpu_bytes);
         assert_eq!(
             renderer.evaluation.cache_policy().generated_bytes,
@@ -151,7 +150,7 @@ fn retained_cards_and_evaluation_do_not_displace_one_another() {
         });
         assert!(retained.upgrade().is_none());
         assert_eq!(
-            editor.document.thumbnails.processed.cache.measured_bytes() as u64,
+            editor.thumbnail_images().processed.cache.measured_bytes() as u64,
             card_bytes
         );
         editor.set_cache_limits(limits);
@@ -159,7 +158,7 @@ fn retained_cards_and_evaluation_do_not_displace_one_another() {
         editor.memory_pressure = memory::Pressure::Critical;
         editor.apply_cache_budgets();
         assert_eq!(
-            editor.document.thumbnails.processed.cache.measured_bytes(),
+            editor.thumbnail_images().processed.cache.measured_bytes(),
             0
         );
         editor.memory_pressure = memory::Pressure::Normal;
@@ -195,7 +194,7 @@ fn gpu_retention_settings_include_calculation_values_without_withdrawing_live_ow
             .unwrap();
         let renderers = Arc::new(DisplayFixture::for_device(&device));
         let mut thumbnails =
-            Thumbnails::with_disk(device.clone(), queue.clone(), renderers.clone(), None);
+            ThumbnailImages::with_disk(device.clone(), queue.clone(), renderers.clone(), None);
         let limits = cache_limits::CacheLimits {
             cpu_bytes: 0,
             gpu_bytes: 8 << 20,
@@ -322,7 +321,7 @@ fn authored_scopes_reuse_selected_processing_across_disk_thumbnail_requests() {
         );
         let native = ready.capture.clone();
         let directory = tempfile::tempdir().unwrap();
-        let mut seeded = Thumbnails::with_disk(
+        let mut seeded = ThumbnailImages::with_disk(
             device.clone(),
             queue.clone(),
             renderers.clone(),
@@ -409,7 +408,7 @@ fn authored_scopes_reuse_selected_processing_across_disk_thumbnail_requests() {
                 );
             },
         );
-        let mut restarted = Thumbnails::with_provider(
+        let mut restarted = ThumbnailImages::with_provider(
             &device,
             &queue,
             &renderers,
@@ -459,7 +458,7 @@ fn authored_project_relative_locator_develops_a_cold_thumbnail() {
         let (device, queue) = crate::gpu::submission::request_device(&adapter, &Default::default())
             .await
             .unwrap();
-        let mut thumbnails = Thumbnails::with_disk(
+        let mut thumbnails = ThumbnailImages::with_disk(
             device.clone(),
             queue,
             Arc::new(DisplayFixture::for_device(&device)),

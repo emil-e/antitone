@@ -8,50 +8,52 @@ fn cold_authored_dng_preview_installs_and_releases_the_visible_placeholder_witho
     let mut document = Document::default();
     document.register(Source::new(path)).unwrap();
     let visible = vec![wanted(&document, 0)];
-    assert!(visible[0].1.source.store_key().is_none());
+    assert!(visible[0].store_key().is_none());
     let context = egui::Context::default();
     let mut editor = crate::editor::tests::fixture();
     editor.document = editor.replacement(document);
-    editor.document.thumbnails.embedded = EmbeddedPreviews::new();
+    editor.thumbnail_images_mut().embedded = EmbeddedPreviews::new();
     editor
-        .document
-        .thumbnails
+        .thumbnail_images_mut()
         .set_backend(crate::source::SourceLoader::new().provider(None));
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
             super::workflow_tests::request_visible(editor, &visible, &context, cx)
         });
-        assert!(app.read(|editor| editor.document.thumbnails.embedded.pending()));
+        assert!(app.read(|editor| { editor.thumbnail_images().embedded.pending() }));
         app.run_until(Duration::from_secs(5), |editor| {
-            !editor.document.thumbnails.embedded.pending()
+            !editor.thumbnail_images().embedded.pending()
         });
         app.read(|editor| {
             assert_eq!(
                 editor
-                    .document
-                    .thumbnails
+                    .thumbnail_images()
                     .embedded
-                    .get(&visible[0].1.source)
+                    .get(&visible[0])
                     .unwrap()
                     .size(),
                 [8, 16]
             );
         });
         // The proper-thumbnail coordinator removes replaced images from this wanted list.
-        app.update(|editor| editor.document.thumbnails.embedded.request_visible(&[]));
+        app.update(|editor| {
+            editor
+                .thumbnail_images_mut()
+                .embedded
+                .request_visible(Vec::new())
+        });
         app.read(|editor| {
             assert!(
                 editor
-                    .document
-                    .thumbnails
+                    .thumbnail_images()
                     .embedded
-                    .get(&visible[0].1.source)
+                    .get(&visible[0])
                     .is_some()
             );
-            assert!(!editor.document.thumbnails.embedded.pending());
+            assert!(!editor.thumbnail_images().embedded.pending());
         });
-        app.update(|editor| editor.document.thumbnails.embedded.set_budget(0));
-        app.read(|editor| assert_eq!(editor.document.thumbnails.embedded.byte_len(), 0));
+        app.update(|editor| editor.thumbnail_images_mut().embedded.set_budget(0));
+        app.read(|editor| assert_eq!(editor.thumbnail_images().embedded.byte_len(), 0));
     });
 }
 
@@ -59,9 +61,9 @@ fn state() -> EmbeddedPreviews {
     EmbeddedPreviews::new()
 }
 
-fn wanted(document: &Document, index: usize) -> (usize, ImageKey, PathBuf) {
+fn wanted(document: &Document, index: usize) -> ThumbnailSourceKey {
     let id = document.project.sources[index].id;
-    (index, key(document, id), document.source_path(id).unwrap())
+    key(document, id).source
 }
 
 fn complete(
@@ -91,14 +93,14 @@ fn visible_jpeg_pass_keeps_recent_navigation_feedback_until_budget_pressure() {
     let context = egui::Context::default();
     let mut previews = state();
     let wanted = vec![wanted(&document, 0), wanted(&document, 1)];
-    previews.request_visible(&wanted);
+    previews.request_visible(wanted.clone());
     let first = previews
         .begin(
             &document,
             Some(crate::source::SourceLoader::new().provider(Some(scope.cache.clone()))),
         )
         .unwrap();
-    previews.request_visible(&wanted);
+    previews.request_visible(wanted.clone());
     assert!(
         previews
             .begin(
@@ -109,7 +111,7 @@ fn visible_jpeg_pass_keeps_recent_navigation_feedback_until_budget_pressure() {
         "only one current JPEG demand"
     );
     complete(&mut previews, first, &document, &context, true);
-    assert!(previews.get(&wanted[0].1.source).is_some());
+    assert!(previews.get(&wanted[0]).is_some());
     let second = previews
         .begin(
             &document,
@@ -117,16 +119,16 @@ fn visible_jpeg_pass_keeps_recent_navigation_feedback_until_budget_pressure() {
         )
         .unwrap();
     complete(&mut previews, second, &document, &context, true);
-    assert!(previews.get(&wanted[1].1.source).is_some());
-    previews.request_visible(&wanted[1..]);
-    assert!(previews.get(&wanted[0].1.source).is_some());
+    assert!(previews.get(&wanted[1]).is_some());
+    previews.request_visible(wanted[1..].to_vec());
+    assert!(previews.get(&wanted[0]).is_some());
     previews.set_budget(0);
-    assert!(previews.get(&wanted[0].1.source).is_none());
+    assert!(previews.get(&wanted[0]).is_none());
     assert!(
-        previews.get(&wanted[1].1.source).is_some(),
+        previews.get(&wanted[1]).is_some(),
         "visible feedback survives zero optional retention"
     );
-    previews.request_visible(&[]);
+    previews.request_visible(Vec::new());
     assert_eq!(previews.byte_len(), 0);
 }
 
@@ -136,13 +138,13 @@ fn camera_feedback_for_a_36_shot_roll_survives_scrolling_without_displacing_proc
     scope.fixture().project.sources.truncate(36);
     let document = scope.accepted();
     let context = egui::Context::default();
-    let mut thumbnails = Thumbnails {
+    let mut thumbnails = ThumbnailImages {
         embedded: state(),
         ..Default::default()
     };
     for index in 0..36 {
         let wanted = vec![wanted(&document, index)];
-        thumbnails.embedded.request_visible(&wanted);
+        thumbnails.embedded.request_visible(wanted.clone());
         let (request, identity) = thumbnails
             .embedded
             .begin(
@@ -165,8 +167,8 @@ fn camera_feedback_for_a_36_shot_roll_survives_scrolling_without_displacing_proc
     }
     for index in (0..36).rev().chain(0..36) {
         let wanted = vec![wanted(&document, index)];
-        thumbnails.embedded.request_visible(&wanted);
-        assert!(thumbnails.embedded.get(&wanted[0].1.source).is_some());
+        thumbnails.embedded.request_visible(wanted.clone());
+        assert!(thumbnails.embedded.get(&wanted[0]).is_some());
         assert!(
             thumbnails
                 .embedded
@@ -210,7 +212,7 @@ fn missing_cancelled_and_stopped_preview_proposals_do_not_retry_or_add_pending_d
     let context = egui::Context::default();
     let wanted = vec![wanted(&document, 0)];
     let mut previews = state();
-    previews.request_visible(&wanted);
+    previews.request_visible(wanted.clone());
     let request = previews
         .begin(
             &document,
@@ -218,7 +220,7 @@ fn missing_cancelled_and_stopped_preview_proposals_do_not_retry_or_add_pending_d
         )
         .unwrap();
     complete(&mut previews, request, &document, &context, false);
-    previews.request_visible(&wanted);
+    previews.request_visible(wanted.clone());
     assert!(
         previews
             .begin(
@@ -229,7 +231,7 @@ fn missing_cancelled_and_stopped_preview_proposals_do_not_retry_or_add_pending_d
         "missing preview does not loop on each frame"
     );
     previews.entries.clear();
-    previews.request_visible(&wanted);
+    previews.request_visible(wanted.clone());
     let request = previews
         .begin(
             &document,
@@ -249,7 +251,7 @@ fn missing_cancelled_and_stopped_preview_proposals_do_not_retry_or_add_pending_d
     );
     complete(&mut previews, request, &document, &context, true);
     assert!(previews.entries.is_empty());
-    previews.request_visible(&wanted);
+    previews.request_visible(wanted.clone());
     let request = previews
         .begin(
             &document,
@@ -279,19 +281,19 @@ fn critical_pressure_cancels_jpeg_installation_but_preserves_visible_textures() 
     let context = egui::Context::default();
     let wanted = vec![wanted(&document, 0), wanted(&document, 1)];
     let previews = state();
-    let mut thumbnails = Thumbnails {
+    let mut thumbnails = ThumbnailImages {
         embedded: previews,
         ..Default::default()
     };
     thumbnails.embedded.entries.push((
-        wanted[0].1.source.clone(),
+        wanted[0].clone(),
         CameraImage::Ready(context.load_texture(
             "visible-camera",
             egui::ColorImage::filled([2, 1], egui::Color32::RED),
             egui::TextureOptions::LINEAR,
         )),
     ));
-    thumbnails.embedded.request_visible(&wanted);
+    thumbnails.embedded.request_visible(wanted.clone());
     let request = thumbnails
         .embedded
         .begin(
@@ -305,9 +307,9 @@ fn critical_pressure_cancels_jpeg_installation_but_preserves_visible_textures() 
         pressure: memory::Pressure::Critical,
     });
     complete(&mut thumbnails.embedded, request, &document, &context, true);
-    thumbnails.embedded.request_visible(&wanted);
-    assert!(thumbnails.embedded.get(&wanted[0].1.source).is_some());
-    assert!(thumbnails.embedded.get(&wanted[1].1.source).is_none());
+    thumbnails.embedded.request_visible(wanted.clone());
+    assert!(thumbnails.embedded.get(&wanted[0]).is_some());
+    assert!(thumbnails.embedded.get(&wanted[1]).is_none());
     assert!(!thumbnails.embedded.pending());
 }
 
@@ -325,7 +327,7 @@ fn preview_completion_survives_interpretation_edits_but_not_retirement() {
         let document = scope.accepted();
         let wanted = vec![wanted(&document, 0)];
         let mut previews = state();
-        previews.request_visible(&wanted);
+        previews.request_visible(wanted.clone());
         let request = previews
             .begin(
                 &document,
@@ -376,7 +378,7 @@ fn a_replacement_rejects_completion_even_when_requesting_the_same_source() {
     assert!(replacement.enabled);
     assert!(replacement.entries.is_empty());
     complete(&mut replacement, successor, &document, &context, true);
-    assert!(replacement.get(&wanted(&document, 0).1.source).is_some());
+    assert!(replacement.get(&wanted(&document, 0)).is_some());
 }
 
 #[test]
@@ -411,7 +413,7 @@ fn camera_images_and_badges_fit_polished_wells_and_clip_without_squeezing_or_hid
                     })
                     .collect();
                 let mut frame = |time: f64, scroll: f32| {
-                    editor.document.thumbnails.embedded.entries = textures
+                    editor.thumbnail_images_mut().embedded.entries = textures
                         .iter()
                         .map(|(key, texture)| (key.clone(), CameraImage::Ready(texture.clone())))
                         .collect();
@@ -619,8 +621,7 @@ fn sufficient_camera_preview_and_developed_card_have_matching_display_size() {
                 egui::TextureOptions::LINEAR,
             );
             editor
-                .document
-                .thumbnails
+                .thumbnail_images_mut()
                 .embedded
                 .entries
                 .push((key.source.clone(), CameraImage::Ready(texture.clone())));
@@ -650,14 +651,13 @@ fn sufficient_camera_preview_and_developed_card_have_matching_display_size() {
                     _ => None,
                 })
                 .unwrap();
-            editor.document.thumbnails.processed.gpu = Some(thumbnail_renderer(
+            editor.thumbnail_images_mut().processed.gpu = Some(thumbnail_renderer(
                 &device,
                 &queue,
                 &crate::editor::display::DisplayFixture::for_device(&device),
             ));
             editor
-                .document
-                .thumbnails
+                .thumbnail_images_mut()
                 .processed
                 .cache
                 .insert(key, Ok(Product::camera(developed.clone())));
@@ -695,7 +695,7 @@ fn visible_cards_keep_the_grade_through_framing_target_and_correction_changes() 
 
     let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
     let id = editor.document.accepted().project.sources[0].id;
-    editor.document.thumbnails = editor.thumbnails_without_disk();
+    *editor.thumbnail_images_mut() = editor.thumbnails_without_disk();
     editor.memory_pressure = memory::Pressure::Normal;
     editor.set_cache_limits(cache_limits::CacheLimits {
         cpu_bytes: 32 << 20,
@@ -710,8 +710,7 @@ fn visible_cards_keep_the_grade_through_framing_target_and_correction_changes() 
     );
     let accepted = key(&editor.document.accepted(), id);
     editor
-        .document
-        .thumbnails
+        .thumbnail_images_mut()
         .embedded
         .entries
         .push((accepted.source.clone(), CameraImage::Ready(camera.clone())));
@@ -728,10 +727,10 @@ fn visible_cards_keep_the_grade_through_framing_target_and_correction_changes() 
                         ..Default::default()
                     },
                     |ui| {
-                        let filmstrip = editor.show_filmstrip(ui, cx);
-                        let mut lightbox = editor.show_lightbox(ui, cx);
-                        lightbox.append(filmstrip);
-                        lightbox.publish_demand(editor, &context, cx);
+                        let mut thumbnails =
+                            editor.thumbnail_pass(&context, Default::default(), cx);
+                        editor.show_filmstrip(ui, cx, &mut thumbnails, &Default::default());
+                        editor.show_lightbox(ui, cx, &mut thumbnails);
                     },
                 )
             });
@@ -811,9 +810,10 @@ fn visible_cards_keep_the_grade_through_framing_target_and_correction_changes() 
 
         let (commands, _requests) = mpsc::channel();
         app.update(|editor| {
-            let thumbnails = &mut editor.document.thumbnails;
+            let mut thumbnails = editor.thumbnail_images_mut();
             assert!(thumbnails.embedded.get(&accepted.source).is_some());
             thumbnails.processed.services = Some(Services::Controlled(commands));
+            drop(thumbnails);
             editor
                 .document
                 .fixture()
@@ -864,7 +864,7 @@ fn visible_cards_keep_the_grade_through_framing_target_and_correction_changes() 
         });
         assert_previous(app);
 
-        app.update(|editor| editor.document.thumbnails.processed.set_budget(0));
+        app.update(|editor| editor.thumbnail_images_mut().processed.set_budget(0));
         assert_previous(app);
     });
 }
@@ -880,7 +880,7 @@ fn filmstrip_camera_preview_replaces_loading_only_and_cannot_become_selected_rea
     context.enable_accesskit();
     let document = editor.document.accepted();
     let image_key = key(&document, document.project.sources[0].id);
-    editor.document.thumbnails.embedded.entries.push((
+    editor.thumbnail_images_mut().embedded.entries.push((
         image_key.source.clone(),
         CameraImage::Ready(context.load_texture(
             "test-camera",
@@ -968,8 +968,7 @@ fn filmstrip_camera_preview_replaces_loading_only_and_cannot_become_selected_rea
     let native_key = image_key.source.store_key().unwrap();
     assert!(
         editor
-            .document
-            .thumbnails
+            .thumbnail_images()
             .sources
             .get_proxy(&native_key)
             .is_none()
@@ -1020,8 +1019,7 @@ fn filmstrip_camera_preview_replaces_loading_only_and_cannot_become_selected_rea
     );
     assert_eq!(
         editor
-            .document
-            .thumbnails
+            .thumbnail_images()
             .embedded
             .get(&image_key.source)
             .unwrap()
@@ -1033,8 +1031,7 @@ fn filmstrip_camera_preview_replaces_loading_only_and_cannot_become_selected_rea
             && editor.document.view().pending_proxy().is_none()
     );
     editor
-        .document
-        .thumbnails
+        .thumbnail_images()
         .sources
         .publish_proxy(
             image_key.source.store_key().unwrap(),
@@ -1075,13 +1072,12 @@ fn filmstrip_camera_preview_replaces_loading_only_and_cannot_become_selected_rea
     let document = editor.document.accepted();
     let image_key = key(&document, document.project.sources[0].id);
     editor
-        .document
-        .thumbnails
+        .thumbnail_images_mut()
         .processed
         .cache
         .insert(image_key.clone(), Ok(Product::camera(Arc::new(proper))));
     let preparing = frame(&mut editor);
-    if !editor.document.thumbnails.composing.is_empty() {
+    if !editor.thumbnail_images().composing.is_empty() {
         assert!(
             preparing.iter().any(|label| label == "Camera preview"),
             "the camera placeholder covers pending shader preparation"
@@ -1095,8 +1091,7 @@ fn filmstrip_camera_preview_replaces_loading_only_and_cannot_become_selected_rea
     );
     assert!(
         editor
-            .document
-            .thumbnails
+            .thumbnail_images()
             .embedded
             .get(&image_key.source)
             .is_some()
@@ -1106,8 +1101,7 @@ fn filmstrip_camera_preview_replaces_loading_only_and_cannot_become_selected_rea
             && editor.document.view().pending_proxy().is_none()
     );
     editor
-        .document
-        .thumbnails
+        .thumbnail_images_mut()
         .processed
         .cache
         .insert(image_key.clone(), Err("authoritative RAW failure".into()));
@@ -1118,8 +1112,7 @@ fn filmstrip_camera_preview_replaces_loading_only_and_cannot_become_selected_rea
     );
     assert!(
         editor
-            .document
-            .thumbnails
+            .thumbnail_images()
             .embedded
             .get(&image_key.source)
             .is_some()

@@ -128,15 +128,6 @@ impl Editing {
         self.0.borrow().effective().into()
     }
 
-    pub(in crate::editor) fn effective_document(&self) -> Arc<Document> {
-        let state = self.0.borrow();
-        let mut document = state.document();
-        if let Some(project) = state.working.project().and_then(Preview::snapshot) {
-            Arc::make_mut(&mut document).project = project.into();
-        }
-        document
-    }
-
     pub(in crate::editor) fn busy(&self) -> bool {
         self.0.borrow().working.busy()
     }
@@ -292,6 +283,16 @@ impl State {
 }
 
 impl Reader {
+    pub(in crate::editor) fn effective_document(&self) -> Result<Arc<Document>, Error> {
+        let owner = self.0.upgrade().ok_or(RETIRED)?;
+        let state = owner.borrow();
+        let mut document = state.document();
+        if let Some(project) = state.working.project().and_then(Preview::snapshot) {
+            Arc::make_mut(&mut document).project = project.into();
+        }
+        Ok(document)
+    }
+
     pub(in crate::editor) fn busy(&self) -> bool {
         self.0
             .upgrade()

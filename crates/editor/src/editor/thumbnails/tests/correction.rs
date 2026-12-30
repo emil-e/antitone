@@ -60,7 +60,7 @@ fn failed_map_preserves_source_thumbnail_paint_but_still_fails_precision_acquisi
         .err()
         .unwrap();
     assert!(failure.contains("coordinate"), "{failure}");
-    editor.document.thumbnails = editor.thumbnails_without_disk();
+    *editor.thumbnail_images_mut() = editor.thumbnails_without_disk();
     let budgets = memory::CacheBudgets::new(
         cache_limits::CacheLimits {
             cpu_bytes: 8 << 20,
@@ -78,7 +78,7 @@ fn failed_map_preserves_source_thumbnail_paint_but_still_fails_precision_acquisi
     assert!(matches!(key.version, Version::Camera));
     let job = service_job(key, path, true);
     let document = editor.document.accepted();
-    complete_service_request(&mut editor.document.thumbnails, &document, job);
+    complete_service_request(&mut editor.thumbnail_images_mut(), &document, job);
     let context = egui::Context::default();
     with_application(editor, |app| {
         filmstrip_frame(app, &context, budgets);
@@ -142,7 +142,7 @@ fn camera_thumbnail_paint_requests_its_map_without_waiting_or_using_an_absent_co
         "reference.dng",
         map,
     ));
-    editor.document.thumbnails = editor.thumbnails_without_disk();
+    *editor.thumbnail_images_mut() = editor.thumbnails_without_disk();
     let budgets = memory::CacheBudgets::new(
         cache_limits::CacheLimits {
             cpu_bytes: 8 << 20,
@@ -162,11 +162,10 @@ fn camera_thumbnail_paint_requests_its_map_without_waiting_or_using_an_absent_co
     assert!(matches!(key.version, Version::Camera));
     let job = service_job(key.clone(), path, true);
     let document = editor.document.accepted();
-    complete_service_request(&mut editor.document.thumbnails, &document, job);
+    complete_service_request(&mut editor.thumbnail_images_mut(), &document, job);
     assert!(
         editor
-            .document
-            .thumbnails
+            .thumbnail_images_mut()
             .processed
             .cache
             .get(&key)

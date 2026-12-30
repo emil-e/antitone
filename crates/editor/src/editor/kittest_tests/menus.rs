@@ -93,7 +93,7 @@ fn disk_limit_trims_the_shared_preview_directory_and_reset_restores_the_default(
             editor.preference_store = Some(store);
             let disk = DiskCache::at(directory.path().into());
             editor.set_source_backend(editor.source_backend.clone(), Some(disk.clone()));
-            editor.document.thumbnails = editor.test_thumbnails(Some(disk));
+            editor.use_test_thumbnails(Some(disk));
         });
         harness.try_run_realtime().unwrap();
         native_action(&mut harness, Action::Settings);
@@ -117,7 +117,7 @@ fn disk_limit_trims_the_shared_preview_directory_and_reset_restores_the_default(
         harness.update(|editor| {
             let disk = DiskCache::at(directory.path().into());
             editor.set_source_backend(editor.source_backend.clone(), Some(disk.clone()));
-            editor.document.thumbnails = editor.test_thumbnails(Some(disk));
+            editor.use_test_thumbnails(Some(disk));
             editor.apply_preferences(restored);
         });
         wait_for(&mut harness, |_| !preview.exists());

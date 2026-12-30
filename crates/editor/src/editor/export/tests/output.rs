@@ -41,8 +41,7 @@ fn supplied_m9_editor_import_save_open_and_bounded_exports() {
             .await
             .unwrap();
         let mut editor = Editor::new(&device, &queue);
-        editor.document.thumbnails =
-            (Thumbnails::default()).with_sources(editor.document.cache.clone());
+        editor.disable_thumbnails();
         editor = crate::editor::tests::complete_document_operation(
             editor,
             Duration::from_secs(30),
@@ -130,8 +129,7 @@ fn authored_gpu_export_worker_preserves_snapshots_files_and_operation_identity_w
             .await
             .unwrap();
         let mut editor = Editor::new(&device, &queue);
-        editor.document.thumbnails =
-            (Thumbnails::default()).with_sources(editor.document.cache.clone());
+        editor.disable_thumbnails();
         editor = crate::editor::tests::complete_document_operation(
             editor,
             Duration::from_secs(30),
@@ -281,8 +279,7 @@ fn authored_production_worker_keeps_captured_repairs_look_and_destination_safe_o
             .await
             .unwrap();
         let mut editor = Editor::new(&device, &queue);
-        editor.document.thumbnails =
-            (Thumbnails::default()).with_sources(editor.document.cache.clone());
+        editor.disable_thumbnails();
         editor = crate::editor::tests::complete_document_operation(
             editor,
             Duration::from_secs(30),

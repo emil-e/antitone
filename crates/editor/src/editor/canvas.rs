@@ -185,7 +185,8 @@ impl Editor {
         ui: &mut egui::Ui,
         menu_zoom: Option<Zoom>,
         cx: &UiContext<'_, Self>,
-    ) -> super::thumbnails::ThumbnailProvider {
+        thumbnails: &mut super::thumbnails::Pass<'_>,
+    ) {
         use viewer_ui::Mode;
 
         let bar_zoom = self.show_viewer_bar(ui, cx);
@@ -197,7 +198,7 @@ impl Editor {
         let empty = self.document.accepted().project.sources.is_empty();
         match self.viewer_mode {
             Mode::Lightbox if !empty => {
-                ui::viewer_surface(ui, fullscreen, |ui| self.show_lightbox(ui, cx))
+                ui::viewer_surface(ui, fullscreen, |ui| self.show_lightbox(ui, cx, thumbnails))
             }
             Mode::Photo | Mode::Lightbox => {
                 let zoom = bar_zoom
@@ -218,7 +219,6 @@ impl Editor {
                 } else {
                     self.show_canvas(ui, zoom, cx);
                 }
-                super::thumbnails::ThumbnailProvider::default()
             }
         }
     }
@@ -241,23 +241,6 @@ impl Editor {
             child.disable();
         }
         self.show_canvas(&mut child, zoom_action, cx)
-    }
-
-    /// The accepted source framing before any active crop draft, picker or review override.
-    pub(super) fn source_composition(
-        &self,
-        source: &Source,
-        area: crate::geometry::SourceRegion,
-    ) -> Result<Composition, Error> {
-        if self.document.view().id() == Some(source.id) {
-            return self.document.view().framing(area);
-        }
-        Composition::with_crop(
-            area,
-            self.document.project_snapshot().input.scan_orientation(),
-            self.document.accepted().photo_orientation_for(source),
-            source.crop,
-        )
     }
 
     fn show_photograph(

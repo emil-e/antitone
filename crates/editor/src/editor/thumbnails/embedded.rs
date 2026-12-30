@@ -213,13 +213,13 @@ impl EmbeddedPreviews {
         }
     }
 
-    pub(super) fn start<'scope, T: 'scope>(
+    pub(super) fn start<'scope>(
         &mut self,
         document: &Document,
         sources: Option<Arc<dyn crate::source::SourceProvider>>,
         context: &egui::Context,
-        cx: &UiContext<'scope, T>,
-        publish: impl FnOnce(UiContext<'scope, T>, Finished) + 'scope,
+        executor: &Executor<'scope>,
+        publish: impl FnOnce(Finished) + 'scope,
     ) {
         let Some((request, cancelled)) = self.begin(document, sources) else {
             return;
@@ -231,7 +231,7 @@ impl EmbeddedPreviews {
         let retire = Retire(cancelled.clone());
         #[cfg(test)]
         let controlled = self.controlled_load.clone();
-        let task = cx.spawn(move |cx| async move {
+        let task = executor.spawn(async move {
             let _retire = retire;
             #[cfg(test)]
             let image = if let Some(commands) = controlled {
@@ -242,14 +242,11 @@ impl EmbeddedPreviews {
             #[cfg(not(test))]
             let image = load_preview(request, identity.clone()).await;
 
-            publish(
-                cx,
-                Finished {
-                    identity,
-                    key,
-                    image,
-                },
-            );
+            publish(Finished {
+                identity,
+                key,
+                image,
+            });
         });
 
         if let Some(task) = task {
@@ -369,22 +366,15 @@ impl EmbeddedPreviews {
             .and_then(|(_, image)| image.texture())
     }
 
-    pub(super) fn request_visible(&mut self, wanted: &[(usize, ImageKey, PathBuf)]) {
+    pub(super) fn request_visible(&mut self, wanted: Vec<ThumbnailSourceKey>) {
         // Touch visible entries without discarding recently seen navigation feedback.
-        for (_, image, _) in wanted {
-            if let Some(index) = self
-                .entries
-                .iter()
-                .position(|(key, _)| key == &image.source)
-            {
+        for image in &wanted {
+            if let Some(index) = self.entries.iter().position(|(key, _)| key == image) {
                 let entry = self.entries.remove(index);
                 self.entries.push(entry);
             }
         }
-        self.visible = wanted
-            .iter()
-            .map(|(_, image, _)| image.source.clone())
-            .collect();
+        self.visible = wanted;
         self.trim();
     }
 

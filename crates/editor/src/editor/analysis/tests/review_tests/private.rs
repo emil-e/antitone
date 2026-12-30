@@ -31,8 +31,7 @@ fn complete_private_roll_analyzes_without_review_and_round_trips() {
             .await
             .unwrap();
         let mut editor = Editor::new(&device, &queue);
-        editor.document.thumbnails =
-            (Thumbnails::default()).with_sources(editor.document.cache.clone());
+        editor.disable_thumbnails();
         editor = crate::editor::tests::complete_document_operation(
             editor,
             Duration::from_secs(240),

@@ -296,7 +296,7 @@ fn reopened_digital_photo_paints_its_saved_grade_from_disk_before_native_or_card
             let (provider, held) =
                 ProviderFixture::holding(editor.source_backend.clone().unwrap(), |_, _| true);
             editor.set_source_backend(Some(provider), Some(disk.clone()));
-            editor.document.thumbnails = editor.test_thumbnails(Some(disk));
+            editor.use_test_thumbnails(Some(disk));
             // No card work or optional CPU retention can supply a fallback.
             editor.memory_pressure = memory::Pressure::Critical;
             editor.apply_cache_budgets();
@@ -421,7 +421,7 @@ fn selected_native_pixels_and_primary_view_do_not_wait_for_the_canvas_proxy() {
         });
 
         // A warm card could have bypassed the parked lookup at selection time.
-        harness.update(|editor| editor.document.thumbnails = editor.thumbnails_without_disk());
+        harness.update(|editor| editor.use_test_thumbnails(None));
         wait_for(&mut harness, |editor| {
             editor.document.view().preview().working.displayed.is_some()
                 && editor

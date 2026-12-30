@@ -22,25 +22,23 @@ fn document(count: usize) -> (Document, tempfile::TempDir) {
     (document, directory)
 }
 
-fn wanted(document: &Document) -> Vec<(usize, ImageKey, PathBuf)> {
+fn wanted(document: &Document) -> Vec<ThumbnailSourceKey> {
     document
         .project
         .source_ids()
-        .enumerate()
-        .map(|(index, id)| (index, key(document, id), document.source_path(id).unwrap()))
+        .map(|id| key(document, id).source)
         .collect()
 }
 
 fn editor(document: Document, controlled_load: Option<mpsc::Sender<Work>>) -> Editor {
     let mut editor = crate::editor::tests::fixture();
     editor.document = editor.replacement(document);
-    editor.document.thumbnails.embedded = EmbeddedPreviews::new();
-    editor.document.thumbnails.embedded.controlled_load = controlled_load;
+    editor.thumbnail_images_mut().embedded = EmbeddedPreviews::new();
+    editor.thumbnail_images_mut().embedded.controlled_load = controlled_load;
     editor.memory_pressure = memory::Pressure::Normal;
     editor.apply_cache_budgets();
     editor
-        .document
-        .thumbnails
+        .thumbnail_images_mut()
         .set_backend(crate::source::SourceLoader::new().provider(None));
     editor
 }
@@ -52,12 +50,18 @@ fn request(editor: &mut Editor, cx: &UiContext<'_, Editor>, context: &egui::Cont
 
 pub(super) fn request_visible(
     editor: &mut Editor,
-    visible: &[(usize, ImageKey, PathBuf)],
+    visible: &[ThumbnailSourceKey],
     context: &egui::Context,
     cx: &UiContext<'_, Editor>,
 ) {
-    editor.document.thumbnails.embedded.request_visible(visible);
-    start_next_embedded_preview(editor, context, cx);
+    editor
+        .thumbnail_images_mut()
+        .embedded
+        .request_visible(visible.to_vec());
+    editor
+        .document
+        .thumbnails
+        .start_embedded(context, &cx.executor());
 }
 
 fn controlled() -> (mpsc::Sender<Work>, mpsc::Receiver<Work>) {
@@ -74,29 +78,48 @@ fn finish(work: Work) {
 #[test]
 fn visible_authored_previews_advance_and_install_without_another_paint() {
     let (document, _directory) = document(2);
-    let ids = document.project.source_ids().collect::<Vec<_>>();
-    let editor = editor(document, None);
+    let editing = editing::session::Editing::new(document).unwrap();
+    let document = editing.accepted();
+    let mut images = ThumbnailImages {
+        embedded: EmbeddedPreviews::new(),
+        ..Default::default()
+    };
+    let loader = crate::source::SourceLoader::new();
+    images.set_backend(loader.provider(None));
+    let thumbnails = Thumbnails::new(editing.reader(), images);
     let context = egui::Context::default();
-    with_application(editor, |app| {
-        app.enter(|editor, access| request(editor, access, &context));
-        app.run_until(Duration::from_secs(5), |editor| {
-            !editor.document.thumbnails.embedded.pending()
-        });
-        app.read(|editor| {
-            for id in ids {
-                let key = key(&editor.document.accepted(), id);
-                let texture = editor
-                    .document
-                    .thumbnails
-                    .embedded
-                    .get(&key.source)
-                    .unwrap();
-                assert_eq!(texture.size(), [8, 16]);
+    let correction = correction::State::default();
+    with_application((), |app| {
+        let executor = app.access().executor();
+        let pass = || {
+            thumbnails.pass(
+                Preview::default(),
+                &Default::default(),
+                View {
+                    active: None,
+                    viewing: Default::default(),
+                    correction: correction.handle(None),
+                },
+                &context,
+                executor.clone(),
+            )
+        };
+        {
+            let mut view = pass();
+            for photo in &document.project.sources {
+                assert!(view.lookup(photo).camera_preview.is_none());
             }
-            assert!(editor.document.view().loaded().is_none());
-            assert!(!editor.document.thumbnails.embedded.pending());
+        }
+        app.run_until(Duration::from_secs(5), |_| {
+            !thumbnails.images.borrow().embedded.pending()
         });
+        let mut view = pass();
+        for photo in &document.project.sources {
+            let placeholder = view.lookup(photo).camera_preview.unwrap();
+            assert_eq!(placeholder.texture.size(), [8, 16]);
+        }
     });
+    loader.close();
 }
 
 #[test]
@@ -120,14 +143,13 @@ fn authored_preview_installs_on_source_axes_before_project_orientation_is_known(
         app.read(without_orientation);
         app.enter(|editor, cx| request(editor, cx, &context));
         app.run_until(Duration::from_secs(5), |editor| {
-            !editor.document.thumbnails.embedded.pending()
+            !editor.thumbnail_images().embedded.pending()
         });
         let texture = app.read(|editor| {
             without_orientation(editor);
             let key = key(&editor.document.accepted(), id);
             editor
-                .document
-                .thumbnails
+                .thumbnail_images()
                 .embedded
                 .get(&key.source)
                 .expect("a camera preview doesn't need project orientation")
@@ -158,16 +180,15 @@ fn cached_camera_previews_follow_roll_turn_and_per_photo_flip_in_both_roll_views
     with_application(editor, |app| {
         app.enter(|editor, cx| request(editor, cx, &context));
         app.run_until(Duration::from_secs(5), |editor| {
-            !editor.document.thumbnails.embedded.pending()
+            !editor.thumbnail_images().embedded.pending()
         });
         let textures = app.read(|editor| {
             [first, second].map(|id| {
                 let document = editor.document.accepted();
                 let source = document.project.source(id).unwrap();
                 assert!(source.orientation.unwrap_or_default().is_identity());
-                let texture = editor
-                    .document
-                    .thumbnails
+                let images = editor.thumbnail_images();
+                let texture = images
                     .embedded
                     .get(&key(&editor.document.accepted(), id).source)
                     .unwrap();
@@ -298,18 +319,17 @@ fn composed_modal_keeps_camera_demand_and_textures_at_normal_and_narrow_sizes() 
                 };
             for _ in 0..4 {
                 frame(app, vec![]);
-                if app.read(|editor| editor.document.thumbnails.embedded.pending()) {
+                if app.read(|editor| editor.thumbnail_images().embedded.pending()) {
                     break;
                 }
             }
-            assert!(app.read(|editor| editor.document.thumbnails.embedded.pending()));
+            assert!(app.read(|editor| { editor.thumbnail_images().embedded.pending() }));
             app.run_until(Duration::from_secs(5), |editor| {
-                !editor.document.thumbnails.embedded.pending()
+                !editor.thumbnail_images().embedded.pending()
             });
             let textures: Vec<_> = app.read(|editor| {
                 editor
-                    .document
-                    .thumbnails
+                    .thumbnail_images()
                     .embedded
                     .entries
                     .iter()
@@ -386,8 +406,7 @@ fn modal_input_preserves_current_camera_preview_and_advances_visible_demand() {
         finish(first);
         app.run_until(Duration::from_secs(5), |editor| {
             editor
-                .document
-                .thumbnails
+                .thumbnail_images()
                 .embedded
                 .get(&key(&editor.document.accepted(), ids[0]).source)
                 .is_some()
@@ -398,15 +417,14 @@ fn modal_input_preserves_current_camera_preview_and_advances_visible_demand() {
         assert!(!second.cancelled.load(Ordering::Relaxed));
         finish(second);
         app.run_until(Duration::from_secs(5), |editor| {
-            !editor.document.thumbnails.embedded.pending()
+            !editor.thumbnail_images().embedded.pending()
         });
         app.read(|editor| {
             assert!(editor.interaction_blocked() && editor.workspace_input.is_blocked());
             for id in ids {
                 assert_eq!(
                     editor
-                        .document
-                        .thumbnails
+                        .thumbnail_images()
                         .embedded
                         .get(&key(&editor.document.accepted(), id).source)
                         .unwrap()
@@ -439,7 +457,7 @@ fn document_retirement_discards_old_results_and_queues_current_demand() {
         app.pump();
         assert!(first.cancelled.load(Ordering::Relaxed));
         let next_work = requests.recv_timeout(Duration::from_secs(5)).unwrap();
-        assert_eq!(next_work.request.key, next[0].1.source);
+        assert_eq!(next_work.request.key, next[0]);
         let Work { reply, .. } = first;
         assert!(
             reply
@@ -452,16 +470,15 @@ fn document_retirement_discards_old_results_and_queues_current_demand() {
         );
         finish(next_work);
         app.run_until(Duration::from_secs(5), |editor| {
-            !editor.document.thumbnails.embedded.pending()
+            !editor.thumbnail_images().embedded.pending()
         });
         app.read(|editor| {
-            assert_eq!(editor.document.thumbnails.embedded.entries.len(), 1);
+            assert_eq!(editor.thumbnail_images().embedded.entries.len(), 1);
             assert_eq!(
                 editor
-                    .document
-                    .thumbnails
+                    .thumbnail_images()
                     .embedded
-                    .get(&next[0].1.source)
+                    .get(&next[0])
                     .unwrap()
                     .size(),
                 [8, 16]
@@ -487,11 +504,10 @@ fn document_camera_previews_finish_in_fullscreen_and_rewarm_when_resources_retur
         );
         let wanted = wanted(&editor.document.accepted());
         let (commands, requests) = controlled();
-        editor.document.thumbnails.embedded.enabled = true;
-        editor.document.thumbnails.embedded.controlled_load = Some(commands);
+        editor.thumbnail_images_mut().embedded.enabled = true;
+        editor.thumbnail_images_mut().embedded.controlled_load = Some(commands);
         editor
-            .document
-            .thumbnails
+            .thumbnail_images_mut()
             .set_backend(crate::source::SourceLoader::new().provider(None));
         editor.set_cache_limits(cache_limits::CacheLimits {
             cpu_bytes: 0,
@@ -500,8 +516,7 @@ fn document_camera_previews_finish_in_fullscreen_and_rewarm_when_resources_retur
         editor.memory_pressure = memory::Pressure::Normal;
         editor.apply_cache_budgets();
         editor
-            .document
-            .thumbnails
+            .thumbnail_images_mut()
             .embedded
             .set_budget(preview_bytes);
         let context = egui::Context::default();
@@ -522,34 +537,33 @@ fn document_camera_previews_finish_in_fullscreen_and_rewarm_when_resources_retur
             );
             finish(first);
             app.run_until(Duration::from_secs(5), |editor| {
-                editor.document.thumbnails.embedded.entries.len() == 1
+                editor.thumbnail_images().embedded.entries.len() == 1
             });
             let second = requests.recv_timeout(Duration::from_secs(5)).unwrap();
-            assert_eq!(second.request.key, wanted[1].1.source);
+            assert_eq!(second.request.key, wanted[1]);
             assert!(!second.cancelled.load(Ordering::Relaxed));
             app.read(|editor| {
                 assert!(
-                    editor.document.thumbnails.embedded.visible.is_empty(),
+                    editor.thumbnail_images().embedded.visible.is_empty(),
                     "second photo was never visible or requested by a card"
                 )
             });
             finish(second);
             app.run_until(Duration::from_secs(5), |editor| {
-                !editor.document.thumbnails.embedded.pending()
+                !editor.thumbnail_images().embedded.pending()
             });
             app.read(|editor| {
-                assert_eq!(editor.document.thumbnails.embedded.entries.len(), 2);
+                assert_eq!(editor.thumbnail_images().embedded.entries.len(), 2);
                 assert!(editor.fullscreen.is_some());
                 if preview_bytes == 0 {
-                    assert_eq!(editor.document.thumbnails.embedded.byte_len(), 0);
+                    assert_eq!(editor.thumbnail_images().embedded.byte_len(), 0);
                 } else {
-                    for (_, image, _) in &wanted {
+                    for image in &wanted {
                         assert_eq!(
                             editor
-                                .document
-                                .thumbnails
+                                .thumbnail_images()
                                 .embedded
-                                .get(&image.source)
+                                .get(image)
                                 .unwrap()
                                 .size(),
                             [8, 16]
@@ -564,27 +578,25 @@ fn document_camera_previews_finish_in_fullscreen_and_rewarm_when_resources_retur
             );
             if preview_bytes == 0 {
                 app.enter(|editor, access| {
-                    editor.document.thumbnails.embedded.set_budget(LIMIT);
-                    start_next_embedded_preview(editor, &context, access);
+                    editor.thumbnail_images_mut().embedded.set_budget(LIMIT);
+                    editor
+                        .document
+                        .thumbnails
+                        .start_embedded(&context, &access.executor());
                 });
-                for (_, image, _) in &wanted {
+                for image in &wanted {
                     app.pump();
                     let work = requests.recv_timeout(Duration::from_secs(5)).unwrap();
-                    assert_eq!(work.request.key, image.source);
+                    assert_eq!(&work.request.key, image);
                     finish(work);
                     app.run_until(Duration::from_secs(5), |editor| {
-                        editor
-                            .document
-                            .thumbnails
-                            .embedded
-                            .get(&image.source)
-                            .is_some()
+                        editor.thumbnail_images().embedded.get(image).is_some()
                     });
                 }
                 app.read(|editor| {
-                    assert!(editor.document.thumbnails.embedded.visible.is_empty());
+                    assert!(editor.thumbnail_images().embedded.visible.is_empty());
                     assert!(editor.fullscreen.is_some());
-                    assert!(!editor.document.thumbnails.embedded.pending());
+                    assert!(!editor.thumbnail_images().embedded.pending());
                 });
                 app.pump();
                 assert!(requests.try_recv().is_err());
@@ -606,7 +618,7 @@ fn application_retirement_signals_stop_and_discards_the_private_producers_result
         app.close_execution();
         assert!(work.cancelled.load(Ordering::Relaxed));
         assert!(work.reply.send(Ok(None)).is_err());
-        app.read(|editor| assert!(editor.document.thumbnails.embedded.entries.is_empty()));
+        app.read(|editor| assert!(editor.thumbnail_images().embedded.entries.is_empty()));
     });
 }
 
@@ -622,13 +634,13 @@ fn closed_worker_acknowledges_current_demand_without_paint_or_retries() {
         let work = requests.recv_timeout(Duration::from_secs(5)).unwrap();
         drop(work);
         app.run_until(Duration::from_secs(5), |editor| {
-            !editor.document.thumbnails.embedded.pending()
+            !editor.thumbnail_images().embedded.pending()
         });
         app.read(|editor| {
-            assert!(!editor.document.thumbnails.embedded.enabled);
-            assert_eq!(editor.document.thumbnails.embedded.entries.len(), 1);
+            assert!(!editor.thumbnail_images().embedded.enabled);
+            assert_eq!(editor.thumbnail_images().embedded.entries.len(), 1);
             assert!(matches!(
-                editor.document.thumbnails.embedded.entries[0].1,
+                editor.thumbnail_images().embedded.entries[0].1,
                 CameraImage::Unavailable
             ));
         });
@@ -655,12 +667,12 @@ fn cancelled_preview_is_not_memoised_as_missing_and_can_be_requested_again() {
         assert!(work.cancelled.load(Ordering::Relaxed));
         finish(work);
         app.run_until(Duration::from_secs(5), |editor| {
-            !editor.document.thumbnails.embedded.pending()
+            !editor.thumbnail_images().embedded.pending()
         });
-        app.read(|editor| assert!(editor.document.thumbnails.embedded.entries.is_empty()));
+        app.read(|editor| assert!(editor.thumbnail_images().embedded.entries.is_empty()));
         app.enter(|editor, access| request(editor, access, &context));
         app.pump();
-        app.read(|editor| assert!(!editor.document.thumbnails.embedded.pending()));
+        app.read(|editor| assert!(!editor.thumbnail_images().embedded.pending()));
         assert!(
             requests.try_recv().is_err(),
             "critical pressure prevents a new request"
@@ -673,11 +685,11 @@ fn cancelled_preview_is_not_memoised_as_missing_and_can_be_requested_again() {
         app.pump();
         finish(requests.recv_timeout(Duration::from_secs(5)).unwrap());
         app.run_until(Duration::from_secs(5), |editor| {
-            !editor.document.thumbnails.embedded.pending()
+            !editor.thumbnail_images().embedded.pending()
         });
         app.read(|editor| {
             assert_eq!(
-                editor.document.thumbnails.embedded.entries[0]
+                editor.thumbnail_images().embedded.entries[0]
                     .1
                     .texture()
                     .unwrap()

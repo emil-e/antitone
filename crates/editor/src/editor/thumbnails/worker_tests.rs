@@ -55,7 +55,7 @@ fn disk_pixels_are_shared_but_digital_exposure_is_lazy_per_registration() {
         let mut source = crate::project::Source::new(file.path().into());
         source.starting_ev = recorded;
         let id = document.register(source).unwrap();
-        let thumbnails = Thumbnails::with_provider(
+        let thumbnails = ThumbnailImages::with_provider(
             &device,
             &queue,
             &display,
@@ -132,7 +132,7 @@ fn cold_positive_captures_resolved_starting_exposure_before_authoring_its_graph(
     let as_shot = document.known_info(id).unwrap().transforms.as_shot.unwrap();
     let (device, queue) = super::recipe_tests::gpu();
     let loader = source_loading::SourceLoader::new();
-    let thumbnails = Thumbnails::with_loader(
+    let thumbnails = ThumbnailImages::with_loader(
         device.clone(),
         queue.clone(),
         Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),
@@ -202,7 +202,7 @@ fn retained_negative_pixels_do_not_skip_the_first_digital_exposure_binding() {
     let id = document.project.sources[0].id;
     let (device, queue) = super::recipe_tests::gpu();
     let loader = source_loading::SourceLoader::new();
-    let thumbnails = Thumbnails::with_loader(
+    let thumbnails = ThumbnailImages::with_loader(
         device.clone(),
         queue,
         Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),
@@ -260,14 +260,12 @@ fn retiring_the_document_releases_retention_while_its_physical_thumbnail_job_fin
     let file = crate::raw_fixture::bayer_dng();
     let mut document = Document::default();
     document.import(&[file.path().to_owned()]).unwrap();
-    let scope: super::super::document_scope::DocumentScope = document.into();
-    let document = scope.accepted();
+    let editing = editing::session::Editing::new(document).unwrap();
+    let document = editing.accepted();
     let id = document.project.sources[0].id;
-    let source = document.project.source(id).unwrap().clone();
     let scan = CapturedSource::open(file.path()).unwrap();
     let proxy = Arc::new(crate::editor::tests::camera_proxy(&scan));
     let pixels = Arc::downgrade(&proxy);
-    let cache = Arc::downgrade(&scope.cache);
     let (device, queue) = pollster::block_on(async {
         let adapter = crate::gpu::instance()
             .request_adapter(&Default::default())
@@ -278,16 +276,16 @@ fn retiring_the_document_releases_retention_while_its_physical_thumbnail_job_fin
             .unwrap()
     });
     let loader = source_loading::SourceLoader::new();
-    let mut thumbnails = Thumbnails::with_loader(
+    let mut thumbnails = ThumbnailImages::with_loader(
         device.clone(),
         queue,
         Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),
         None,
         loader.clone(),
     );
-    thumbnails = thumbnails.with_sources(scope.cache.clone());
+    let cache = Arc::downgrade(&thumbnails.sources);
     thumbnails.seed(
-        document.source_key(source.id).unwrap().info(),
+        document.source_key(id).unwrap().info(),
         document.file_key(file.path()),
         proxy,
     );
@@ -310,25 +308,31 @@ fn retiring_the_document_releases_retention_while_its_physical_thumbnail_job_fin
             done.send(()).unwrap();
         }
     }));
-    let mut editor = Editor::state();
-    editor.document = scope;
-    editor.document.thumbnails = thumbnails.with_sources(editor.document.cache.clone());
-    with_application(editor, |app| {
-        app.enter(|editor, cx| {
-            editor.request_thumbnail(
-                super::tests::key(&editor.document.accepted(), id),
-                true,
-                source_loading::Priority::Visible,
-                cx,
-            )
-        });
+    let thumbnails = Thumbnails::new(editing.reader(), thumbnails);
+    let owner = Rc::downgrade(&thumbnails);
+    with_application((), |app| {
+        thumbnails.request(
+            super::tests::key(&document, id),
+            true,
+            source_loading::Priority::Visible,
+            &app.access().executor(),
+            &DisplayTarget::default(),
+        );
         let deadline = Instant::now() + Duration::from_secs(5);
         while starts.try_recv().is_err() {
             app.pump();
             assert!(Instant::now() < deadline);
             std::thread::yield_now();
         }
-        app.update(|editor| editor.document = Document::default().into());
+        let next = editing::session::Editing::new(Document::default()).unwrap();
+        let replacement = thumbnails.for_document(
+            next.reader(),
+            Arc::new(crate::source::PixelCache::new(0)),
+            None,
+        );
+        drop(thumbnails);
+        drop(editing);
+        assert!(owner.upgrade().is_none());
         let deadline = Instant::now() + Duration::from_secs(5);
         while cache.upgrade().is_some() {
             app.pump();
@@ -346,18 +350,16 @@ fn retiring_the_document_releases_retention_while_its_physical_thumbnail_job_fin
         finishes.recv_timeout(Duration::from_secs(5)).unwrap();
         assert!(pixels.upgrade().is_none());
         app.pump();
-        app.read(|editor| {
-            assert!(
-                editor.document.accepted().project.sources.is_empty()
-                    && editor
-                        .document
-                        .thumbnails
-                        .processed
-                        .cache
-                        .entries
-                        .is_empty()
-            )
-        });
+        assert!(next.accepted().project.sources.is_empty());
+        assert!(
+            replacement
+                .images
+                .borrow()
+                .processed
+                .cache
+                .entries
+                .is_empty()
+        );
     });
     loader.close();
 }
@@ -387,7 +389,7 @@ fn ready_thumbnail_processing_is_serial_and_visible_work_precedes_queued_eager_w
             .unwrap()
     });
     let loader = source_loading::SourceLoader::new();
-    let mut thumbnails = Thumbnails::with_loader(
+    let mut thumbnails = ThumbnailImages::with_loader(
         device.clone(),
         queue,
         Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),

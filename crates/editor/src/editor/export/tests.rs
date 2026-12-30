@@ -3,7 +3,7 @@ use super::*;
 use crate::{
     application::test_support::with_application,
     editor::{
-        Crop, DVec3, Editor, OutputFormat, OutputTarget, Overwrite, Thumbnails,
+        Crop, DVec3, Editor, OutputFormat, OutputTarget, Overwrite,
         document::Document,
         export::{Draft, Kind, Scope},
         source::provider_fixture::ProviderFixture,
@@ -160,8 +160,7 @@ fn fixture() -> Editor {
             .await
             .unwrap();
         let mut editor = Editor::new(&device, &queue);
-        editor.document.thumbnails =
-            (Thumbnails::default()).with_sources(editor.document.cache.clone());
+        editor.disable_thumbnails();
         editor = complete_document_operation(editor, Duration::from_secs(30), |editor, cx| {
             editor.add_raws(
                 vec![
