@@ -41,11 +41,13 @@ Analyze reports when it uses shadows. Even a consistent shadow can retain dye: t
 
 ### Protect supported picture shadows
 
-Residual illumination or lens shading can make picture shadows transmit more light than the reference. The [guard](../crates/core/src/roll_analysis/gpu/fit/shadows.rs) works in scan space before inversion. At each original site, colour uses the largest channel ratio `scan / base`; B&W uses `sum(scan) / sum(base)`, matching how it combines light.
+Residual shading can make picture shadows transmit more light than the reference, even with [flat-field correction](flat-field.md). The [guard](../crates/core/src/roll_analysis/gpu/fit/shadows.rs) measures transmission before inversion: `scan / base` per channel for colour, `sum(scan) / sum(base)` for B&W.
 
-Analyze takes the median ratio in each overlapping 3×3 grid patch whose full source footprint lies inside eligible picture support. This admits narrow shadows but rejects isolated specks. The largest median above 1× and at most 2× across the roll sets a common multiplier for all three base channels. A small safety margin brings the multiplier no higher than 2×. With no qualifying patch the reference stays unchanged.
+Taking the strongest patch across a roll also selects for grain and scan noise. Analyze estimates their scatter from absolute transmission differences between consecutive rebate samples within each frame. The scatter estimate σ is the pooled upper median difference divided by 0.953873, the median absolute difference of two independent standard normal samples.
 
-The one-stop limit excludes much brighter leaks. Raising the shared base can lift blacks elsewhere; use [flat-field correction](flat-field.md) to compensate for spatial variation.
+For positive excess `e` above 1×, the guard uses `√max(0, e² − (2.25σ)²)`. This empirical discount suppresses small fluctuations while retaining most of a strong signal. Colour takes the largest remaining excess at each site. A picture-derived base or too few rebate pairs leaves the guard undiscounted.
+
+Analyze takes the median in each overlapping 3×3 grid patch whose full footprint lies inside eligible picture support. This admits narrow shadows but rejects isolated specks. Patches with a median above 2× before discount are rejected as possible leaks. The largest supported excess across the roll raises all base channels by the same factor, preserving film-base colour. A small safety margin applies only when raising the base, with a final limit of 2×. Raising the shared base can lift blacks elsewhere on the roll.
 
 ## 3. Fit channel gamma from the measured spans
 

@@ -155,7 +155,7 @@ pub fn fit_inversion(
             "roll analysis requires a negative input",
         ))?
         .validate()?;
-    let Some(negative) = guard_shadows(frames, field, negative, cancelled)? else {
+    let Some(negative) = guard_shadows(frames, field, negative, source, cancelled)? else {
         return Ok(None);
     };
     let negative = negative.validate()?;
@@ -179,8 +179,19 @@ fn guard_shadows(
     frames: &[InversionFrame<'_>],
     field: Option<&FlatField>,
     mut negative: NegativeInput,
+    source: BaseSource,
     cancelled: &(impl Fn() -> bool + Sync),
 ) -> Result<Option<NegativeInput>, Error> {
+    let guard = match source {
+        BaseSource::Rebate => {
+            let rebates = frames
+                .iter()
+                .map(|frame| frame.measurements.rebate.as_slice());
+            shadows::ShadowGuard::from_rebate(negative, rebates)
+        }
+        BaseSource::PictureShadows => shadows::ShadowGuard::undiscounted(negative),
+    };
+
     // All frames test the same original base. Collect in source order so
     // worker completion order cannot decide which error or cancellation wins.
     let measure = |frame: &InversionFrame<'_>| {
@@ -191,7 +202,7 @@ fn guard_shadows(
             return Ok(Some(1.));
         }
         let support = SamplingEligibility::new(frame.grid.area(), frame.areas, frame.regions)?;
-        shadows::frame_scale(frame.grid, field, &support, negative, cancelled)
+        shadows::frame_scale(frame.grid, field, &support, &guard, cancelled)
     };
     let scales: Vec<_> = frames.par_iter().map(measure).collect();
     let mut scale = 1.;

@@ -184,6 +184,24 @@ mod tests {
         assert_eq!(source, BaseSource::Rebate);
         assert_eq!(inversion.negative().calibration.dmin, rebate);
 
+        // The same slightly low reference needs protection with a quiet
+        // rebate, but its 3% shortfall is within the scatter of a noisy one.
+        let low = shadow * 0.97;
+        measurements.rebate = vec![low; 80];
+        let (quiet, _) = fit(&measurements, &areas).unwrap().unwrap();
+        assert!(quiet.negative().calibration.dmin.cmpge(shadow).all());
+
+        measurements.rebate = [low * 0.99, low * 1.01].repeat(40);
+        let (noisy, source) = fit(&measurements, &areas).unwrap().unwrap();
+        assert_eq!(source, BaseSource::Rebate);
+        assert!(
+            noisy
+                .negative()
+                .calibration
+                .dmin
+                .abs_diff_eq(low, f64::EPSILON)
+        );
+
         let mut interior = Areas::default();
         interior.edit_picture(Coverage::rectangle([20, 20, 24, 24].into()));
         let dense = measure(&interior);
