@@ -868,7 +868,11 @@ impl Harness {
                         ui.ctx().pixels_per_point(),
                     );
                     layout.canvas = canvas;
-                    let input_allowed = self.editor.canvas_input_allowed(ui, canvas);
+                    let input_allowed = crate::editor::single_photo::canvas_input_allowed(
+                        ui,
+                        canvas,
+                        &self.editor.workspace_input,
+                    );
                     let layout = ui
                         .add_enabled_ui(input_allowed, |ui| {
                             crop.interact(ui, &response, layout, &self.editor.status.handle())

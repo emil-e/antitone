@@ -6,6 +6,33 @@ pub(super) const TOGGLE_FULLSCREEN: KeyboardShortcut =
 pub(super) const EXIT_FULLSCREEN: KeyboardShortcut =
     KeyboardShortcut::new(Modifiers::NONE, Key::Escape);
 
+pub(super) struct Button {
+    pub active: bool,
+    pub enabled: bool,
+}
+
+impl Button {
+    pub fn show(self, ui: &mut egui::Ui) -> bool {
+        use ui::icons::Icon;
+        let toggle = ui.ctx().format_shortcut(&TOGGLE_FULLSCREEN);
+        let (icon, name, help) = if self.active {
+            let exit = ui.ctx().format_shortcut(&EXIT_FULLSCREEN);
+            (
+                Icon::ExitFullscreen,
+                "Exit fullscreen",
+                format!("Exit fullscreen ({toggle} or {exit})."),
+            )
+        } else {
+            (
+                Icon::Fullscreen,
+                "Fullscreen viewing",
+                format!("Enlarge the current viewer ({toggle})."),
+            )
+        };
+        ui::icons::button(ui, icon, self.enabled, name, &help).clicked()
+    }
+}
+
 pub(super) struct Fullscreen {
     native_before: bool,
     restored: bool,

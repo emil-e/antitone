@@ -63,6 +63,20 @@ impl PhotoScope {
 }
 
 impl PhotoScope {
+    pub(super) fn single_photo<'a>(
+        &'a mut self,
+        flat: &'a super::flat::FlatField,
+        input: &'a super::workspace_input::WorkspaceInput,
+    ) -> super::single_photo::SinglePhoto<'a> {
+        super::single_photo::SinglePhoto {
+            view: &self.view,
+            frame: &mut self.canvas_frame,
+            tools: &self.tools,
+            flat,
+            input,
+        }
+    }
+
     pub(super) fn view(&self) -> &PhotoView {
         &self.view
     }
