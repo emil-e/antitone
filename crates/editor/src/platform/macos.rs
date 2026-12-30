@@ -210,14 +210,22 @@ impl FullscreenPresentation {
             size: window.inner_size().to_logical(scale),
             decorated: window.is_decorated(),
         };
-        let monitor = window
-            .current_monitor()
+        let native = ns_window(window).ok_or("fullscreen viewing requires an AppKit window")?;
+        let screen = native
+            .screen()
             .ok_or("fullscreen viewing requires a display")?;
+
+        // Exclude the camera housing without reserving space for the auto-hidden Dock or menu bar.
+        let insets = screen.safeAreaInsets();
+        let mut frame = screen.frame();
+        frame.origin.x += insets.left;
+        frame.origin.y += insets.bottom;
+        frame.size.width -= insets.left + insets.right;
+        frame.size.height -= insets.top + insets.bottom;
 
         presentation.focus_changed(window.has_focus());
         window.set_decorations(false);
-        let _ = window.request_inner_size(monitor.size());
-        window.set_outer_position(monitor.position());
+        native.setFrame_display(frame, true);
         presentation.focus_changed(window.has_focus());
         Ok(presentation)
     }

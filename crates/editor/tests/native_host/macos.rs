@@ -149,7 +149,6 @@ impl host::App for NativeApp {
         report.focused |= focused;
         if self.mode == Mode::Fullscreen {
             let native = ui.input(|input| input.viewport().fullscreen);
-            let monitor = ui.input(|input| input.viewport().monitor_size);
             let at_original_size = size.is_some_and(|size| {
                 (size - egui::vec2(SIZES[0][0], SIZES[0][1]))
                     .abs()
@@ -171,17 +170,22 @@ impl host::App for NativeApp {
                     (outer.min - before.min).abs().max_elem() <= 1.
                         && (outer.max - before.max).abs().max_elem() <= 1.
                 });
-            let display_covered = app
+            let safe_area_covered = app
                 .keyWindow()
                 .and_then(|window| {
                     let screen = window.screen()?;
+                    let display = screen.frame();
+                    let insets = screen.safeAreaInsets();
                     let frame = window.frame();
-                    let target = screen.frame();
+                    let left = frame.origin.x - display.origin.x;
+                    let bottom = frame.origin.y - display.origin.y;
+                    let right = display.size.width - frame.size.width - left;
+                    let top = display.size.height - frame.size.height - bottom;
                     Some(
-                        (frame.origin.x - target.origin.x).abs() <= 1.
-                            && (frame.origin.y - target.origin.y).abs() <= 1.
-                            && (frame.size.width - target.size.width).abs() <= 1.
-                            && (frame.size.height - target.size.height).abs() <= 1.
+                        (left - insets.left).abs() <= 1.
+                            && (bottom - insets.bottom).abs() <= 1.
+                            && (right - insets.right).abs() <= 1.
+                            && (top - insets.top).abs() <= 1.
                             && window.isOnActiveSpace()
                             && !window
                                 .styleMask()
@@ -189,17 +193,14 @@ impl host::App for NativeApp {
                     )
                 })
                 .unwrap_or(false);
-            let at_fullscreen_size = display_covered
+            let at_fullscreen_size = safe_area_covered
                 && native == Some(false)
                 && options
                     == (objc2_app_kit::NSApplicationPresentationOptions::AutoHideDock
                         | objc2_app_kit::NSApplicationPresentationOptions::AutoHideMenuBar)
                 && outer
                     .zip(size)
-                    .is_some_and(|(outer, inner)| (outer.size() - inner).abs().max_elem() <= 1.)
-                && size
-                    .zip(monitor)
-                    .is_some_and(|(size, monitor)| (size - monitor).abs().max_elem() <= 1.);
+                    .is_some_and(|(outer, inner)| (outer.size() - inner).abs().max_elem() <= 1.);
             let ready = if self.index == 1 {
                 at_fullscreen_size && focused
             } else {
