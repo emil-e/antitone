@@ -205,7 +205,7 @@ fn gamma_pivot_is_on_by_default_and_can_be_bypassed_without_a_project_edit() {
         enter_numeric(&mut h, "Gamma", "0.9");
         let adjusted = h.read(|editor| {
             assert!(editor.document.negative.hold_midtone_colour);
-            assert!(editor.document.visit.picker.display().is_none());
+            assert!(editor.document.viewer.visit.picker.display().is_none());
             let after = &editor.document.accepted().project;
             assert_eq!(after.input.gamma(), 0.9);
             assert_ne!(

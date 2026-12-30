@@ -421,7 +421,7 @@ fn pending_replacements_ignore_old_ready_and_clear_on_failure_or_document_work()
                 crate::editor::source::testing::complete(editor, Err("current load failed".into()));
                 assert!(!editor.interaction_blocked());
                 assert!(editor.document.view().pending_proxy().is_none());
-                assert!(editor.document.visit.selection_timing.is_none());
+                assert!(editor.document.view().selection_timing().is_none());
                 assert_eq!(editor.status.get(), "current load failed");
 
                 let failed = editor.visit_lifetime();
@@ -438,7 +438,7 @@ fn pending_replacements_ignore_old_ready_and_clear_on_failure_or_document_work()
                 editor.new_project();
                 assert!(
                     editor.document.view().pending_proxy().is_none()
-                        && editor.document.visit.selection_timing.is_none()
+                        && editor.document.view().selection_timing().is_none()
                 );
                 assert!(!editor.interaction_blocked());
                 assert!(editor.document.accepted().project.sources.is_empty());
@@ -648,7 +648,7 @@ fn a_working_frame_retires_the_cached_proxy_only_when_it_can_paint() {
                 area,
                 1.,
             );
-            editor.canvas_frame.layout = Some((layout, 1.));
+            editor.document.viewer.visit.canvas_frame.layout = Some((layout, 1.));
             assert!(
                 editor.scope_request().is_none(),
                 "readiness and layout are not a displayed image"
@@ -714,8 +714,8 @@ fn a_working_frame_retires_the_cached_proxy_only_when_it_can_paint() {
             assert!(Arc::ptr_eq(scope.view(), working));
             assert!(editor.document.view().pending_proxy().is_none());
             assert!(preview.fallback.demand().is_none());
-            let visit = &editor.document.visit;
-            let timing = visit.selection_timing.as_ref().unwrap();
+            let visit = editor.document.view();
+            let timing = visit.selection_timing().unwrap();
             assert!(
                 timing.ready_was_painted(),
                 "the first preferred paint must count as ready"

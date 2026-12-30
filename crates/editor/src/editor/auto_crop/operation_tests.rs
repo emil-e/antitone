@@ -96,17 +96,12 @@ fn request(app: &mut TestApplication<'_, Editor>) {
 
 #[test]
 fn a_one_photo_batch_reviews_the_explicit_photo_instead_of_seeding_manual_crop() {
-    let (mut editor, _files) = unprepared_fixture();
+    let (editor, _files) = unprepared_fixture();
     let current = editor.document.view().id().unwrap();
     let photo = editor.document.accepted().project.sources[1].id;
     assert_ne!(photo, current);
-    let document = editor.document.accepted();
-    editor
-        .document
-        .roll_selection
-        .reconcile(&document.project, Some(current));
-    assert!(editor.document.roll_selection.contains(current));
-    assert!(!editor.document.roll_selection.contains(photo));
+    assert!(editor.document.selection().contains(current));
+    assert!(!editor.document.selection().contains(photo));
     with_application(editor, |app| {
         let (reply, metadata) = app.enter(|editor, cx| {
             let held = hold_preparation(editor);

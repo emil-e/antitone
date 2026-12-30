@@ -55,7 +55,7 @@ impl LayerInput {
         Self::for_target(
             &editor.document.editing.reader(),
             editor.document.view().id().ok_or("No selected source")?,
-            editor.document.visit.panel.layers.target(),
+            editor.document.viewer.visit.panel.layers.target(),
         )
     }
 

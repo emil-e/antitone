@@ -845,8 +845,8 @@ fn fixture() -> Editor {
         .unwrap();
     editor
         .document
-        .view()
-        .set_id(Some(editor.document.accepted().project.sources[0].id));
+        .viewer
+        .reset(Some(editor.document.accepted().project.sources[0].id));
     editor.set_dmin(Some(DVec3::new(0.2, 0.15, 0.1)));
     editor
 }

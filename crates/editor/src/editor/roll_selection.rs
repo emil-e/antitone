@@ -1,10 +1,16 @@
 use super::*;
 use egui::{Key, KeyboardShortcut, Modifiers};
+use viewer::{Gesture, Navigation, Viewer};
 
 pub(super) const TOGGLE_CLICK: Modifiers = Modifiers::COMMAND;
 pub(super) const RANGE_CLICK: Modifiers = Modifiers::SHIFT;
 pub(super) const SELECT_ACTIVE: KeyboardShortcut =
     KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::A);
+
+#[derive(Default)]
+pub(super) struct CardResponse {
+    pub open: bool,
+}
 
 pub(super) enum PhotoCardAction {
     Select(Modifiers),
@@ -12,6 +18,21 @@ pub(super) enum PhotoCardAction {
 }
 
 impl PhotoCardAction {
+    pub fn apply(
+        self,
+        index: usize,
+        viewer: &mut Viewer,
+        cx: &context::Context<'_>,
+    ) -> CardResponse {
+        let open = matches!(self, Self::Open);
+        let modifiers = match self {
+            Self::Select(modifiers) => modifiers,
+            Self::Open => Modifiers::NONE,
+        };
+        viewer.navigate(selection(index, modifiers), cx);
+        CardResponse { open }
+    }
+
     pub fn on_click(response: &egui::Response) -> Option<Self> {
         if !response.clicked() {
             return None;
@@ -46,133 +67,43 @@ pub(super) fn take_navigation_step(context: &egui::Context) -> Option<isize> {
     step
 }
 
-#[derive(Default)]
-pub(super) struct RollSelection {
-    ids: Vec<SourceId>,
-    anchor: Option<SourceId>,
+fn selection(index: usize, modifiers: Modifiers) -> Navigation {
+    let gesture = if modifiers.matches_any(RANGE_CLICK) {
+        Gesture::Range
+    } else if modifiers.matches_logically(TOGGLE_CLICK) {
+        Gesture::Toggle
+    } else {
+        Gesture::Plain
+    };
+    Navigation::Select(index, gesture)
 }
 
-impl RollSelection {
-    fn only(&mut self, id: SourceId) {
-        self.ids = vec![id];
-        self.anchor = Some(id);
-    }
-
-    pub(super) fn contains(&self, id: SourceId) -> bool {
-        self.ids.contains(&id)
-    }
-
-    pub(super) fn reconcile(
-        &mut self,
-        project: &crate::project::Project,
-        active: Option<SourceId>,
-    ) {
-        self.ids.retain(|id| project.contains_source(*id));
-        if let Some(active) = active.filter(|id| project.contains_source(*id)) {
-            if !self.contains(active) {
-                self.only(active);
-            }
-        } else {
-            self.ids.clear();
-        }
-        if self.anchor.is_some_and(|id| !project.contains_source(id)) {
-            self.anchor = active;
-        }
+pub(super) fn select_active_shortcut(viewer: &mut Viewer, context: &egui::Context) {
+    if context.input_mut(|input| input.consume_shortcut(&SELECT_ACTIVE)) {
+        viewer.select_active_only();
+        context.request_repaint();
     }
 }
 
 impl Editor {
-    pub(super) fn activate_photo_card(
-        &mut self,
-        index: usize,
-        action: PhotoCardAction,
-        cx: &UiContext<'_, Self>,
-    ) {
-        match action {
-            PhotoCardAction::Select(modifiers) => self.select_roll_photo(index, modifiers, cx),
-            PhotoCardAction::Open => {
-                self.select_roll_photo(index, Modifiers::NONE, cx);
-                self.set_view_mode(viewer_ui::Mode::Photo);
-            }
+    pub(super) fn apply_card_response(&mut self, response: CardResponse) {
+        if response.open {
+            self.set_view_mode(viewer_ui::Mode::Photo);
         }
     }
 
+    #[cfg(test)]
     pub(super) fn select_roll_photo(
         &mut self,
         index: usize,
         modifiers: egui::Modifiers,
         cx: &UiContext<'_, Self>,
     ) {
-        let document = self.document.accepted();
-        let order: Vec<_> = document.project.source_ids().collect();
-        let Some(&id) = order.get(index) else {
-            return;
-        };
-        self.document
-            .roll_selection
-            .reconcile(&document.project, self.document.view().id());
-        let active = if modifiers.matches_any(RANGE_CLICK) {
-            let anchor = self.document.roll_selection.anchor.unwrap_or(id);
-            let start = order
-                .iter()
-                .position(|candidate| *candidate == anchor)
-                .unwrap_or(index);
-            self.document.roll_selection.ids = order[start.min(index)..=start.max(index)].to_vec();
-            anchor
-        } else if modifiers.matches_logically(TOGGLE_CLICK) {
-            if self.document.roll_selection.contains(id) {
-                if self.document.roll_selection.ids.len() == 1 {
-                    return;
-                }
-                self.document
-                    .roll_selection
-                    .ids
-                    .retain(|candidate| *candidate != id);
-                if self.document.view().id() == Some(id) {
-                    // Prefer a selected successor, then the final selected predecessor.
-                    order[index..]
-                        .iter()
-                        .find(|id| self.document.roll_selection.contains(**id))
-                        .or_else(|| {
-                            order[..index]
-                                .iter()
-                                .rev()
-                                .find(|id| self.document.roll_selection.contains(**id))
-                        })
-                        .copied()
-                        .expect("remaining selection")
-                } else {
-                    self.document.view().id().expect("active selected photo")
-                }
-            } else {
-                self.document.roll_selection.ids.push(id);
-                self.document.view().id().unwrap_or(id)
-            }
-        } else {
-            if !self.document.roll_selection.contains(id) {
-                self.document.roll_selection.only(id);
-            }
-            self.document.roll_selection.anchor = Some(id);
-            id
-        };
-        self.browse_photo(active, cx);
+        self.navigate_roll(selection(index, modifiers), cx);
     }
 
     pub(super) fn browse_adjacent_roll_photo(&mut self, step: isize, cx: &UiContext<'_, Self>) {
-        let active = self.document.active_index().unwrap_or(0);
-        if let Some(index) = active
-            .checked_add_signed(step)
-            .filter(|&index| index < self.document.accepted().project.sources.len())
-        {
-            self.select_roll_photo(index, egui::Modifiers::NONE, cx);
-        }
-    }
-
-    pub(super) fn select_active_shortcut(&mut self, context: &egui::Context) {
-        if context.input_mut(|input| input.consume_shortcut(&SELECT_ACTIVE)) {
-            self.select_active_photo_only();
-            context.request_repaint();
-        }
+        self.navigate_roll(Navigation::Step(step), cx);
     }
 
     pub(super) fn roll_navigation_shortcut(
@@ -187,15 +118,9 @@ impl Editor {
         }
     }
 
+    #[cfg(test)]
     pub(super) fn select_active_photo_only(&mut self) {
-        if let Some(id) = self
-            .document
-            .view()
-            .id()
-            .filter(|id| self.document.accepted().project.contains_source(*id))
-        {
-            self.document.roll_selection.only(id);
-        }
+        self.document.viewer.select_active_only();
     }
 
     pub(super) fn request_removal(&mut self, cx: &UiContext<'_, Self>) {
@@ -203,13 +128,10 @@ impl Editor {
             return;
         }
         let document = self.document.accepted();
-        self.document
-            .roll_selection
-            .reconcile(&document.project, self.document.view().id());
         let ids: Vec<_> = document
             .project
             .source_ids()
-            .filter(|id| self.document.roll_selection.contains(*id))
+            .filter(|id| self.document.selection().contains(*id))
             .collect();
         if ids.is_empty() {
             return;
@@ -257,20 +179,8 @@ impl Editor {
             self.status.set(error.to_string());
             return;
         }
-        let scope = &mut self.document;
-        scope.retain_source_evidence();
-        scope.roll_selection = RollSelection::default();
-        let updated = scope.accepted();
-        let sources = &updated.project.sources;
-        if let Some(id) = sources
-            .get(index.min(sources.len().saturating_sub(1)))
-            .map(|source| source.id)
-        {
-            self.document.roll_selection.only(id);
-            self.browse_photo(id, cx);
-        } else {
-            self.activate_photo(None, cx);
-        }
+        self.document.retain_source_evidence();
+        self.navigate_roll(Navigation::AfterRemoval(index), cx);
     }
 }
 

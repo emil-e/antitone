@@ -93,6 +93,7 @@ fn document_retirement_drops_child_continuations_and_cache_despite_captured_snap
             .unwrap();
         app.update(|scope| {
             scope
+                .viewer
                 .visit
                 .tools
                 .handle()
@@ -123,8 +124,9 @@ fn unrelated_features_leave_the_tool_alive_until_its_moved_host_drops() {
             })
             .unwrap();
         app.update(|scope| {
-            assert!(!scope.visit.panel.layers.masking());
+            assert!(!scope.viewer.visit.panel.layers.masking());
             scope
+                .viewer
                 .visit
                 .tools
                 .handle()
@@ -134,19 +136,20 @@ fn unrelated_features_leave_the_tool_alive_until_its_moved_host_drops() {
         app.pump();
         app.update(|scope| {
             assert!(scope.crop_edit().is_none());
-            assert!(!scope.visit.panel.layers.masking());
+            assert!(!scope.viewer.visit.panel.layers.masking());
             assert!(scope.flat_edit().is_none());
-            assert!(!scope.visit.crop.installation.dismiss());
+            assert!(!scope.viewer.visit.crop.installation.dismiss());
             scope.dismiss_flat();
             assert!(!scope._analysis.is_active());
             scope.dismiss_repair();
-            assert!(scope.visit.tools.owns_current());
+            assert!(scope.viewer.visit.tools.owns_current());
         });
         app.pump();
         assert!(!dropped.get());
-        let owner = app
-            .update(|scope| std::mem::replace(&mut scope.visit.tools, scope.tools.another_scope()));
-        app.read(|scope| assert!(!scope.visit.tools.owns_current()));
+        let owner = app.update(|scope| {
+            std::mem::replace(&mut scope.viewer.visit.tools, scope.tools.another_scope())
+        });
+        app.read(|scope| assert!(!scope.viewer.visit.tools.owns_current()));
         app.pump();
         assert!(!dropped.get());
         drop(owner);

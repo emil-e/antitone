@@ -212,7 +212,7 @@ fn history_and_persistence_preserve_settings_while_known_normalization_guards_re
     target.project = historical;
     assert_eq!(target.project.source(offscreen).unwrap().starting_ev, None);
     assert_eq!(target.exposure_slot(offscreen).get(), Some(&reference(3.)));
-    editor.document.view().set_id(Some(selected));
+    editor.document.viewer.reset(Some(selected));
     *editor.document.editing.history_mut() = Default::default();
     editor.record_edit(target.project.clone(), "Remove photo", None);
     with_application(editor, |app| {

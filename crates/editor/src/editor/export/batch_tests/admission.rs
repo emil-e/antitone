@@ -42,11 +42,7 @@ fn cold_editor(limits: wgpu::Limits) -> (Editor, Arc<Mutex<Vec<PathBuf>>>) {
     editor.document = document.into();
     let document = editor.document.accepted();
     let selected = document.project.sources[1].id;
-    editor.document.view().set_id(Some(selected));
-    editor
-        .document
-        .roll_selection
-        .reconcile(&document.project, Some(selected));
+    editor.document.viewer.reset(Some(selected));
     let renderers = Arc::new(crate::editor::display::DisplayFixture::for_device(&device));
     editor.set_source_backend(Some(loader), None);
     editor.display.renderer = Some(renderers.renderer(&queue));
@@ -255,13 +251,9 @@ fn cold_export_binds_captured_framing_and_flat_field_after_acquisition() {
     document.save(&path, crate::project::Save::New).unwrap();
     drop(document);
     editor.document = editor.replacement(Document::open(&path).unwrap());
-    editor.document.view().set_id(Some(id));
+    editor.document.viewer.reset(Some(id));
     let source_path = {
         let document = editor.document.accepted();
-        editor
-            .document
-            .roll_selection
-            .reconcile(&document.project, Some(id));
         document.source_path(id).unwrap()
     };
 

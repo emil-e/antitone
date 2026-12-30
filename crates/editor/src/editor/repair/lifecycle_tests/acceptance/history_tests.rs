@@ -106,7 +106,7 @@ fn completed_repair_undo_redo_preserves_the_repair_owner_and_can_continue_drawin
         let before = app.read(|e| e.document.accepted().project.clone());
         let interaction = app.enter(|e, cx| {
             e.begin_repair();
-            e.document.visit.repair.brush_size().set(17);
+            e.document.viewer.visit.repair.brush_size().set(17);
             queue(e, [80, 80], cx);
             Rc::downgrade(&e.repair_session().unwrap())
         });
@@ -127,7 +127,7 @@ fn completed_repair_undo_redo_preserves_the_repair_owner_and_can_continue_drawin
                     &interaction,
                     &Rc::downgrade(&e.repair_session().unwrap())
                 ));
-                assert_eq!(e.document.visit.repair.brush_size().get(), 17);
+                assert_eq!(e.document.viewer.visit.repair.brush_size().get(), 17);
                 assert!(!e.repair_outlines());
             });
         }

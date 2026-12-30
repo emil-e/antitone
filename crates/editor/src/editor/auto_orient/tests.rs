@@ -69,12 +69,8 @@ fn a_whole_roll_action_ignores_selection_preserves_mirrors_and_undoes_only_photo
         .source_ids()
         .find(|&id| id != shown)
         .unwrap();
-    editor.document.roll_selection = Default::default();
-    editor
-        .document
-        .roll_selection
-        .reconcile(&editor.document.accepted().project, Some(shown));
-    assert!(!editor.document.roll_selection.contains(other));
+    editor.select_active_photo_only();
+    assert!(!editor.document.selection().contains(other));
     let before_turn = Orientation {
         turns: QuarterTurns::Three,
         flip_horizontal: true,

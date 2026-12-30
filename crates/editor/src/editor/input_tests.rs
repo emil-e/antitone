@@ -50,7 +50,7 @@ fn missing_photos_do_not_gate_input_intent_save_or_undo_without_services_or_gpu(
     }
     let mut editor = Editor::state();
     editor.document = document.into();
-    editor.document.view().set_id(Some(selected));
+    editor.document.viewer.reset(Some(selected));
     editor.document.view().viewport_mut().zoom = Some(2.25);
     editor.document.negative.hold_midtone_colour = false;
     let previous = editor.visit_lifetime();

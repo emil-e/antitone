@@ -259,7 +259,7 @@ impl Editor {
             .accepted()
             .project
             .source_ids()
-            .filter(|id| scope == Scope::All || self.document.roll_selection.contains(*id))
+            .filter(|id| scope == Scope::All || self.document.selection().contains(*id))
             .collect()
     }
 

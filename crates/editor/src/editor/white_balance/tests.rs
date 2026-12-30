@@ -548,6 +548,7 @@ fn check_submitted_wb(next: NextTool) {
     let gate = testing::Gate::after_work();
     editor
         .document
+        .viewer
         .visit
         .measurement_gate
         .replace(Some(gate.clone()));
@@ -779,6 +780,7 @@ fn completed_wb_measurement_cannot_publish_after_cancellation_photo_or_document_
         let gate = testing::Gate::after_work();
         editor
             .document
+            .viewer
             .visit
             .measurement_gate
             .replace(Some(gate.clone()));

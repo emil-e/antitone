@@ -161,7 +161,7 @@ fn held_repair_stroke_keeps_painting_past_512_source_pixels_until_primary_releas
             let source = e.document.view().id().unwrap();
             e.reset_repairs(source);
             e.begin_repair();
-            e.document.visit.repair.brush_size().set(8);
+            e.document.viewer.visit.repair.brush_size().set(8);
             e.preferences.scopes_visible = false;
             let ctx = egui::Context::default();
             for _ in 0..3 {
@@ -246,7 +246,7 @@ fn over_budget_held_strokes_are_visible_and_discarded_without_partial_new_or_exi
                     e.reset_repairs(source);
                 }
                 e.begin_repair();
-                e.document.visit.repair.brush_size().set(64);
+                e.document.viewer.visit.repair.brush_size().set(64);
                 e.preferences.scopes_visible = false;
                 let before = e
                     .document

@@ -97,7 +97,7 @@ fn a_disk_preview_survives_browsing_in_another_viewer_and_hands_off_to_native() 
     ));
     let new_viewer = || {
         Browser::new(
-            editing.reader(),
+            editing.writer(),
             display.photo_preview(),
             Some(previews.clone()),
         )
@@ -208,7 +208,7 @@ fn switching_visits_reuses_resident_samples_without_reserving_cpu_space() {
     let previews = Acquisition::new(loader.provider(None), cache.clone(), None);
     let editing = Editing::new(document).unwrap();
     let mut viewer = Browser::new(
-        editing.reader(),
+        editing.writer(),
         super::tests::display().photo_preview(),
         Some(previews),
     );
@@ -270,11 +270,11 @@ fn a_warm_digital_preview_cannot_supply_another_registrations_starting_exposure(
     let previews = Acquisition::new(provider, cache, None);
     let display = super::tests::display();
     let mut left = Browser::new(
-        recorded.reader(),
+        recorded.writer(),
         display.photo_preview(),
         Some(previews.clone()),
     );
-    let mut right = Browser::new(fresh.reader(), display.photo_preview(), Some(previews));
+    let mut right = Browser::new(fresh.writer(), display.photo_preview(), Some(previews));
     with_application((), |app| {
         let executor = app.access().executor();
         left.select(a, &executor, |_| panic!("retired visit"))

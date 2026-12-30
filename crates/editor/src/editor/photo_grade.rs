@@ -59,7 +59,7 @@ mod tests {
             .unwrap();
         let photo = document.register(source).unwrap();
         let editing = Editing::new(document).unwrap();
-        let mut viewer = Browser::new(editing.reader(), Default::default(), None);
+        let mut viewer = Browser::new(editing.writer(), Default::default(), None);
         viewer.reset(Some(photo));
         let host = ToolHost::default();
         let layers = Layers::new(viewer.handle(), editing.writer(), host.handle());

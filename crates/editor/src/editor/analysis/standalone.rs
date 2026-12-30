@@ -90,7 +90,7 @@ fn one_manual_picture_area_survives_browsing_and_fits_the_roll_in_one_edit() {
     };
     let corrections = correction.handle(Some(renderer.corrections().clone()));
     let display = Display::new(renderer);
-    let mut viewer = Browser::new(editing.reader(), display.photo_preview(), Some(previews));
+    let mut viewer = Browser::new(editing.writer(), display.photo_preview(), Some(previews));
     let host = ToolHost::default();
     let tools = host.handle();
     let input = WorkspaceInput::default();

@@ -82,6 +82,7 @@ struct DepartureState {
     closing: bool,
 }
 
+#[derive(Clone)]
 pub(super) struct Departure(std::rc::Weak<std::cell::RefCell<DepartureState>>);
 
 impl Departure {
@@ -213,13 +214,9 @@ impl Editor {
                     }
                 };
                 editor.document.retain_source_evidence();
-                editor.document.roll_selection.reconcile(
-                    &editor.document.accepted().project,
-                    editor.document.view().id(),
-                );
                 editor.welcome = false;
                 editor.status.set("Photos added");
-                let load = if editor.document.view().id().is_none() {
+                let load = if editor.document.selection().active().is_none() {
                     editor.document.accepted().project.source_ids().next()
                 } else {
                     None

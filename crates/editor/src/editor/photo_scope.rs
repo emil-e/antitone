@@ -7,15 +7,13 @@ mod tests;
 /// The photograph and all workspace interactions that retire on departure.
 pub(super) struct PhotoScope {
     view: PhotoView,
+    pub canvas_frame: super::canvas::Frame,
     pub panel: super::photo_panel::PhotoPanel,
     pub tools: super::tool::ToolHost,
     pub crop: super::crop_editor::ManualCrop,
     pub repair: super::repair::ManualRepair,
     pub find_dust: super::tool::Installation,
 
-    pub selection_timing: Option<std::sync::Arc<super::SelectionTiming>>,
-
-    pub return_notice: Option<String>,
     #[cfg(test)]
     pub picker: Rc<super::picking::Picker>,
     #[cfg(test)]
@@ -47,6 +45,7 @@ impl PhotoScope {
         });
         Self {
             view,
+            canvas_frame: Default::default(),
             #[cfg(test)]
             picker,
             repair: super::repair::ManualRepair::new(photo, writer, tools.handle()),
@@ -58,17 +57,20 @@ impl PhotoScope {
 
             find_dust: Default::default(),
 
-            selection_timing: None,
-            return_notice: None,
-
             conversion: picks::Picks::new(measurements),
         }
     }
 }
 
+impl PhotoScope {
+    pub(super) fn view(&self) -> &PhotoView {
+        &self.view
+    }
+}
+
 impl DocumentScope {
     pub(super) fn view(&self) -> &PhotoView {
-        &self.visit.view
+        self.viewer.view()
     }
 }
 
@@ -86,7 +88,7 @@ impl Editor {
 
     #[cfg(test)]
     pub(super) fn replace_photo_scope(&mut self, source: Option<super::SourceId>) {
-        let visit = &self.document.visit;
+        let visit = &self.document.viewer.visit;
         let viewport = self.document.view().viewport();
         // Temporary reference views retire gestures, not the selected layer's identity.
         let selection = (self.document.view().id() == source).then(|| visit.panel.layers.target());
@@ -98,8 +100,8 @@ impl Editor {
         }
     }
 
+    #[cfg(test)]
     pub(super) fn begin_visit(&mut self, source: Option<super::SourceId>) {
-        self.canvas_frame = Default::default();
-        self.document.reset_view(source);
+        self.document.viewer.reset(source);
     }
 }

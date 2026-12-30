@@ -36,7 +36,7 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
         .register_resolved(registration, info)
         .unwrap();
     let key = editor.document.accepted().source_key(id).unwrap();
-    editor.document.view().set_id(Some(id));
+    editor.document.viewer.reset(Some(id));
     crate::editor::source::testing::capture_selected_demand(&mut editor);
     let display = crate::editor::display::DisplayFixture::for_device(&device);
     let pixels = Arc::new(
@@ -103,7 +103,7 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
         area,
         1.,
     );
-    editor.canvas_frame.layout = Some((layout, 1.));
+    editor.document.viewer.visit.canvas_frame.layout = Some((layout, 1.));
     let selected = editor
         .selected_adjustment_layer_settings()
         .unwrap_or_default();
@@ -292,7 +292,7 @@ fn measured_film_base_is_captured_by_editor_and_document_recipes() {
             .flat_field_mut()
             .unwrap() = Some(field);
         pollster::block_on(editor.correction().wait_until_ready()).unwrap();
-        editor.document.view().set_id(Some(second));
+        editor.document.viewer.reset(Some(second));
         let recipe = editor.document.accepted().image_recipe(second).unwrap();
         assert_eq!(recipe.neutral.input().calibration(), Some(calibration));
     });
@@ -716,7 +716,7 @@ fn document_replacement_leaves_a_held_painted_frame_usable() {
             "the successor document does not retain a departed painted photograph"
         );
 
-        editor.document.view().set_id(id);
+        editor.document.viewer.reset(id);
         assert!(editor.document.photograph().is_ok());
     });
 }

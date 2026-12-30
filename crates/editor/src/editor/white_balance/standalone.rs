@@ -90,7 +90,7 @@ fn exercise(display: super::Display, finishes: &[Finish]) {
     };
     for &finish in finishes {
         let editing = Editing::new(document.clone()).unwrap();
-        let mut viewer = Browser::new(editing.reader(), Default::default(), None);
+        let mut viewer = Browser::new(editing.writer(), Default::default(), None);
         viewer.reset(Some(photo));
         viewer.set_loaded(Some(ready.clone()));
         let host = ToolHost::default();

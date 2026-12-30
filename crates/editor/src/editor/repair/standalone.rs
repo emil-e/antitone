@@ -46,7 +46,7 @@ fn a_released_stroke_preserves_intervening_edits_and_a_held_mask_belongs_only_to
         Arc::new(Looks::new(device)),
     ));
     let mut viewer = Browser::new(
-        editing.reader(),
+        editing.writer(),
         display.photo_preview(),
         Some(crate::acquisition::Acquisition::new(
             loader.provider(None),

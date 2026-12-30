@@ -194,7 +194,7 @@ Rows drag to reorder with an insertion line. A drop moves the dragged layer rela
 
 ## A stable working view while grading
 
-[Viewer](../crates/editor/src/editor/viewer.rs) keeps viewing preferences and a weak handle to the current PhotoView. [DocumentScope](../crates/editor/src/editor/document_scope.rs) installs each new view with its interactions in one [PhotoScope](../crates/editor/src/editor/photo_scope.rs). The view owns navigation and reads effective framing and photographic intent from Editing. One working view follows the latest canvas request. Use [independent viewers](../crates/editor/src/editor/viewer/tests.rs) for simultaneous working images of the same live edit, each with its own selection and viewport.
+[Viewer](../crates/editor/src/editor/viewer.rs) keeps viewing preferences across visits. It [starts a visit](../crates/editor/src/editor/viewer/navigation.rs) by installing a [PhotoScope](../crates/editor/src/editor/photo_scope.rs) with a fresh PhotoView and its interactions, before pixels arrive. PhotoView owns zoom and pan and reads effective framing and photographic intent from Editing. One working view follows the latest canvas request. Use [independent viewers](../crates/editor/src/editor/viewer/tests.rs) for simultaneous working images of the same live edit, each with its own selection and viewport.
 
 Each visit owns its [source acquisition](../crates/editor/src/editor/source.rs) and a [PhotoPreview](../crates/editor/src/editor/canvas/preview.rs). At each paint the preview uses camera inputs, a photographic snapshot, geometry and the Canvas destination to reuse or start work and return the best available image. Edits and Undo change the inputs; starting work from those commands could render the previous paint’s snapshot.
 
@@ -216,11 +216,11 @@ Analyze requests source inspection of the uncropped photograph without changing 
 
 ## Lightbox and single-photo views
 
-Use the viewer bar or View → **Lightbox** (G) and **Single Photo** (E) to switch the canvas. Lightbox fills the available canvas width and shares the filmstrip's order, selection and preview types, including source previews before calibration. The viewer bar changes tile size without changing preview resolution. Filenames are available on hover.
+Use the viewer bar or View → **Lightbox** (G) and **Single Photo** (E) to switch the canvas. Lightbox fills the available canvas width. Both surfaces show source previews before calibration. The viewer bar changes tile size without changing preview resolution. Filenames are available on hover.
 
-Double-click a photo in either surface to open Single Photo. When a Lightbox tile has focus, arrows move by row and column; the filmstrip uses left and right arrows. Both surfaces scroll to reveal the active photo when it changes.
+[Filmstrip](../crates/editor/src/editor/filmstrip.rs) and [Lightbox](../crates/editor/src/editor/lightbox.rs) borrow the same Viewer for roll order and selection. Each manages its own focus and scrolls to reveal the active photo. Arrows move by row and column in the grid and left or right in the strip. Both use the same [card gestures](../crates/editor/src/editor/roll_selection.rs), including double-click to open Single Photo.
 
-[Editor](../crates/editor/src/editor.rs) owns the inspector tab, viewer mode and last canvas paint. The workspace shows hosted tools in Single Photo and stays there after dismissal. Opening a tool preserves the selected tab, including during Analyze review.
+[Editor](../crates/editor/src/editor.rs) owns the inspector tab and viewer mode. The [photo scope](../crates/editor/src/editor/photo_scope.rs) holds the last canvas paint for the toolbar and scopes. Switching modes clears it even when the visit continues. The workspace shows hosted tools in Single Photo and stays there after dismissal. Opening a tool preserves the selected tab, including during Analyze review.
 
 ## Fullscreen viewer
 
@@ -257,12 +257,13 @@ An embedded preview is already camera-rendered and carries a **Camera** badge. T
 
 ## Select and remove roll photos
 
-[Roll selection](../crates/editor/src/editor/roll_selection.rs) tracks the selected set and range anchor. The current PhotoView identifies the active photograph; its position follows the filmstrip order. The active photo always belongs to the selected set and has a lighter neutral card background plus the selection outline.
+Viewer’s [roll selection](../crates/editor/src/editor/viewer/selection.rs) tracks the active photograph, selected set and range anchor by ID. Positions follow the filmstrip order. The active photo always belongs to the selected set and has a lighter neutral card background plus the selection outline.
 
-- Plain click makes that photo active, retaining or replacing the selection; arrow navigation uses the same rule.
-- Cmd-click toggles membership without changing the active photo; Shift-click selects the contiguous range from the last plain-click anchor; Shift–Cmd–A reduces the selection to the active photo.
+- Plain click and arrows activate a photo, retaining the set if it already contains that photo and selecting only that photo otherwise.
+- Cmd-click toggles membership. Deselecting the active photo activates the next selected photo, or the last selected predecessor. The sole selection cannot be deselected.
+- Shift-click selects the range from the last plain selection and activates that anchor. Shift–Cmd–A selects only the active photo.
 
-The filmstrip's [sort control](../crates/editor/src/editor/roll_order.rs) reorders the roll by File name or Capture time. Each sort that changes the order is one undoable edit, and ties keep their previous order. The Capture time command acquires its edit before reading missing dates from RAW headers in the background, without developing pixels. Undated or unreadable photos stay at the end in either direction.
+The [bottom panel](../crates/editor/src/editor/roll_panel.rs) places the Add Scans and Sort toolbar beside Filmstrip. Filmstrip owns the drag gesture. The document’s [RollOrder](../crates/editor/src/editor/roll_order.rs) applies moves and runs sorts, so hiding the panel cancels a drag but leaves a running sort alone. Sorting by File name or Capture time makes one undoable edit if the order changes. Ties keep their previous order. The Capture time command acquires its edit before reading missing dates from RAW headers in the background, without developing pixels. Undated or unreadable photos stay at the end in either direction.
 
 A drag moves the selected photos as a block if it starts on a selected card, or one photo otherwise. Sorting and dragging preserve the active photo, selection and range anchor. Lightbox, arrow navigation, Shift-click ranges and export use the same order that Save writes.
 

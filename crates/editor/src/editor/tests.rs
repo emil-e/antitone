@@ -110,13 +110,13 @@ impl Editor {
             PickerCase::FilmWb => self.start_film_balance(cx),
             PickerCase::Wb => {
                 let context = self.context(cx);
-                self.document.visit.panel.start_test_pick(&context);
+                self.document.viewer.visit.panel.start_test_pick(&context);
             }
         }
     }
 
     pub(super) fn picker_task(&self, case: PickerCase) -> Option<&crate::application::Task<()>> {
-        let visit = &self.document.visit;
+        let visit = &self.document.viewer.visit;
         match case {
             PickerCase::Dmin => visit.conversion.dmin.as_ref(),
             PickerCase::Gamma => visit.conversion.gamma.as_ref(),
@@ -475,7 +475,7 @@ fn original_view_worker_renders_the_captured_source() {
 fn every_picker_preserves_precise_edge_navigation_and_orientation_on_entry() {
     let mut editor = fixture();
     with_registered_photo(&mut editor);
-    editor.document.view().set_id(
+    editor.document.viewer.reset(
         editor
             .document
             .accepted()
@@ -577,7 +577,7 @@ fn closed_application_does_not_leave_a_pick_busy() {
 impl Editor {
     pub(super) fn preview_picker(&mut self, kind: PickerCase) {
         if self.prepare_tool() {
-            self.document.visit.picker.preview(kind.display());
+            self.document.viewer.visit.picker.preview(kind.display());
         }
     }
 
@@ -586,7 +586,7 @@ impl Editor {
             self.status
                 .set("Analysis review cancelled; grade unchanged");
             self.end_analysis_review(cx);
-        } else if self.document.visit.picker.display().is_some() {
+        } else if self.document.viewer.visit.picker.display().is_some() {
             self.end_tool();
         }
     }
@@ -598,11 +598,11 @@ impl Editor {
     }
 
     pub(super) fn test_pick(&self) -> Option<picking::Display> {
-        self.document.visit.picker.display()
+        self.document.viewer.visit.picker.display()
     }
 
     pub(super) fn picking(&self) -> bool {
-        self.document.visit.picker.display().is_some()
+        self.document.viewer.visit.picker.display().is_some()
     }
 
     pub(super) fn test_pick_region(&self) -> Option<Coverage> {
@@ -610,7 +610,7 @@ impl Editor {
             return state.borrow().region;
         }
         if self.picking() {
-            self.document.visit.picker.region()
+            self.document.viewer.visit.picker.region()
         } else {
             self.document.analysis_region()
         }
@@ -622,7 +622,7 @@ impl Editor {
             return;
         }
         if self.picking() {
-            self.document.visit.picker.set_region(region);
+            self.document.viewer.visit.picker.set_region(region);
         } else if let Some(region) = region {
             self.document.set_analysis_region(region);
         }
@@ -752,7 +752,7 @@ pub(super) fn add_ready_fixture(editor: &mut Editor) {
         .fixture()
         .register_resolved(registration, info)
         .unwrap();
-    editor.document.view().set_id(Some(id));
+    editor.document.viewer.reset(Some(id));
     crate::editor::source::testing::capture_selected_demand(editor);
     let key = editor.document.accepted().source_key(id).unwrap();
     let proxy = fixture_proxy(&renderer, pixels, &key);
@@ -1502,7 +1502,7 @@ fn straightened_drafts_and_picks_are_transactional_and_measure_canvas_coverage()
         .view()
         .viewport_mut()
         .layout_composition(canvas, composition, 2.);
-    editor.canvas_frame.layout = Some((layout, 2.));
+    editor.document.viewer.visit.canvas_frame.layout = Some((layout, 2.));
     let viewport = editor.document.view().viewport();
     let anchor = layout.source_point(canvas.center());
     editor.preview_picker(PickerCase::Dmin);
@@ -1512,7 +1512,7 @@ fn straightened_drafts_and_picks_are_transactional_and_measure_canvas_coverage()
     assert!((selected.source_point(canvas.center()) - anchor).length() < 0.002);
     editor.finish_pick(&crate::application::UiContext::render_only());
     assert_eq!(editor.document.view().viewport(), viewport);
-    editor.canvas_frame.layout = Some((layout, 2.));
+    editor.document.viewer.visit.canvas_frame.layout = Some((layout, 2.));
     editor.preview_picker(PickerCase::Wb);
     let coverage = layout.pick_patch(canvas.center(), 32);
     let screen = layout.screen_coverage(coverage);
@@ -1566,7 +1566,7 @@ fn cropped_pickers_preserve_the_current_image_and_source_anchor() {
             .view()
             .viewport_mut()
             .layout_composition(canvas, composition, 2.);
-    editor.canvas_frame.layout = Some((original, 2.));
+    editor.document.viewer.visit.canvas_frame.layout = Some((original, 2.));
     let viewport = editor.document.view().viewport();
     let source_anchor = original.source_point(canvas.center());
     let state = (
@@ -1578,7 +1578,7 @@ fn cropped_pickers_preserve_the_current_image_and_source_anchor() {
     crate::application::test_support::with_application(editor, |app| {
         for kind in [PickerCase::Dmin, PickerCase::Gamma, PickerCase::Wb] {
             app.enter(|editor, cx| {
-                editor.canvas_frame.layout = Some((original, 2.));
+                editor.document.viewer.visit.canvas_frame.layout = Some((original, 2.));
                 editor.preview_picker(kind);
                 let layout = paint_picker(editor, canvas, cx);
                 assert_eq!(layout.composition, composition);
@@ -2279,8 +2279,8 @@ fn repicking_uses_current_selection_and_starts_without_a_rectangle() {
     }
     editor
         .document
-        .view()
-        .set_id(Some(editor.document.accepted().project.sources[1].id));
+        .viewer
+        .reset(Some(editor.document.accepted().project.sources[1].id));
     editor.set_test_pick_region(Some(patch()));
     editor.preview_picker(PickerCase::Dmin);
     assert_eq!(editor.document.active_index(), Some(1));
@@ -2518,8 +2518,8 @@ fn section_expansion_is_scope_specific_and_does_not_change_project_state() {
     with_registered_photo(&mut editor);
     editor
         .document
-        .view()
-        .set_id(editor.document.accepted().project.source_ids().next());
+        .viewer
+        .reset(editor.document.accepted().project.source_ids().next());
     editor
         .document
         .fixture()
@@ -2650,8 +2650,8 @@ fn section_and_color_resets_preserve_other_edit_scopes() {
     with_registered_photo(&mut editor);
     editor
         .document
-        .view()
-        .set_id(editor.document.accepted().project.source_ids().next());
+        .viewer
+        .reset(editor.document.accepted().project.source_ids().next());
     editor.set_dmin(Some(DVec3::splat(0.6)));
     editor.set_gamma(1.1);
     editor.set_balance(Balance {
@@ -2755,8 +2755,8 @@ fn photographic_section_resets_are_scoped_and_disabled_while_busy() {
     with_registered_photo(&mut editor);
     editor
         .document
-        .view()
-        .set_id(editor.document.accepted().project.source_ids().next());
+        .viewer
+        .reset(editor.document.accepted().project.source_ids().next());
     editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     for section in ["photo-composition", "photo-white-balance", "photo-exposure"] {
         editor.preferences.sections.insert(section.into(), false);

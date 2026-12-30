@@ -130,14 +130,14 @@ impl Drawable {
     pub(in crate::editor) fn paint(
         self,
         canvas: &Canvas<'_>,
-        observer: Option<Arc<dyn Fn(PaintStage) + Send + Sync>>,
+        observer: Option<Arc<crate::editor::SelectionTiming>>,
     ) -> Option<PaintedFrame> {
         let ppp = canvas.ui.ctx().pixels_per_point();
         let size =
             [self.draw.width(), self.draw.height()].map(|v| (v * ppp).round().max(1.) as u32);
         let displayed = self.image.displayed(size);
         let image = match observer {
-            Some(observer) => self.image.on_paint(move || observer(self.stage)),
+            Some(observer) => self.image.on_paint(move || observer.painted(self.stage)),
             None => self.image,
         };
         canvas

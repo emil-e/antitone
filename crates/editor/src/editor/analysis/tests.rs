@@ -199,7 +199,7 @@ fn state() -> Editor {
             [12, 12, 800, 600],
         )
         .unwrap();
-    editor.document.view().set_id(Some(id));
+    editor.document.viewer.reset(Some(id));
     editor.set_gamma(0.9);
     editor
         .document

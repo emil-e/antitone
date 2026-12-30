@@ -29,7 +29,12 @@ fn pick<'s>(
     cx: &UiContext<'s, Editor>,
     display: Display,
 ) -> impl Future<Output = Option<Coverage>> + use<'s> {
-    let (picker, ui) = cx.read(|editor| (editor.document.visit.picker.clone(), editor.context(cx)));
+    let (picker, ui) = cx.read(|editor| {
+        (
+            editor.document.viewer.visit.picker.clone(),
+            editor.context(cx),
+        )
+    });
     picker.pick(&ui, display)
 }
 
@@ -57,7 +62,13 @@ fn launch<T: Send + 'static>(
             let (ui, gate) = cx.read(|editor| {
                 (
                     editor.context(&cx),
-                    editor.document.visit.measurement_gate.borrow().clone(),
+                    editor
+                        .document
+                        .viewer
+                        .visit
+                        .measurement_gate
+                        .borrow()
+                        .clone(),
                 )
             });
             measurement::run(&ui, display.label, async move {
@@ -391,7 +402,13 @@ fn retirement_withdraws_running_work_without_releasing_its_physical_inputs() {
                     let (ui, gate) = cx.read(|editor| {
                         (
                             editor.context(&cx),
-                            editor.document.visit.measurement_gate.borrow().clone(),
+                            editor
+                                .document
+                                .viewer
+                                .visit
+                                .measurement_gate
+                                .borrow()
+                                .clone(),
                         )
                     });
                     let value = measurement::run(&ui, "Held measurement", async move {

@@ -729,7 +729,7 @@ fn visible_cards_keep_the_grade_through_framing_target_and_correction_changes() 
                     |ui| {
                         let mut thumbnails =
                             editor.thumbnail_pass(&context, Default::default(), cx);
-                        editor.show_filmstrip(ui, cx, &mut thumbnails, &Default::default());
+                        editor.show_roll_panel(ui, cx, &mut thumbnails, &Default::default());
                         editor.show_lightbox(ui, cx, &mut thumbnails);
                     },
                 )
@@ -874,7 +874,7 @@ fn filmstrip_camera_preview_replaces_loading_only_and_cannot_become_selected_rea
     let mut editor = Editor::state();
     editor.document.install(fixture());
     let selected = editor.document.accepted().project.sources[0].id;
-    editor.document.view().set_id(Some(selected));
+    editor.document.viewer.reset(Some(selected));
     let original = editor.document.accepted().project.clone();
     let context = egui::Context::default();
     context.enable_accesskit();

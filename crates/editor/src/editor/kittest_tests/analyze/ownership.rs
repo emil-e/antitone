@@ -68,7 +68,7 @@ fn recovery_uses_ordinary_selection_without_retargeting_the_roll_area() {
                 assert_eq!(editor.document.view().id(), Some(ids[0]));
                 assert!(
                     ids.iter()
-                        .all(|id| editor.document.roll_selection.contains(*id))
+                        .all(|id| editor.document.selection().contains(*id))
                 );
             });
             harness.get_by_label("roll-0.dng").focus();
@@ -79,24 +79,24 @@ fn recovery_uses_ordinary_selection_without_retargeting_the_roll_area() {
             );
             harness.step();
             harness.read(|editor| {
-                assert!(editor.document.roll_selection.contains(ids[0]));
-                assert!(!editor.document.roll_selection.contains(ids[1]));
+                assert!(editor.document.selection().contains(ids[0]));
+                assert!(!editor.document.selection().contains(ids[1]));
             });
             harness.get_by_label("roll-1.dng").click();
             harness.step();
             wait_for(&mut harness, |editor| !editor.interaction_blocked());
             harness.read(|editor| {
                 assert_eq!(editor.document.view().id(), Some(ids[1]));
-                assert!(!editor.document.roll_selection.contains(ids[0]));
-                assert!(editor.document.roll_selection.contains(ids[1]));
+                assert!(!editor.document.selection().contains(ids[0]));
+                assert!(editor.document.selection().contains(ids[1]));
             });
             harness.key_press(egui::Key::ArrowLeft);
             harness.step();
             wait_for(&mut harness, |editor| !editor.interaction_blocked());
             harness.read(|editor| {
                 assert_eq!(editor.document.view().id(), Some(ids[0]));
-                assert!(editor.document.roll_selection.contains(ids[0]));
-                assert!(!editor.document.roll_selection.contains(ids[1]));
+                assert!(editor.document.selection().contains(ids[0]));
+                assert!(!editor.document.selection().contains(ids[1]));
                 assert_eq!(editor.test_pick_region(), Some(draft));
                 assert_eq!(editor.document.accepted().project, before);
             });

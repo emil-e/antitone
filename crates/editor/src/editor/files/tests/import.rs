@@ -268,7 +268,7 @@ fn an_unavailable_existing_photo_does_not_veto_a_valid_addition() {
     std::fs::remove_file(first).unwrap();
     let mut e = Editor::state();
     e.document = document.into();
-    e.document.view().set_id(Some(id));
+    e.document.viewer.reset(Some(id));
     let view = e.visit_lifetime();
     with_application(e, |app| {
         app.enter(|e, cx| e.add_raws(vec![second], cx));
@@ -395,7 +395,7 @@ fn loading_completion_before_import_publication_keeps_matching_viewing_metadata(
         .unwrap();
     // Metadata Open has no runtime viewing transforms until source completion.
     e.document = e.replacement(Document::open(saved.path.as_deref().unwrap()).unwrap());
-    e.document.view().set_id(Some(id));
+    e.document.viewer.reset(Some(id));
     e.document.view().set_source_white_balance(white);
     assert_eq!(
         e.document
@@ -408,7 +408,7 @@ fn loading_completion_before_import_publication_keeps_matching_viewing_metadata(
         app.enter(|e, cx| e.add_raws(vec![added], cx));
         app.pump();
         // Acquire against the reopened registration after Import captured its edit.
-        app.enter(|e, cx| e.start_source_acquisition(id, cx));
+        app.enter(|e, cx| e.reinterpret_photo_source(cx));
         app.run_until(Duration::from_secs(10), |e| !e.document.view().loading());
         app.read(|e| {
             assert_eq!(

@@ -116,7 +116,7 @@ fn profile_repair_pointer_to_gpu_display() {
     h.render().unwrap();
     eprintln!(
         "APP brush={}",
-        h.read(|e| e.document.visit.repair.brush_size().get())
+        h.read(|e| e.document.viewer.visit.repair.brush_size().get())
     );
     let area = h.read(|e| e.document.view().area().unwrap());
     for i in 0..12 {
@@ -150,6 +150,7 @@ fn profile_repair_pointer_to_gpu_display() {
         if large {
             h.update(|e| {
                 e.document
+                    .viewer
                     .visit
                     .repair
                     .brush_size()

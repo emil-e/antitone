@@ -1,7 +1,5 @@
-use super::{
-    document::Document, editing::session::Editing, photo_scope::PhotoScope,
-    source_sampling::SamplingInputs,
-};
+use super::{document::Document, editing::session::Editing, source_sampling::SamplingInputs};
+#[cfg(test)]
 use crate::project::SourceId;
 use std::{rc::Rc, sync::Arc};
 
@@ -18,10 +16,9 @@ pub(super) struct DocumentScope {
     pub editing: Editing,
     pub negative: super::conversion_ui::Negative,
 
-    pub roll_selection: super::RollSelection,
-    pub roll_order: super::roll_order::View,
-    pub lightbox: super::lightbox::View,
-    pub filmstrip: super::filmstrip::State,
+    pub lightbox: super::lightbox::Lightbox,
+    pub roll_order: super::roll_order::RollOrder,
+    pub filmstrip: super::filmstrip::Filmstrip,
 
     pub export: super::export::State,
     pub importing: Option<crate::application::Task<()>>,
@@ -42,8 +39,7 @@ pub(super) struct DocumentScope {
     pub photo_analysis: super::photo_analysis::Analysis,
 
     measurements: super::measurement::Services,
-    viewer: super::viewer::Viewer,
-    pub visit: PhotoScope,
+    pub viewer: super::viewer::Viewer,
     pub write: super::save::State,
     pub files: super::files::State,
     pub external_edit: super::external_edit::State,
@@ -68,39 +64,12 @@ impl DocumentScope {
         self.acquisition = acquisition;
     }
 
-    pub(super) fn select<'scope>(
-        &mut self,
-        id: SourceId,
-        executor: &crate::application::Executor<'scope>,
-        arrived: impl FnOnce(super::source::Completion<'_>) + 'scope,
-    ) -> Result<(), crate::Error> {
-        let (view, result) = self
-            .viewer
-            .select(id, self.view().fresh_preview(), executor, arrived);
-        self.visit = self.photo_scope(view);
-        result
-    }
-
-    pub(super) fn reset_view(&mut self, id: Option<SourceId>) {
-        let view = self.viewer.visit(id, self.view().fresh_preview());
-        self.visit = self.photo_scope(view);
-    }
-
-    fn photo_scope(&self, view: super::viewer::PhotoView) -> PhotoScope {
-        PhotoScope::new(
-            &self.tools,
-            view,
-            self.editing.writer(),
-            self.measurements.clone(),
-        )
+    pub(super) fn selection(&self) -> &super::viewer::Selection {
+        self.viewer.selection()
     }
 
     pub(super) fn active_index(&self) -> Option<usize> {
-        let active = self.view().id()?;
-        self.accepted()
-            .project
-            .source_ids()
-            .position(|id| id == active)
+        self.selection().active_index(&self.accepted().project)
     }
 
     pub fn replacement(
@@ -249,17 +218,19 @@ impl DocumentScope {
         let acquisition = backend
             .map(|backend| crate::acquisition::Acquisition::new(backend, cache.clone(), disk));
         let correction = super::correction::State::default();
-        let mut viewer = super::viewer::Viewer::new(
-            editing.reader(),
-            acquisition.clone(),
-            correction.failures(),
-        );
-        let view = viewer.visit(None, preview);
         let sources = acquisition.as_ref().map(|a| a.photos.sources.clone());
         let spatial =
             super::spatial::Service::new(&editing, sampling_inputs.access(), sources.clone());
         let measurements =
             super::measurement::Services::new(correction.handle(corrections), sources, gpu);
+        let viewer = super::viewer::Viewer::new(
+            editing.writer(),
+            preview,
+            acquisition.clone(),
+            correction.failures(),
+            &tools,
+            measurements.clone(),
+        );
         let photo_analysis = super::photo_analysis::Analysis::default();
         let services = super::analysis::Services {
             measurements: measurements.clone(),
@@ -305,7 +276,6 @@ impl DocumentScope {
             &auto_orient,
             flat_controls,
         );
-        let visit = PhotoScope::new(&tools, view, editing.writer(), measurements.clone());
         Self {
             thumbnails: super::thumbnails::Thumbnails::new(
                 editing.reader(),
@@ -320,10 +290,13 @@ impl DocumentScope {
             _analysis: analysis,
             auto_crop,
 
-            roll_selection: super::RollSelection::default(),
-            roll_order: Default::default(),
             lightbox: Default::default(),
             filmstrip: Default::default(),
+            roll_order: super::roll_order::RollOrder::new(
+                editing.writer(),
+                cache.clone(),
+                files.departure(),
+            ),
 
             export: Default::default(),
             importing: None,
@@ -334,7 +307,6 @@ impl DocumentScope {
             rendering: super::rendering_ui::RenderingPanel::new(editing.writer(), rendering),
             editing,
             viewer,
-            visit,
             tools,
             measurements,
             spatial,

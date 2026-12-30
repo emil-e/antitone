@@ -269,7 +269,7 @@ fn editing_a_version_preserves_history_and_reader_versions() {
 fn editor() -> Editor {
     let mut editor = crate::editor::tests::fixture();
     crate::editor::tests::with_registered_photo(&mut editor);
-    editor.document.view().set_id(
+    editor.document.viewer.reset(
         editor
             .document
             .accepted()

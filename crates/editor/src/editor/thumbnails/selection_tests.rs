@@ -87,12 +87,8 @@ fn truncate_filmstrip(editor: &mut Editor, keep: usize) {
         .id()
         .is_some_and(|id| !editor.document.accepted().project.contains_source(id))
     {
-        editor.document.view().set_id(None);
+        editor.document.viewer.reset(None);
     }
-    editor.document.roll_selection.reconcile(
-        &editor.document.accepted().project,
-        editor.document.view().id(),
-    );
 }
 
 fn pointer(point: Pos2, pressed: bool) -> Vec<Event> {
@@ -341,7 +337,7 @@ fn card_tooltips_reveal_only_the_source_path_even_when_selection_is_disabled() {
                 editor.document.install(super::tests::fixture());
                 truncate_filmstrip(editor, 1);
                 let selected = editor.document.accepted().project.sources[0].id;
-                editor.document.view().set_id(Some(selected));
+                editor.document.viewer.reset(Some(selected));
                 editor.set_test_busy(disabled);
                 let path = editor
                     .document
@@ -383,7 +379,7 @@ fn disabled_cards_keep_actionable_error_tooltips() {
             editor.document.install(super::tests::fixture());
             truncate_filmstrip(editor, 1);
             let selected = editor.document.accepted().project.sources[0].id;
-            editor.document.view().set_id(Some(selected));
+            editor.document.viewer.reset(Some(selected));
             editor.set_test_busy(true);
             let image_key = super::tests::key(&editor.document.accepted(), selected);
             editor.thumbnail_images_mut().processed.cache.insert(
@@ -474,7 +470,7 @@ fn filmstrip_departure_retires_each_picker_without_accepting_a_measurement() {
                 assert!(editor.picker_task(pick).is_none());
                 assert!(!editor.measurement_pending());
                 assert!(editor.document.view().loading());
-                assert!(editor.document.visit.selection_timing.is_some());
+                assert!(editor.document.view().selection_timing().is_some());
                 assert_eq!(editor.document.accepted().project, before);
                 assert_eq!(editor.history_label(history::Direction::Undo), history);
             });
@@ -552,7 +548,7 @@ fn modifier_clicks_expose_selection_separately_from_the_active_photo() {
             editor.document.install(super::tests::fixture());
             truncate_filmstrip(editor, 3);
             let selected = editor.document.accepted().project.sources[0].id;
-            editor.document.view().set_id(Some(selected));
+            editor.document.viewer.reset(Some(selected));
             let context = egui::Context::default();
             frame(editor, &context, vec![], cx);
             let output = frame(editor, &context, vec![], cx);

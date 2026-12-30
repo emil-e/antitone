@@ -1,6 +1,8 @@
 use super::editing::{ProjectEdit, session::Writer};
-use super::*;
+use super::{ActivityOptions, Document, SourceId, context::Context, files::Departure};
+use crate::Error;
 use crate::source::CaptureTime;
+use std::sync::Arc;
 use std::{cmp::Ordering, collections::HashSet};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -44,40 +46,6 @@ fn by_date(mut photos: Vec<PhotoDate>, newest_first: bool) -> Vec<SourceId> {
     photos.into_iter().map(|photo| photo.id).collect()
 }
 
-pub(super) fn sort_control(ui: &mut egui::Ui, enabled: bool, size: f32) -> Option<Sort> {
-    let button = ui::icons::button_at(
-        ui,
-        ui::icons::Icon::Sort,
-        enabled,
-        "Sort photos",
-        "Sort photos",
-        size,
-    );
-    ui::command_menu(&button, egui::RectAlign::TOP_START, |ui| {
-        ui.label("File name");
-        for (sort, label) in [
-            (Sort::NameAscending, "A to Z"),
-            (Sort::NameDescending, "Z to A"),
-        ] {
-            if ui.button(label).clicked() {
-                return Some(sort);
-            }
-        }
-
-        ui.separator();
-        ui.label("Capture time");
-        for (sort, label) in [
-            (Sort::CaptureOldest, "Oldest first"),
-            (Sort::CaptureNewest, "Newest first"),
-        ] {
-            if ui.button(label).clicked() {
-                return Some(sort);
-            }
-        }
-        None
-    })
-}
-
 fn natural_cmp(mut left: &[u8], mut right: &[u8]) -> Ordering {
     fn digit_run(text: &[u8]) -> (&[u8], &[u8]) {
         let end = text
@@ -108,34 +76,24 @@ fn natural_cmp(mut left: &[u8], mut right: &[u8]) -> Ordering {
     left.len().cmp(&right.len())
 }
 
-#[derive(Default)]
-pub(super) struct View {
+pub(super) struct RollOrder {
+    writer: Writer,
+    cache: Arc<crate::source::PixelCache>,
+    departure: Departure,
     sort_task: Option<crate::application::Task<()>>,
-    pub drag: Option<Drag>,
 }
 
-impl View {
-    pub fn handle_drag_shortcuts(
-        &mut self,
-        context: &egui::Context,
-        workspace_available: bool,
-    ) -> bool {
-        if self.drag.is_none() {
-            return false;
-        }
-        if workspace_available
-            && context
-                .input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
-        {
-            self.cancel_drag(context);
-            context.stop_dragging();
-        }
-        true
-    }
-
-    pub fn cancel_drag(&mut self, context: &egui::Context) {
-        if self.drag.take().is_some() {
-            context.request_repaint();
+impl RollOrder {
+    pub fn new(
+        writer: Writer,
+        cache: Arc<crate::source::PixelCache>,
+        departure: Departure,
+    ) -> Self {
+        Self {
+            writer,
+            cache,
+            departure,
+            sort_task: None,
         }
     }
 
@@ -144,165 +102,28 @@ impl View {
             .as_ref()
             .is_some_and(|task| !task.is_finished())
     }
-}
 
-pub(super) struct Drag {
-    order: Vec<SourceId>,
-    moved: HashSet<SourceId>,
-    name: String,
-    camera_preview: Option<thumbnails::CameraPreviewDraw>,
-}
-
-impl Drag {
-    pub fn new(
-        order: Vec<SourceId>,
-        lead: SourceId,
-        selection: &RollSelection,
-        name: String,
-        camera_preview: Option<thumbnails::CameraPreviewDraw>,
-    ) -> Self {
-        let moved = if selection.contains(lead) {
-            order
-                .iter()
-                .copied()
-                .filter(|id| selection.contains(*id))
-                .collect()
-        } else {
-            HashSet::from([lead])
-        };
-        Self {
-            order,
-            moved,
-            name,
-            camera_preview,
-        }
-    }
-
-    pub fn contains(&self, id: SourceId) -> bool {
-        self.moved.contains(&id)
-    }
-
-    pub fn current(&self, order: impl IntoIterator<Item = SourceId>) -> bool {
-        self.order.iter().copied().eq(order)
-    }
-
-    /// `slot` lies between cards in the filmstrip order, before removing any moved photo.
-    fn reordered(&self, slot: usize) -> Option<Vec<SourceId>> {
-        let (before, after) = self.order.split_at(slot);
-        let remain = |id: &&SourceId| !self.moved.contains(id);
-        let moved = self.order.iter().filter(|id| self.moved.contains(id));
-        let next: Vec<_> = before
-            .iter()
-            .filter(remain)
-            .chain(moved)
-            .chain(after.iter().filter(remain))
-            .copied()
-            .collect();
-        (next != self.order).then_some(next)
-    }
-
-    pub fn position(&self, ui: &egui::Ui, content: egui::Rect, pitch: f32) -> Option<usize> {
-        let clip = ui.clip_rect().intersect(content);
-        let pointer = ui.input(|input| input.pointer.interact_pos())?;
-        if !clip.contains(pointer) {
+    fn editable_roll(&self, cx: &Context<'_>) -> Option<Arc<Document>> {
+        let reader = self.writer.reader();
+        if !cx.input_available() || reader.busy() || self.sorting() {
             return None;
         }
-        let slot = (((pointer.x - content.left()) / pitch).round() as usize).min(self.order.len());
-        if ui.input(|input| input.pointer.primary_down()) {
-            // Scroll toward the pointer at the edges, including a partially shown card.
-            let edge = 30.;
-            let right = (1. - (clip.right() - pointer.x) / edge).clamp(0., 1.);
-            let left = (1. - (pointer.x - clip.left()) / edge).clamp(0., 1.);
-            let step = ui.input(|input| input.stable_dt).min(1. / 30.) * 480.;
-            if right != left {
-                ui.scroll_with_delta(egui::vec2((left - right) * step, 0.));
-                ui.ctx().request_repaint();
-            }
-        }
-        Some(slot)
+        let document = reader.accepted().ok()?;
+        (document.project.sources.len() > 1).then_some(document)
     }
 
-    pub fn paint(&self, ui: &egui::Ui, content: egui::Rect, pitch: f32, slot: usize) {
-        let ink = ui.visuals().selection.stroke.color;
-        let x = (content.left() + slot as f32 * pitch - 6.).max(content.left() + 1.);
-        let painter = ui.painter();
-        painter.vline(x, content.y_range(), egui::Stroke::new(2., ink));
-        for y in [content.top() + 1., content.bottom() - 1.] {
-            painter.hline((x - 4.)..=(x + 4.), y, egui::Stroke::new(2., ink));
-        }
+    pub fn available(&self, cx: &Context<'_>) -> bool {
+        self.editable_roll(cx).is_some()
+    }
 
-        let Some(pointer) = ui.input(|input| input.pointer.interact_pos()) else {
+    pub fn sort(&mut self, sort: Sort, cx: &Context<'_>) {
+        let Some(document) = self.editable_roll(cx) else {
             return;
         };
-        let foreground = ui.ctx().layer_painter(egui::LayerId::new(
-            egui::Order::Tooltip,
-            ui.id().with("photo-drag"),
-        ));
-        let label = if self.moved.len() > 1 {
-            format!("{} photos", self.moved.len())
-        } else {
-            self.name.clone()
-        };
-
-        let galley = foreground.layout_no_wrap(
-            label,
-            egui::FontId::proportional(12.),
-            ui.visuals().text_color(),
-        );
-        let preview_size = self
-            .camera_preview
-            .as_ref()
-            .map_or(egui::Vec2::ZERO, |preview| {
-                preview.fitted_size(egui::vec2(116., 72.))
-            });
-        let size = egui::vec2(
-            galley.size().x.max(preview_size.x) + 16.,
-            galley.size().y + preview_size.y + 12.,
-        );
-        let x = (pointer.x - size.x / 2.).clamp(
-            ui.ctx().content_rect().left(),
-            (ui.ctx().content_rect().right() - size.x).max(ui.ctx().content_rect().left()),
-        );
-        let rect = egui::Rect::from_min_size(egui::pos2(x, content.top() - size.y - 6.), size);
-        foreground.rect(
-            rect,
-            4.,
-            ui.visuals().window_fill(),
-            egui::Stroke::new(1., ink),
-            egui::StrokeKind::Inside,
-        );
-        if let Some(preview) = &self.camera_preview {
-            let image = egui::Rect::from_center_size(
-                egui::pos2(rect.center().x, rect.top() + 4. + preview_size.y / 2.),
-                preview_size,
-            );
-            preview.paint(&foreground, image);
-        }
-        foreground.galley(
-            egui::pos2(rect.left() + 8., rect.top() + 6. + preview_size.y),
-            galley,
-            ui.visuals().text_color(),
-        );
-    }
-}
-
-impl Editor {
-    pub(super) fn reorder_available(&self) -> bool {
-        !self.editing() && !self.workspace_input.is_blocked() && !self.document.roll_order.sorting()
-    }
-
-    pub(super) fn sort_photos(&mut self, sort: Sort, cx: &UiContext<'_, Self>) {
-        let document = self.document.accepted();
-        if !self.reorder_available()
-            || self.document.roll_order.drag.is_some()
-            || document.project.sources.len() < 2
-        {
-            return;
-        }
         match sort {
             Sort::NameAscending | Sort::NameDescending => {
                 let order = by_name(&document.project, sort == Sort::NameDescending);
-                self.reorder_now("Sort by file name", &order);
+                self.reorder_now("Sort by file name", &order, cx);
             }
             Sort::CaptureOldest | Sort::CaptureNewest => {
                 self.sort_by_capture_time(&document, sort == Sort::CaptureNewest, cx);
@@ -310,21 +131,16 @@ impl Editor {
         }
     }
 
-    fn sort_by_capture_time(
-        &mut self,
-        document: &Document,
-        newest_first: bool,
-        cx: &UiContext<'_, Self>,
-    ) {
-        let writer = self.document.editing.writer();
+    fn sort_by_capture_time(&mut self, document: &Document, newest_first: bool, cx: &Context<'_>) {
+        let writer = self.writer.clone();
         let edit = match writer.edit("Sort by capture time") {
             Ok(edit) => edit,
             Err(error) => {
-                self.status.set(error.to_string());
+                cx.status(error.to_string());
                 return;
             }
         };
-        let departure = self.document.files.departure();
+        let departure = self.departure.clone();
         let photos: Vec<_> = document
             .project
             .sources
@@ -332,15 +148,17 @@ impl Editor {
             .map(|source| (source.id, document.photo_facts(source).file.clone()))
             .collect();
 
-        let cache = self.document.cache.clone();
-        let activity =
-            self.activities
-                .start(ActivityOptions::new("Reading capture times…").cancellable(
-                    "Cancel sorting",
-                    "Cancelling sort…",
-                    crate::cancellation::Cancellation::default(),
-                ));
-        let task = self.context(cx).spawn(async move |cx| {
+        let cache = self.cache.clone();
+        let Some(activity) =
+            cx.activity(ActivityOptions::new("Reading capture times…").cancellable(
+                "Cancel sorting",
+                "Cancelling sort…",
+                crate::cancellation::Cancellation::default(),
+            ))
+        else {
+            return;
+        };
+        let task = cx.spawn(async move |cx| {
             let cancel = async {
                 activity.cancelled().await;
                 Err("Sort cancelled")
@@ -386,31 +204,48 @@ impl Editor {
             }
         });
         if task.is_none() {
-            self.status.set("Application stopped");
+            cx.status("Application stopped");
         }
-        self.document.roll_order.sort_task = task;
+        self.sort_task = task;
     }
 
-    pub(super) fn drop_photo_order(&mut self, slot: usize) {
-        let Some(drag) = self.document.roll_order.drag.take() else {
+    /// The slot is relative to the original order, before removing the moved photos.
+    pub fn move_photos(
+        &self,
+        original: &[SourceId],
+        moved: &HashSet<SourceId>,
+        slot: usize,
+        cx: &Context<'_>,
+    ) {
+        let Some(document) = self.editable_roll(cx) else {
             return;
         };
-        let document = self.document.accepted();
-        if !self.reorder_available() || !drag.current(document.project.source_ids()) {
+        if !document.project.source_ids().eq(original.iter().copied()) {
             return;
         }
-        if let Some(order) = drag.reordered(slot) {
-            self.reorder_now("Reorder photos", &order);
+
+        let (before, after) = original.split_at(slot);
+        let remain = |id: &&SourceId| !moved.contains(id);
+        let block = original.iter().filter(|id| moved.contains(id));
+        let next: Vec<_> = before
+            .iter()
+            .filter(remain)
+            .chain(block)
+            .chain(after.iter().filter(remain))
+            .copied()
+            .collect();
+        if next != original {
+            self.reorder_now("Reorder photos", &next, cx);
         }
     }
 
-    fn reorder_now(&self, label: &'static str, order: &[SourceId]) {
-        let writer = self.document.editing.writer();
-        if let Err(error) = writer
+    fn reorder_now(&self, label: &'static str, order: &[SourceId], cx: &Context<'_>) {
+        if let Err(error) = self
+            .writer
             .edit(label)
-            .and_then(|edit| apply_order(&writer, edit, order))
+            .and_then(|edit| apply_order(&self.writer, edit, order))
         {
-            self.status.set(error.to_string());
+            cx.status(error.to_string());
         }
     }
 }

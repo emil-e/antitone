@@ -61,7 +61,7 @@ fn replacing_the_stack_retires_the_old_selection_and_its_private_state() {
         .register(crate::project::Source::new("one.dng".into()))
         .unwrap();
     let editing = Editing::new(document).unwrap();
-    let mut viewer = Browser::new(editing.reader(), Default::default(), None);
+    let mut viewer = Browser::new(editing.writer(), Default::default(), None);
     viewer.reset(Some(photo));
     let host = ToolHost::default();
     let mut layers = Layers::new(viewer.handle(), editing.writer(), host.handle());
@@ -109,7 +109,7 @@ fn the_layer_list_hosts_a_gradient_and_refinement_preserves_an_intervening_grade
         Arc::new(Looks::new(device)),
     ));
     let mut viewer = Browser::new(
-        editing.reader(),
+        editing.writer(),
         display.photo_preview(),
         Some(crate::acquisition::Acquisition::new(
             loader.provider(None),

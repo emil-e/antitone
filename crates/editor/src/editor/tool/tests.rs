@@ -33,7 +33,7 @@ impl Editor {
         }
         let owner = match placement {
             Placement::Document => self.document.tools.handle(),
-            Placement::Photo => self.document.visit.tools.handle(),
+            Placement::Photo => self.document.viewer.visit.tools.handle(),
         };
         owner.install(tool)
     }
@@ -676,6 +676,7 @@ fn finishing_an_action_cannot_dismiss_its_replacement() {
     let mut editor = Editor::state();
     let first = editor
         .document
+        .viewer
         .visit
         .tools
         .handle()
@@ -687,7 +688,7 @@ fn finishing_an_action_cannot_dismiss_its_replacement() {
 
     editor.hosted_action(Action::Primary);
     assert!(first.is_active());
-    assert!(editor.document.visit.tools.owns_current());
+    assert!(editor.document.viewer.visit.tools.owns_current());
 
     editor.hosted_action(Action::Dismiss);
     assert!(!first.is_active());

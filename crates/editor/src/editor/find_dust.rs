@@ -23,7 +23,7 @@ use std::{cell::RefCell, rc::Rc, sync::Arc};
 
 impl Editor {
     pub(super) fn finding_dust(&self) -> bool {
-        self.document.visit.find_dust.is_active()
+        self.document.viewer.visit.find_dust.is_active()
     }
 
     pub(super) fn find_dust_supported(&self) -> bool {
@@ -55,11 +55,11 @@ impl Editor {
             self.document.view(),
             self.document.editing.writer(),
             self.dust_services(),
-            &self.document.visit.tools.handle(),
+            &self.document.viewer.visit.tools.handle(),
             &self.context(cx),
         ) {
             Ok(review) => {
-                self.document.visit.find_dust = review.borrow().installation.clone();
+                self.document.viewer.visit.find_dust = review.borrow().installation.clone();
             }
             Err(error) => self.status.set(error),
         }

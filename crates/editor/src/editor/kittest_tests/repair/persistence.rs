@@ -23,7 +23,7 @@ fn pending_stroke_shows_no_donor_and_accepts_one_result_after_real_search() {
         let before = h.read(|e| e.document.accepted().project.clone());
         let dirty = h.read(|e| e.document.dirty());
         let admission = crate::background::testing::pause();
-        h.update(|e| e.document.visit.repair.brush_size().set(12));
+        h.update(|e| e.document.viewer.visit.repair.brush_size().set(12));
         click_photo_at(&mut h, egui::pos2(96., 32.), egui::Modifiers::NONE);
         h.step();
         h.read(|e| {
@@ -240,7 +240,7 @@ fn repaired_selected_preview_paints_until_the_detailed_view_is_actually_ready() 
         h.get_by_role_and_label(egui::accesskit::Role::Button, "Repair")
             .click();
         h.step();
-        h.update(|e| e.document.visit.repair.brush_size().set(12));
+        h.update(|e| e.document.viewer.visit.repair.brush_size().set(12));
         click_photo_at(&mut h, egui::pos2(96., 32.), egui::Modifiers::NONE);
         wait_for_repairs(&mut h, 1);
         wait_for(&mut h, |e| e.document.view().preview().working.idle());
@@ -487,7 +487,7 @@ fn authored_repair_save_new_open_restores_intent_exact_results_and_looked_view_s
         h.get_by_role_and_label(egui::accesskit::Role::Button, "Repair")
             .click();
         h.step();
-        h.update(|editor| editor.document.visit.repair.brush_size().set(32));
+        h.update(|editor| editor.document.viewer.visit.repair.brush_size().set(32));
         click_photo_at(&mut h, egui::pos2(96., 32.), egui::Modifiers::NONE);
         wait_for_repairs(&mut h, 1);
         click_photo_at(&mut h, egui::pos2(32., 96.), egui::Modifiers::NONE);

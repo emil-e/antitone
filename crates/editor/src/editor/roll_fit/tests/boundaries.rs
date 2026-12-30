@@ -226,8 +226,8 @@ fn actual_fit_and_acceptance_ignore_unrelated_look_capacity_and_replace_old_grad
         editor.document = Document::open(&path).unwrap().into();
         editor
             .document
-            .view()
-            .set_id(Some(editor.document.accepted().project.sources[0].id));
+            .viewer
+            .reset(Some(editor.document.accepted().project.sources[0].id));
 
         editor.set_source_backend(Some(loader.provider()), None);
         editor.document.view().preview_mut().working =

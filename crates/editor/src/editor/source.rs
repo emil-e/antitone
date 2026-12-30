@@ -1,8 +1,6 @@
 //! Explicit source acquisition and preparation. Each consumer leases immutable
 //! capture and carries its own correction; no selected-source slot is needed.
-use super::{
-    ActivityOptions, Document, Editor, NativePhoto, SelectionTiming, UiContext, source_loading,
-};
+use super::{Document, Editor, NativePhoto, UiContext, source_loading, viewer::Navigation};
 use crate::{Error, photo_acquisition::Photos, scan::CapturedSource};
 use futures_util::{
     FutureExt,
@@ -315,177 +313,30 @@ impl State {
 }
 
 impl Editor {
-    pub(super) fn reconcile_source_visit(
-        &mut self,
-        selected: Option<crate::project::SourceId>,
-        stage_changed: bool,
-        cx: &UiContext<'_, Self>,
-    ) {
-        if self.document.view().id() != selected {
-            self.activate_photo(selected, cx);
-        } else if selected.is_some() && (stage_changed || !self.document.view().matches_source()) {
-            self.reinterpret_photo_source(cx);
-        }
-    }
-
-    pub(super) fn activate_photo(
-        &mut self,
-        selected: Option<crate::project::SourceId>,
-        cx: &UiContext<'_, Self>,
-    ) {
-        if self.document.view().id() == selected {
-            return;
-        }
-        let Some(selected) = selected else {
+    pub(super) fn navigate_roll(&mut self, navigation: Navigation, cx: &UiContext<'_, Self>) {
+        let context = self.context(cx);
+        let had_photo = self.document.selection().active().is_some();
+        self.document.viewer.navigate(navigation, &context);
+        if had_photo && self.document.selection().active().is_none() {
             self.set_view_mode(super::viewer_ui::Mode::Photo);
-            self.clear_photo();
-            let document = self.document.accepted();
-            self.document
-                .roll_selection
-                .reconcile(&document.project, None);
             self.document.thumbnails.clear_visible();
-
             self.status
                 .set("No photos in this roll. Add scans to continue.");
-            return;
-        };
-        self.load_photo(selected, cx);
+        }
     }
 
-    pub(super) fn browse_photo(
-        &mut self,
-        selected: crate::project::SourceId,
-        cx: &UiContext<'_, Self>,
-    ) {
-        if self.document.view().id() == Some(selected) {
-            return;
-        }
-        self.activate_photo(Some(selected), cx);
-        self.document.view().fit();
-        self.document.view().set_source(
-            !self.document.accepted().project.input.ready() || self.correction().error().is_some(),
-        );
-    }
-
-    fn load_photo(&mut self, selected: crate::project::SourceId, cx: &UiContext<'_, Self>) {
-        let started = std::time::Instant::now();
-        let viewport = self.document.view().viewport();
-        let document = self.document.accepted();
-        self.document
-            .roll_selection
-            .reconcile(&document.project, Some(selected));
-
-        self.status.set(
-            document
-                .project
-                .source(selected)
-                .ok()
-                .and_then(|source| source.path.file_name())
-                .map_or_else(String::new, |name| name.to_string_lossy().into_owned()),
-        );
-
-        self.start_source_acquisition(selected, cx);
-        self.document.view().set_viewport(viewport);
-        if !self.document.view().loading() {
-            return;
-        }
-        self.set_selection_timing(Some(Arc::new(SelectionTiming::new(
-            Some(selected),
-            started,
-        ))));
-
-        log::debug!(
-            source_id = selected.0,
-            cache_hit = self.document.view().pending_proxy().is_some(),
-            boundary = "admission",
-            elapsed_ms = started.elapsed().as_secs_f64() * 1000.;
-            "selected_switch"
-        );
+    pub(super) fn browse_photo(&mut self, id: super::SourceId, cx: &UiContext<'_, Self>) {
+        self.navigate_roll(Navigation::Browse(id), cx);
     }
 
     pub(super) fn reinterpret_photo_source(&mut self, cx: &UiContext<'_, Self>) {
-        if let Some(id) = self.document.view().id() {
-            self.start_source_acquisition(id, cx);
-        } else {
-            self.clear_photo();
-        }
-    }
-
-    fn clear_photo(&mut self) {
-        self.begin_visit(None);
-    }
-
-    pub(super) fn start_source_acquisition(
-        &mut self,
-        source: crate::project::SourceId,
-        cx: &UiContext<'_, Self>,
-    ) {
-        let activity = self
-            .activities
-            .start(ActivityOptions::new("Loading photo…"));
-        let arrival = cx.clone();
-        self.canvas_frame = Default::default();
-        let result = self.document.select(source, &cx.executor(), move |result| {
-            drop(activity);
-            arrival.update(|editor| editor.source_arrived(result));
-        });
-        if result.is_err() {
-            self.status.set("Application stopped");
-        }
+        self.document.viewer.restart(&self.context(cx));
     }
 
     #[cfg(test)]
     fn source_result(&mut self, result: Result<NativePhoto, String>) {
-        self.source_arrived(result.as_ref().map_err(Clone::clone));
-        self.document.view().set_loaded(result.ok());
-    }
-
-    fn source_arrived(&mut self, result: Completion<'_>) {
-        let source = self.document.view().id().map(|source| source.0);
-        if let Some(timing) = &self.document.visit.selection_timing {
-            log::debug!(
-                source_id = source,
-                success = result.is_ok(),
-                boundary = "source_ready",
-                elapsed_ms = timing.started.elapsed().as_secs_f64() * 1000.;
-                "selected_switch"
-            );
-        }
-
-        match result {
-            Ok(ready) => {
-                log::info!(
-                    source_id = source,
-                    width = ready.area().width,
-                    height = ready.area().height;
-                    "source_ready"
-                );
-
-                self.status.set(format!(
-                    "{} • {} × {}",
-                    ready
-                        .key
-                        .path()
-                        .file_name()
-                        .unwrap_or_default()
-                        .to_string_lossy(),
-                    ready.area().width,
-                    ready.area().height
-                ));
-                if let Some(notice) = self.document.visit.return_notice.take() {
-                    self.status.set(notice);
-                }
-            }
-            Err(error) => {
-                log::warn!(
-                    source_id = source,
-                    error = error.as_str();
-                    "source_load_failed"
-                );
-
-                self.set_selection_timing(None);
-                self.status.set(error);
-            }
-        }
+        let view = self.document.view();
+        view.source_arrived(result.as_ref().map_err(Clone::clone), &self.status.handle());
+        view.set_loaded(result.ok());
     }
 }

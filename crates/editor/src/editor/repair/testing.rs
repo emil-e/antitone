@@ -15,7 +15,7 @@ impl ManualRepair {
 
 impl Editor {
     pub(super) fn repair_session(&self) -> Option<Rc<Interaction>> {
-        self.document.visit.repair.interaction()
+        self.document.viewer.visit.repair.interaction()
     }
 
     pub(in crate::editor) fn repair_outlines(&self) -> bool {
@@ -100,14 +100,14 @@ impl DocumentScope {
     pub(in crate::editor) fn repair_preview(
         &self,
     ) -> Result<crate::image_recipe::ImageRecipe, Error> {
-        match self.visit.repair.interaction() {
+        match self.viewer.visit.repair.interaction() {
             Some(interaction) => interaction.photograph(),
             None => self.photograph(),
         }
     }
 
     pub(in crate::editor) fn dismiss_repair(&mut self) {
-        self.visit.repair.installation.dismiss();
+        self.viewer.visit.repair.installation.dismiss();
     }
 }
 

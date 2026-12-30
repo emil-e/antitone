@@ -44,7 +44,7 @@ fn inspect_candidates_cancel_creation_then_approve_and_undo_the_batch() {
         Arc::new(Looks::new(device)),
     ));
     let mut viewer = Browser::new(
-        editing.reader(),
+        editing.writer(),
         display.photo_preview(),
         Some(crate::acquisition::Acquisition::new(
             loader.provider(None),
@@ -196,7 +196,7 @@ fn a_retained_host_cannot_publish_after_revisiting_the_scan_or_closing_the_docum
     let document = dust_pair();
     let id = document.project.sources[0].id;
     let editing = Editing::new(document).unwrap();
-    let mut viewer = Browser::new(editing.reader(), Default::default(), None);
+    let mut viewer = Browser::new(editing.writer(), Default::default(), None);
     viewer.reset(Some(id));
     let loader = SourceLoader::new();
     let (device, queue) = fixture_gpu();

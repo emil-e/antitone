@@ -142,30 +142,22 @@ impl Editor {
                 return;
             }
         };
-        self.document.roll_order.drag = None;
+        self.document.filmstrip.cancel_drag();
         self.document.retain_source_evidence();
         let accepted = self.document.accepted();
         let project = &accepted.project;
-        let selected = photo
-            .filter(|id| project.contains_source(*id))
-            .or(self
-                .document
-                .view()
-                .id()
-                .filter(|id| project.contains_source(*id)))
-            .or_else(|| {
-                let last = project.sources.len().saturating_sub(1);
-                project
-                    .sources
-                    .get(previous_index.min(last))
-                    .map(|source| source.id)
-            });
         let stage_changed = before.input.is_negative() != project.input.is_negative();
-        self.reconcile_source_visit(selected, stage_changed, cx);
+        self.navigate_roll(
+            viewer::Navigation::Restore {
+                photo,
+                previous_index,
+                stage_changed,
+            },
+            cx,
+        );
         if stage_changed {
             self.retire_input_mode();
         }
-        self.document.roll_selection.reconcile(project, selected);
         self.status.set(format!("{} {label}", direction.verb()));
     }
 
