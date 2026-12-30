@@ -126,7 +126,7 @@ Photographic WB instead acts on the interpreted positive. Antitone uses Bradford
 
 The **Pick Gamma Balance** eyedropper characterizes the density of the area’s mean corrected scan light relative to Dmin and balances its three spans. The patch supplies a density span, not a white reference. The picker changes gamma balance only; use the Film white balance picker separately to neutralize a patch.
 
-Standalone WB picks estimate a replacement at their own scope. The Photo pick measures after preceding layers and fits the selected layer's WB before its tone and saturation controls, accounting for coverage, inversion, strength and exposure. An uncovered patch or correction outside the control range rejects. The Conversion WB pick bypasses layer grading and the existing Film white balance.
+The Photo picker measures the patch’s area-weighted mean AP1 after preceding layers, before any controls on the selected layer. It replaces that layer’s WB with the full-strength correction that neutralizes the mean. The patch can lie entirely outside the mask: mask and strength scale the correction only when applying the layer. The picker rejects corrections outside the control range. The Conversion WB pick bypasses layer grading and the existing Film white balance.
 
 ### Gamma colour pivot
 
@@ -210,13 +210,15 @@ Accepting edits and producing pixels have different prerequisites. The [project]
 
 [Grading](../crates/core/src/photographic/stages/grading.rs) applies Film baseline, Photo and Project controls to a supplied positive. That separation lets composition insert repairs on the original grid and reconstruct a view before grading. Changing Film baseline or a Photo layer leaves the input to repairs intact.
 
-Choose the earliest result that answers the question:
+[Viewing](../crates/core/src/rendering/preview/view/rendering.rs), [precision tools](../crates/core/src/refinement.rs) and [export](../crates/core/src/gpu_export/job.rs) share [`composition::photograph`](../crates/core/src/photographic/graph/composition.rs). It builds the graded positive, including repairs and noise reduction where [sampling](#physical-view-processing-is-an-approximation) permits, then applies film effects. Finally, `apply_treatments` adds the enabled [LUT and Reproduction](colour-and-output.md#colour-treatments-precede-output-rendering), in that order, regardless of output target.
+
+Tools call the composition function for the result they need:
 
 - [Analyze](roll-analysis.md) can measure corrected camera light or scanner densities. Changing the film characteristic cannot change the measured densities.
-- [Donor matching](../crates/core/src/repair/image_source.rs) needs the original, unrepaired positive. Baseline and grade measurements also start there, bypassing repairs, noise reduction and emulation. A baseline query needs no adjustment layers.
-- [Viewing](../crates/core/src/rendering/preview/view/rendering.rs), [precision tools](../crates/core/src/refinement.rs) and [export](../crates/core/src/gpu_export/job.rs) select the photograph at the required [quality](#physical-view-processing-is-an-approximation). The photograph includes the enabled [colour treatments](colour-and-output.md#colour-treatments-precede-output-rendering) regardless of output target.
+- [Donor matching](../crates/core/src/repair/image_source.rs), healing and both WB measurements share the original, unrepaired positive. The measurement functions apply just the Film baseline or the requested grade directly to it, bypassing repairs and noise reduction. A baseline query needs no adjustment layers.
+- [Find dust review patches](editor.md#repair-and-find-dust) use the graded positive so they can adjust local exposure before colour treatments without adding film effects.
 
-[Preview requests](../crates/core/src/photographic/graph/request.rs) choose between the photograph and source inspection. For a photograph, [composition](../crates/core/src/photographic/graph/composition.rs) uses `Endpoint` to decide which [stages](../crates/core/src/photographic/stages.rs) to skip and where to stop. A tool requests that result rather than rebuilding the sequence. Each stage owns its mathematics and upstream reads; [evaluation](../crates/evaluation/src/evaluation.rs) produces the region the consumer needs. For example, composition records repairs while evaluation schedules readbacks and whole-repair solves.
+Each [stage](../crates/core/src/photographic/stages.rs) owns its mathematics and upstream reads; [evaluation](../crates/evaluation/src/evaluation.rs) produces the region the consumer needs. For example, composition records repairs while evaluation schedules readbacks and whole-repair solves.
 
 ### Physical-view processing is an approximation
 

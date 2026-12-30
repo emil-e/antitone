@@ -274,8 +274,16 @@ fn smaller_effect_support_draws_from_the_larger_acquired_neighbourhood() {
     let with_support = |size| {
         let mut recipe = recipe.clone();
         recipe.halation.size = size;
-        let view =
-            composition::original_view(&device.limits(), &raw, None, &recipe, frame).unwrap();
+        let view = pollster::block_on(composition::photograph(
+            &device.limits(),
+            composition::Camera::Capture(&raw),
+            None,
+            &recipe,
+            composition::Finish::View(frame),
+            &crate::photographic::stages::look::Looks::new(&device),
+            composition::Fidelity::AllowOmissions,
+        ))
+        .unwrap();
         // Camera reads can land in the same source tile even when the display-grid halo shrinks.
         let working = view
             .ancestors()

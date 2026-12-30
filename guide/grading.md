@@ -26,8 +26,13 @@ the shared exposure set in Conversion.
 ### White balance
 
 **Warmth** shifts between cool and warm; **Tint** shifts between green and magenta.
-The **White balance wheel** lets you adjust both at once. In **Photo**, use the
-**eyedropper** on a neutral grey area to set the selected layer’s white balance.
+The **White balance wheel** lets you adjust both at once.
+
+In **Photo**, use the **eyedropper** on an area that should be neutral grey, even
+outside the selected layer’s mask. It measures the average colour after the layers
+below, before any adjustments on the selected layer. It sets the white balance
+that would neutralize that colour at full strength. The mask and **Strength**
+still control where and how much of the correction you see.
 
 ### Tone
 
@@ -100,9 +105,10 @@ the suggestions before creating repairs.
 1. Start at the default **Sensitivity** of 50. Raise it to include weaker suggestions
    or lower it to see only the strongest. This filters the list without searching
    again; suggestions you uncheck stay unchecked.
-2. Click a colour patch to inspect that spot at **100%**. The patch can be lighter
-   or darker than the photo to make dust easier to see. Rings show where to look,
-   not the area that will be healed. Hold **H** to hide them while inspecting.
+2. Click a colour patch to inspect that spot at **100%**. Each patch adjusts
+   brightness locally and skips added film texture to make specks easier to see.
+   Rings show where to look, not the area that will be healed. Hold **H** to hide
+   them while inspecting.
 3. Uncheck anything you want to keep. Click **Create N repairs** in the drawer header
    to repair the checked suggestions currently shown. **Cancel** leaves the photo
    unchanged. If a location can't be repaired, the status message tells you.

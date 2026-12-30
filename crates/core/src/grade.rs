@@ -128,6 +128,12 @@ impl GradingSnapshot {
         Ok(self)
     }
 
+    /// The input to a Photo layer excludes that layer, those above it and the Project grade.
+    pub fn before_layer(mut self, index: usize) -> Self {
+        self.layers.truncate(index);
+        Self::from_accepted(self.layers)
+    }
+
     pub fn layers(&self) -> &[AdjustmentLayer] {
         &self.layers
     }

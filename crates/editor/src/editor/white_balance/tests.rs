@@ -161,8 +161,11 @@ fn film_wb_feature_measures_before_its_existing_balance_and_adjustment_layers() 
 }
 
 #[test]
-fn layer_white_balance_pick_captures_only_preceding_layers_and_fits_a_replacement() {
-    use crate::{adjustment_layers::AdjustmentLayer, project::AdjustmentLayers};
+fn layer_white_balance_pick_neutralizes_the_captured_input_after_preceding_layers() {
+    use crate::{
+        adjustment_layers::AdjustmentLayerCoverage, geometry::SourcePoint,
+        project::AdjustmentLayers,
+    };
     let mut editor = crate::editor::tests::accepted_input(
         crate::editor::tests::authored_fixture(&["patches.dng"]),
         crate::processing::InputSettings::Digital {},
@@ -178,19 +181,33 @@ fn layer_white_balance_pick_captures_only_preceding_layers_and_fits_a_replacemen
         ..GradeSettings::default()
     })
     .unwrap();
-    let selected = layers
-        .add(
-            "Selected".into(),
-            AdjustmentLayer::global(GradeSettings {
-                wb: Balance {
-                    warmth: 0.4,
-                    tint: 0.3,
-                },
-                exposure: 0.5,
-                ..GradeSettings::default()
-            }),
-        )
-        .unwrap();
+
+    // The patch spans blue and grey tiles. Weighting it by this gradient
+    // would bias the measured colour towards the grey tile.
+    let target = AdjustmentLayer {
+        mask: AdjustmentLayerCoverage::Linear {
+            start: SourcePoint([96., 96.]),
+            end: SourcePoint([160., 96.]),
+        },
+        ..AdjustmentLayer::global(GradeSettings {
+            wb: Balance {
+                warmth: 0.4,
+                tint: 0.3,
+            },
+            exposure: 0.5,
+            tone: crate::grade::ToneSettings {
+                contrast: 1.5,
+                shadows: 1.,
+                highlights: -0.75,
+                ..Default::default()
+            },
+            saturation: crate::grade::SaturationSettings {
+                amount: 1.8,
+                vibrance: 0.9,
+            },
+        })
+    };
+    let selected = layers.add("Selected".into(), target).unwrap();
     layers.add("Warm downstream".into(), warm_layer()).unwrap();
     editor.document.fixture().project.grade.wb = Balance {
         warmth: -0.5,
@@ -262,133 +279,67 @@ fn layer_white_balance_pick_captures_only_preceding_layers_and_fits_a_replacemen
 }
 
 #[test]
-fn masked_and_partial_layer_wb_picks_neutralize_the_captured_patch_before_own_creative_controls() {
-    use crate::{
-        adjustment_layers::AdjustmentLayerCoverage, geometry::SourcePoint,
-        project::AdjustmentLayers,
-    };
+fn picking_outside_a_mask_replaces_only_wb_with_the_full_strength_correction() {
+    use crate::{adjustment_layers::AdjustmentLayerCoverage, geometry::SourcePoint};
     let mut editor = crate::editor::tests::accepted_input(
         crate::editor::tests::authored_fixture(&["patches.dng"]),
         InputSettings::Digital {},
     );
-    let source = editor.document.view().id().unwrap();
     let ready = editor.document.view().loaded().unwrap();
-    let gpu = editor.gpu.clone().unwrap();
-    let camera =
-        crate::scan::CameraReference::new(&ready.capture, &gpu.evaluation, &gpu.queue).unwrap();
-    let patch = Rect {
-        x: ready.area().x + ready.area().width / 3,
-        y: ready.area().y + ready.area().height / 3,
-        width: ready.area().width / 3,
-        height: ready.area().height / 3,
-    };
-    let center = [
-        f64::from(patch.x) + f64::from(patch.width) / 2.,
-        f64::from(patch.y) + f64::from(patch.height) / 2.,
-    ];
-    for (mask, invert, strength) in [
-        (AdjustmentLayerCoverage::Global {}, false, 0.45),
-        (
-            AdjustmentLayerCoverage::Linear {
-                start: SourcePoint([f64::from(patch.x), center[1]]),
-                end: SourcePoint([f64::from(patch.x + patch.width), center[1]]),
-            },
-            true,
-            0.7,
-        ),
-        (
-            AdjustmentLayerCoverage::Radial {
-                center: SourcePoint(center),
-                radii: [f64::from(patch.width), f64::from(patch.height)],
-                angle: 0.3,
-                feather: 1.,
-            },
-            false,
-            0.65,
-        ),
-    ] {
-        let selected = AdjustmentLayer {
-            mask,
-            invert,
-            strength,
-            enabled: true,
-            grade: GradeSettings {
-                exposure: 0.5,
-                wb: Balance {
-                    warmth: 0.8,
-                    tint: -0.7,
-                },
-                tone: crate::grade::ToneSettings {
-                    contrast: 1.5,
-                    shadows: 1.,
-                    highlights: -0.75,
-                    ..Default::default()
-                },
-                saturation: crate::grade::SaturationSettings {
-                    amount: 1.8,
-                    vibrance: 0.9,
-                },
-            },
-        };
-        let mut layers = AdjustmentLayers::default();
-        let id = layers.add("Selected".into(), selected).unwrap();
-        layers
-            .add(
-                "Finishing".into(),
-                AdjustmentLayer::global(GradeSettings {
-                    wb: Balance {
-                        warmth: -0.5,
-                        tint: 0.4,
-                    },
-                    ..Default::default()
-                }),
-            )
-            .unwrap();
-        editor
-            .document
-            .fixture()
-            .project
-            .source_mut(source)
-            .unwrap()
-            .adjustment_layers = Some(layers);
-        editor.select_adjustment_layer(crate::editor::adjustment_layers::Target::Layer(id));
-        let balance = LayerInput::capture(&editor)
-            .unwrap()
-            .measure(
-                &editor.document.view().loaded().unwrap().capture,
-                editor.document.view().loaded().unwrap().reference.as_ref(),
-                None,
-                Coverage::rectangle(patch),
-                measurement::query_gpu(editor.gpu.as_ref()).unwrap(),
-                &|| false,
-            )
-            .unwrap();
-        let mut measured = selected;
-        measured.grade.wb = balance;
-        measured.grade.tone = Default::default();
-        measured.grade.saturation = Default::default();
-        let pipeline = crate::adjustment_layers::AdjustmentLayerPipeline::new(
-            InputSettings::Digital {},
-            editor.document.accepted().project.input.film_baseline(),
-            GradingSnapshot::new(vec![measured]).unwrap(),
-            ready.capture.info().transforms.as_shot.unwrap(),
+    let region = Coverage::rectangle(Rect {
+        x: 88,
+        y: 66,
+        width: 80,
+        height: 58,
+    });
+    let global = LayerInput::capture(&editor)
+        .unwrap()
+        .measure(
+            &ready.capture,
+            ready.reference.as_ref(),
+            None,
+            region,
+            measurement::query_gpu(editor.gpu.as_ref()).unwrap(),
+            &|| false,
         )
         .unwrap();
-        let mut rgb = DVec3::ZERO;
-        for y in patch.y..patch.y + patch.height {
-            for x in patch.x..patch.x + patch.width {
-                rgb += pipeline
-                    .apply(camera.sample([x, y]).unwrap(), [x, y])
-                    .unwrap()
-                    .rgb;
-            }
-        }
-        rgb /= f64::from(patch.width * patch.height);
-        assert!(
-            (rgb - DVec3::splat(rgb.y)).abs().max_element() / rgb.abs().max_element() < 2e-6,
-            "{mask:?}, {balance:?}: {rgb:?}"
-        );
-    }
+    assert_ne!(global, Balance::default());
+
+    let selected = AdjustmentLayer {
+        mask: AdjustmentLayerCoverage::Radial {
+            center: SourcePoint([32., 32.]),
+            radii: [16., 16.],
+            angle: 0.,
+            feather: 1.,
+        },
+        strength: 0.2,
+        ..warm_layer()
+    };
+    assert_ne!(global, selected.grade.wb);
+    editor
+        .edit_adjustment_layers(|layers| {
+            layers.edit(layers.records()[0].id, |layer| *layer = selected)
+        })
+        .unwrap();
+
+    crate::application::test_support::with_application(editor, |app| {
+        app.enter(|editor, cx| editor.begin_test_picker(PickerCase::Wb, cx));
+        app.pump();
+        app.enter(|editor, cx| {
+            editor.set_test_pick_region(Some(region));
+            editor.apply_pick(cx);
+        });
+        app.run_until(Duration::from_secs(5), |editor| {
+            !editor.interaction_blocked()
+        });
+        app.read(|editor| {
+            let mut expected = selected;
+            expected.grade.wb = global;
+            let photo = editor.document.view().id().unwrap();
+            let accepted = editor.document.accepted().image_recipe(photo).unwrap();
+            assert_eq!(accepted.grade.layers(), &[expected]);
+        });
+    });
 }
 
 #[test]

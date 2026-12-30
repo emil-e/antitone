@@ -1526,15 +1526,10 @@ fn straightened_drafts_and_picks_are_transactional_and_measure_canvas_coverage()
     editor.set_test_pick_region(Some(coverage));
     let input = white_balance::LayerInput::capture(&editor).unwrap();
     assert_eq!(
-        (
-            input.recipe.baseline,
-            input.recipe.grade.layers()[input.index].grade
-        ),
-        (
-            editor.document.accepted().project.input.film_baseline(),
-            editor.photo_settings()
-        )
+        input.recipe.baseline,
+        editor.document.accepted().project.input.film_baseline()
     );
+    assert!(input.recipe.grade.layers().is_empty());
 }
 
 #[test]

@@ -135,6 +135,89 @@ fn set_review_candidate(review: &Review, point: [u32; 2]) {
 }
 
 #[test]
+fn review_patches_show_the_grade_and_look_without_film_texture() {
+    use crate::{
+        color::Balance,
+        colour_treatments::{Lut3D, LutAsset},
+        grade::GradeSettings,
+        photographic::stages::{grain, halation},
+        processing::FilmNoiseReduction,
+        repair::{Repair, RepairId},
+    };
+
+    let mut editor = crate::editor::tests::authored_fixture(&["roll-0.dng"]);
+    editor.set_dmin(Some(DVec3::splat(0.8)));
+    let ready = editor.document.view().loaded().unwrap();
+    let renderer = editor.display.renderer.as_ref().unwrap();
+    let render = |recipe: &ImageRecipe| {
+        // The film-base transition and the interior ramp have different local exposures.
+        let points = vec![[96, 160], [320, 320]];
+        pollster::block_on(patches::render(points, &ready.capture, recipe, renderer)).unwrap()
+    };
+
+    let mut recipe = editor.document.photograph().unwrap();
+    let original = render(&recipe);
+    recipe.grade = recipe
+        .grade
+        .with_project_grade(GradeSettings {
+            wb: Balance {
+                warmth: 0.4,
+                tint: -0.2,
+            },
+            ..Default::default()
+        })
+        .unwrap();
+    let graded = render(&recipe);
+    assert!(graded != original, "review must show the project grade");
+    assert!(graded[0] != graded[1], "the two patches must be distinct");
+
+    // Heal across the edge of the picture using the smooth interior as donor.
+    let mut repaired = recipe.clone();
+    repaired.repairs.push(Repair {
+        id: RepairId(1),
+        origin: RepairOrigin::Manual,
+        mask: RepairMask::new([88, 152], [16, 16], vec![true; 256]).unwrap(),
+        offset: [128, 0],
+    });
+    let patches = render(&repaired);
+    assert!(
+        patches[0] != graded[0],
+        "the existing repair must be visible"
+    );
+    assert!(
+        patches[1] == graded[1],
+        "the other patch is outside the repair"
+    );
+
+    let mut denoised = recipe.clone();
+    denoised.denoise = Some(FilmNoiseReduction {
+        luminance: 1.,
+        ..Default::default()
+    });
+    assert!(render(&denoised) != graded, "review must retain denoising");
+
+    // At the largest size the image response spans neighbouring cells even on this small RAW.
+    recipe.grain.enabled = true;
+    recipe.grain.size = grain::MAX_SIZE;
+    recipe.grain.image_sigma = grain::MAX_SIZE;
+    recipe.grain.amount = 0.;
+    assert!(render(&recipe) == graded, "image MTF changed the patches");
+    recipe.grain.amount = grain::MAX_AMOUNT;
+    assert!(render(&recipe) == graded, "grain changed the patches");
+    recipe.halation.enabled = true;
+    recipe.halation.size = halation::MAX_SIZE;
+    assert!(render(&recipe) == graded, "halation changed the patches");
+
+    let lut = Lut3D::new(2, [0.; 3], [1.; 3], vec![[0.4, 0.3, 0.2]; 8]).unwrap();
+    recipe.treatments.lut = Some(Arc::new(LutAsset::new("Constant".into(), Arc::new(lut))));
+    let treated = render(&recipe);
+    assert!(
+        treated[0] == treated[1],
+        "a constant look after local exposure must give both patches the same colour"
+    );
+}
+
+#[test]
 fn a_late_patch_uses_the_correction_captured_before_undo() {
     use crate::flat_field::{FlatField, FlatFieldSettings};
 

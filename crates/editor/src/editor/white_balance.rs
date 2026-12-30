@@ -10,13 +10,15 @@ use super::{
     viewer::PhotoHandle,
 };
 use crate::{
-    Error, coverage::Coverage, exposure_reference::ReferenceExposure, grade::GradingSnapshot,
-    image_recipe::ImageRecipe, scan::CapturedSource,
+    Error, coverage::Coverage, exposure_reference::ReferenceExposure, image_recipe::ImageRecipe,
+    scan::CapturedSource,
 };
 #[cfg(test)]
 use crate::{
-    adjustment_layers::AdjustmentLayer, grade::GradeSettings,
-    photographic::stages::flat_field::GpuFlatField, processing::InputSettings,
+    adjustment_layers::AdjustmentLayer,
+    grade::{GradeSettings, GradingSnapshot},
+    photographic::stages::flat_field::GpuFlatField,
+    processing::InputSettings,
 };
 use std::rc::Rc;
 #[cfg(test)]
@@ -40,10 +42,14 @@ fn film_wb_input(viewer: &PhotoHandle) -> Result<ImageRecipe, String> {
 
 pub(super) struct LayerInput {
     pub recipe: ImageRecipe,
-    pub index: usize,
 }
 
 impl LayerInput {
+    fn new(mut recipe: ImageRecipe, index: usize) -> Self {
+        recipe.grade = recipe.grade.before_layer(index);
+        Self { recipe }
+    }
+
     #[cfg(test)]
     pub fn capture(editor: &Editor) -> Result<Self, String> {
         Self::for_target(
@@ -71,7 +77,7 @@ impl LayerInput {
             .as_ref()
             .and_then(|layers| layers.records().iter().position(|record| record.id == id))
             .ok_or("Unknown WB layer")?;
-        Ok(Self { recipe, index })
+        Ok(Self::new(recipe, index))
     }
 
     #[cfg(test)]

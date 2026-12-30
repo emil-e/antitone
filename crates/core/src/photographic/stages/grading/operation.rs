@@ -120,39 +120,6 @@ impl Grading {
         })
     }
 
-    /// Evaluate the same effective layer weights used by photographic grading, even for an
-    /// identity-valued layer omitted from the active grade traversal.
-    #[cfg(all(
-        feature = "gpu",
-        feature = "raw",
-        feature = "project",
-        feature = "render"
-    ))]
-    pub fn weight_image(
-        input: crate::evaluation::Value,
-        mut layer: AdjustmentLayer,
-    ) -> Result<crate::evaluation::Value, Error> {
-        use crate::evaluation::{Function, pointwise};
-
-        layer.validate()?;
-        if !layer.enabled {
-            layer.strength = 0.;
-        }
-
-        let parameters = AdjustmentLayerParameters::new(
-            layer,
-            crate::geometry::source_region(input.domain().finite()?)?,
-        )?
-        .unwrap_or_else(AdjustmentLayerParameters::zeroed);
-        let code = format!("{}\n{}", Self::shader(), include_str!("layer_weight.wgsl"));
-
-        Ok(pointwise(
-            input,
-            Function::new(code, "evaluation_layer_weight")
-                .with_storage(6, bytemuck::bytes_of(&parameters)),
-        ))
-    }
-
     #[cfg(test)]
     pub(crate) fn context_bytes(&self) -> &[u8] {
         bytemuck::bytes_of(&self.context)
