@@ -212,14 +212,26 @@ impl Editor {
         self.show_viewer(ui, menu_zoom, cx, &mut thumbnails);
         self.scopes.paint(
             scope_slot,
-            self.document.viewer.visit.canvas_frame.image.requested.as_ref(),
+            self.document
+                .viewer
+                .visit
+                .canvas_frame
+                .image
+                .requested
+                .as_ref(),
             &cx.executor(),
         );
     }
 
     #[cfg(test)]
     pub(super) fn scope_request(&self) -> Option<super::canvas::ImageRequest> {
-        self.document.viewer.visit.canvas_frame.image.requested.clone()
+        self.document
+            .viewer
+            .visit
+            .canvas_frame
+            .image
+            .requested
+            .clone()
     }
 
     fn workspace_shortcuts(

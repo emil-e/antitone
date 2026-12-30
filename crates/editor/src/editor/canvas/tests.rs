@@ -302,7 +302,15 @@ fn source_inspection_uses_acquired_pixels_while_the_cached_proxy_is_still_select
         paint_sample();
         app.read(|editor| {
             assert!(editor.document.view().pending_proxy().is_some());
-            let request = editor.document.viewer.visit.canvas_frame.image.requested.as_ref().unwrap();
+            let request = editor
+                .document
+                .viewer
+                .visit
+                .canvas_frame
+                .image
+                .requested
+                .as_ref()
+                .unwrap();
             assert!(request.capture() == &expected);
             assert!(!request.is_proxy());
             let working = &editor.document.view().preview().working;

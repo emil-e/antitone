@@ -205,6 +205,7 @@ pub struct Editor {
 }
 
 impl Editor {
+    #[cfg(test)]
     fn preview_target(&self) -> OutputTarget {
         self.display.target(self.document.target())
     }

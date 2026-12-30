@@ -173,65 +173,82 @@ fn batch_view_and_margin_edits_preserve_accepted_composition_and_normal_navigati
     editor.document.view().viewport_mut().zoom = Some(1.5);
 
     let ctx = egui::Context::default();
-    let paint = |editor: &mut Editor| {
-        crate::editor::tests::app_frame(editor, &ctx, vec![]);
-        editor.canvas_layout().unwrap().0
-    };
-    assert_eq!(paint(&mut editor).composition.crop(), accepted);
-    let project = editor.document.accepted().project.clone();
-    let viewport = editor.document.view().viewport();
-    editor.begin_auto_crop_review(editor.document.accepted().project.source_ids().collect());
-    assert!(editor.auto_crop_context());
-    let area = editor.document.view().loaded().unwrap().area();
-    let layout = paint(&mut editor);
-    let composition = layout.composition;
-    assert_eq!(
-        composition.crop(),
-        Crop::from_region(area),
-        "the review reveals source outside the accepted crop"
-    );
-    let outline = editor.auto_crop_outline(layout).unwrap();
-    editor.adjust_auto_crop_margin(2.);
-    assert_ne!(editor.auto_crop_outline(layout).unwrap(), outline);
-    assert_eq!(
-        paint(&mut editor).composition,
-        composition,
-        "moving the outline does not reframe the displayed source"
-    );
-    assert_eq!(editor.document.view().viewport(), viewport);
-    assert_eq!(editor.document.accepted().project, project);
-    editor
-        .document
-        .auto_crop
-        .current()
-        .unwrap()
-        .borrow_mut()
-        .draft_mut()
-        .unwrap()
-        .show_outline = false;
-    assert!(
-        editor.auto_crop_context(),
-        "artwork visibility is not a second tool lifecycle"
-    );
-    assert_eq!(paint(&mut editor).composition, composition);
-    editor.finish_auto_crop(false);
-    assert!(!editor.auto_crop_context());
-    assert_eq!(
-        paint(&mut editor).composition.crop(),
-        accepted,
-        "normal viewing uses accepted framing after retirement"
-    );
-    assert_eq!(editor.document.view().viewport(), viewport);
-    assert_eq!(editor.document.accepted().project, project);
+    crate::application::test_support::with_application(editor, |app| {
+        let paint = |app: &mut crate::application::test_support::TestApplication<'_, Editor>| {
+            crate::editor::tests::app_frame(app, &ctx, vec![]);
+            app.read(|editor| editor.canvas_layout().unwrap().0)
+        };
+        assert_eq!(paint(app).composition.crop(), accepted);
+        let (project, viewport, area) = app.update(|editor| {
+            let project = editor.document.accepted().project.clone();
+            let viewport = editor.document.view().viewport();
+            editor
+                .begin_auto_crop_review(editor.document.accepted().project.source_ids().collect());
+            assert!(editor.auto_crop_context());
+            let area = editor.document.view().loaded().unwrap().area();
 
-    editor.begin_auto_crop_review(editor.document.accepted().project.source_ids().collect());
-    editor.begin_crop();
-    assert!(editor.document.crop_edit().is_some() && !editor.auto_crop_context());
-    editor.finish_auto_crop(false);
-    assert!(
-        editor.document.crop_edit().is_some(),
-        "a retired batch cannot dismiss its successor"
-    );
-    editor.hosted_action(tool::Action::Dismiss);
-    assert_eq!(editor.document.accepted().project, project);
+            (project, viewport, area)
+        });
+        let layout = paint(app);
+        let composition = layout.composition;
+        assert_eq!(
+            composition.crop(),
+            Crop::from_region(area),
+            "the review reveals source outside the accepted crop"
+        );
+
+        app.update(|editor| {
+            let outline = editor.auto_crop_outline(layout).unwrap();
+            editor.adjust_auto_crop_margin(2.);
+            assert_ne!(editor.auto_crop_outline(layout).unwrap(), outline);
+        });
+        assert_eq!(
+            paint(app).composition,
+            composition,
+            "moving the outline does not reframe the displayed source"
+        );
+        app.update(|editor| {
+            assert_eq!(editor.document.view().viewport(), viewport);
+            assert_eq!(editor.document.accepted().project, project);
+            editor
+                .document
+                .auto_crop
+                .current()
+                .unwrap()
+                .borrow_mut()
+                .draft_mut()
+                .unwrap()
+                .show_outline = false;
+            assert!(
+                editor.auto_crop_context(),
+                "artwork visibility is not a second tool lifecycle"
+            );
+        });
+        assert_eq!(paint(app).composition, composition);
+        app.update(|editor| {
+            editor.finish_auto_crop(false);
+            assert!(!editor.auto_crop_context());
+        });
+        assert_eq!(
+            paint(app).composition.crop(),
+            accepted,
+            "normal viewing uses accepted framing after retirement"
+        );
+        app.update(|editor| {
+            assert_eq!(editor.document.view().viewport(), viewport);
+            assert_eq!(editor.document.accepted().project, project);
+
+            editor
+                .begin_auto_crop_review(editor.document.accepted().project.source_ids().collect());
+            editor.begin_crop();
+            assert!(editor.document.crop_edit().is_some() && !editor.auto_crop_context());
+            editor.finish_auto_crop(false);
+            assert!(
+                editor.document.crop_edit().is_some(),
+                "a retired batch cannot dismiss its successor"
+            );
+            editor.hosted_action(tool::Action::Dismiss);
+            assert_eq!(editor.document.accepted().project, project);
+        });
+    });
 }

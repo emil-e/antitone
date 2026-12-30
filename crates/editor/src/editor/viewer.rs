@@ -23,10 +23,8 @@ use crate::{
 use std::{
     cell::{Cell, RefCell},
     rc::{Rc, Weak},
+    sync::Arc,
 };
-
-#[cfg(test)]
-use std::sync::Arc;
 
 mod camera;
 mod navigation;
@@ -34,7 +32,7 @@ mod selection;
 pub(super) use navigation::Navigation;
 pub(super) use selection::{Gesture, Selection};
 mod paint;
-pub(super) use paint::ViewingSettings;
+pub(super) use paint::{SourceViewing, ViewingSettings};
 #[cfg(test)]
 mod standalone;
 #[cfg(test)]

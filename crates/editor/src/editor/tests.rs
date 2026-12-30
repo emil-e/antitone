@@ -939,78 +939,16 @@ fn tab_clicks_show_only_the_selected_scope_without_changing_view_or_crop_draft()
         .flip_horizontal = true;
     editor.document.view().viewport_mut().zoom = Some(2.);
     let context = egui::Context::default();
-    for editing in [false, true] {
-        if editing {
-            editor.begin_crop();
-        }
-        for _ in 0..3 {
-            app_frame(&mut editor, &context, vec![]);
-        }
-        let state = (
-            editor.document.accepted().project.input.scan_orientation(),
-            editor.photo_orientation(),
-            editor.photo_crop(),
-            editor.document.accepted().project.input.film_baseline(),
-            editor.photo_settings(),
-            editor.dmin(),
-            editor.document.view().showing_source(),
-            editor.document.target(),
-        );
-        let viewport = editor.document.view().viewport();
-        let signature = editor.document.view().preview().working.capture().cloned();
-        let draft = editor.document.crop_edit().map(|edit| edit.draft);
-        let image = if editing {
-            editor.document.crop_edit().unwrap().layout.unwrap().image
-        } else {
-            editor.canvas_layout().unwrap().0.image
-        };
-        for (tab, label, heading, hidden) in [
-            (
-                ui::InspectorTab::Conversion,
-                "Conversion",
-                "Scan geometry",
-                "Add global",
-            ),
-            (
-                ui::InspectorTab::Photo,
-                "Photo",
-                "Add global",
-                "Scan geometry",
-            ),
-            (ui::InspectorTab::Project, "Project", "Tone", "Add global"),
-            (
-                ui::InspectorTab::Rendering,
-                "Rendering",
-                "LUT",
-                "Scan geometry",
-            ),
-        ] {
-            let labels = app_frame(&mut editor, &context, vec![]);
-            let button = labels.iter().find(|(s, _)| s == label).unwrap().1.center();
-            for pressed in [true, false] {
-                app_frame(
-                    &mut editor,
-                    &context,
-                    vec![
-                        egui::Event::PointerMoved(button),
-                        egui::Event::PointerButton {
-                            pos: button,
-                            button: egui::PointerButton::Primary,
-                            pressed,
-                            modifiers: egui::Modifiers::NONE,
-                        },
-                    ],
-                );
+    crate::application::test_support::with_application(editor, |app| {
+        for editing in [false, true] {
+            if editing {
+                app.update(|editor| editor.begin_crop());
             }
-            let labels = app_frame(&mut editor, &context, vec![]);
-            assert_eq!(editor.inspector_tab, tab);
-            assert!(
-                labels.iter().any(|(s, _)| s == heading),
-                "{tab:?}: {heading} missing from {labels:?}"
-            );
-            assert!(!labels.iter().any(|(s, _)| s == hidden));
-            assert_eq!(
-                (
+            for _ in 0..3 {
+                app_frame(app, &context, vec![]);
+            }
+            let (state, viewport, signature, draft, image) = app.read(|editor| {
+                let state = (
                     editor.document.accepted().project.input.scan_orientation(),
                     editor.photo_orientation(),
                     editor.photo_crop(),
@@ -1018,24 +956,95 @@ fn tab_clicks_show_only_the_selected_scope_without_changing_view_or_crop_draft()
                     editor.photo_settings(),
                     editor.dmin(),
                     editor.document.view().showing_source(),
-                    editor.document.target()
+                    editor.document.target(),
+                );
+                let viewport = editor.document.view().viewport();
+                let signature = editor.document.view().preview().working.capture().cloned();
+                let draft = editor.document.crop_edit().map(|edit| edit.draft);
+                let image = if editing {
+                    editor.document.crop_edit().unwrap().layout.unwrap().image
+                } else {
+                    editor.canvas_layout().unwrap().0.image
+                };
+
+                (state, viewport, signature, draft, image)
+            });
+            for (tab, label, heading, hidden) in [
+                (
+                    ui::InspectorTab::Conversion,
+                    "Conversion",
+                    "Scan geometry",
+                    "Add global",
                 ),
-                state
-            );
-            assert_eq!(editor.document.view().viewport(), viewport);
-            assert!(
-                editor.document.view().preview().working.capture() == signature.as_ref(),
-                "switching tabs preserves photographic intent"
-            );
-            assert_eq!(editor.document.crop_edit().map(|edit| edit.draft), draft);
-            let next_image = if editing {
-                editor.document.crop_edit().unwrap().layout.unwrap().image
-            } else {
-                editor.canvas_layout().unwrap().0.image
-            };
-            assert_eq!(next_image, image);
+                (
+                    ui::InspectorTab::Photo,
+                    "Photo",
+                    "Add global",
+                    "Scan geometry",
+                ),
+                (ui::InspectorTab::Project, "Project", "Tone", "Add global"),
+                (
+                    ui::InspectorTab::Rendering,
+                    "Rendering",
+                    "LUT",
+                    "Scan geometry",
+                ),
+            ] {
+                let labels = app_frame(app, &context, vec![]);
+                let button = labels.iter().find(|(s, _)| s == label).unwrap().1.center();
+                for pressed in [true, false] {
+                    app_frame(
+                        app,
+                        &context,
+                        vec![
+                            egui::Event::PointerMoved(button),
+                            egui::Event::PointerButton {
+                                pos: button,
+                                button: egui::PointerButton::Primary,
+                                pressed,
+                                modifiers: egui::Modifiers::NONE,
+                            },
+                        ],
+                    );
+                }
+                let labels = app_frame(app, &context, vec![]);
+
+                app.read(|editor| {
+                    assert_eq!(editor.inspector_tab, tab);
+                    assert!(
+                        labels.iter().any(|(s, _)| s == heading),
+                        "{tab:?}: {heading} missing from {labels:?}"
+                    );
+                    assert!(!labels.iter().any(|(s, _)| s == hidden));
+                    assert_eq!(
+                        (
+                            editor.document.accepted().project.input.scan_orientation(),
+                            editor.photo_orientation(),
+                            editor.photo_crop(),
+                            editor.document.accepted().project.input.film_baseline(),
+                            editor.photo_settings(),
+                            editor.dmin(),
+                            editor.document.view().showing_source(),
+                            editor.document.target()
+                        ),
+                        state
+                    );
+                    assert_eq!(editor.document.view().viewport(), viewport);
+                    assert!(
+                        editor.document.view().preview().working.capture() == signature.as_ref(),
+                        "switching tabs preserves photographic intent"
+                    );
+                    assert_eq!(editor.document.crop_edit().map(|edit| edit.draft), draft);
+                    let next_image = if editing {
+                        editor.document.crop_edit().unwrap().layout.unwrap().image
+                    } else {
+                        editor.canvas_layout().unwrap().0.image
+                    };
+                    assert_eq!(next_image, image);
+                });
+            }
         }
-    }
+    });
 }
 
 #[test]
@@ -1132,84 +1141,91 @@ fn crop_button_and_enter_escape_keys_apply_or_restore_the_starting_view() {
     editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     editor.document.view().viewport_mut().zoom = Some(2.);
     let context = egui::Context::default();
-    app_frame(&mut editor, &context, vec![]);
-    for apply in [false, true] {
-        app_frame(
-            &mut editor,
-            &context,
-            vec![
-                egui::Event::PointerMoved(egui::pos2(950., 450.)),
-                egui::Event::MouseWheel {
-                    unit: egui::MouseWheelUnit::Point,
-                    phase: egui::TouchPhase::Move,
-                    delta: egui::vec2(0., 1000.),
-                    modifiers: egui::Modifiers::NONE,
-                },
-            ],
-        );
-        for _ in 0..12 {
-            app_frame(&mut editor, &context, vec![]);
-        }
-        let labels = app_frame(&mut editor, &context, vec![]);
-        let button = labels
-            .iter()
-            .find(|(label, _)| label == "Crop & straighten")
-            .unwrap_or_else(|| panic!("crop control missing: {labels:?}"))
-            .1
-            .center();
-        let viewport = editor.document.view().viewport();
-        let crop = editor.photo_crop();
-        for pressed in [true, false] {
+    crate::application::test_support::with_application(editor, |app| {
+        app_frame(app, &context, vec![]);
+        for apply in [false, true] {
             app_frame(
-                &mut editor,
+                app,
                 &context,
                 vec![
-                    egui::Event::PointerMoved(button),
-                    egui::Event::PointerButton {
-                        pos: button,
-                        button: egui::PointerButton::Primary,
-                        pressed,
+                    egui::Event::PointerMoved(egui::pos2(950., 450.)),
+                    egui::Event::MouseWheel {
+                        unit: egui::MouseWheelUnit::Point,
+                        phase: egui::TouchPhase::Move,
+                        delta: egui::vec2(0., 1000.),
                         modifiers: egui::Modifiers::NONE,
                     },
                 ],
             );
-        }
-        assert!(editor.document.crop_edit().is_some());
-        let draft = Crop::from_region(Rect {
-            x: 100,
-            y: 70,
-            width: 301,
-            height: 203,
-        });
-        editor.document.crop_state().unwrap().borrow_mut().draft = draft;
-        app_frame(
-            &mut editor,
-            &context,
-            vec![egui::Event::Key {
-                key: if apply {
-                    egui::Key::Enter
+            for _ in 0..12 {
+                app_frame(app, &context, vec![]);
+            }
+            let labels = app_frame(app, &context, vec![]);
+            let button = labels
+                .iter()
+                .find(|(label, _)| label == "Crop & straighten")
+                .unwrap_or_else(|| panic!("crop control missing: {labels:?}"))
+                .1
+                .center();
+            let (viewport, crop) =
+                app.read(|editor| (editor.document.view().viewport(), editor.photo_crop()));
+            for pressed in [true, false] {
+                app_frame(
+                    app,
+                    &context,
+                    vec![
+                        egui::Event::PointerMoved(button),
+                        egui::Event::PointerButton {
+                            pos: button,
+                            button: egui::PointerButton::Primary,
+                            pressed,
+                            modifiers: egui::Modifiers::NONE,
+                        },
+                    ],
+                );
+            }
+            app.read(|editor| assert!(editor.document.crop_edit().is_some()));
+            let draft = Crop::from_region(Rect {
+                x: 100,
+                y: 70,
+                width: 301,
+                height: 203,
+            });
+            app.update(|editor| editor.document.crop_state().unwrap().borrow_mut().draft = draft);
+            app_frame(
+                app,
+                &context,
+                vec![egui::Event::Key {
+                    key: if apply {
+                        egui::Key::Enter
+                    } else {
+                        egui::Key::Escape
+                    },
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+            );
+            app.read(|editor| {
+                assert!(editor.document.crop_edit().is_none());
+                if apply {
+                    assert_eq!(editor.photo_crop(), Some(draft));
+                    assert!(editor.document.view().viewport().zoom.is_none());
+                    let (layout, ppp) = editor.canvas_layout().unwrap();
+                    let expected = Viewport::default().layout_composition(
+                        layout.canvas,
+                        layout.composition,
+                        ppp,
+                    );
+                    assert_eq!(layout.image, expected.image);
                 } else {
-                    egui::Key::Escape
-                },
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers: egui::Modifiers::NONE,
-            }],
-        );
-        assert!(editor.document.crop_edit().is_none());
-        if apply {
-            assert_eq!(editor.photo_crop(), Some(draft));
-            assert!(editor.document.view().viewport().zoom.is_none());
-            let (layout, ppp) = editor.canvas_layout().unwrap();
-            let expected =
-                Viewport::default().layout_composition(layout.canvas, layout.composition, ppp);
-            assert_eq!(layout.image, expected.image);
-        } else {
-            assert_eq!(editor.photo_crop(), crop);
-            assert_eq!(editor.document.view().viewport(), viewport);
+                    assert_eq!(editor.photo_crop(), crop);
+                    assert_eq!(editor.document.view().viewport(), viewport);
+                }
+            });
         }
-    }
+    });
 }
 
 #[test]

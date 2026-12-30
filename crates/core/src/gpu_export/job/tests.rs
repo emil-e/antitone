@@ -167,22 +167,20 @@ fn scene_and_display_exports_share_the_captured_treatments_with_preview() {
             .unwrap()
             .same_definition(&rendered.definition)
     );
-    let limits = renderer.evaluation().device().limits();
-    let preview = crate::photographic::graph::composition::preview::Preview {
-        limits: &limits,
-        corrections: renderer.corrections(),
-        looks: resources.looks(),
-        target: drt,
-    };
-    let request =
-        crate::photographic::graph::request::PhotographRequest::Recipe(Arc::new(recipe.clone()));
-    let output = preview
-        .original(&request, &source)
+    // With no film effects, the original-grid grade is the input to both
+    // the diagnostic preview and the export's colour treatments.
+    let graded = renderer.graded_positive(&source, &recipe).unwrap();
+    let preview = renderer
+        .preview_scene(graded.clone(), &recipe.treatments)
         .now_or_never()
         .unwrap()
         .unwrap();
-    assert!(Arc::ptr_eq(&luts[1], &applied_luts(&output)[1]));
-    assert!(rendered.definition.same_definition(&output));
+    assert!(Arc::ptr_eq(&luts[1], &applied_luts(&preview)[1]));
+    assert!(
+        rendered
+            .definition
+            .same_definition(&drt.apply(preview).unwrap())
+    );
 
     project.rendering.reproduction = Some(Reproduction::ColourPrint {
         negative: None,
@@ -196,9 +194,8 @@ fn scene_and_display_exports_share_the_captured_treatments_with_preview() {
             .unwrap();
         assert_eq!(&failure, issue.cause());
     }
-    let request = crate::photographic::graph::request::PhotographRequest::Recipe(Arc::new(missing));
-    let fallback = pollster::block_on(preview.original(&request, &source)).unwrap();
-    assert!(fallback.same_definition(&drt.apply(without_print.definition).unwrap()));
+    let fallback = pollster::block_on(renderer.preview_scene(graded, &missing.treatments)).unwrap();
+    assert!(fallback.same_definition(&without_print.definition));
 }
 
 #[test]

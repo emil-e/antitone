@@ -1057,7 +1057,7 @@ fn filmstrip_camera_preview_replaces_loading_only_and_cannot_become_selected_rea
         let (device, queue) = crate::gpu::submission::request_device(&adapter, &Default::default())
             .await
             .unwrap();
-        editor.document.thumbnails.processed.gpu =
+        editor.thumbnail_images_mut().processed.gpu =
             Some(crate::editor::display::DisplayFixture::for_device(&device).renderer(&queue));
         CameraCalculation::new(
             &device,

@@ -32,7 +32,7 @@ fn standalone_panels_measure_one_viewer_and_retire_independently() {
         Arc::new(Looks::new(device)),
     ));
     let mut viewer = Browser::new(
-        editing.reader(),
+        editing.writer(),
         display.photo_preview(),
         Some(Acquisition::new(
             loader.provider(None),

@@ -49,7 +49,13 @@ impl Editor {
 
     #[cfg(test)]
     pub(super) fn displayed_frame(&self) -> Option<PaintedFrame> {
-        self.document.viewer.visit.canvas_frame.image.displayed.clone()
+        self.document
+            .viewer
+            .visit
+            .canvas_frame
+            .image
+            .displayed
+            .clone()
     }
 
     fn show_canvas(
@@ -160,7 +166,14 @@ impl Editor {
     }
 
     pub(super) fn preview_failure_status(&self) -> Option<(ui::ContextualStatus, Error)> {
-        let displayed = self.document.viewer.visit.canvas_frame.image.displayed.is_some();
+        let displayed = self
+            .document
+            .viewer
+            .visit
+            .canvas_frame
+            .image
+            .displayed
+            .is_some();
         let error = self.document.view().failure(displayed)?;
         let preview = if displayed {
             "Preview not updated — showing previous image"
