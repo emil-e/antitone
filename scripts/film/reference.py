@@ -13,46 +13,65 @@ import zlib
 
 import numpy as np
 
-from .basis import STOCKS
 from .calibrate import APD_SHA256, read_apd
 from .fit import WAVELENGTH, normalize, printing_observer
 from .materials import ROOT, producer_hashes, read, write_material
+from .optics import donors
 from .printing import neutral_density
 
 VISIBLE = (WAVELENGTH >= 400) & (WAVELENGTH <= 700)
 
 
-def pool(directory, observe):
-    """Average optical densities after expressing each donor in balanced units."""
+def anchors(film, table, observe):
+    """Keep the original S4 grey and relative +2 EV gains in net APD."""
+    base = np.asarray(film["base"])
+    support = np.asarray(film["support"])
+
+    def net(level):
+        density = neutral_density(film, table, level)
+        meter = observe(base, (density - base)[:, None], support)
+        return meter.density(np.ones(1))
+
+    return net(1), normalize(net(4), 1)
+
+
+def match_grey(base, dyes, support, target, gain, observe):
+    """Match net grey before linearizing each adjusted dye set in balanced units."""
+    meter = observe(base, dyes, support)
+    amounts = meter.amounts(target)
+    if not (amounts > 0).all():
+        raise ValueError("cannot match donor grey with positive dye amounts")
+
+    grey = base + dyes @ amounts
+    at_grey = observe(grey, dyes, support)
+    step = np.linalg.solve(at_grey.weights.T @ at_grey.dyes, np.diag(gain))
+    return grey, dyes @ step
+
+
+def pool(directory, optics, observe):
+    """Average grey and spectral directions over the donors supporting each band."""
     catalog = json.loads(zlib.decompress((directory / "catalog.json.z").read_bytes()))
     films = {f["id"]: f for f in catalog["negative"]}
     # Identify the donor inputs, not the catalogue revision: the latter
     # includes the paper calibrations that this fit itself feeds.
-    donors = {}
+    hashes = {}
+    targets = {}
     count = np.zeros(len(WAVELENGTH))
     grey = np.zeros_like(count)
     directions = np.zeros((len(count), 3))
-    for name in STOCKS:
-        film = films[name]
-        data = zlib.decompress((directory / film["exposure_file"]).read_bytes())
-        digest = sha256(json.dumps(film, sort_keys=True).encode())
-        digest.update(data)
-        donors[name] = digest.hexdigest()
-        n = catalog["spectra_size"]
-        table = np.frombuffer(data, "<f4").reshape(n, n, 3)
-        base = np.asarray(film["base"])
-        support = np.asarray(film["support"])
-        middle = neutral_density(film, table, 1)
-        bright = neutral_density(film, table, 4)
-        dyes = np.asarray(film["dyes"])
+    for name, base, dyes, support in donors(optics):
+        if name not in targets:
+            film = films[name]
+            data = zlib.decompress((directory / film["exposure_file"]).read_bytes())
+            digest = sha256(json.dumps(film, sort_keys=True).encode())
+            digest.update(data)
+            hashes[name] = digest.hexdigest()
+            n = catalog["spectra_size"]
+            table = np.frombuffer(data, "<f4").reshape(n, n, 3)
+            targets[name] = anchors(film, table, observe)
 
-        # Read the +2 EV net density to obtain the relative record gains.
-        net = observe(base, (bright - base)[:, None], support)
-        gain = normalize(net.density(np.ones(1)), 1)
-        at_grey = observe(middle, dyes, support)
-        jacobian = at_grey.weights.T @ at_grey.dyes
-        step = np.linalg.solve(jacobian, np.diag(gain))
-        directions[support] += dyes[support] @ step
+        middle, change = match_grey(base, dyes, support, *targets[name], observe)
+        directions[support] += change[support]
         grey[support] += middle[support]
         count[support] += 1
 
@@ -60,7 +79,7 @@ def pool(directory, observe):
         raise ValueError("missing reference-negative coverage in 400–700 nm")
     grey[VISIBLE] /= count[VISIBLE]
     directions[VISIBLE] /= count[VISIBLE, None]
-    return grey, directions, donors
+    return grey, directions, hashes
 
 
 def solve(meter, offsets):
@@ -69,24 +88,11 @@ def solve(meter, offsets):
     # Keep the chromatic differential, but make a common OD step read equally
     # in all three meter channels. The spectrum itself need not be flat.
     mapping = jacobian + (1 - jacobian.sum(axis=1, keepdims=True)) / 3
-    target = offsets @ mapping.T
-    steps = target @ np.linalg.inv(jacobian).T
-    for _ in range(10):
-        transmission = 10 ** (-steps @ meter.dyes.T)
-        flux = transmission @ meter.weights
-        error = -np.log10(flux) - target
-        if np.max(np.abs(error)) < 1e-12:
-            return steps
-        derivative = np.stack(
-            [(transmission @ (meter.weights * column[:, None])) / flux for column in meter.dyes.T],
-            axis=2,
-        )
-        steps -= np.linalg.solve(derivative, error[..., None])[..., 0]
-    raise ValueError("reference-negative fit did not converge")
+    return meter.amounts(offsets @ mapping.T)
 
 
-def generate(formation, grid, output, observe):
-    grey, directions, donors = pool(formation, observe)
+def generate(formation, optics, grid, output, observe):
+    grey, directions, hashes = pool(formation, optics, observe)
     meter = observe(grey, directions, VISIBLE)
     description = read(grid / "grid.json")
     count = description["size"] ** 3
@@ -105,8 +111,11 @@ def generate(formation, grid, output, observe):
         "grey": grey[VISIBLE].tolist(),
         "directions": directions[VISIBLE].tolist(),
         "origin": {
-            "donor_sha256": donors,
-            "producers": producer_hashes("reference.py", "fit.py", "printing.py", "spectra.py"),
+            "donor_sha256": hashes,
+            "optics_sha256": sha256(optics.read_bytes()).hexdigest(),
+            "producers": producer_hashes(
+                "reference.py", "optics.py", "fit.py", "printing.py", "spectra.py"
+            ),
             "apd_sha256": APD_SHA256,
             "coefficients_sha256": sha256(payload).hexdigest(),
         },
@@ -119,13 +128,20 @@ def generate(formation, grid, output, observe):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--formation", type=Path, default=ROOT / "assets/formation")
+    parser.add_argument("--optics", type=Path, required=True)
     parser.add_argument("--grid", type=Path, required=True)
     parser.add_argument("--apd", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     apd = read_apd(args.apd)
     with np.errstate(divide="raise", invalid="raise", over="raise"):
-        generate(args.formation, args.grid, args.output, lambda *x: printing_observer(apd, *x))
+        generate(
+            args.formation,
+            args.optics,
+            args.grid,
+            args.output,
+            lambda *x: printing_observer(apd, *x),
+        )
 
 
 if __name__ == "__main__":

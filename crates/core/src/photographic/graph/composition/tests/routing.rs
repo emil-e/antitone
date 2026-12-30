@@ -514,8 +514,13 @@ fn reduced_negative_detail_denoises_after_reconstruction_and_export_before_it() 
         let noisy = read(&renderer, &queue, export(&off));
         let clean = read(&renderer, &queue, sharp_originals);
         let contrast = |pixels: &[[f32; 4]]| {
-            let mean = pixels.iter().map(|p| p[0]).sum::<f32>() / pixels.len() as f32;
-            (pixels.iter().map(|p| (p[0] - mean).powi(2)).sum::<f32>() / pixels.len() as f32).sqrt()
+            // Equal camera codes need not be achromatic in AP1. Measure the
+            // luminance this control filters, not one channel's residual colour.
+            let y = pixels
+                .iter()
+                .map(|p| 0.27222872 * p[0] + 0.67408177 * p[1] + 0.05368951 * p[2]);
+            let mean = y.clone().sum::<f32>() / pixels.len() as f32;
+            (y.map(|v| (v - mean).powi(2)).sum::<f32>() / pixels.len() as f32).sqrt()
         };
         assert!(contrast(&noisy) > 1e-4);
         assert!(contrast(&clean) < 0.5 * contrast(&noisy));

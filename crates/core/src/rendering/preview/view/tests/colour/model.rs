@@ -41,14 +41,13 @@ fn resident_acquisition_inverts_before_fractional_coverage_with_rounded_proxy_di
                 gamma_balance: Default::default(),
             },
         };
-        // The offline narrowband unit-blue probe (tests/support/negative_response.rs)
-        // times log10(52428 / 256), then the S4 record fit, gives densities
-        // [0.01383891, -0.10080616, 1.60939912]. Clamp negative records to zero,
-        // apply (10^D - 1) / ISO divisor, then the study's record-to-AP1 matrix.
+        // With an identity camera, the offline RGB fit maps log10(52428 / 256)
+        // OD in blue to [-0.00220649, -0.11823331, 2.22384896]. Apply the K
+        // pair with (10^D - 1) / ISO divisor on nonnegative records.
         let dense = DVec3::new(
-            -0.010005745733542048,
-            -0.12589066341958266,
-            2.312526325550099,
+            -0.036528240455667785,
+            -0.19365281089054118,
+            3.0068964495328148,
         );
         for (region, expected) in [
             (area, dense * 16. / 31.),

@@ -9,8 +9,9 @@ use glam::DVec3;
 use std::sync::OnceLock;
 
 pub(super) const ATTRIBUTION: &str = concat!(
-    " Antitone reference negative: spectra pooled from nine still-film models, ",
-    "including Kodak E-7022, H-1-5203t and E-4050 reconstructions. ",
+    " Antitone reference negative: spectra pooled from six Kodak still-film charts ",
+    "and Vision3 5203, 5207, 5213 and 5219 dye estimates. ",
+    "S4 calibration includes Kodak E-7022, H-1-5203t and E-4050 reconstructions. ",
     "Grey exposures use reflectance data adapted from Athanor 2027, ",
     "© 2024–2026 Paulo Cunha Martins - Alchemy Color, ",
     "https://github.com/alchemy-color/athanor (CC BY-SA 4.0)."

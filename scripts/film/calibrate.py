@@ -16,6 +16,7 @@ import numpy as np
 
 from .fit import STOCK_SEEDS, Film, scanner
 from .inputs import archive, array
+from .optics import donors
 from .spectra import load_catalogue, sample_xyz
 
 APD_SHA256 = "50bfb192b467f41a6903e44c4d4f15bb5413937f8b94b0696330019d37952f1f"
@@ -61,7 +62,6 @@ def read_apd(path):
 
 def candidates(args):
     apd = read_apd(args.apd)
-    _, films = catalogue_films(args.reference)
     files = {}
 
     def add(name, data):
@@ -72,13 +72,13 @@ def candidates(args):
         css = array(bank, "css", (66, 81, 3))
         white = array(bank, "white", (38, 81))
         bands = array(bank, "bands", (2, 81, 3))
-        delta = array(bank, "delta", (81, 3))
         if args.correction:
+            delta = array(bank, "delta", (81, 3))
             target = array(bank, "target", (3, 3))
     if any(np.min(a) < 0 for a in (css, white, bands)):
         raise ValueError("camera sensitivities and light spectra must be nonnegative")
-    fit = scanner(films, apd, camera, css, white, bands, delta)
-    if fit.shape != (10, 117) or not np.isfinite(fit).all():
+    fit = scanner(donors(args.optics), apd, camera, css, white, bands)
+    if fit.shape != (10, 7 * 9 * 3) or not np.isfinite(fit).all():
         raise ValueError("invalid scanner fit")
     files["characterization.f64"] = fit.tobytes()
 
@@ -88,6 +88,7 @@ def candidates(args):
         from .fit import WAVELENGTH, rows
         from .receiver import broaden_red, fit_bands, receiver, stock_scale
 
+        _, films = catalogue_films(args.reference)
         provenance = json.loads((args.assets / "frontier/provenance.json").read_bytes())
         blob = checked(args.correction, provenance["source"]["scanner_correction"]["sha256"])
         correction = np.frombuffer(blob, "<f8", offset=128).reshape(3, 10)[:, :3]
@@ -117,19 +118,22 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--assets", type=Path, default=Path("assets"))
     parser.add_argument(
-        "--reference", type=Path, required=True, help="nine-stock source calibration export"
+        "--reference", type=Path, help="nine-stock source calibration export for Frontier"
     )
     parser.add_argument(
         "--apd", type=Path, required=True, help="Academy wavelength,R,G,B table without header"
     )
+    parser.add_argument("--optics", type=Path, required=True, help="still sheets and relative dyes")
+    parser.add_argument("--bank", type=Path, required=True, help="camera, css, white and bands NPZ")
     parser.add_argument(
-        "--bank", type=Path, required=True, help="NPZ of camera, css, white, bands and delta"
-    )
-    parser.add_argument(
-        "--correction", type=Path, help="Frontier scanner-correction file; bank also needs target"
+        "--correction",
+        type=Path,
+        help="Frontier scanner-correction file; bank also needs delta and target",
     )
     parser.add_argument("--output", type=Path, required=True, help="fresh candidate directory")
     args = parser.parse_args(argv)
+    if args.correction and not args.reference:
+        parser.error("--correction needs --reference for the Frontier fit")
     if args.output.exists():
         parser.error("choose a fresh output directory")
 

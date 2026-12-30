@@ -325,9 +325,10 @@ fn extreme_ratios_underflow_or_overflow_to_finite_response_limits() {
         .unwrap()
     };
     let capped = measure(DVec3::new(1e-200, 1e200, 1.));
-    // The scanner's first narrowband column for the identity camera,
-    // with 38 OD in red, no density in either of the other channels.
-    close_rgb(capped, 38. * negative_response::NARROW.x_axis);
+    // The extreme ratio and zero light both measure 38 OD in red. A
+    // resolvable ratio just below that density must still respond.
+    close_rgb(capped, measure(DVec3::new(1e162, 1e-200, 1.)));
+    assert!(capped.x > measure(DVec3::new(1e163, 1e-200, 1.)).x);
     close_rgb(capped, measure(DVec3::new(0., 1e-200, 1.)));
     assert!(
         InputPipeline::new(cal, DMat3::IDENTITY)
@@ -481,11 +482,7 @@ fn colour_records_reach_ap1_and_ap0_export_preserves_signed_hdr_xyz() {
     let scan = cal.dmin * DVec3::new(1., 1., 10_f64.powf(-2.5));
     // 2.5 OD in blue through the narrowband scanner study and the K pair;
     // unshaped gamma-one exposure for each record is (10^D - 1)/divisor.
-    let expected = DVec3::new(
-        -0.014191817788163157,
-        -0.1715312813475433,
-        3.1499989438034204,
-    );
+    let expected = DVec3::new(-0.05328801530780099, -0.2686604481274079, 4.168673139401826);
     let processed = Pipeline::new(negative, FilmBaseline::default(), DMat3::IDENTITY)
         .unwrap()
         .apply(scan)

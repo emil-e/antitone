@@ -188,9 +188,9 @@ fn frontier_standard_preserves_shadow_separation_on_positive_input() {
     // Independent sampled print response in Display P3, in 8-bit codes/stop.
     for (name, ray, reference_dip) in [
         ("neutral", DVec3::ONE, 5.36),
-        ("cool", fur, 4.54),
-        ("warm", DVec3::new(2.4, 1.05, 0.62), 5.01),
-        ("saturated red", DVec3::new(3., 0.56, 0.23), 6.80),
+        ("cool", fur, 4.60),
+        ("warm", DVec3::new(2.4, 1.05, 0.62), 4.92),
+        ("saturated red", DVec3::new(3., 0.56, 0.23), 7.12),
     ] {
         let scale = 0.18 / (AP1_TO_XYZ * ray).y;
         let inputs: Vec<_> = (FIRST..=-110)

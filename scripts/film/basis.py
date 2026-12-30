@@ -1,4 +1,4 @@
-"""Fit the still-film density and linear-light matrices from residual moments."""
+"""Fit the film basis from moments or refine it on measured chart brackets."""
 
 import argparse
 import json
@@ -93,7 +93,11 @@ def candidates(path):
         s4 = array(data, "s4", S4_MOMENTS)
         reference = array(data, "reference", (2, 3, 3))
 
-    density, exposure = fit_basis(moments, s4, reference)
+    return matrix_files(fit_basis(moments, s4, reference))
+
+
+def matrix_files(pair):
+    density, exposure = pair
     if any(np.linalg.matrix_rank(m) != 3 for m in (density, exposure)):
         raise ValueError("fitted film-record basis is singular")
     return {
@@ -103,14 +107,19 @@ def candidates(path):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--moments", type=Path, required=True, help="NPZ of moments, s4 and reference"
-    )
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--moments", type=Path, help="NPZ of moments, s4 and reference")
+    source.add_argument("--charts", type=Path, help="NPZ of restrained seed and real chart series")
     parser.add_argument("--output", type=Path, required=True, help="fresh candidate directory")
     args = parser.parse_args(argv)
     try:
         with np.errstate(divide="raise", invalid="raise", over="raise"):
-            files = candidates(args.moments)
+            if args.charts:
+                from .charts import fit_charts
+
+                files = matrix_files(fit_charts(args.charts))
+            else:
+                files = candidates(args.moments)
         args.output.mkdir(parents=True)
         for name, matrices in files.items():
             text = json.dumps(matrices, indent=2, allow_nan=False)

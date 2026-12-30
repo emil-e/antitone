@@ -732,10 +732,7 @@ fn a_borrowed_source_can_deliver_a_whole_or_partial_region_without_processing() 
 fn gamma_pivot_holds_metered_grey_while_lower_and_higher_densities_shift_oppositely() {
     use crate::{
         color::{Balance, ap1_to_cones, opponent_coordinates},
-        processing::{
-            Calibration, Illumination, NegativeInput, NegativeKind, corrected_densities,
-            gamma_pivot_wb,
-        },
+        processing::{Calibration, Illumination, NegativeInput, NegativeKind, gamma_pivot_wb},
     };
     use glam::DMat3;
 
@@ -749,24 +746,20 @@ fn gamma_pivot_holds_metered_grey_while_lower_and_higher_densities_shift_opposit
         })
     };
 
-    // Narrowband correction is linear in density. Probe its basis to synthesize a neutral ramp.
-    let base = from.calibration.dmin;
-    let correct = |density: DVec3| {
-        corrected_densities(
-            base * density.map(|d| 10_f64.powf(-d)),
-            from.calibration,
-            Illumination::NarrowbandRgb {},
-            DMat3::IDENTITY,
-        )
-        .unwrap()
-    };
-    let scanner = DMat3::from_cols(correct(DVec3::X), correct(DVec3::Y), correct(DVec3::Z));
     // Default colour speed point: 0.15 OD at √2/S, grey metered at π·12.5/(4S).
     let metered = std::f64::consts::PI * 12.5 / (4. * std::f64::consts::SQRT_2);
     let grey = 0.6 / 2.5 * (1. + (10_f64.powf(0.15 * 2.5 / 0.6) - 1.) * metered.powf(2.5)).log10();
-    let density = scanner.inverse() * DVec3::splat(grey);
+    // Identity camera, narrowband: the offline forward fit on the neutral APD axis.
+    let linear = DVec3::new(0.8124991504936832, 0.9822265495780905, 1.0219030900759847);
+    let curve = DVec3::new(
+        0.0171039107080634,
+        -0.01335315435700166,
+        0.00351077047475207,
+    );
     let pixels = [0.5, 1., 1.5].map(|scale| {
-        let scan = base * density.map(|d| 10_f64.powf(-d * scale));
+        let d = grey * scale;
+        let measured = (linear + curve * d) * d;
+        let scan = from.calibration.dmin * measured.map(|m| 10_f64.powf(-m));
         scan.as_vec3().extend(1.).to_array()
     });
 

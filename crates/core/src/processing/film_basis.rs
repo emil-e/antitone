@@ -1,14 +1,35 @@
 use glam::{DMat3, DVec3};
 
-// Restrained S4 fit (scripts/film): balanced densities → record densities,
-// then independent linear record exposures → AP1. Direct receivers invert both.
+// Balanced densities → record densities, then linear record exposures → AP1.
+// The chart fit adds a shared row to each S4 matrix, retaining its channel
+// differences. Direct receivers invert this same pair (scripts/film).
 pub(crate) const K_DENSITY: DMat3 = DMat3::from_cols(
-    DVec3::new(0.738929420596, 0.077091669745, 0.078287284556),
-    DVec3::new(0.231989232241, 0.926757226788, 0.146127838661),
-    DVec3::new(0.029081347163, -0.003848896532, 0.775584876783),
+    DVec3::new(
+        0.7084650638051089,
+        0.046627312954108865,
+        0.047822927765108866,
+    ),
+    DVec3::new(0.25339429397080737, 0.9481622885178074, 0.16753290039080737),
+    DVec3::new(
+        0.038140642224083726,
+        0.00521039852908373,
+        0.7846441718440837,
+    ),
 );
 pub(crate) const K_TO_AP1: DMat3 = DMat3::from_cols(
-    DVec3::new(0.990297135388, 0.086678412136, 0.018101878864),
-    DVec3::new(0.014524810626, 0.963868631566, 0.054705405757),
-    DVec3::new(-0.004819796854, -0.050546046896, 0.927182738263),
+    DVec3::new(
+        0.9718987621393537,
+        0.06828003888735368,
+        -0.0002964943846463161,
+    ),
+    DVec3::new(
+        0.041696456095660514,
+        0.9910402770356606,
+        0.08187705122666052,
+    ),
+    DVec3::new(
+        -0.013593069075014199,
+        -0.0593193191170142,
+        0.9184094660419858,
+    ),
 );

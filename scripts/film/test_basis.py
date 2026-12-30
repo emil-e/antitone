@@ -86,6 +86,67 @@ class FilmBasis(unittest.TestCase):
         t = 0.1 / (2 + 5 / 3)
         np.testing.assert_allclose(density[0], [1 + t, -2 * t, t], atol=1e-8)
 
+    def test_bracket_uses_placed_colour_grey_trajectory_and_supported_pairs(self):
+        import numpy as np
+        from scripts.spektrafilm.characteristic import COLOUR
+        from .charts import series
+
+        # Use Y = green. The third patch starts halfway between the two
+        # greys in log light. In frame two it gains one stop and changes hue.
+        # An identical fourth patch has only weak evidence in that frame.
+        target = np.array([[1, 1, 1], [4, 4, 4], [3, 2, 1], [3, 2, 1]])
+        frames = np.stack([target, target])
+        frames[1, 2:] = [2, 4, 6]
+        # Synthesize a different cast and exposure in each cone space, then
+        # encode through two non-symmetric record transforms.
+        cones = np.array([[1, 0.1, 0], [0, 1, 0.2], [0, 0, 1]])
+        gains = np.array([[0.1, 0.2, 0.15], [0.3, 0.2, 0.4]])
+        positive = ((frames @ cones) * gains[:, None]) @ np.linalg.inv(cones)
+        density = np.eye(3)[[1, 2, 0]]
+        exposure = np.eye(3)[[2, 0, 1]] * [1, 2, 3]
+        light = np.linalg.solve(exposure, positive.swapaxes(1, 2))
+        records = np.vectorize(COLOUR.density)(light)
+        bank = {
+            "density": np.linalg.solve(density, records).swapaxes(1, 2),
+            "placement": [1, 0, 0, 0],
+            "target": target,
+            "bins": np.eye(2, 4),
+            "interpolate": [[1, 0], [0, 1], [0.5, 0.5], [0.5, 0.5]],
+            "supported": [[1, 1, 1, 1], [1, 1, 1, 0]],
+            "valid": np.ones((2, 4)),
+        }
+        errors = series(bank, "", cones, np.eye(3))
+        accuracy, drift, weak = errors([density, exposure])
+        np.testing.assert_allclose(accuracy[:-1], np.zeros((6, 3)), atol=1e-10)
+        self.assertAlmostEqual(accuracy[-1, 2], 1)
+        self.assertGreater(np.linalg.norm(accuracy[-1, :2]), 1)
+        np.testing.assert_allclose(drift[:2], 0, atol=1e-10)
+        np.testing.assert_allclose(drift[2], -accuracy[-1], atol=1e-10)
+        np.testing.assert_allclose(weak, drift[2:, :2], atol=1e-10)
+
+    def test_chart_fit_preserves_neutral_and_channel_differences_in_each_matrix(self):
+        import numpy as np
+        from .charts import refine
+
+        def observations(target):
+            def errors(pair):
+                change = pair - self.reference
+                residual = change[:, 0] - target
+                return residual, np.empty((0, 3)), np.empty((0, 2))
+
+            return errors
+
+        # A stock with two series has the same influence as one with one.
+        a = observations(np.array([[0.1, 0, -0.1], [0, -0.1, 0.1]]))
+        b = observations(np.array([[0.1, -0.1, 0], [0.1, -0.1, 0]]))
+        pair = refine(self.reference, [("one", a), ("two", b), ("two", b)])
+        np.testing.assert_allclose(pair, refine(self.reference, [("one", a), ("two", b)]))
+        change = pair - self.reference
+        np.testing.assert_allclose(change.sum(-1), 0, atol=1e-14)
+        np.testing.assert_allclose(np.diff(change, axis=1), 0, atol=1e-14)
+        self.assertGreater(change[0, 0, 0], 0)
+        self.assertLess(change[1, 0, 1], 0)
+
     def test_invalid_quadratic_or_missing_reference_error_cannot_define_a_fit(self):
         from .basis import fit_basis
 
