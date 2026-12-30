@@ -3,7 +3,10 @@ mod calculation;
 #[path = "../../../tests/support/render_fixture.rs"]
 mod render_fixture;
 use antitone::{
-    color::{Balance, film_wb_matrix, wb_matrix},
+    color::{
+        Balance, ap1_to_cones, film_wb_matrix, opponent, opponent_coordinates, wb_matrix,
+        white_balance_axes,
+    },
     crop::Crop,
     evaluation::{self, CellRegion, Context, Domain, Grid, Source, Value},
     frame_raster::FrameRaster,
@@ -13,7 +16,7 @@ use antitone::{
     rendering::OutputTarget,
     scopes::{self, BINS, PLANE_LEN, Plot, Settings},
 };
-use glam::DVec3;
+use glam::{DVec2, DVec3};
 use std::sync::Arc;
 
 #[path = "scopes/shared_renderer.rs"]
@@ -110,7 +113,28 @@ impl Fixture {
         let value = trace(image, frame.output, mapping, settings.into()).unwrap();
         let trace = pollster::block_on(calculation::trace(&self.context, &self.queue, value));
         let pixels = calculation::trace_pixels(self.context.device(), &self.queue, &trace);
-        assert_eq!(pixels.len(), PLANE_LEN);
+        let planes = if settings.plot.is_vector() { 1 } else { 2 };
+        assert_eq!(pixels.len(), planes * PLANE_LEN);
+        let colours = match settings.plot {
+            Plot::Rgb | Plot::Luma => &pixels[PLANE_LEN..],
+            _ => &pixels[..],
+        };
+        for pixel in colours {
+            assert!((0.0..=1.0).contains(&pixel[3]), "{settings:?}: {pixel:?}");
+            if pixel[3] == 0. {
+                assert_eq!(*pixel, [0.; 4], "empty bin in {settings:?}");
+            } else if matches!(settings.plot, Plot::Vector | Plot::Rgb | Plot::Luma) {
+                assert!(
+                    pixel[..3].iter().all(|v| (0.0..=1.0).contains(v)),
+                    "{settings:?}: {pixel:?}"
+                );
+            } else {
+                assert!(
+                    pixel[..3].iter().all(|v| v.is_finite()),
+                    "{settings:?}: {pixel:?}"
+                );
+            }
+        }
         pixels
     }
 
@@ -126,34 +150,38 @@ fn check_trace(actual: &[[f32; 4]], frame: FrameRaster, samples: &[[f32; 4]], se
         (0.18 * (1. + share * scale).log2()).min(1.)
     };
     for (i, pixel) in actual.iter().enumerate() {
-        let expected = if settings.plot.is_vector() {
-            let scale = 10000. * f64::from(settings.amplification).powi(2);
-            let d = density(bins[i], counts.valid, scale);
-            [
-                (0.93 * d).max(0.025),
-                (0.96 * d).max(0.025),
-                d.max(0.025),
-                1.,
-            ]
-        } else if settings.plot == Plot::Balance {
-            [
-                density(bins[i], counts.valid, 30000.),
-                density(bins[PLANE_LEN + i], counts.valid, 30000.),
-                0.,
-                0.,
-            ]
-        } else {
-            let total = columns[i % BINS as usize];
-            std::array::from_fn(|c| density(bins[c * PLANE_LEN + i], total, 1000.))
-        };
-        // Compare every channel of every bin; only the f32 density transfer rounds.
-        for (value, wanted) in pixel.iter().zip(expected) {
+        let check = |channel: usize, expected: f64| {
             assert!(
-                (f64::from(*value) - wanted).abs() < 1e-6,
-                "{settings:?} {frame:?} bin {i}: {pixel:?} vs {expected:?}"
+                (f64::from(pixel[channel]) - expected).abs() < 1e-6,
+                "{settings:?} {frame:?} bin {i}, channel {channel}: {pixel:?} vs {expected}"
             );
+        };
+        match settings.plot {
+            Plot::Vector | Plot::SceneVector => {
+                let scale = 10000. * f64::from(settings.amplification).powi(2);
+                check(3, density(bins[i], counts.valid, scale));
+            }
+            Plot::Balance => check(3, density(bins[i], counts.valid, 30000.)),
+            Plot::Rgb | Plot::Luma if i < PLANE_LEN => {
+                let total = columns[i % BINS as usize];
+                for c in 0..4 {
+                    check(c, density(bins[c * PLANE_LEN + i], total, 1000.));
+                }
+            }
+            Plot::Rgb | Plot::Luma => assert_eq!(pixel[3], actual[i - PLANE_LEN][3]),
         }
     }
+}
+
+fn rgb([r, g, b, _]: [f32; 4]) -> DVec3 {
+    DVec3::from_array([r, g, b].map(f64::from))
+}
+
+fn scene_coordinates(pixel: [f32; 4]) -> (f64, DVec2) {
+    let cones = ap1_to_cones();
+    let logs = ((cones * rgb(pixel)) / (cones * DVec3::splat(0.18))).ln();
+    let ev = logs.element_sum() / (3. * std::f64::consts::LN_2);
+    (ev, opponent_coordinates(logs))
 }
 
 fn sdr_ramp(target: OutputTarget, size: [u32; 2]) -> Vec<[f32; 4]> {
@@ -215,7 +243,11 @@ fn unusable_samples_do_not_dim_or_add_to_the_trace() {
         pixels[512..].fill([0.; 4]);
         let baseline = gpu.whole(size, &pixels, settings);
         check_trace(&baseline, full_frame(size), &pixels, settings);
-        assert!(baseline.iter().any(|pixel| (0.1..0.9).contains(&pixel[0])));
+        assert!(
+            baseline[..PLANE_LEN]
+                .iter()
+                .any(|pixel| (0.1..0.9).contains(&pixel[3]))
+        );
         for excluded in [[0., 0., 0., -1.], [0.2, 0.3, 0.4, 7.], [1.01, 0., 0., 8.]] {
             pixels[512..].fill(excluded);
             let actual = gpu.whole(size, &pixels, settings);
@@ -225,14 +257,42 @@ fn unusable_samples_do_not_dim_or_add_to_the_trace() {
 }
 
 #[test]
+fn luma_colour_averages_linear_light_only_within_the_bin() {
+    let gpu = Fixture::new();
+    let settings = Settings {
+        target: OutputTarget::Srgb,
+        plot: Plot::Luma,
+        amplification: 1,
+    };
+    // Red and this green both have encoded luma about 0.213 (row 201).
+    // Blue is in another bin and the second red is uncovered.
+    let pixels = [
+        [1., 0., 0., 8.],
+        [0., 0.072, 0., 8.],
+        [0., 0., 1., 8.],
+        [1., 0., 0., 0.],
+    ];
+    let trace = gpu.whole([1, 4], &pixels, settings);
+    check_trace(&trace, full_frame([1, 4]), &pixels, settings);
+    let colour = rgb(trace[PLANE_LEN + 201 * BINS as usize + 128]);
+    assert!(
+        colour.abs_diff_eq(DVec3::new(0.5, 0.036, 0.), 1e-6),
+        "{colour:?}"
+    );
+}
+
+#[test]
 fn hdr_waveform_bins_absolute_luminance_and_keeps_highlights_valid() {
     let gpu = Fixture::new();
     let pixels = [
         [2.52, 2.52, 2.52, 8.], // 252 nit neutral
         [10., 0., 0., 8.],      // 1000 nit red; Y = 262.7 nit in BT.2020
         [10.01, 0., 0., 8.],    // beyond the selected peak
+        [3.2, 2.25, 2.6, 8.],   // also 252 nits, but not neutral
+        [0.; 4],
+        [0.; 4],
     ];
-    let size = [3, 1];
+    let size = [3, 2];
     let settings = Settings {
         target: OutputTarget::Rec2020_1000,
         plot: Plot::Luma,
@@ -240,7 +300,10 @@ fn hdr_waveform_bins_absolute_luminance_and_keeps_highlights_valid() {
     };
     let actual = gpu.whole(size, &pixels, settings);
     check_trace(&actual, full_frame(size), &pixels, settings);
-    assert_eq!(actual[191 * BINS as usize + 42][3], 1.);
+    let luma = 191 * BINS as usize + 42;
+    assert_eq!(actual[luma][3], 1.);
+    let mean = settings.target.linear_to_srgb() * DVec3::new(0.286, 0.2385, 0.256);
+    assert!(rgb(actual[PLANE_LEN + luma]).abs_diff_eq(mean, 2e-6));
     assert_eq!(actual[188 * BINS as usize + 128][3], 1.);
     assert_eq!(actual[128][0], 1., "peak red at the top");
     assert!(
@@ -279,13 +342,10 @@ fn gpu_vector_projection_amplification_and_boundary_tolerance_match_scalar() {
                 };
                 let (expected, _, counts) = scopes::reference([1, 1], &pixels, settings).unwrap();
                 let trace = gpu.evaluate(image.clone(), full_frame([1, 1]), settings);
-                let mut hits = trace
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, p)| **p != [0.025, 0.025, 0.025, 1.]);
+                let mut hits = trace.iter().enumerate().filter(|(_, p)| p[3] > 0.);
                 if counts.outside == 0 {
                     let (a, pixel) = hits.next().expect("missing on-plot colour");
-                    assert_eq!(*pixel, [0.93, 0.96, 1., 1.]);
+                    assert_eq!(pixel[3], 1.);
                     let b = expected.iter().position(|&count| count == 1).unwrap();
                     // Neutral and primary coordinates can fall exactly on a bin edge.
                     assert!(
@@ -298,6 +358,66 @@ fn gpu_vector_projection_amplification_and_boundary_tolerance_match_scalar() {
                     "{settings:?} {rgb:?}: unexpected bin"
                 );
             }
+        }
+    }
+}
+
+#[test]
+fn bins_touching_neutral_do_not_add_a_cast_to_grey() {
+    let gpu = Fixture::new();
+    for plot in [Plot::Vector, Plot::SceneVector, Plot::Balance] {
+        let settings = Settings {
+            plot,
+            ..Default::default()
+        };
+        let trace = gpu.whole([1, 1], &[[0.18, 0.18, 0.18, 8.]], settings);
+        for plane in trace.as_chunks::<PLANE_LEN>().0 {
+            let grey = rgb(*plane.iter().find(|p| p[3] > 0.).unwrap());
+            assert!(
+                grey.min_element() > 0. && grey.max_element() - grey.min_element() < 1e-6,
+                "{plot:?} tinted grey: {grey}"
+            );
+        }
+    }
+}
+
+#[test]
+fn display_vector_colour_projects_back_to_the_measured_chroma() {
+    let gpu = Fixture::new();
+    for target in [
+        OutputTarget::Srgb,
+        OutputTarget::DisplayP3,
+        OutputTarget::Rec2020_1000,
+    ] {
+        let basis = scopes::Basis::new(target);
+        // Keep the representative colour within sRGB so that clipping cannot change chroma.
+        let linear = DVec3::new(0.24, 0.17, 0.12);
+        let pixel = (linear * target.linear_peak())
+            .as_vec3()
+            .extend(8.)
+            .to_array();
+        let vector = |relative: DVec3| {
+            let channels = if target.is_hdr() {
+                relative
+            } else {
+                relative.map(|v| target.encode(v).unwrap())
+            };
+            basis.vector(channels)
+        };
+        for amplification in [1, 4] {
+            let settings = Settings {
+                target,
+                plot: Plot::Vector,
+                amplification,
+            };
+            let trace = gpu.whole([1, 1], &[pixel], settings);
+            let hit = trace.iter().find(|p| p[3] > 0.).unwrap();
+            let recovered = target.linear_to_srgb().inverse() * rgb(*hit);
+            let tolerance = settings.half_extent() / f64::from(BINS) + 1e-5;
+            assert!(
+                vector(recovered).abs_diff_eq(vector(linear), tolerance),
+                "{settings:?}: {hit:?}"
+            );
         }
     }
 }
@@ -338,13 +458,22 @@ fn scene_vector_translates_with_white_balance_and_ignores_exposure() {
             let hits: Vec<_> = actual
                 .iter()
                 .enumerate()
-                .filter_map(|(i, p)| (p[2] > 0.025).then_some(i))
+                .filter_map(|(i, p)| (p[3] > 0.).then_some(i))
                 .collect();
             assert_eq!(hits, [expected], "{warmth}, {tint} at {amplification}×");
             let density =
                 4. / pixels.len() as f32 * 10000. * (amplification * amplification) as f32;
             let intensity = (1. + density).log2() * 0.18;
-            assert!((actual[expected][2] - intensity).abs() < 1e-6);
+            let hit = actual[expected];
+            assert!((hit[3] - intensity).abs() < 1e-6);
+            let (ev, balance) = scene_coordinates(hit);
+            assert!(ev.abs() < 1e-5, "expected middle grey, got {ev} EV");
+            let vector = white_balance_axes() * balance;
+            let tolerance = settings.half_extent() / f64::from(BINS) + 1e-5;
+            assert!(
+                vector.abs_diff_eq(DVec2::new(right, up), tolerance),
+                "{settings:?}: {hit:?}"
+            );
         }
     }
 }
@@ -383,10 +512,10 @@ fn scene_density_counts_signed_off_plot_light_but_omits_invalid_cones_and_uncove
         }
     }
     check_trace(&trace, full_frame(size), &pixels, settings);
-    let mut hits = trace.iter().filter(|p| p[2] > 0.025);
+    let mut hits = trace.iter().filter(|p| p[3] > 0.);
     let expected = (1_f32 + 10000. / 512.).log2() * 0.18;
     let hit = hits.next().expect("missing bright scene patch");
-    assert!((hit[2] - expected).abs() < 1e-6, "{hit:?}");
+    assert!((hit[3] - expected).abs() < 1e-6, "{hit:?}");
     assert!(hits.next().is_none());
 }
 
@@ -408,14 +537,52 @@ fn balance_translates_exposure_and_the_two_wb_axes_independently() {
     let trace = gpu.whole([4, 1], &pixels, settings);
     // Warmth moves 32 rows up; Tint moves 64. Three stops move both
     // measurements 96 columns to the right, with no change in their rows.
-    let at = |x: usize, y: usize| trace[y * BINS as usize + x];
-    assert_eq!(at(64, 128), [1., 1., 0., 0.]);
-    for (x, warm, tint) in [(128, 103, 157), (128, 71, 93), (224, 103, 157)] {
-        assert_eq!(at(x, warm), [1., 0., 0., 0.]);
-        assert_eq!(at(x, tint), [0., 1., 0., 0.]);
+    for (x, warm, tint) in [
+        (64, 128, 128),
+        (128, 103, 157),
+        (128, 71, 93),
+        (224, 103, 157),
+    ] {
+        assert_eq!(trace[warm * BINS as usize + x][3], 1.);
+        assert_eq!(trace[PLANE_LEN + tint * BINS as usize + x][3], 1.);
     }
-    assert_eq!(trace.iter().flatten().filter(|&&v| v != 0.).count(), 8);
+    assert_eq!(trace.iter().filter(|p| p[3] > 0.).count(), 8);
     check_trace(&trace, full_frame([4, 1]), &pixels, settings);
+}
+
+#[test]
+fn balance_colour_uses_bin_centres_and_averages_even_off_plot_opponent_values() {
+    let gpu = Fixture::new();
+    let settings = Settings {
+        plot: Plot::Balance,
+        ..Default::default()
+    };
+    let cones = ap1_to_cones();
+    let grey = cones * DVec3::splat(0.18 * 2_f64.powf(0.01));
+    let sample = |warmth, tint| {
+        let ap1 = cones.inverse() * (grey * opponent(warmth, tint).exp());
+        ap1.as_vec3().extend(8.).to_array()
+    };
+    let pixels = [
+        sample(0.19, -0.10),
+        sample(0.19, 4.5),
+        sample(0.25, -0.07),
+        sample(-4.5, -0.07),
+    ];
+    let trace = gpu.whole([4, 1], &pixels, settings);
+    check_trace(&trace, full_frame([4, 1]), &pixels, settings);
+
+    // The plotted coordinate comes from the row, the other from the mean
+    // after limiting each contributor to ±4. Allow half a fixed-point step.
+    let (ev, warm) = scene_coordinates(trace[103 * BINS as usize + 128]);
+    assert!((ev - 1. / 64.).abs() < 1e-5);
+    assert!((warm.x - 24.5 / 128.).abs() < 1e-5, "{warm:?}");
+    assert!((warm.y - (4. - 0.10) / 2.).abs() < 0.00101, "{warm:?}");
+
+    let (ev, tint) = scene_coordinates(trace[PLANE_LEN + 157 * BINS as usize + 128]);
+    assert!((ev - 1. / 64.).abs() < 1e-5);
+    assert!((tint.y + 29.5 * 0.3 / 128.).abs() < 1e-5, "{tint:?}");
+    assert!((tint.x - (0.25 - 4.) / 2.).abs() < 0.00101, "{tint:?}");
 }
 
 #[test]
@@ -454,10 +621,11 @@ fn balance_clips_each_axis_but_normalizes_both_by_all_usable_samples() {
     pixels[2] = sample(1.01, -0.07);
     let trace = gpu.whole(size, &pixels, settings);
     let expected = |hits: f32| (1. + hits / 4096. * 30000.).log2() * 0.18;
-    let at = |row: usize| trace[row * BINS as usize + 128];
-    assert!((at(103)[0] - expected(1.)).abs() < 1e-6);
-    assert!((at(157)[1] - expected(2.)).abs() < 1e-6);
-    assert_eq!(trace.iter().flatten().filter(|&&v| v != 0.).count(), 2);
+    let warmth = trace[103 * BINS as usize + 128][3];
+    let tint = trace[PLANE_LEN + 157 * BINS as usize + 128][3];
+    assert!((warmth - expected(1.)).abs() < 1e-6);
+    assert!((tint - expected(2.)).abs() < 1e-6);
+    assert_eq!(trace.iter().filter(|p| p[3] > 0.).count(), 2);
     check_trace(&trace, full_frame(size), &pixels, settings);
 }
 
@@ -482,22 +650,33 @@ fn vector_intensity_tracks_chroma_density_not_zoomed_bin_occupancy() {
             };
             let mut pixels = vec![red; valid as usize];
             pixels[..64 / amplification.pow(2) as usize].fill([0.2, 0.18, 0.18, 8.]);
+            if amplification == 1 {
+                // A separate singleton is fainter than the painted background.
+                pixels[64] = [0.18, 0.18, 0.18, 8.];
+            }
             let settings = Settings {
                 target,
                 plot,
                 amplification,
             };
             let actual = gpu.whole(size, &pixels, settings);
-            let mut faint = actual.iter().filter(|p| p[2] > 0.025 && p[2] < 1.);
-            let pixel = faint.next().expect("missing unsaturated density");
-            assert!(faint.next().is_none());
-            for (c, tint) in [0.93, 0.96, 1.].into_iter().enumerate() {
-                assert!(
-                    (f64::from(pixel[c]) - expected * tint).abs() < 1e-6,
-                    "{settings:?}: {pixel:?}"
-                );
+            let mut faint: Vec<_> = actual
+                .iter()
+                .map(|p| p[3])
+                .filter(|&v| v > 0. && v < 1.)
+                .collect();
+            faint.sort_by(f32::total_cmp);
+            let density = faint.pop().expect("missing unsaturated density");
+            assert!(
+                (f64::from(density) - expected).abs() < 1e-6,
+                "{settings:?}: {density}"
+            );
+            assert!(density > 0.3, "default intensity must remain useful");
+            if amplification == 1 {
+                let single = (1. + 10000. / f64::from(valid)).log2() * 0.18;
+                assert!((f64::from(faint.pop().unwrap()) - single).abs() < 1e-6);
             }
-            assert!(pixel[2] > 0.3, "default intensity must remain useful");
+            assert!(faint.is_empty());
         }
     }
 }

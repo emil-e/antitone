@@ -3,7 +3,7 @@ use crate::{
     editor::canvas::ImageRequest,
     geometry::TextureMapping,
     rendering::preview::PhotographRequest,
-    scopes::{BINS, Plot},
+    scopes::{BINS, PLANE_LEN, Plot},
 };
 
 pub(super) fn read_trace(editor: &Editor) -> Vec<[f32; 4]> {
@@ -22,24 +22,28 @@ pub(super) fn assert_trace(editor: &Editor) {
     let settings = editor.scopes.settings(editor.document.target());
     match settings.plot {
         Plot::Vector | Plot::SceneVector => {
-            assert!(pixels.iter().all(|pixel| pixel[3] == 1.));
+            assert_eq!(pixels.len(), PLANE_LEN);
             // Magnification can legitimately move the whole population off the plot.
             if settings.amplification == 1 {
                 assert!(
-                    pixels.iter().any(|pixel| *pixel != pixels[0]),
+                    pixels.iter().any(|pixel| pixel[3] > 0.),
                     "blank vectorscope"
                 );
             }
         }
         Plot::Balance => {
-            for axis in 0..2 {
+            assert_eq!(pixels.len(), 2 * PLANE_LEN);
+            for (axis, plane) in pixels.as_chunks::<PLANE_LEN>().0.iter().enumerate() {
                 assert!(
-                    pixels.iter().any(|pixel| pixel[axis] > 0.),
+                    plane.iter().any(|pixel| pixel[3] > 0.),
                     "empty balance row {axis}"
                 );
             }
         }
         Plot::Rgb | Plot::Luma => {
+            let (pixels, luma) = pixels.split_at(PLANE_LEN);
+            assert_eq!(pixels.len(), luma.len());
+            assert!(pixels.iter().zip(luma).all(|(p, q)| p[3] == q[3]));
             for x in 0..BINS as usize {
                 for channel in 0..4 {
                     assert!(

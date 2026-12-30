@@ -638,7 +638,10 @@ fn independent_traces_match_each_grades_local_layers_and_survive_reordering() {
                 scopes::reference([7, 5], &read_image(&device, &queue, texture), settings).unwrap();
             assert_eq!(counts.valid, 35);
             // At five samples per column, even one hit saturates the trace.
-            for (i, pixel) in pixels.iter().enumerate() {
+            let (densities, luma) = pixels.split_at(scopes::PLANE_LEN);
+            assert_eq!(luma.len(), densities.len());
+            for (i, pixel) in densities.iter().enumerate() {
+                assert_eq!(pixel[3], luma[i][3]);
                 for (plane, density) in pixel.iter().enumerate() {
                     let bin = plane * scopes::PLANE_LEN + i;
                     assert_eq!(*density, f32::from(bins[bin] != 0), "scope bin {bin}");

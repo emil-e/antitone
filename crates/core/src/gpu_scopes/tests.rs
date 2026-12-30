@@ -11,22 +11,16 @@ fn evaluate(
     trace: Value,
 ) -> Vec<[f32; 4]> {
     let grid = trace.domain().grid;
+    let bounds = trace.domain().finite().unwrap();
     let request = context
-        .request(
-            trace,
-            Region {
-                bounds: plot(),
-                grid,
-            },
-            Tiling { tile: [128; 2] },
-        )
+        .request(trace, Region { bounds, grid }, Tiling { tile: [128; 2] })
         .unwrap();
     let image = pollster::block_on(context.request_images(queue, vec![request]))
         .unwrap()
         .pop()
         .unwrap();
     let pixels = crate::evaluation_gpu::read_rgba32f(device, queue, image.buffer());
-    assert_eq!(pixels.len(), PLANE_LEN);
+    assert_eq!(pixels.len(), (bounds.width * bounds.height) as usize);
     pixels
 }
 
@@ -129,16 +123,15 @@ fn vector_density_tracks_the_capped_mapped_population_and_bin_counts() {
             let share = bins[i] as f32 / total.max(1) as f32;
             let density = share * 10000. * (gain * gain) as f32;
             let intensity = ((1. + density).log2() * 0.18).min(1.);
-            for (channel, weight) in [0.93, 0.96, 1.].into_iter().enumerate() {
-                let expected = (weight * intensity).max(0.025);
-                let value = rgba[channel];
-                // Float log2 accuracy differs across GPU and host math libraries.
-                assert!(
-                    (value - expected).abs() < 1e-6,
-                    "{accumulation:?} bin {i}: {value} vs {expected}"
-                );
+            // The density is independent of the representative bin colour.
+            assert!(
+                (rgba[3] - intensity).abs() < 1e-6,
+                "{accumulation:?} bin {i}: {rgba:?} vs {intensity}"
+            );
+            assert!(rgba.iter().all(|v| v.is_finite()));
+            if bins[i] == 0 {
+                assert_eq!(*rgba, [0.; 4]);
             }
-            assert_eq!(rgba[3], 1.);
         }
     }
 }
@@ -231,7 +224,8 @@ fn waveform_normalizes_rgb_and_luma_per_visible_column() {
     let input = evaluation::source(Arc::new(Primaries));
     let trace = trace(input, visible, mapping, settings.into()).unwrap();
     let actual = evaluate(&device, &queue, &context, trace);
-    let at = |x, y| actual[plot().index([x, y])];
+    let (counts, colours) = actual.split_at(PLANE_LEN);
+    let at = |x, y| counts[y * BINS as usize + x];
     // Mirroring puts blue on the left. Only 64 samples there are covered
     // and within range. sRGB luma is 7.22% for blue and 21.26% for red.
     for (x, channel, luma_row, total) in [(64, 2, 237, 64.), (192, 0, 201, 128.)] {
@@ -243,7 +237,12 @@ fn waveform_normalizes_rgb_and_luma_per_visible_column() {
     // Linear 18% green encodes to 46.14% with 32.99% luma.
     assert_eq!(at(64, 137)[1], at(64, 0)[2]);
     assert_eq!(at(64, 171)[3], at(64, 0)[2]);
-    assert_eq!(actual.iter().flatten().filter(|&&d| d > 0.).count(), 14);
+    assert_eq!(counts.iter().flatten().filter(|&&d| d > 0.).count(), 14);
+    for (density, tint) in counts.iter().zip(colours) {
+        assert_eq!(density[3], tint[3]);
+    }
+    assert_eq!(colours[237 * 256 + 64][..3], [0., 0., 1.]);
+    assert_eq!(colours[201 * 256 + 192][..3], [1., 0., 0.]);
 }
 
 #[test]
@@ -261,6 +260,7 @@ fn a_plot_window_still_counts_the_entire_population() {
         },
     )
     .unwrap();
+    let plot = root.domain().finite().unwrap();
     let read = |bounds: CellRegion| {
         let request = context
             .request(
@@ -294,10 +294,10 @@ fn a_plot_window_still_counts_the_entire_population() {
     // Request the window first so a cached full trace cannot satisfy it.
     let window = CellRegion::new([99, 99], [53, 47]);
     let part = read(window);
-    let full = read(plot());
-    assert!(part.iter().any(|pixel| pixel[2] > 0.025));
+    let full = read(plot);
+    assert!(part.iter().any(|pixel| pixel[3] > 0.));
     for (y, row) in part.chunks_exact(window.width as usize).enumerate() {
-        let start = plot().index([window.x, window.y + y as i32]);
+        let start = plot.index([window.x, window.y + y as i32]);
         assert_eq!(row, &full[start..start + row.len()]);
     }
 }

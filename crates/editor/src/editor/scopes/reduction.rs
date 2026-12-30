@@ -9,7 +9,10 @@ use crate::{
     application::{Executor, Task},
     evaluation::{Completion, GpuImage},
     gpu_scopes::{Accumulation, trace},
-    rendering::preview::PreviewRenderer,
+    rendering::{
+        OutputTarget,
+        preview::{PreviewEndpoint, PreviewRenderer},
+    },
 };
 use std::sync::Arc;
 
@@ -24,24 +27,40 @@ impl Request {
         self.accumulation == accumulation && self.image.same_input(image)
     }
 
-    async fn evaluate(&self, renderer: &PreviewRenderer) -> Result<GpuImage, Error> {
+    async fn evaluate(&self, renderer: &PreviewRenderer) -> Result<Submitted, Error> {
         let input = &self.image;
-        let image = input
-            .resolve(renderer, self.accumulation.endpoint())
-            .await?;
+        let endpoint = self.accumulation.endpoint();
+        let image = input.resolve(renderer, endpoint).await?;
         let trace = trace(image, input.visible(), input.mapping(), self.accumulation)?;
+        // Render the small plot, never a second photograph. Missing display
+        // resources must not turn a usable scene measurement into an error.
+        let (trace, monochrome) = match endpoint {
+            PreviewEndpoint::Display(_) => (trace, false),
+            PreviewEndpoint::Graded => match renderer.targets() {
+                Ok(targets) => (targets.get(OutputTarget::Srgb).apply(trace)?, false),
+                Err(_) => (trace, true),
+            },
+        };
         let evaluation = renderer.evaluation();
         let job = evaluation.request_full(trace)?.without_retention();
         let mut images = evaluation
             .request_images(renderer.queue(), vec![job])
             .await?;
-        Ok(images.pop().expect("one scope trace"))
+        Ok(Submitted {
+            image: images.pop().expect("one scope trace"),
+            monochrome,
+        })
     }
+}
+
+struct Submitted {
+    image: GpuImage,
+    monochrome: bool,
 }
 
 struct Pending {
     request: Request,
-    task: Task<Result<GpuImage, Error>>,
+    task: Task<Result<Submitted, Error>>,
 }
 
 struct Trace {
@@ -83,16 +102,18 @@ impl Reduction {
         };
         let trace = result
             .as_ref()
-            .map(|image| {
+            .map(|Submitted { image, monochrome }| {
                 self.submitted = image.completion().clone();
                 #[cfg(test)]
                 {
                     self.reductions += 1;
                 }
                 Trace {
-                    paint: self
-                        .display
-                        .bind(self.renderer.evaluation().device(), image),
+                    paint: self.display.bind(
+                        self.renderer.evaluation().device(),
+                        image,
+                        *monochrome,
+                    ),
                     #[cfg(test)]
                     buffer: image.buffer().clone(),
                 }
@@ -103,7 +124,7 @@ impl Reduction {
 
     pub(super) fn clear(&mut self) {
         if let Some(pending) = self.pending.take()
-            && let Some(Ok(image)) = pending.task.get()
+            && let Some(Ok(Submitted { image, .. })) = pending.task.get()
         {
             self.submitted = image.completion().clone();
         }

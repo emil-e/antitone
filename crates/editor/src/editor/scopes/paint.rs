@@ -41,8 +41,13 @@ impl TraceDisplay {
         Ok(Self(pipeline))
     }
 
-    /// Bind the complete BINS × BINS result of a scope evaluation.
-    pub(super) fn bind(&self, device: &wgpu::Device, image: &GpuImage) -> TracePaint {
+    /// Bind all planes of the trace once, independent of the selected view.
+    pub(super) fn bind(
+        &self,
+        device: &wgpu::Device,
+        image: &GpuImage,
+        monochrome: bool,
+    ) -> TracePaint {
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("scope trace"),
             layout: &self.0.get_bind_group_layout(0),
@@ -55,11 +60,12 @@ impl TraceDisplay {
             pipeline: self.0.clone(),
             group,
             channel: TraceChannel::Rgb,
+            monochrome,
         }
     }
 }
 
-/// Instance indices in trace.wgsl. Both Balance rows share one bound trace.
+/// The draw instance encodes the channel above the low monochrome bit.
 #[derive(Clone, Copy)]
 #[repr(u32)]
 pub(super) enum TraceChannel {
@@ -67,6 +73,8 @@ pub(super) enum TraceChannel {
     Luma = 1,
     Warmth = 2,
     Tint = 3,
+    DisplayVector = 4,
+    SceneVector = 5,
 }
 
 #[derive(Clone)]
@@ -74,12 +82,14 @@ pub(super) struct TracePaint {
     pipeline: wgpu::RenderPipeline,
     group: wgpu::BindGroup,
     channel: TraceChannel,
+    monochrome: bool,
 }
 
 impl TracePaint {
-    pub(super) fn channel(&self, channel: TraceChannel) -> Self {
+    pub(super) fn channel(&self, channel: TraceChannel, monochrome: bool) -> Self {
         Self {
             channel,
+            monochrome: self.monochrome || monochrome,
             ..self.clone()
         }
     }
@@ -95,7 +105,7 @@ impl egui_wgpu::CallbackTrait for TracePaint {
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.group, &[]);
         // The instance index selects a channel without updating shared GPU state.
-        let instance = self.channel as u32;
+        let instance = (self.channel as u32) * 2 + u32::from(self.monochrome);
         pass.draw(0..3, instance..instance + 1);
     }
 }
@@ -114,7 +124,7 @@ mod tests {
     impl Source for Marker {
         fn domain(&self) -> Domain {
             Domain {
-                bounds: Some(CellRegion::new([0, 0], [BINS; 2])),
+                bounds: Some(CellRegion::new([0, 0], [BINS, BINS * 2])),
                 grid: Grid::axis_aligned([0.; 2], [1.; 2]),
             }
         }
@@ -128,6 +138,8 @@ mod tests {
                 .flat_map(|y| {
                     (region.x..region.right()).map(move |x| match (x, y) {
                         (29, 103) => [0.125, 0.25, 0.5, 0.75],
+                        (31, 103) => [0.5, 0.5, 0.5, 0.125],
+                        (29, 359) => [0.5, 0.25, 0.125, 0.375],
                         _ => [0.; 4],
                     })
                 })
@@ -153,7 +165,7 @@ mod tests {
             .request_image_on_worker(request, queue, || false)
             .unwrap();
         let display = pollster::block_on(TraceDisplay::new(device)).unwrap();
-        display.bind(device, &trace)
+        display.bind(device, &trace, false)
     }
 
     #[test]
@@ -163,7 +175,7 @@ mod tests {
         let target = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("RGB, luma and downsampled balance channels"),
             size: wgpu::Extent3d {
-                width: BINS * 2 + 128,
+                width: BINS * 4 + 128,
                 height: BINS,
                 depth_or_array_layers: 1,
             },
@@ -193,8 +205,10 @@ mod tests {
                 (side, side, side, TraceChannel::Luma),
                 (2. * side, 64., 32., TraceChannel::Warmth),
                 (2. * side + 64., 64., 32., TraceChannel::Tint),
+                (2. * side + 128., side, side, TraceChannel::DisplayVector),
+                (3. * side + 128., side, side, TraceChannel::SceneVector),
             ] {
-                let callback = paint.channel(channel);
+                let callback = paint.channel(channel, matches!(channel, TraceChannel::Luma));
                 pass.set_viewport(left, 0., width, height, 0., 1.);
                 let viewport =
                     egui::Rect::from_min_size(egui::pos2(left, 0.), egui::vec2(width, height));
@@ -240,12 +254,19 @@ mod tests {
             pixels[(y * target.width() + x) as usize].map(|v| half::f16::from_bits(v).to_f32())
         };
         assert_eq!(pixel(29, 103), [0.125, 0.25, 0.5, 1.]);
-        assert_eq!(pixel(BINS + 29, 103), [0.75, 0.75, 0.75, 1.]);
+        assert_eq!(pixel(BINS + 29, 103), [0.375, 0.375, 0.375, 1.]);
         // The single bin (29, 103) misses both downsampled pixels' centre samples.
-        assert_eq!(pixel(2 * BINS + 7, 12)[2], 0.125);
-        assert_eq!(pixel(2 * BINS + 64 + 7, 12)[2], 0.25);
+        let warm = pixel(2 * BINS + 7, 12);
+        let tint = pixel(2 * BINS + 64 + 7, 12);
+        assert!(warm[2] > warm[1] && warm[1] > warm[0]);
+        assert!(tint[0] > tint[1] && tint[1] > tint[2]);
+        assert!(warm[2] > tint[0]);
+        let display = 2 * BINS + 128;
+        let scene = display + BINS;
+        assert_eq!(pixel(display + 31, 103)[0], 0.125);
+        assert!(pixel(scene + 31, 103)[0] > pixel(display + 31, 103)[0]);
         let floor = half::f16::from_f32(0.025).to_f32();
-        for x in [30, BINS + 30] {
+        for x in [30, BINS + 30, scene + 30] {
             assert_eq!(pixel(x, 103), [floor, floor, floor, 1.]);
         }
     }

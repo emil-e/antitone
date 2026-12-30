@@ -61,6 +61,14 @@ impl Accumulation {
         }
     }
 
+    fn plot(self) -> CellRegion {
+        let planes = match self {
+            Self::Waveform(_) | Self::Balance => 2,
+            Self::DisplayVector { .. } | Self::SceneVector { .. } => 1,
+        };
+        CellRegion::new([0, 0], [BINS, planes * BINS])
+    }
+
     fn amplification(self) -> u32 {
         match self {
             Self::Waveform(_) | Self::Balance => 1,
@@ -76,8 +84,10 @@ impl Accumulation {
 /// affine mapping takes normalized viewport coordinates to normalized coordinates
 /// in the finite input raster.
 ///
-/// The 256×256 trace contains opaque vectorscope colours, waveform densities
-/// (R, G, B, luma), or Balance densities (Warmth, Tint, 0, 0).
+/// Each 256×256 plane holds representative linear RGB and density in alpha.
+/// Scene colours are AP1, display colours are relative linear sRGB. Balance
+/// stacks Warmth above Tint. The waveform stacks its four density channels
+/// (R, G, B, luma) above the corresponding coloured luma plane.
 pub fn trace(
     image: Value,
     visible: [u32; 2],
@@ -100,23 +110,16 @@ pub fn trace(
         mapping,
         accumulation,
     };
-    Ok(Value::from_operation(domain(), [image], trace))
+    let domain = Domain {
+        bounds: Some(accumulation.plot()),
+        grid: Grid::axis_aligned([0.; 2], [1.; 2]),
+    };
+    Ok(Value::from_operation(domain, [image], trace))
 }
 
 fn sample_size(visible: [u32; 2]) -> [u32; 2] {
     let scale = (f64::from(visible[0].max(visible[1])) / 1024.).max(1.);
     visible.map(|v| (f64::from(v) / scale).ceil() as u32)
-}
-
-fn domain() -> Domain {
-    Domain {
-        bounds: Some(plot()),
-        grid: Grid::axis_aligned([0.; 2], [1.; 2]),
-    }
-}
-
-fn plot() -> CellRegion {
-    CellRegion::new([0, 0], [BINS; 2])
 }
 
 #[derive(Clone, Copy)]
@@ -148,7 +151,8 @@ impl Operation for Trace {
 
     fn work_units(&self, out: CellRegion, _: Tiling) -> Result<WorkUnits, EvaluationError> {
         // Every bin depends on the same population, including samples outside the plot.
-        aligned_units(plot(), out, [BINS; 2])
+        let bounds = self.accumulation.plot();
+        aligned_units(bounds, out, [bounds.width, bounds.height])
     }
 
     fn calculation(
@@ -199,8 +203,10 @@ impl Trace {
         .into();
         let parameters = fragment.uniform(&Parameters::new(image, *self));
         let (planes, totals) = match self.accumulation {
-            Accumulation::Waveform(_) => (4, BINS + 1),
-            Accumulation::Balance => (2, 1),
+            // Four waveform counts and three luma colour sums; two Balance
+            // counts and the missing opponent coordinate for each row.
+            Accumulation::Waveform(_) => (7, BINS + 1),
+            Accumulation::Balance => (4, 1),
             Accumulation::DisplayVector { .. } | Accumulation::SceneVector { .. } => (1, 1),
         };
         let count = planes * PLANE_LEN as u32;
@@ -256,6 +262,8 @@ struct Parameters {
     cone_deltas: [[f32; 4]; 2],
     log_axes: [[f32; 2]; 2],
     balance: [f32; 4],
+    inverse_axes: [[f32; 2]; 2],
+    colour: [[f32; 4]; 3],
 }
 
 impl Parameters {
@@ -284,7 +292,7 @@ impl Parameters {
             uv_y: [mapping.y_axis[0], mapping.y_axis[1], 0., 0.],
             ..Default::default()
         };
-        match accumulation.endpoint() {
+        let colour = match accumulation.endpoint() {
             PreviewEndpoint::Display(target) => {
                 let basis = Basis::new(target);
                 p.size[2] = u32::from(matches!(accumulation, Accumulation::DisplayVector { .. }));
@@ -296,12 +304,13 @@ impl Parameters {
                     (basis.extent / f64::from(gain)) as f32,
                     0.,
                 ];
+                target.linear_to_srgb()
             }
             PreviewEndpoint::Graded => {
+                p.balance =
+                    [BALANCE_EV, BALANCE_WARMTH, BALANCE_TINT, MIDDLE_GREY].map(|v| v as f32);
                 let basis = if accumulation == Accumulation::Balance {
                     p.size[2] = 3;
-                    p.balance =
-                        [BALANCE_EV, BALANCE_WARMTH, BALANCE_TINT, MIDDLE_GREY].map(|v| v as f32);
                     SceneBasis::balance()
                 } else {
                     p.size[2] = 2;
@@ -309,10 +318,15 @@ impl Parameters {
                     p.direction_extent[2] = (SCENE_EXTENT / f64::from(gain)) as f32;
                     SceneBasis::vectorscope()
                 };
-                p.cone_deltas = [basis.red, basis.blue].map(|v| v.as_vec3().extend(0.).to_array());
+                p.cone_deltas = [basis.cones.x_axis, basis.cones.z_axis]
+                    .map(|v| v.as_vec3().extend(0.).to_array());
                 p.log_axes = basis.log_axes.as_mat2().to_cols_array_2d();
+                p.inverse_axes = basis.log_axes.inverse().as_mat2().to_cols_array_2d();
+                basis.cones.inverse()
             }
-        }
+        };
+        p.colour = [colour.x_axis, colour.y_axis, colour.z_axis]
+            .map(|column| column.as_vec3().extend(0.).to_array());
         p
     }
 }

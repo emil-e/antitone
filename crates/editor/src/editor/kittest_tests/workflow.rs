@@ -918,9 +918,15 @@ fn physical_view_global_widgets_keep_detail_through_edits_idle_and_target_switch
     });
 }
 
-fn open_waveform_settings(harness: &mut Harness<'_, Editor>) {
-    harness.get_by_label("Waveform settings").click();
-    harness.step();
+fn open_scope_settings(harness: &mut Harness<'_, Editor>, name: &str) {
+    harness
+        .get_by_role_and_label(egui::accesskit::Role::Button, name)
+        .click();
+    harness.run_steps(2);
+}
+
+fn key(harness: &mut Harness<'_, Editor>, key: egui::Key) {
+    harness.key_press(key);
     harness.step();
 }
 
@@ -939,30 +945,33 @@ pub(super) fn select_scope(harness: &mut Harness<'_, Editor>, plot: crate::scope
     harness.step();
     harness.step();
     if let Some((settings, choice)) = options {
-        harness.get_by_label(settings).click();
-        harness.step();
-        harness.step();
-        harness.get_by_label(choice).click();
-        harness.step();
-        harness.step();
+        open_scope_settings(harness, settings);
+        harness
+            .get_by_role_and_label(egui::accesskit::Role::RadioButton, choice)
+            .click();
+        harness.run_steps(2);
+        key(harness, egui::Key::Escape);
     }
     harness.read(|editor| assert_eq!(editor.scopes.settings(editor.document.target()).plot, plot));
 }
 
+fn scope_trace_regions(
+    harness: &Harness<'_, Editor>,
+) -> impl Iterator<Item = (egui::Rect, egui::Rect)> {
+    let heading = harness.get_by_label("Scopes").rect();
+    let right = harness.ctx.content_rect().right();
+    harness.output().shapes.iter().filter_map(move |shape| {
+        let egui::Shape::Callback(callback) = &shape.shape else {
+            return None;
+        };
+        let rect = callback.rect;
+        (rect.left() >= heading.left() && rect.right() <= right && rect.top() > heading.bottom())
+            .then_some((rect, shape.clip_rect))
+    })
+}
+
 #[test]
 fn compact_scope_header_fits_and_disclosure_preserves_state_at_both_densities() {
-    fn key(harness: &mut Harness<'_, Editor>, key: egui::Key) {
-        for pressed in [true, false] {
-            harness.event(egui::Event::Key {
-                key,
-                physical_key: None,
-                pressed,
-                repeat: false,
-                modifiers: egui::Modifiers::NONE,
-            });
-            harness.step();
-        }
-    }
     tools::calibrated_harness(|mut harness| {
         let project = harness.read(|editor| editor.document.accepted().project.clone());
         let source = harness.read(|editor| editor.document.view().id());
@@ -1016,23 +1025,18 @@ fn compact_scope_header_fits_and_disclosure_preserves_state_at_both_densities() 
                     assert!(heading.left() >= size.x - width);
                     assert!(!heading.intersects(selector));
                     assert!(selector.right() <= size.x);
-                    if is_balance {
-                        assert!(harness.query_by_label("Vectorscope settings").is_none());
-                        assert!(harness.query_by_label("Waveform settings").is_none());
+                    let name = if is_vector {
+                        "Vectorscope settings"
+                    } else if is_balance {
+                        "Balance settings"
                     } else {
-                        let settings = harness
-                            .get_by_role_and_label(
-                                egui::accesskit::Role::Button,
-                                if is_vector {
-                                    "Vectorscope settings"
-                                } else {
-                                    "Waveform settings"
-                                },
-                            )
-                            .rect();
-                        assert!(heading.right() <= settings.left());
-                        assert!(settings.right() < selector.left());
-                    }
+                        "Waveform settings"
+                    };
+                    let settings = harness
+                        .get_by_role_and_label(egui::accesskit::Role::Button, name)
+                        .rect();
+                    assert!(heading.right() <= settings.left());
+                    assert!(settings.right() < selector.left());
                     harness.event(egui::Event::PointerGone);
                     harness.step();
                     harness.render().unwrap();
@@ -1046,21 +1050,7 @@ fn compact_scope_header_fits_and_disclosure_preserves_state_at_both_densities() 
                         editor.scopes.status(&input, settings) == Some(Ok(()))
                     });
                     let png = harness.render().unwrap();
-                    let mut traces =
-                        harness
-                            .output()
-                            .shapes
-                            .iter()
-                            .filter_map(|shape| match &shape.shape {
-                                egui::Shape::Callback(callback)
-                                    if callback.rect.left() >= heading.left()
-                                        && callback.rect.right() <= size.x
-                                        && callback.rect.top() > heading.bottom() =>
-                                {
-                                    Some((callback.rect, shape.clip_rect))
-                                }
-                                _ => None,
-                            });
+                    let mut traces = scope_trace_regions(&harness);
                     let (trace, plot_rect) =
                         traces.next().expect("scope callback below its header");
                     if is_balance {
@@ -1119,8 +1109,8 @@ fn compact_scope_header_fits_and_disclosure_preserves_state_at_both_densities() 
                     }
                     save_capture(&png, &format!("scopes-compact-{layout}-{scale}x-{plot:?}"));
                 }
-                open_waveform_settings(&mut harness);
-                for label in ["RGB", "Luma"] {
+                open_scope_settings(&mut harness, "Waveform settings");
+                for label in ["RGB", "Luma", "Monochrome"] {
                     let rect = harness.get_by_label(label).rect();
                     assert!(egui::Rect::from_min_size(egui::Pos2::ZERO, size).contains_rect(rect));
                 }
@@ -1175,12 +1165,24 @@ fn compact_scope_header_fits_and_disclosure_preserves_state_at_both_densities() 
                 key(&mut harness, egui::Key::Tab);
                 assert!(harness.get_by_label("Vectorscope settings").is_focused());
                 key(&mut harness, egui::Key::Space);
-                for label in ["Display", "Scene"] {
+                for label in ["Display", "Scene", "Monochrome"] {
+                    key(&mut harness, egui::Key::Tab);
+                    assert!(harness.get_by_label(label).is_focused(), "{label}");
                     let rect = harness.get_by_label(label).rect();
                     assert!(egui::Rect::from_min_size(egui::Pos2::ZERO, size).contains_rect(rect));
                 }
+                key(&mut harness, egui::Key::Space);
+                assert_eq!(
+                    harness
+                        .get_by_role_and_label(egui::accesskit::Role::CheckBox, "Monochrome")
+                        .accesskit_node()
+                        .toggled(),
+                    Some(egui::accesskit::Toggled::True)
+                );
+                key(&mut harness, egui::Key::Space);
                 key(&mut harness, egui::Key::Escape);
                 assert!(harness.query_by_label("Scene").is_none());
+                assert!(harness.get_by_label("Vectorscope settings").is_focused());
                 key(&mut harness, egui::Key::Tab);
                 assert!(harness.get_by_label("Vectorscope").is_focused());
                 key(&mut harness, egui::Key::Tab);
@@ -1205,6 +1207,92 @@ fn compact_scope_header_fits_and_disclosure_preserves_state_at_both_densities() 
                 harness.read(|editor| assert_eq!(editor.document.view().id(), source));
             }
         }
+    });
+}
+
+#[test]
+fn monochrome_repaints_each_instrument_without_reducing_again_or_changing_rgb() {
+    use crate::scopes::Plot;
+    use egui::accesskit::{Role, Toggled};
+
+    fn traces(harness: &mut Harness<'_, Editor>) -> Vec<image::RgbaImage> {
+        harness.event(egui::Event::PointerGone);
+        scope_binding::wait_native_scope(harness);
+        let png = harness.render().unwrap();
+        scope_trace_regions(harness)
+            .map(|(rect, _)| {
+                let rect = rect * harness.output().pixels_per_point;
+                image::imageops::crop_imm(
+                    &png,
+                    rect.left() as u32,
+                    rect.top() as u32,
+                    rect.width() as u32,
+                    rect.height() as u32,
+                )
+                .to_image()
+            })
+            .collect()
+    }
+
+    fn coloured_pixels(image: &image::RgbaImage) -> usize {
+        image
+            .pixels()
+            .filter(|pixel| pixel[0] != pixel[1] || pixel[1] != pixel[2])
+            .count()
+    }
+
+    tools::calibrated_harness(|mut harness| {
+        wait_settled(&mut harness);
+        let project = harness.read(|editor| editor.document.accepted().project.clone());
+        select_scope(&mut harness, Plot::Rgb);
+        let rgb = traces(&mut harness);
+        assert_eq!(rgb.len(), 1);
+        for (plot, launcher, initial) in [
+            (Plot::Luma, "Waveform settings", Toggled::False),
+            (Plot::Vector, "Vectorscope settings", Toggled::False),
+            (Plot::Balance, "Balance settings", Toggled::False),
+            (Plot::SceneVector, "Vectorscope settings", Toggled::True),
+        ] {
+            select_scope(&mut harness, plot);
+            let before = traces(&mut harness);
+            assert_eq!(before.len(), if plot == Plot::Balance { 2 } else { 1 });
+            let reductions = harness.read(|editor| editor.scopes.reduction_count());
+            open_scope_settings(&mut harness, launcher);
+            let checkbox = harness.get_by_role_and_label(Role::CheckBox, "Monochrome");
+            assert_eq!(checkbox.accesskit_node().toggled(), Some(initial));
+            checkbox.click();
+            harness.run_steps(2);
+            key(&mut harness, egui::Key::Escape);
+            let after = traces(&mut harness);
+            assert_eq!(before.len(), after.len());
+            // The coloured graticule remains in both images.
+            let (colour, mono) = if initial == Toggled::True {
+                (after, before)
+            } else {
+                (before, after)
+            };
+            for (colour, mono) in colour.iter().zip(&mono) {
+                assert!(coloured_pixels(colour) > coloured_pixels(mono), "{plot:?}");
+            }
+            harness.read(|editor| {
+                assert_eq!(editor.scopes.reduction_count(), reductions, "{plot:?}");
+                assert_eq!(editor.document.accepted().project, project);
+            });
+        }
+
+        select_scope(&mut harness, Plot::Rgb);
+        assert!(rgb == traces(&mut harness));
+        open_scope_settings(&mut harness, "Waveform settings");
+        assert!(harness.query_by_label("Monochrome").is_none());
+        harness.get_by_label("Luma").click();
+        harness.run_steps(2);
+        assert_eq!(
+            harness
+                .get_by_role_and_label(Role::CheckBox, "Monochrome")
+                .accesskit_node()
+                .toggled(),
+            Some(Toggled::True)
+        );
     });
 }
 

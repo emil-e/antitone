@@ -4,7 +4,7 @@ use crate::{
     processing::characteristic::MIDDLE_GREY,
     rendering::OutputTarget,
 };
-use glam::{DMat2, DVec2, DVec3};
+use glam::{DMat2, DMat3, DVec2, DVec3};
 
 pub const BINS: u32 = 256;
 pub const PLANE_LEN: usize = (BINS * BINS) as usize;
@@ -84,11 +84,9 @@ impl Basis {
     }
 }
 
-/// D60-normalized Bradford rows sum to one, so two columns suffice
-/// when the input is expressed as differences from green.
+/// D60-normalized Bradford responses and the plotted log-opponent axes.
 pub(crate) struct SceneBasis {
-    pub red: DVec3,
-    pub blue: DVec3,
+    pub cones: DMat3,
     pub log_axes: DMat2,
 }
 
@@ -97,8 +95,11 @@ impl SceneBasis {
         let cones = ap1_to_cones();
         let white = cones * DVec3::ONE;
         Self {
-            red: cones.x_axis / white,
-            blue: cones.z_axis / white,
+            cones: DMat3::from_cols(
+                cones.x_axis / white,
+                cones.y_axis / white,
+                cones.z_axis / white,
+            ),
             // Subtracting the middle log response from all three leaves
             // opponent coordinates unchanged and removes the middle column.
             log_axes: DMat2::from_cols(
@@ -117,7 +118,11 @@ impl SceneBasis {
     }
 
     fn measure(&self, ap1: DVec3) -> Option<(DVec2, DVec3)> {
-        let cones = DVec3::splat(ap1.y) + self.red * (ap1.x - ap1.y) + self.blue * (ap1.z - ap1.y);
+        // Normalized rows sum to one. Using differences from green
+        // keeps neutrals exact, including on the centre-bin boundary.
+        let cones = DVec3::splat(ap1.y)
+            + self.cones.x_axis * (ap1.x - ap1.y)
+            + self.cones.z_axis * (ap1.z - ap1.y);
         let represented = cones.as_vec3();
         if !represented.is_finite() || represented.min_element() <= 0. {
             return None;

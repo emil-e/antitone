@@ -40,7 +40,10 @@ pub(super) struct Scopes {
     pub(super) visible: bool,
     kind: ScopeKind,
     vector: VectorMode,
+    vector_monochrome: bool,
+    balance_monochrome: bool,
     waveform: Waveform,
+    luma_monochrome: bool,
     zoom_step: usize,
     wheel_remainder: f32,
     pub(super) height_ratio: f32,
@@ -53,7 +56,10 @@ impl Default for Scopes {
             visible: true,
             kind: ScopeKind::Vector,
             vector: VectorMode::Display,
+            vector_monochrome: false,
+            balance_monochrome: false,
             waveform: Waveform::Rgb,
+            luma_monochrome: false,
             zoom_step: 0,
             wheel_remainder: 0.,
             height_ratio: DEFAULT_HEIGHT_RATIO,
@@ -149,41 +155,73 @@ impl Scopes {
                 return;
             }
 
-            match self.kind {
-                ScopeKind::Vector => scope_options(
-                    ui,
-                    "Vectorscope settings",
-                    "Choose display or scene colour.",
-                    &mut self.vector,
-                    [
-                        (
-                            VectorMode::Display,
-                            "Display",
-                            Some("Measure colour in the preview target."),
-                        ),
-                        (
-                            VectorMode::Scene,
-                            "Scene",
-                            Some("Measure log colour before film effects and rendering."),
-                        ),
-                    ],
-                ),
-                ScopeKind::Balance => {
-                    // Keep all three instrument buttons in place.
-                    ui.allocate_space(egui::Vec2::splat(row_height));
-                }
-                ScopeKind::Waveform => scope_options(
-                    ui,
-                    "Waveform settings",
-                    "Choose RGB or luma.",
-                    &mut self.waveform,
-                    [(Waveform::Rgb, "RGB", None), (Waveform::Luma, "Luma", None)],
-                ),
-            }
-
+            self.options(ui);
             ui.add_space(gap);
             selector.show(ui, &mut self.kind);
         });
+    }
+
+    fn options(&mut self, ui: &mut egui::Ui) {
+        let name = match self.kind {
+            ScopeKind::Vector => "Vectorscope settings",
+            ScopeKind::Balance => "Balance settings",
+            ScopeKind::Waveform => "Waveform settings",
+        };
+        let button = ui::icons::button_at(
+            ui,
+            ui::icons::Icon::Inspection,
+            true,
+            name,
+            name,
+            ui::INSPECTOR_ROW_HEIGHT,
+        );
+        ui::control_popover(&button, |ui| {
+            egui::Frame::new()
+                .inner_margin(4)
+                .show(ui, |ui| self.option_rows(ui));
+        });
+    }
+
+    fn option_rows(&mut self, ui: &mut egui::Ui) {
+        use ui::{Icon, SegmentLayout, Segments};
+
+        ui.spacing_mut().item_spacing.y = 8.;
+        let monochrome = match self.kind {
+            ScopeKind::Vector => {
+                ui.set_width(192.);
+                Segments {
+                    choices: &[
+                        (VectorMode::Display, Icon::Rendering, "Display"),
+                        (VectorMode::Scene, Icon::Photo, "Scene"),
+                    ],
+                    height: ui::INSPECTOR_ROW_HEIGHT,
+                    layout: SegmentLayout::Fill,
+                }
+                .show(ui, &mut self.vector)
+                .on_hover_text(
+                    "Display measures the preview target. Scene measures log colour before film effects and rendering.",
+                );
+                &mut self.vector_monochrome
+            }
+            ScopeKind::Balance => &mut self.balance_monochrome,
+            ScopeKind::Waveform => {
+                ui.set_width(192.);
+                Segments {
+                    choices: &[
+                        (Waveform::Rgb, Icon::Colour, "RGB"),
+                        (Waveform::Luma, Icon::Monochrome, "Luma"),
+                    ],
+                    height: ui::INSPECTOR_ROW_HEIGHT,
+                    layout: SegmentLayout::Fill,
+                }
+                .show(ui, &mut self.waveform);
+                if self.waveform == Waveform::Rgb {
+                    return;
+                }
+                &mut self.luma_monochrome
+            }
+        };
+        ui.checkbox(monochrome, "Monochrome");
     }
 
     fn zoom_by(&mut self, steps: isize) {
@@ -384,7 +422,7 @@ impl Scopes {
         let paint = result.as_ref().ok().and_then(Option::as_ref);
         let mut trace = slot.trace_well.shrink(2.);
         match settings.plot {
-            Plot::Balance => balance(&painter, trace, paint),
+            Plot::Balance => balance(&painter, trace, paint, self.balance_monochrome),
             Plot::Vector | Plot::SceneVector => {
                 let side = trace.height().min(trace.width());
                 let center_x = slot.plot.center().x.min(trace.right() - side * 0.5);
@@ -392,7 +430,17 @@ impl Scopes {
                     egui::pos2(center_x, trace.center().y),
                     egui::Vec2::splat(side),
                 );
-                draw_trace(&painter, trace, paint, TraceChannel::Rgb);
+                draw_trace(
+                    &painter,
+                    trace,
+                    paint,
+                    if settings.plot == Plot::SceneVector {
+                        TraceChannel::SceneVector
+                    } else {
+                        TraceChannel::DisplayVector
+                    },
+                    self.vector_monochrome,
+                );
                 vector_graticule(&painter, trace, settings);
             }
             Plot::Rgb | Plot::Luma => {
@@ -400,12 +448,12 @@ impl Scopes {
                 // Leave room for the endpoint labels.
                 trace.min.y += 4.;
                 trace.max.y -= 4.;
-                let channel = if settings.plot == Plot::Luma {
-                    TraceChannel::Luma
+                let (channel, monochrome) = if settings.plot == Plot::Luma {
+                    (TraceChannel::Luma, self.luma_monochrome)
                 } else {
-                    TraceChannel::Rgb
+                    (TraceChannel::Rgb, false)
                 };
-                draw_trace(&painter, trace, paint, channel);
+                draw_trace(&painter, trace, paint, channel, monochrome);
                 waveform_graticule(&painter, trace, settings.target);
             }
         }
@@ -423,49 +471,27 @@ impl Scopes {
     }
 }
 
-fn scope_options<T: PartialEq>(
-    ui: &mut egui::Ui,
-    name: &str,
-    help: &str,
-    selection: &mut T,
-    choices: [(T, &str, Option<&str>); 2],
-) {
-    let button = ui::icons::button_at(
-        ui,
-        ui::icons::Icon::Inspection,
-        true,
-        name,
-        help,
-        ui::INSPECTOR_ROW_HEIGHT,
-    );
-    ui::control_popover(&button, |ui| {
-        for (value, label, tip) in choices {
-            let response = ui.selectable_value(selection, value, label);
-            if response.clicked() {
-                ui.close();
-            }
-            if let Some(tip) = tip {
-                response.on_hover_text(tip);
-            }
-        }
-    });
-}
-
 fn draw_trace(
     painter: &egui::Painter,
     rect: egui::Rect,
     paint: Option<&TracePaint>,
     channel: TraceChannel,
+    monochrome: bool,
 ) {
     if let Some(paint) = paint {
         painter.add(egui_wgpu::Callback::new_paint_callback(
             rect,
-            paint.channel(channel),
+            paint.channel(channel, monochrome),
         ));
     }
 }
 
-fn balance(painter: &egui::Painter, rect: egui::Rect, paint: Option<&TracePaint>) {
+fn balance(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    paint: Option<&TracePaint>,
+    monochrome: bool,
+) {
     use crate::scopes::{BALANCE_EV, BALANCE_TINT, BALANCE_WARMTH};
     use egui::{Align2, Color32, Stroke, pos2};
 
@@ -500,7 +526,7 @@ fn balance(painter: &egui::Painter, rect: egui::Rect, paint: Option<&TracePaint>
             ui::instrument_font(10.),
             ink,
         );
-        draw_trace(painter, area, paint, channel);
+        draw_trace(painter, area, paint, channel, monochrome);
         for i in -2..=2 {
             let x = tick(i);
             painter.line_segment(

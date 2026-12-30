@@ -585,9 +585,8 @@ pub(super) fn trace_pixels(
     queue: &crate::gpu::submission::Queue,
     trace: &wgpu::Buffer,
 ) -> Vec<[f32; 4]> {
-    use crate::scopes::PLANE_LEN;
     use std::time::Duration;
-    let size = (PLANE_LEN * size_of::<[f32; 4]>()) as u64;
+    let size = trace.size();
     let staging = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("scope trace readback"),
         size,

@@ -52,7 +52,7 @@ pub(crate) fn histogram(
             writable: false,
         }),
     };
-    let output = fragment.image(domain(), plot());
+    let output = fragment.image(trace.domain(), trace.domain().finite().unwrap());
     let resources = trace
         .operation_as::<Trace>()
         .unwrap()

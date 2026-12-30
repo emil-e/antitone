@@ -207,8 +207,10 @@ fn waveform(
     let [bins, totals] = histogram(context, queue, &trace, pixels.buffer());
     let columns = &totals[1..];
     let actual = read(context.device(), queue, result.buffer());
-    assert_eq!(actual.len(), crate::scopes::PLANE_LEN);
-    for (i, rgba) in actual.iter().enumerate() {
+    let (densities, luma) = actual.split_at(crate::scopes::PLANE_LEN);
+    assert_eq!(luma.len(), densities.len());
+    for (i, rgba) in densities.iter().enumerate() {
+        assert_eq!(rgba[3], luma[i][3]);
         let total = columns[i % columns.len()].max(1) as f32;
         for (channel, &value) in rgba.iter().enumerate() {
             let count = bins[channel * crate::scopes::PLANE_LEN + i] as f32;
@@ -216,7 +218,7 @@ fn waveform(
             assert!((value - density).abs() < 1e-6);
         }
     }
-    [bins, totals]
+    [bins[..4 * crate::scopes::PLANE_LEN].to_vec(), totals]
 }
 
 #[test]
