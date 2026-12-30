@@ -102,13 +102,13 @@ pub struct DisplayFrame {
 enum Origin {
     Photograph {
         definition: Value,
-        pixels: GpuImage,
+        pixels: Box<GpuImage>,
     },
     Reference,
     Navigation(composite::Composite),
     #[cfg(test)]
     Fixture {
-        recording: crate::rendering::recorded_image::Texture,
+        recording: Box<crate::rendering::recorded_image::Texture>,
         submitted: OnceLock<Completion>,
     },
 }
@@ -375,7 +375,10 @@ impl DisplayFrame {
             spec,
             capture,
             target,
-            origin: Origin::Photograph { definition, pixels },
+            origin: Origin::Photograph {
+                definition,
+                pixels: Box::new(pixels),
+            },
             #[cfg(test)]
             product: None,
         })
@@ -418,7 +421,7 @@ impl DisplayFrame {
             target,
             product: Some(product),
             origin: Origin::Fixture {
-                recording,
+                recording: Box::new(recording),
                 submitted: OnceLock::new(),
             },
         }))

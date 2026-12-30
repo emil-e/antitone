@@ -7,7 +7,7 @@ use std::sync::Arc;
 #[test]
 fn pixel_processing_requires_declared_geometry_not_a_particular_preceding_representation() {
     use crate::{
-        frame_raster::FrameRaster, geometry::Composition, gpu_scopes::ScopeRequest,
+        frame_raster::FrameRaster, geometry::Composition, gpu_scopes::display_trace,
         grade::GradingSnapshot, grain::GrainPreset, photographic::test_inputs::AuthoredPhotograph,
         processing::InputSettings,
     };
@@ -53,16 +53,26 @@ fn pixel_processing_requires_declared_geometry_not_a_particular_preceding_repres
             image.require_processing(&film).is_err(),
             "coordinate-dependent stages require geometry"
         );
-        let image = Arc::new(image);
         let composition =
             Composition::new(area.into(), Default::default(), Default::default()).unwrap();
         let frame = FrameRaster {
             output: [2, 2],
             ..FrameRaster::full(composition).unwrap()
         };
-        let scope_request = async |image: &Arc<CameraCalculation>, input: &AuthoredPhotograph| {
+        let scope_request = async |image: &CameraCalculation, input: &AuthoredPhotograph| {
             let root = image.legacy_calculation(input)?;
-            ScopeRequest::camera(image.clone(), &queue, root, frame, Default::default()).await
+            let mapping = composition.texture_mapping(frame.min, frame.max, composition.area());
+            let settings = crate::scopes::Settings {
+                target: OutputTarget::Srgb,
+                ..Default::default()
+            };
+            let trace = display_trace(root, frame.output, mapping, settings)?;
+            let context = renderer.evaluation();
+            let job = context.request_full(trace)?;
+            context
+                .request_images(&queue, vec![job])
+                .await
+                .map_err(Error::from)
         };
         assert!(image.latest_texture().is_none());
         let root = image.legacy_calculation(&clean).unwrap();
@@ -88,7 +98,6 @@ fn pixel_processing_requires_declared_geometry_not_a_particular_preceding_repres
                 Some(SourceGeometry::new(region, [2, 2]).unwrap()),
             )
             .unwrap();
-            let image = Arc::new(image);
             image.require_processing(&film).unwrap();
             scope_request(&image, &film).await.unwrap();
             let root = image.legacy_calculation(&film).unwrap();

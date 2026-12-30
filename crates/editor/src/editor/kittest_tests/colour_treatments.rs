@@ -590,11 +590,13 @@ fn rendering_widgets_share_reproduction_with_views_scopes_and_other_photos() {
                     }
                     let input = editor.scope_request().unwrap();
                     let settings = editor.scopes.settings(editor.document.target());
-                    input.status(editor.scopes.gpu(), settings) == Some(Ok(()))
+                    editor.scopes.status(&input, settings) == Some(Ok(()))
                 });
                 harness.read(|editor| {
-                    let input = editor.scope_request().unwrap();
-                    assert_eq!(input.view().look_resources()[0].id(), id);
+                    let input = assert_native_scope(editor);
+                    let paint = editor.displayed_frame().unwrap();
+                    assert_eq!(paint.view().look_resources()[0].id(), id);
+                    assert!(paint.view().matches_photograph(input.capture()));
                 });
             }
         }
@@ -722,11 +724,12 @@ fn constant_scene_lut_changes_view_thumbnails_and_scope_contents_and_none_restor
                     == 2
                 && editor
                     .scope_request()
-                    .and_then(|input| input.status(editor.scopes.gpu(), settings))
+                    .and_then(|input| editor.scopes.status(&input, settings))
                     == Some(Ok(()))
         };
         paint_until(&mut harness, ready);
         let before = pixels(&harness, &capture);
+        let original_trace = harness.read(scope_binding::read_trace);
         let evaluated = harness.read(|editor| editor.repair_images()[0].clone());
         let graded = harness.read(|editor| {
             editor
@@ -801,19 +804,26 @@ fn constant_scene_lut_changes_view_thumbnails_and_scope_contents_and_none_restor
                 .all(|pixel| (0..3).any(|c| (f64::from(pixel[c]) - expected[c]).abs() > 0.02))
         );
 
-        harness.read(|editor| {
-            let input = editor.scope_request().unwrap();
-            assert_scope_binding(editor, &input);
-            assert!(
-                !input.view().look_resources().is_empty(),
-                "the scopes reduce the LUT-processed paint"
-            );
-            assert!(input.status(editor.scopes.gpu(), settings) == Some(Ok(())));
-            super::scope_binding::assert_full_scope(editor, &input);
-        });
+        // All pixels have the same encoded chroma. The scope must actually
+        // put the signal there, not just report completion for the new LUT.
+        let trace = harness.read(scope_binding::read_trace);
+        assert!(trace != original_trace);
+        let basis = crate::scopes::Basis::new(target);
+        let point = basis.vector(DVec3::from_array(expected)) / (2. * basis.extent);
+        let bins = crate::scopes::BINS as usize;
+        let x = ((0.5 + point.x) * bins as f64) as usize;
+        let y = ((0.5 - point.y) * bins as f64) as usize;
+        assert!(trace.iter().any(|pixel| *pixel != trace[0]));
+        for (i, pixel) in trace.iter().enumerate() {
+            if *pixel != trace[0] {
+                // Allow a bin boundary between the display reference and the GPU.
+                assert!((i % bins).abs_diff(x) <= 1 && (i / bins).abs_diff(y) <= 1);
+            }
+        }
 
         choose(&mut harness, "None");
         paint_until(&mut harness, ready);
+        assert!(harness.read(scope_binding::read_trace) == original_trace);
         for (restored, original) in pixels(&harness, &capture).iter().zip(before) {
             for c in 0..3 {
                 assert!((restored[c] - original[c]).abs() <= 0.001);

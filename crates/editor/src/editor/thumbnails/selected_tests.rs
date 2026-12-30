@@ -702,10 +702,16 @@ fn a_working_frame_retires_the_cached_proxy_only_when_it_can_paint() {
         app.read(|editor| {
             let scope = editor.scope_request().unwrap();
             let ready = editor.document.view().loaded().unwrap();
-            assert!(scope.view().matches_camera(&ready.capture));
+            let super::super::canvas::ImageSource::Native(source) = scope.source() else {
+                panic!("native image requested");
+            };
+            assert_eq!(source.identity(), ready.capture.identity());
             let preview = editor.document.view().preview();
             let working = preview.working.displayed.as_ref().unwrap();
-            assert!(Arc::ptr_eq(scope.view(), working));
+            assert!(Arc::ptr_eq(
+                editor.displayed_frame().unwrap().view(),
+                working
+            ));
             assert!(editor.document.view().pending_proxy().is_none());
             assert!(preview.fallback.demand().is_none());
             let visit = editor.document.view();

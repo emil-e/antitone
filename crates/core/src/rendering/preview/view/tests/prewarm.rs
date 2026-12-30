@@ -117,7 +117,7 @@ fn fresh_context_support_can_paint_default_grading_inspection_and_first_active_l
             let scene = renderer.looks().apply(prefix, input.luts()).unwrap();
             let endpoint = renderer.drt(target).apply(scene).unwrap();
             let context = renderer.evaluation();
-            let evaluation = PreparedRaster::evaluation(context, endpoint.clone()).unwrap();
+            let evaluation = context.request_full(endpoint.clone()).unwrap();
             let recorded = context
                 .record_image(evaluation, vec![source.supplied().unwrap()])
                 .unwrap();

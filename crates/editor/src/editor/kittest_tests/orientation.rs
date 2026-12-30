@@ -51,6 +51,10 @@ fn pending_preview_pixels_follow_turn_and_flip_buttons_before_source_completion(
             )
             .is_some()
         );
+        scope_binding::wait_scope(&mut h);
+        let proxy = h.read(|editor| editor.scope_request().unwrap());
+        assert!(proxy.is_proxy());
+        h.read(scope_binding::assert_trace);
         let read_preview = |editor: &Editor| {
             assert!(editor.document.view().loading());
             assert!(editor.document.view().loaded().is_none());
@@ -59,6 +63,12 @@ fn pending_preview_pixels_follow_turn_and_flip_buttons_before_source_completion(
             let photo_preview = editor.document.view().preview();
             let preview = photo_preview.fallback.rendered().unwrap();
             assert!(Arc::ptr_eq(displayed, preview));
+            let input = editor.scope_request().unwrap();
+            assert!(input.is_proxy());
+            assert_eq!(input.frame(), preview.frame());
+            assert_eq!(input.mapping(), paint.mapping());
+            assert_eq!(input.visible(), paint.size());
+            assert!(preview.matches_photograph(input.capture()));
             let image = &preview.texture();
             (
                 [
@@ -122,9 +132,14 @@ fn pending_preview_pixels_follow_turn_and_flip_buttons_before_source_completion(
             size = next_size;
             pixels = next_pixels;
         }
+        scope_binding::wait_scope(&mut h);
+        let transformed = h.read(|editor| editor.scope_request().unwrap());
+        assert!(transformed.is_proxy() && !transformed.same_calculation(&proxy));
         held.release();
         wait_for(&mut h, |editor| !editor.document.view().loading());
+        let native = scope_binding::wait_native_scope(&mut h);
         h.read(|editor| {
+            assert_eq!(native.frame().composition, transformed.frame().composition);
             let orientation = editor.photo_orientation();
             assert!(orientation.flip_horizontal && orientation.flip_vertical);
             assert_eq!(

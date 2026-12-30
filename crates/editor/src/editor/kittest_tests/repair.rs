@@ -542,20 +542,17 @@ fn manual_repair_keeps_healing_and_source_routing_coherent_through_edits() {
         h.step();
         wait_for_repairs(&mut h, 1);
         h.read(|editor| assert!(remaining.same_definition(&editor.repair_images()[0])));
-        let view = h.read(|editor| {
-            editor
-                .document
-                .view()
-                .preview()
-                .working
-                .displayed
-                .as_ref()
-                .unwrap()
-                .clone()
+        h.read(|editor| {
+            let paint = editor.displayed_frame().unwrap();
+            let working = &editor.document.view().preview().working;
+            assert!(Arc::ptr_eq(
+                paint.view(),
+                working.displayed.as_ref().unwrap()
+            ));
+            let input = assert_native_scope(editor);
+            let recipe = editor.document.view().photograph().unwrap();
+            assert_eq!(input.capture().recipe().unwrap().as_ref(), &recipe);
         });
-        let scope_binding = h.read(|editor| editor.scope_request().unwrap());
-        let scope = scope_binding.view().clone();
-        assert!(Arc::ptr_eq(&scope, &view));
         h.update(|editor| editor.set_gamma(0.8));
         h.step();
         h.read(|editor| assert_ne!(editor.repair_signature(), Some(sig)));

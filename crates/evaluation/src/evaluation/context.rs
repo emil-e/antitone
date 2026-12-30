@@ -123,6 +123,22 @@ impl Context {
         self.retention.bytes()
     }
 
+    /// Request a finite image on its own grid with one output-sized tile.
+    pub fn request_full(&self, image: Value) -> Result<Evaluation, Error> {
+        let domain = image.domain();
+        let bounds = domain.finite()?;
+        self.request(
+            image,
+            Region {
+                bounds,
+                grid: domain.grid,
+            },
+            Tiling {
+                tile: [bounds.width, bounds.height],
+            },
+        )
+    }
+
     pub fn request(
         &self,
         image: impl Into<value::Value>,
@@ -166,18 +182,7 @@ impl Context {
 
     /// Prepare component-generated code without acquiring pixels or allocating working images.
     pub fn prewarm_image(&self, image: Value) -> Result<(), Error> {
-        let domain = image.domain();
-        let bounds = domain.finite()?;
-        let evaluation = self.request(
-            image,
-            Region {
-                bounds,
-                grid: domain.grid,
-            },
-            Tiling {
-                tile: [bounds.width, bounds.height],
-            },
-        )?;
+        let evaluation = self.request_full(image)?;
         for plan in evaluation.plans() {
             for tile in plan?.tiles {
                 self.prewarm(&tile.fragment.work)?;

@@ -40,8 +40,9 @@ fn standalone_panels_measure_one_viewer_and_retire_independently() {
             None,
         )),
     );
-    let vector = Scopes::new(device, queue);
-    let mut waveform = Scopes::new(device, queue);
+    let renderer = display.renderer.unwrap();
+    let vector = Scopes::new(renderer.clone());
+    let mut waveform = Scopes::new(renderer);
     waveform.kind = ScopeKind::Waveform;
 
     let context = egui::Context::default();
@@ -77,22 +78,21 @@ fn standalone_panels_measure_one_viewer_and_retire_independently() {
                 image = viewer
                     .handle()
                     .paint(&mut canvas, layout.view(), &executor)
-                    .as_ref()
-                    .map(ScopeImage::from_paint);
-                vector.paint(colour, image.as_ref());
-                waveform.paint(levels, image.as_ref());
+                    .requested;
+                vector.paint(colour, image.as_ref(), &executor);
+                waveform.paint(levels, image.as_ref(), &executor);
             });
             renderer.handle_delta(&mut output.textures_delta);
             renderer.render(&context, &output).unwrap();
             let Some(image) = image else { return false };
-            let status = |panel: &Scopes| image.status(panel.gpu(), panel.settings(image.target()));
+            let status = |panel: &Scopes| panel.status(&image, panel.settings(image.target()));
             for panel in [&*vector, &*waveform] {
                 match status(panel) {
                     None => return false,
                     Some(result) => result.unwrap(),
                 }
             }
-            vector.paint(None, Some(&image));
+            vector.paint(None, Some(&image), &executor);
             assert_eq!(status(vector), None);
             assert_eq!(status(waveform), Some(Ok(())));
             true
@@ -367,7 +367,7 @@ fn viewing_and_scope_preferences_do_not_dirty_the_project() {
 }
 
 #[test]
-fn no_displayed_image_leaves_the_scope_plot_blank() {
+fn no_photograph_requested_leaves_the_scope_plot_blank() {
     let context = egui::Context::default();
     ui::configure_fonts(&context);
     let mut scopes = Scopes::default();
@@ -375,7 +375,9 @@ fn no_displayed_image_leaves_the_scope_plot_blank() {
     let mut output = context.run_ui(egui::RawInput::default(), |ui| {
         let slot = scopes.layout(ui, 180.).expect("expanded scope");
         well = slot.trace_well;
-        scopes.paint(Some(slot), None);
+        crate::application::test_support::with_application((), |app| {
+            scopes.paint(Some(slot), None, &app.access().executor());
+        });
     });
     output.textures_delta.clear();
     assert!(well.is_positive());

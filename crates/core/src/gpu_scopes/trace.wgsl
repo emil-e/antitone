@@ -1,3 +1,12 @@
+fn density(count: u32, total: u32, scale: f32) -> f32 {
+    return clamp(log2(1. + f32(count) / max(f32(total), 1.) * scale) * .18, 0., 1.);
+}
+
+fn vector_trace(count: u32, total: u32, gain: f32) -> vec3f {
+    // Amplification shrinks chroma bin area by gain²; display density, not bin occupancy.
+    return vec3f(.93, .96, 1.) * density(count, total, 10000. * gain * gain);
+}
+
 struct Parameters {
     size: vec4u, // width, height, plot, target peak in nits
     luma_gain: vec4f,
@@ -65,5 +74,31 @@ fn reduce(@builtin(global_invocation_id) id: vec3u) {
         for(var c = 0u; c < 4u; c++) {
             atomicAdd(&bins[c * 65536u + bin(1. - values[c]) * 256u + column], 1u);
         }
+    }
+}
+
+@group(0) @binding(5)
+var<storage, read_write> trace: array<vec4f>;
+
+@compute @workgroup_size(64)
+fn clear(@builtin(global_invocation_id) id: vec3u) {
+    atomicStore(&bins[id.x], 0u);
+    if id.x < arrayLength(&totals) {
+        atomicStore(&totals[id.x], 0u);
+    }
+}
+
+@compute @workgroup_size(64)
+fn resolve(@builtin(global_invocation_id) id: vec3u) {
+    if p.size.z == 2u {
+        let rgb = vector_trace(atomicLoad(&bins[id.x]), atomicLoad(&totals[0]), p.luma_gain.w);
+        trace[id.x] = vec4f(max(vec3f(.025), rgb), 1.);
+    } else {
+        let total = atomicLoad(&totals[1u + id.x % 256u]);
+        var waveform: vec4f;
+        for(var c = 0u; c < 4u; c++) {
+            waveform[c] = density(atomicLoad(&bins[c * 65536u + id.x]), total, 1000.);
+        }
+        trace[id.x] = waveform;
     }
 }

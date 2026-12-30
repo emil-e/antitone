@@ -148,11 +148,12 @@ fn mapping(app: &TestApplication<'_, Editor>) -> Option<(TextureMapping, FrameRa
                     None,
                     editor.display.destination(editor.document.target()),
                 );
-                let Some(paint) = editor.document.view().handle().paint(
+                let image = editor.document.view().handle().paint(
                     &mut canvas,
                     geometry.view(),
                     &cx.executor(),
-                ) else {
+                );
+                let Some(paint) = image.displayed else {
                     return;
                 };
                 result = Some((
@@ -269,7 +270,7 @@ fn source_inspection_uses_acquired_pixels_while_the_cached_proxy_is_still_select
 
                     let response = ui.allocate_rect(canvas, egui::Sense::hover());
                     let viewer = editor.document.view().handle();
-                    let displayed = viewer.paint_source(
+                    let image = viewer.paint_source(
                         &mut Canvas::new(
                             ui,
                             &response,
@@ -279,7 +280,7 @@ fn source_inspection_uses_acquired_pixels_while_the_cached_proxy_is_still_select
                         layout.view(),
                         &cx.executor(),
                     );
-                    editor.document.viewer.visit.canvas_frame.displayed = displayed;
+                    editor.document.viewer.visit.canvas_frame.image = image;
                 });
             });
             output.textures_delta.clear();
@@ -301,6 +302,9 @@ fn source_inspection_uses_acquired_pixels_while_the_cached_proxy_is_still_select
         paint_sample();
         app.read(|editor| {
             assert!(editor.document.view().pending_proxy().is_some());
+            let request = editor.document.viewer.visit.canvas_frame.image.requested.as_ref().unwrap();
+            assert!(request.capture() == &expected);
+            assert!(!request.is_proxy());
             let working = &editor.document.view().preview().working;
             assert!(Arc::ptr_eq(working.requested_source().unwrap(), &source));
             assert!(working.capture().unwrap() == &expected);

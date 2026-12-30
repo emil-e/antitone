@@ -1,4 +1,5 @@
-use super::{GpuScopes, Plot};
+use super::*;
+use crate::evaluation::Context;
 use crate::gpu::submission::Queue;
 use std::{sync::mpsc, time::Duration};
 
@@ -31,16 +32,34 @@ pub(crate) fn read_words(device: &wgpu::Device, queue: &Queue, source: &wgpu::Bu
     words
 }
 
-pub(crate) fn sample_count(
-    device: &wgpu::Device,
-    queue: &Queue,
-    scopes: &GpuScopes,
-    plot: Plot,
-) -> u32 {
-    let totals = read_words(device, queue, &scopes.totals);
-    if plot == Plot::Vector {
-        totals[0]
-    } else {
-        totals[1..].iter().sum()
-    }
+/// Inspect the actual reduction before its density curve saturates. Keep both
+/// scratch buffers readable past the last pass instead of recycling their slots.
+pub(crate) fn histogram(context: &Context, queue: &Queue, reference: Value) -> [Vec<u32>; 2] {
+    let device = context.device();
+    let mut fragment = Fragment::default();
+    let output = fragment.image(domain(), plot());
+    let trace = reference.operation_as::<Trace>().unwrap();
+    let resources = trace.encode(&mut fragment, &[], output).unwrap();
+    let [bins, totals] = std::array::from_fn(|slot| {
+        let storage = &mut fragment.resources[resources[slot].0];
+        let bytes = storage.bytes();
+        *storage = Storage::Input {
+            slot,
+            bytes,
+            writable: true,
+        };
+        device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("scope histogram readback"),
+            size: bytes,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: false,
+        })
+    });
+
+    let mut encoder = device.create_command_encoder(&Default::default());
+    context
+        .encode_work(fragment, output, &mut encoder, &[&bins, &totals])
+        .unwrap();
+    queue.submit([encoder.finish()]);
+    [bins, totals].map(|buffer| read_words(device, queue, &buffer))
 }

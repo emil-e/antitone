@@ -637,6 +637,41 @@ impl Editor {
     }
 }
 
+pub(super) fn trace_pixels(
+    device: &wgpu::Device,
+    queue: &crate::gpu::submission::Queue,
+    trace: &wgpu::Buffer,
+) -> Vec<[f32; 4]> {
+    use crate::scopes::PLANE_LEN;
+    use std::time::Duration;
+    let size = (PLANE_LEN * size_of::<[f32; 4]>()) as u64;
+    let staging = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("scope trace readback"),
+        size,
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut encoder = device.create_command_encoder(&Default::default());
+    encoder.copy_buffer_to_buffer(trace, 0, &staging, 0, size);
+    let submission = queue.submit([encoder.finish()]);
+    let (send, receive) = std::sync::mpsc::channel();
+    staging.map_async(wgpu::MapMode::Read, .., move |result| {
+        send.send(result).unwrap();
+    });
+    let timeout = Duration::from_secs(30);
+    device
+        .poll(wgpu::PollType::Wait {
+            submission_index: Some(submission),
+            timeout: Some(timeout),
+        })
+        .unwrap();
+    receive.recv_timeout(timeout).unwrap().unwrap();
+    let mapped = staging.get_mapped_range(..).unwrap();
+    let pixels: &[[f32; 4]] = bytemuck::cast_slice(&mapped);
+    assert!(pixels.iter().flatten().all(|v| (0.0..=1.0).contains(v)));
+    pixels.to_vec()
+}
+
 pub(super) fn fixture_evaluation() -> &'static crate::evaluation::Context {
     static CONTEXT: std::sync::OnceLock<crate::evaluation::Context> = std::sync::OnceLock::new();
     CONTEXT.get_or_init(|| crate::evaluation::Context::new(&fixture_gpu().0, Default::default()))

@@ -80,7 +80,7 @@ fn surface() -> impl FnMut(&mut TestApplication<'_, Album>, Vec<egui::Event>) ->
                         .handle()
                         .canvas(&mut canvas, &album.context(cx))
                         .unwrap();
-                    let painted = paint.displayed?;
+                    let painted = paint.image.displayed?;
                     let request =
                         PhotographRequest::Recipe(Arc::new(album.viewer.photograph().unwrap()));
                     assert!(painted.view().matches_photograph(&request));

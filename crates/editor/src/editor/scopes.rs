@@ -1,13 +1,14 @@
 //! Scope controls and GPU traces for one instrument panel.
-use super::ui;
+use super::{canvas::ImageRequest, ui};
 use crate::{
-    gpu::submission::Queue,
-    gpu_scopes::{GpuScopes, ScopeImage},
-    paint::ScopePaint,
-    rendering::OutputTarget,
+    application::Executor,
+    rendering::{OutputTarget, preview::PreviewRenderer},
     scopes::{Basis, Plot, Settings, references},
 };
 use std::sync::Arc;
+
+mod reduction;
+use reduction::Reduction;
 
 /// Share of the column width given to the scope plot; the rest stays with the stage controls.
 pub(super) const DEFAULT_HEIGHT_RATIO: f32 = 0.6;
@@ -36,11 +37,6 @@ pub(super) struct Scopes {
     reduction: Result<Reduction, String>,
 }
 
-struct Reduction {
-    gpu: Arc<GpuScopes>,
-    queue: Queue,
-}
-
 impl Default for Scopes {
     fn default() -> Self {
         Self {
@@ -63,22 +59,30 @@ pub(super) struct Slot {
 }
 
 impl Scopes {
-    pub(super) fn new(device: &wgpu::Device, queue: &Queue) -> Self {
-        let reduction = pollster::block_on(GpuScopes::new(device))
-            .map(|gpu| Reduction {
-                gpu: Arc::new(gpu),
-                queue: queue.clone(),
-            })
-            .map_err(|error| error.to_string());
+    pub(super) fn new(renderer: Arc<PreviewRenderer>) -> Self {
         Self {
-            reduction,
+            reduction: Reduction::new(renderer),
             ..Self::default()
         }
     }
 
     #[cfg(test)]
-    pub(super) fn gpu(&self) -> &Arc<GpuScopes> {
-        &self.reduction.as_ref().unwrap().gpu
+    pub(super) fn status(
+        &self,
+        input: &ImageRequest,
+        settings: Settings,
+    ) -> Option<Result<(), String>> {
+        self.reduction.as_ref().unwrap().status(input, settings)
+    }
+
+    #[cfg(test)]
+    pub(super) fn reduction_count(&self) -> u64 {
+        self.reduction.as_ref().unwrap().reductions
+    }
+
+    #[cfg(test)]
+    pub(super) fn trace(&self) -> Option<&wgpu::Buffer> {
+        self.reduction.as_ref().unwrap().trace()
     }
 
     pub(super) fn settings(&self, target: OutputTarget) -> Settings {
@@ -320,15 +324,22 @@ impl Scopes {
         })
     }
 
-    /// The inspector reserves space before the viewer chooses its visible image.
-    pub(super) fn paint(&self, slot: Option<Slot>, input: Option<&ScopeImage>) {
+    /// Layout precedes the viewer; evaluation follows the requested photograph,
+    /// even if the viewer is still showing an earlier frame.
+    pub(super) fn paint(
+        &mut self,
+        slot: Option<Slot>,
+        input: Option<&ImageRequest>,
+        executor: &Executor<'_>,
+    ) {
         let Some((slot, input)) = slot.zip(input) else {
-            if let Ok(reduction) = &self.reduction {
-                reduction.gpu.invalidate();
+            if let Ok(reduction) = &mut self.reduction {
+                reduction.clear();
             }
             return;
         };
-        let reduction = match &self.reduction {
+        let settings = self.settings(input.target());
+        let reduction = match &mut self.reduction {
             Ok(reduction) => reduction,
             Err(error) => {
                 scope_notice(
@@ -338,11 +349,10 @@ impl Scopes {
                     egui::Color32::LIGHT_RED,
                     egui::Align2::CENTER_CENTER,
                 );
-                slot.response.on_hover_text(error);
+                slot.response.on_hover_text(error.as_str());
                 return;
             }
         };
-        let settings = self.settings(input.target());
         let mut trace = slot.trace_well.shrink(2.);
         if settings.plot == Plot::Vector {
             let side = trace.height().min(trace.width());
@@ -357,16 +367,17 @@ impl Scopes {
             trace.min.y += 4.;
             trace.max.y -= 4.;
         }
-        let paint = ScopePaint::for_request(
-            reduction.gpu.clone(),
-            input.request(settings, reduction.queue.clone()),
-            slot.painter.ctx().clone(),
-        );
-        slot.painter
-            .with_clip_rect(slot.plot)
-            .add(egui_wgpu::Callback::new_paint_callback(trace, paint));
+        let result = reduction.show(input, settings, executor);
+        if let Ok(Some(paint)) = &result {
+            slot.painter
+                .with_clip_rect(slot.plot)
+                .add(egui_wgpu::Callback::new_paint_callback(
+                    trace,
+                    paint.clone(),
+                ));
+        }
         graticule(&slot.painter.with_clip_rect(slot.plot), trace, settings);
-        if let Some(Err(error)) = input.status(&reduction.gpu, settings)
+        if let Err(error) = result
             && scope_notice(
                 &slot.painter,
                 slot.trace_well,

@@ -410,7 +410,7 @@ impl tool::Tool for FlatTool {
         let view = AreaView::new(canvas, &mut self.viewport, composition, blocked);
         let layout = view.layout;
         let viewing = self.settings.get();
-        let displayed = self.view.paint(canvas, layout, viewing, cx);
+        let image = self.view.paint(canvas, layout, viewing, cx);
         if let Some(AreaChange::Patch(region) | AreaChange::Area(region)) =
             view.select(&mut self.drag, self.region, Selection::ImageSample)
         {
@@ -420,7 +420,7 @@ impl tool::Tool for FlatTool {
         if let Some(region) = self.region {
             picking::paint_selection(canvas.ui, layout, region);
         }
-        Some(canvas::Paint { layout, displayed })
+        Some(canvas::Paint { layout, image })
     }
 
     fn action(&mut self, action: tool::Action, cx: &Context<'_>) -> tool::Outcome {

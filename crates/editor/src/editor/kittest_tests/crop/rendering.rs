@@ -54,7 +54,7 @@ fn crop_accepts_a_handle_drag_while_the_first_image_is_pending() {
 
 #[test]
 fn opening_crop_from_zoomed_detail_does_not_stretch_cropped_coverage_over_the_margins() {
-    use super::super::scope_binding::{assert_full_scope, painted_scope};
+    use super::super::scope_binding::{assert_trace, wait_native_scope};
 
     editor_harness(|mut h, _| {
         h.update(|editor| editor.document.fixture().project.input = InputSettings::Digital {});
@@ -82,8 +82,10 @@ fn opening_crop_from_zoomed_detail_does_not_stretch_cropped_coverage_over_the_ma
             frame.composition
         });
 
-        let admission = crate::background::testing::pause();
-        h.read(|editor| editor.document.view().supply_camera_proxy());
+        h.update(|editor| {
+            editor.document.view().supply_camera_proxy();
+            editor.document.view().preview_mut().working.proxy_only = true;
+        });
         h.get_by_label("Crop & straighten").click();
         h.step();
         for failed in [false, true] {
@@ -97,24 +99,27 @@ fn opening_crop_from_zoomed_detail_does_not_stretch_cropped_coverage_over_the_ma
                         .preparation_failed(Error::Gpu("fixture".into()))
                 });
             }
-            let input = painted_scope(&mut h);
+            let input = wait_native_scope(&mut h);
+            wait_for(&mut h, |editor| editor.displayed_frame().is_some());
+            h.render().unwrap();
             h.read(|editor| {
                 let preview = editor.document.view().preview();
                 assert!(editor.cropping());
                 assert!(!preview.working.support_ready());
-                assert_eq!(input.view().frame().composition, cropped.uncropped());
-                assert_full_scope(editor, &input);
-                assert!(
-                    preview
-                        .fallback
-                        .rendered()
-                        .is_some_and(|proxy| Arc::ptr_eq(proxy, input.view()))
-                );
+                let paint = editor.displayed_frame().unwrap();
+                assert_eq!(paint.view().frame().composition, cropped.uncropped());
+                assert!(Arc::ptr_eq(
+                    preview.fallback.rendered().unwrap(),
+                    paint.view()
+                ));
+                assert!(input.same_calculation(&assert_native_scope(editor)));
+                assert_eq!(input.frame().composition, cropped.uncropped());
+                assert_trace(editor);
             });
         }
-        drop(admission);
 
         h.update(|editor| {
+            editor.document.view().preview_mut().working.proxy_only = false;
             editor
                 .document
                 .with_crop_viewport(|viewport| viewport.zoom = Some(12.))
@@ -123,30 +128,33 @@ fn opening_crop_from_zoomed_detail_does_not_stretch_cropped_coverage_over_the_ma
         wait_for(&mut h, |editor| {
             editor.document.view().preview().working.idle()
         });
-        let zoomed = painted_scope(&mut h);
+        let zoomed = wait_native_scope(&mut h);
         h.read(|editor| {
-            assert_full_scope(editor, &zoomed);
-            let frame = zoomed.view().frame();
+            assert_trace(editor);
+            let frame = editor.displayed_frame().unwrap().view().frame();
+            assert_eq!(frame, zoomed.frame());
             assert_eq!(frame.composition, cropped.uncropped());
             assert_eq!(frame.output, editor.displayed_frame().unwrap().size());
             assert!(frame.max.0[0] - frame.min.0[0] < 128.);
         });
 
-        let admission = crate::background::testing::pause();
         h.update(|editor| {
+            editor.document.view().preview_mut().working.proxy_only = true;
             let (layout, density) = editor.canvas_layout().unwrap();
             editor.document.with_crop_viewport(|viewport| {
                 viewport.pan(layout, density, egui::vec2(-240., 0.))
             });
         });
-        let panned = painted_scope(&mut h);
+        let panned = wait_native_scope(&mut h);
+        h.render().unwrap();
         h.read(|editor| {
             assert!(!editor.document.view().preview().working.support_ready());
-            assert!(panned.view().is_composite());
-            assert!(panned.view().frame().min.0[0] > zoomed.view().frame().min.0[0]);
-            assert_full_scope(editor, &panned);
+            let paint = editor.displayed_frame().unwrap();
+            assert!(paint.view().is_composite());
+            assert_eq!(paint.view().frame(), panned.frame());
+            assert!(panned.frame().min.0[0] > zoomed.frame().min.0[0]);
+            assert_trace(editor);
         });
-        drop(admission);
     });
 }
 

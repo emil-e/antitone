@@ -30,6 +30,19 @@ impl ViewImages {
 }
 
 impl PreviewRenderer {
+    /// The target-linear photograph on one working grid, without Fit support
+    /// or a display attachment. Other consumers can extend the same definition.
+    pub async fn working_image(
+        &self,
+        source: &Arc<CapturedSource>,
+        capture: &PhotographRequest,
+        frame: FrameRaster,
+        target: OutputTarget,
+    ) -> Result<crate::evaluation::Value, Error> {
+        let spec = rendering::native_spec(source, frame)?;
+        self.preview(target)?.working(capture, source, &spec).await
+    }
+
     pub async fn working_view(
         &self,
         source: &Arc<CapturedSource>,

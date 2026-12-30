@@ -1,5 +1,5 @@
 use super::*;
-use crate::gpu_scopes::{GpuScopes, ScopeRequest};
+use crate::gpu_scopes::{display_trace, testing::histogram, texture_trace};
 use crate::grade::GradeSettings;
 use crate::photographic::graph::view_source::SourceRequest;
 use crate::photographic::stages::flat_field::GpuFlatField;
@@ -439,38 +439,45 @@ fn physical_view_acquisition_and_publication_preserve_original_reference_and_tar
             partial.ensure_submitted(&device, &queue, &|| {});
             let actual = image(&device, &queue, &partial.image);
             assert_eq!(actual.last().unwrap()[3], 0.);
-            let gpu = GpuScopes::new(&device).await.unwrap();
             let settings = crate::scopes::Settings {
                 target: OutputTarget::Srgb,
                 ..Default::default()
             };
             let mapping = TextureMapping::IDENTITY;
-            let request = ScopeRequest::display_frame(
-                partial.clone(),
-                frame,
-                mapping,
-                settings,
-                gate.clone(),
-            );
-            let mut encoder = device.create_command_encoder(&Default::default());
-            gpu.prepare(&device, &mut encoder, &request, &|| {});
-            queue.submit([encoder.finish()]);
-            let totals = crate::gpu_scopes::testing::read_words(&device, &gate, &gpu.totals);
+            let reference = texture_trace(&partial.image, frame.output, mapping, settings).unwrap();
+            let [bins, totals] = histogram(renderer.evaluation(), &queue, reference);
             let (expected_bins, expected_columns, expected_counts) =
                 crate::scopes::reference(frame.output, &actual, settings).unwrap();
-            assert_eq!(
-                gpu.status_mapped_rendered(&partial, frame, mapping, settings),
-                Some(Ok(()))
-            );
             assert_eq!(expected_counts.valid, frame.output[0] * frame.output[1] - 1);
             assert_eq!(&totals[1..], &expected_columns);
-            let bins: Vec<u32> = read(&device, &queue, &gpu.bins)
-                .iter()
-                .flatten()
-                .map(|v| v.to_bits())
-                .collect();
             assert_eq!(bins, expected_bins);
-            assert_eq!(gpu.reduction_count(), 1);
+
+            // The authored fixture supplies its neutral raster explicitly. Measure
+            // the display calculation from that same input, without its attachment.
+            let trace = display_trace(
+                partial.definition().unwrap().clone(),
+                frame.output,
+                mapping,
+                settings,
+            )
+            .unwrap();
+            let product = partial.product.as_ref().unwrap();
+            let context = product.context();
+            let job = context.request_full(trace).unwrap();
+            let result = context
+                .record_image(job, vec![product.supplied().unwrap()])
+                .unwrap();
+            result.submit(&queue, |_| Ok(()), || || {}).unwrap();
+            let trace = read(&device, &queue, result.buffer());
+            for (i, rgba) in trace.iter().enumerate() {
+                let total = expected_columns[i % expected_columns.len()].max(1) as f32;
+                for (channel, &value) in rgba.iter().enumerate() {
+                    let count = expected_bins[channel * crate::scopes::PLANE_LEN + i] as f32;
+                    let density = ((1. + count / total * 1000.).log2() * 0.18).min(1.);
+                    assert!((value - density).abs() < 1e-6);
+                }
+            }
+
             let stopped = Arc::new(std::sync::atomic::AtomicBool::new(false));
             let signal = stopped.clone();
             let _submissions_observation = gate.observe_submissions(move || {

@@ -1,80 +1,113 @@
 use super::*;
-use crate::{gpu_scopes::ScopeImage, rendering::preview::PhotographRequest, scopes::Plot};
+use crate::{
+    editor::canvas::ImageRequest,
+    geometry::TextureMapping,
+    rendering::preview::PhotographRequest,
+    scopes::{BINS, Plot},
+};
 
-pub(super) fn scope_sample_count(editor: &Editor, input: &ScopeImage) -> u32 {
-    let gpu = editor.scopes.gpu();
+pub(super) fn read_trace(editor: &Editor) -> Vec<[f32; 4]> {
+    let input = editor.scope_request().unwrap();
     let settings = editor.scopes.settings(input.target());
-    assert_eq!(input.status(gpu, settings), Some(Ok(())));
+    assert_eq!(editor.scopes.status(&input, settings), Some(Ok(())));
+    let trace = editor.scopes.trace().expect("completed trace");
+    let renderer = editor.display.renderer.as_ref().unwrap();
+    let device = renderer.evaluation().device();
+    let queue = renderer.queue();
+    crate::editor::tests::trace_pixels(device, queue, trace)
+}
 
-    let working = &editor.document.view().preview().working;
-    let device = working.device().unwrap();
-    let queue = working.queue().unwrap();
-    let size = gpu.totals.size();
-    let staging = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("scope sample-count readback"),
-        size,
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
-    let mut encoder = device.create_command_encoder(&Default::default());
-    encoder.copy_buffer_to_buffer(&gpu.totals, 0, &staging, 0, size);
-    let submission = queue.submit([encoder.finish()]);
-    let (send, receive) = std::sync::mpsc::channel();
-    staging.map_async(wgpu::MapMode::Read, .., move |result| {
-        send.send(result).unwrap();
-    });
-    let timeout = Duration::from_secs(30);
-    device
-        .poll(wgpu::PollType::Wait {
-            submission_index: Some(submission),
-            timeout: Some(timeout),
-        })
-        .unwrap();
-    receive.recv_timeout(timeout).unwrap().unwrap();
-    let mapped = staging.get_mapped_range(..).unwrap();
-    let totals: &[u32] = bytemuck::cast_slice(&mapped);
+pub(super) fn assert_trace(editor: &Editor) {
+    let pixels = read_trace(editor);
+    let settings = editor.scopes.settings(editor.document.target());
     match settings.plot {
-        Plot::Vector => totals[0],
-        Plot::Rgb | Plot::Luma => totals[1..].iter().sum(),
+        Plot::Vector => {
+            assert!(pixels.iter().all(|pixel| pixel[3] == 1.));
+            // Magnification can legitimately move the whole population off the plot.
+            if settings.amplification == 1 {
+                assert!(
+                    pixels.iter().any(|pixel| *pixel != pixels[0]),
+                    "blank vectorscope"
+                );
+            }
+        }
+        Plot::Rgb | Plot::Luma => {
+            for x in 0..BINS as usize {
+                for channel in 0..4 {
+                    assert!(
+                        pixels[x..]
+                            .iter()
+                            .step_by(BINS as usize)
+                            .any(|p| p[channel] > 0.),
+                        "missing waveform channel {channel} at column {x}"
+                    );
+                }
+            }
+        }
     }
 }
 
-pub(super) fn assert_full_scope(editor: &Editor, input: &ScopeImage) {
-    assert_eq!(
-        scope_sample_count(editor, input),
-        input.frame().output.into_iter().product::<u32>(),
-        "every sample in the scope raster should be covered by the photograph"
+pub(super) fn wait_native_scope(harness: &mut Harness<'_, Editor>) -> ImageRequest {
+    wait_scope(harness);
+    harness.read(assert_native_scope)
+}
+
+pub(super) fn wait_scope(harness: &mut Harness<'_, Editor>) {
+    harness.step();
+    wait_for(harness, |editor| {
+        let Some(input) = editor.scope_request() else {
+            return false;
+        };
+        let settings = editor.scopes.settings(input.target());
+        match editor.scopes.status(&input, settings) {
+            Some(Ok(())) => true,
+            Some(Err(error)) => panic!("scope reduction failed: {error}"),
+            None => false,
+        }
+    });
+}
+
+fn check_straightened_edge(harness: &mut Harness<'_, Editor>) {
+    // At the middle of a tilted edge, the image's on-screen bounding box
+    // includes entire blank columns. Clamping or filling them black leaves a trace.
+    harness.update(|editor| {
+        editor
+            .document
+            .with_crop_viewport(|viewport| viewport.zoom = Some(4.));
+    });
+    harness.step();
+    harness.update(|editor| {
+        let (layout, density) = editor.canvas_layout().unwrap();
+        let full = layout.composition.uncropped();
+        let mid_left = crate::geometry::FramePoint([0., f64::from(full.size()[1]) / 2.]);
+        let source = full.frame_to_source(mid_left);
+        let edge = layout.screen_point(egui::pos2(source.0[0] as f32, source.0[1] as f32));
+        editor.document.with_crop_viewport(|viewport| {
+            viewport.pan(layout, density, layout.canvas.center() - edge)
+        });
+    });
+    let edge = wait_native_scope(harness);
+    let mapping = edge.mapping();
+    assert!(edge.visible()[0] >= BINS);
+    let first_column =
+        mapping.origin[0] + mapping.x_axis[0].max(0.) / BINS as f32 + mapping.y_axis[0].max(0.);
+    assert!(
+        first_column < 0.,
+        "the first column must be outside the image"
+    );
+    let trace = harness.read(read_trace);
+    assert!(trace.iter().step_by(BINS as usize).all(|p| *p == [0.; 4]));
+    assert!(
+        trace
+            .as_chunks::<{ BINS as usize }>()
+            .0
+            .iter()
+            .any(|row| row.last().unwrap()[3] > 0.)
     );
 }
 
-pub(super) fn painted_scope(harness: &mut Harness<'_, Editor>) -> ScopeImage {
-    let deadline = Instant::now() + Duration::from_secs(30);
-    loop {
-        harness.step();
-        harness.render().unwrap();
-        if let Some(input) = harness.read(|editor| {
-            let input = editor.scope_request()?;
-            let settings = editor.scopes.settings(input.target());
-            let gpu = editor.scopes.gpu();
-            match input.status(gpu, settings)? {
-                Ok(()) => {
-                    assert_scope_binding(editor, &input);
-                    Some(input)
-                }
-                Err(error) => panic!("scope reduction failed: {error}"),
-            }
-        }) {
-            return input;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "the painted scope did not complete"
-        );
-    }
-}
-
 #[test]
-fn scopes_reduce_the_painted_image_in_source_crop_and_navigation_views() {
+fn native_scopes_follow_the_requested_view_even_while_the_canvas_only_has_a_proxy() {
     let file = crate::dng_fixture::Fixture {
         side: 1280,
         ramp: true,
@@ -90,17 +123,28 @@ fn scopes_reduce_the_painted_image_in_source_crop_and_navigation_views() {
             .native_pixels_per_point = Some(2.);
         harness.enter(|editor, cx| editor.add_raws(vec![file.path().to_owned()], cx));
         wait_opened_photo(&mut harness);
-        harness.enter(|editor, cx| {
+        let proxy = harness.update(|editor| {
             editor.set_dmin(Some(DVec3::splat(0.8)));
             editor.document.view().set_source(false);
             editor.document.view().supply_camera_proxy();
-            let working = &mut editor.document.view().preview_mut().working;
-            working.clear();
-            // Keep the real reduced camera view stable across pans; isolate mapping
-            // changes from any newly acquired physical image.
-            working.task = cx.spawn(|_| std::future::pending());
+            let mut preview = editor.document.view().preview_mut();
+            preview.clear();
+            preview.working.proxy_only = true;
+            preview.fallback.hold_next_delivery()
         });
-        let gpu = harness.read(|editor| editor.scopes.gpu().clone());
+        let initial = wait_native_scope(&mut harness);
+        let reductions = harness.read(|editor| {
+            assert!(editor.displayed_frame().is_none());
+            assert_trace(editor);
+            editor.scopes.reduction_count()
+        });
+        assert!(proxy.release());
+        wait_for(&mut harness, |editor| editor.displayed_frame().is_some());
+        harness.read(|editor| {
+            assert!(initial.same_calculation(&assert_native_scope(editor)));
+            assert_eq!(editor.scopes.reduction_count(), reductions, "proxy arrival");
+        });
+
         for (size, width) in [
             (egui::vec2(1100., 800.), 315.),
             (egui::vec2(800., 600.), 270.),
@@ -124,7 +168,8 @@ fn scopes_reduce_the_painted_image_in_source_crop_and_navigation_views() {
                 editor.scopes.visible = true;
                 editor.preferences.scopes_visible = true;
             });
-            let fit = painted_scope(&mut harness);
+            let fit = wait_native_scope(&mut harness);
+            harness.render().unwrap();
             assert!(
                 harness.output().shapes.iter().any(|shape| {
                     matches!(&shape.shape, egui::Shape::Callback(callback)
@@ -138,19 +183,38 @@ fn scopes_reduce_the_painted_image_in_source_crop_and_navigation_views() {
                     if viewer_clip.contains(callback.rect.center()) && shape.clip_rect == viewer_clip)
             }), "opening scopes must not resize the viewer");
 
-            let reductions = gpu.reduction_count();
+            let (proxy, reductions) = harness.read(|editor| {
+                let paint = editor.displayed_frame().unwrap();
+                let preview = editor.document.view().preview();
+                assert!(Arc::ptr_eq(
+                    paint.view(),
+                    preview.fallback.rendered().unwrap()
+                ));
+                assert_eq!(fit.visible(), paint.size());
+                assert_eq!(fit.frame().output, fit.visible());
+                assert_ne!(fit.frame(), paint.view().frame());
+                (paint.view().clone(), editor.scopes.reduction_count())
+            });
             harness.update(|editor| editor.document.view().viewport_mut().zoom = Some(3.));
-            let zoom = painted_scope(&mut harness);
-            assert_ne!(zoom.mapping(), fit.mapping());
-            assert!(Arc::ptr_eq(zoom.view(), fit.view()));
-            assert_eq!(gpu.reduction_count(), reductions + 1);
-            let repeated = painted_scope(&mut harness);
-            assert_eq!(repeated.mapping(), zoom.mapping());
-            assert_eq!(
-                gpu.reduction_count(),
-                reductions + 1,
-                "unchanged paint reuses its scope"
-            );
+            let zoom = wait_native_scope(&mut harness);
+            assert_ne!(zoom.frame(), fit.frame());
+            assert_eq!(zoom.mapping(), TextureMapping::IDENTITY);
+            let zoom_mapping = harness.read(|editor| {
+                let paint = editor.displayed_frame().unwrap();
+                assert!(Arc::ptr_eq(paint.view(), &proxy));
+                assert_eq!(zoom.visible(), paint.size());
+                assert_eq!(editor.scopes.reduction_count(), reductions + 1);
+                paint.mapping()
+            });
+            let repeated = wait_native_scope(&mut harness);
+            assert!(repeated.same_calculation(&zoom));
+            harness.read(|editor| {
+                assert_eq!(
+                    editor.scopes.reduction_count(),
+                    reductions + 1,
+                    "unchanged viewport"
+                );
+            });
 
             harness.update(|editor| {
                 let (layout, ppp) = editor.canvas_layout().unwrap();
@@ -160,18 +224,24 @@ fn scopes_reduce_the_painted_image_in_source_crop_and_navigation_views() {
                     .viewport_mut()
                     .pan(layout, ppp, egui::vec2(100., -60.));
             });
-            let pan = painted_scope(&mut harness);
+            let pan = wait_native_scope(&mut harness);
             assert_eq!(pan.frame().output, zoom.frame().output);
-            assert_ne!(pan.mapping(), zoom.mapping());
-            assert!(Arc::ptr_eq(pan.view(), zoom.view()));
-            assert_eq!(
-                gpu.reduction_count(),
-                reductions + 2,
-                "pan needs a fresh trace even without a new texture"
-            );
+            assert_ne!(pan.frame().min, zoom.frame().min);
+            assert_eq!(pan.mapping(), TextureMapping::IDENTITY);
+            harness.read(|editor| {
+                let paint = editor.displayed_frame().unwrap();
+                assert!(Arc::ptr_eq(paint.view(), &proxy));
+                assert_ne!(paint.mapping(), zoom_mapping);
+                assert_eq!(
+                    editor.scopes.reduction_count(),
+                    reductions + 2,
+                    "panned viewport"
+                );
+            });
         }
 
         set_layout(&mut harness, egui::vec2(1100., 800.), 315.);
+        workflow::select_scope(&mut harness, Plot::Rgb);
         let area = harness.update(|editor| {
             editor.document.view().fit();
             let area = editor.document.view().area().unwrap();
@@ -198,7 +268,7 @@ fn scopes_reduce_the_painted_image_in_source_crop_and_navigation_views() {
             );
             area
         });
-        let positive = painted_scope(&mut harness);
+        let positive = wait_native_scope(&mut harness);
         harness.read(|editor| {
             let expected = Composition::with_crop(
                 area,
@@ -209,23 +279,20 @@ fn scopes_reduce_the_painted_image_in_source_crop_and_navigation_views() {
             .unwrap();
             assert_eq!(positive.frame().composition, expected);
             let recipe = editor.document.view().photograph().unwrap();
-            assert_eq!(
-                positive.view().capture().recipe().unwrap().as_ref(),
-                &recipe
-            );
+            assert_eq!(positive.capture().recipe().unwrap().as_ref(), &recipe);
         });
 
         stage(&mut harness, "Photo");
         harness.get_by_label("Crop & straighten").click();
         harness.step();
-        let crop = painted_scope(&mut harness);
+        let crop = wait_native_scope(&mut harness);
         assert_eq!(
             crop.frame().composition.crop(),
             Crop::from_region(area),
             "crop artwork needs the uncropped source under its frame"
         );
         let mapping = crop.mapping();
-        assert_ne!(mapping, crate::geometry::TextureMapping::IDENTITY);
+        assert_ne!(mapping, TextureMapping::IDENTITY);
         let valid = |x, y| {
             (0..2).all(|axis| {
                 let uv = mapping.origin[axis] + x * mapping.x_axis[axis] + y * mapping.y_axis[axis];
@@ -239,12 +306,7 @@ fn scopes_reduce_the_painted_image_in_source_crop_and_navigation_views() {
                 .any(|(x, y)| !valid(x, y)),
             "fixture must exercise rotated corners outside the source texture"
         );
-        let count = harness.read(|editor| scope_sample_count(editor, &crop));
-        let samples = crop.frame().output.into_iter().product::<u32>();
-        assert!(
-            (1..samples).contains(&count),
-            "rotated crop scope should admit photograph pixels but omit blank corners: {count}/{samples}"
-        );
+        check_straightened_edge(&mut harness);
         harness.get_by_label("Cancel").click();
         harness.step();
 
@@ -253,26 +315,26 @@ fn scopes_reduce_the_painted_image_in_source_crop_and_navigation_views() {
             editor.document.view().set_source(true);
             editor.document.view().set_source_exposure(2.);
         });
-        let source = painted_scope(&mut harness);
+        let source = wait_native_scope(&mut harness);
         let settings = harness.read(|editor| {
             let expected =
                 PhotographRequest::inspection(editor.source_parameters(2.).unwrap()).unwrap();
-            assert!(source.view().matches_photograph(&expected));
-            assert!(!Arc::ptr_eq(source.view(), positive.view()));
+            assert!(source.capture() == &expected);
             assert_eq!(editor.document.accepted().project, before);
-            editor.scopes.settings(editor.document.target())
+            let settings = editor.scopes.settings(editor.document.target());
+            assert!(
+                editor.scopes.status(&positive, settings).is_none(),
+                "positive bins cannot be current for source inspection"
+            );
+            settings
         });
-        assert!(
-            positive.status(&gpu, settings).is_none(),
-            "positive bins cannot be current for source inspection"
-        );
         harness.update(|editor| editor.replace_photo_scope(None));
         harness.step();
         harness.render().unwrap();
-        harness.read(|editor| assert!(editor.scope_request().is_none()));
-        assert!(
-            source.status(&gpu, settings).is_none(),
-            "no canvas image means no current trace"
-        );
+        harness.read(|editor| {
+            assert!(editor.scope_request().is_none());
+            assert!(editor.scopes.status(&source, settings).is_none());
+            assert!(editor.scopes.trace().is_none());
+        });
     });
 }

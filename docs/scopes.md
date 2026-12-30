@@ -1,6 +1,6 @@
 # What the image scopes measure
 
-The waveform and vectorscope help judge the **displayed image**, including source inspection and temporary tool views. They measure the same ACES output as the canvas, before OS monitor conversion.
+The waveform and vectorscope measure the **requested photograph** in the canvas’s output target, before OS monitor conversion. That includes source inspection and temporary tool views.
 
 ## Read the preview target
 
@@ -10,28 +10,28 @@ The vectorscope derives two chroma coordinates from the same channels and target
 
 ## Measure the visible image
 
-The plots measure the **visible image, approximately**, in the selected output target. Pan/zoom isolates the visible region — a face, for example — while Fit covers the displayed composition. Waveform x follows left-to-right position within that visible region, never the letterbox or canvas. Crop, orientation and straightening use the same affine composition mapping as the viewer.
+Pan and zoom isolate the visible region — a face, for example — while Fit covers the displayed composition. Waveform x follows left-to-right position within that visible region, never the letterbox or canvas. Crop, orientation and straightening use the same affine composition mapping as the viewer.
 
-Scopes follow the image beneath tool artwork. Auto-crop shows the full oriented scan; manual Crop can show source content beyond its draft frame. Measurement pickers leave the displayed image unchanged; reference views supply their own source image. Navigation composites include the same coarse underlay and detailed patch as the canvas. These viewing choices leave Analyze's sampling populations unchanged.
+Scopes follow the image beneath tool artwork. Auto-crop shows the full oriented scan; manual Crop can show source content beyond its draft frame. Measurement pickers leave the image unchanged; Flat supplies its own reference. These viewing choices leave Analyze’s sampling populations unchanged.
 
-Reduction remains independently bounded to a 1024-pixel edge, so sparse samples can miss a tiny highlight or colour patch. The plots omit uncovered and unusable output samples without treating them as black. Navigation and resizing update the analysis when visible coverage changes. During grading or navigation, the previous coherent trace holds until a compatible replacement is ready. Without a displayed image, the plot stays blank and scope work is suspended.
+Reduction samples at most 1024 points along the longest visible edge, so it can miss a tiny highlight or colour patch. The plots omit uncovered and unusable samples rather than treating them as black. This cap limits sampling, not the size of the photographic raster.
 
 ## Magnification changes the plot, not the grade
 
-The vectorscope's zoom buttons and vertical wheel input step from 1× to 8×. Zoom narrows the chroma range around neutral by re-binning cached rendered samples. Samples beyond the enlarged plot's range are omitted from the trace but still contribute to its density normalization.
+The vectorscope's zoom buttons and vertical wheel input step from 1× to 8×. Zoom narrows the chroma range around neutral. Samples beyond the enlarged plot's range are omitted from the trace but still contribute to its density normalization.
 
 Small coloured boxes mark full-scale RGB/CMY colours; magnification can move them outside the plot. The dashed ray on SDR plots is a conventional skin-tone hue heuristic. Complexion, light and grading can legitimately move skin away from it.
 
 ## Keep feedback coherent
 
-Each panel runs at most one reduction at a time. GPU completion signals the paint adapter, which requests a repaint so scopes can measure the latest view. Bins and density totals stay on the GPU. Current results require an exact image and mapping match; older traces may hold across grade or navigation changes for the same source, composition and plot settings. Hiding scopes retires the trace without queueing more work.
+Viewer and Scopes converge independently. Both can work from a camera proxy until the native source arrives. A plot can already measure native detail while the canvas still shows a proxy, a navigation composite or no pixels. During grading and navigation, a panel can keep a previous trace for the same source, composition, viewing mode, target and plot scale. Hiding the panel or withdrawing the image request clears it.
 
 The Scopes disclosure collapses the plot and suspends its work. The header switches between the vectorscope and waveform; the waveform's settings choose RGB or luma. Visibility and plot size are application preferences; plot selection, waveform mode and zoom are transient.
 
 ## Working on this area
 
-[Scopes](../crates/core/src/scopes.rs) owns target-native measurement and plot conventions; [GPU scopes](../crates/core/src/gpu_scopes.rs) owns reduction, trace reuse and completion. The [desktop paint adapter](../crates/editor/src/paint/scope.rs) turns GPU signals into repaint requests. The [workspace](../crates/editor/src/editor/workspace.rs) reserves the panel’s space before drawing the viewer, then passes the visible image to the [panel](../crates/editor/src/editor/scopes.rs). Each panel owns its controls and trace, so two panels can measure the same image independently.
+The [canvas](../crates/editor/src/editor/canvas/request.rs) supplies the photograph and visible mapping separately from any drawable frame. Each [panel](../crates/editor/src/editor/scopes/reduction.rs) extends the target-linear photographic value with a [trace calculation](../crates/core/src/gpu_scopes.rs). Flat’s immutable texture enters the same reduction directly. The output grid is the plot: even a request for one corner needs the whole sample population.
 
-The [vectorscope calculation](../crates/core/src/gpu_scopes/vector.rs) also accepts a target-linear evaluator `Value`. Its output grid is the plot: even a request for one corner needs the whole sample population. It shares projection and density equations with the panel’s texture path. The sample cap bounds reduction work, not the size of the photographic raster the evaluator assembles.
+The panel replaces pending demand and waits for its previous GPU submission before starting another. A queue-ready trace triggers repaint. The [paint callback](../crates/editor/src/paint/trace.rs) reads the trace buffer directly; RGB and luma select channels of one waveform result.
 
-Use [measurement and final-frame geometry tests](../crates/editor/tests/scopes.rs) and [headless reduction tests](../crates/core/src/gpu_scopes.rs) for their respective boundaries, and [authored scope widget checks](diagnostics.md#responsive-image-scopes) for composed controls.
+Check [measurement and geometry](../crates/editor/tests/scopes.rs), [independent convergence](../crates/editor/src/editor/kittest_tests/scope_binding.rs) and [composed controls](diagnostics.md#responsive-image-scopes).

@@ -274,10 +274,10 @@ impl Editor {
         );
         editor.document.thumbnails = thumbnails::Thumbnails::new(
             editor.document.editing.reader(),
-            ThumbnailImages::new(display, acquisition, hardware.thumbnail_bytes()),
+            ThumbnailImages::new(display.clone(), acquisition, hardware.thumbnail_bytes()),
         );
         editor.set_cache_limits(hardware.defaults());
-        editor.scopes = Scopes::new(device, queue);
+        editor.scopes = Scopes::new(display);
         editor
     }
 

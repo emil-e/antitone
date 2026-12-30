@@ -435,10 +435,10 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
         }
         harness.read(|editor| assert_eq!(editor.document.accepted().project, project));
         harness.read(|editor| {
-            let scope_binding = editor.scope_request().unwrap();
-            let view = scope_binding.view().clone();
-            assert!(view.capture().is_inspection());
-            assert!(Arc::ptr_eq(&view, editor.displayed_frame().unwrap().view()));
+            let input = assert_native_scope(editor);
+            let paint = editor.displayed_frame().unwrap();
+            assert!(input.capture().is_inspection());
+            assert!(paint.view().matches_photograph(input.capture()));
         });
         harness.get_by_label("View source").click();
         harness.step();
@@ -847,20 +847,16 @@ fn physical_view_global_widgets_keep_detail_through_edits_idle_and_target_switch
                 .query_by_label("Original-resolution reference")
                 .is_none()
         );
-        let scope_binding = harness.read(|editor| editor.scope_request().unwrap());
-        let view = scope_binding.view().clone();
         harness.read(|editor| {
+            let paint = editor.displayed_frame().unwrap();
+            let working = &editor.document.view().preview().working;
             assert!(Arc::ptr_eq(
-                &view,
-                editor
-                    .document
-                    .view()
-                    .preview()
-                    .working
-                    .displayed
-                    .as_ref()
-                    .unwrap()
-            ))
+                paint.view(),
+                working.displayed.as_ref().unwrap()
+            ));
+            let input = assert_native_scope(editor);
+            assert_eq!(input.target(), OutputTarget::Srgb);
+            assert!(srgb.matches_photograph(input.capture()));
         });
         harness.get_by_label("100%").click();
         harness.step();
@@ -922,7 +918,7 @@ fn open_waveform_settings(harness: &mut Harness<'_, Editor>) {
     harness.step();
 }
 
-fn select_scope(harness: &mut Harness<'_, Editor>, plot: crate::scopes::Plot) {
+pub(super) fn select_scope(harness: &mut Harness<'_, Editor>, plot: crate::scopes::Plot) {
     use crate::scopes::Plot;
     let name = if plot == Plot::Vector {
         "Vectorscope"
@@ -1030,7 +1026,7 @@ fn compact_scope_header_fits_and_disclosure_preserves_state_at_both_densities() 
                             plot,
                             amplification: 1,
                         };
-                        input.status(editor.scopes.gpu(), settings) == Some(Ok(()))
+                        editor.scopes.status(&input, settings) == Some(Ok(()))
                     });
                     let png = harness.render().unwrap();
                     let (trace, plot_rect) = harness
@@ -1126,13 +1122,12 @@ fn compact_scope_header_fits_and_disclosure_preserves_state_at_both_densities() 
                 harness.step();
                 let png = harness.render().unwrap();
                 save_capture(&png, &format!("scopes-collapsed-{layout}-{scale}x"));
-                let reductions = harness.read(|editor| editor.scopes.gpu().reduction_count());
+                let reductions = harness.read(|editor| editor.scopes.reduction_count());
                 for _ in 0..3 {
                     harness.step();
                     harness.render().unwrap();
                 }
-                harness
-                    .read(|editor| assert_eq!(editor.scopes.gpu().reduction_count(), reductions));
+                harness.read(|editor| assert_eq!(editor.scopes.reduction_count(), reductions));
                 for pressed in [true, false] {
                     harness.event(egui::Event::PointerButton {
                         pos: expand_at,
@@ -1186,7 +1181,8 @@ fn scope_wheel_zooms_only_the_vectorscope_and_leaves_the_viewer_alone() {
 
     tools::calibrated_harness(|mut harness| {
         wait_settled(&mut harness);
-        let before = harness.read(|editor| editor.scope_request().unwrap());
+        let before = harness.read(assert_native_scope);
+        let view = harness.read(|editor| editor.displayed_frame().unwrap());
         let zoom_point = harness
             .get_by_label("Zoom in on vectorscope")
             .rect()
@@ -1237,10 +1233,12 @@ fn scope_wheel_zooms_only_the_vectorscope_and_leaves_the_viewer_alone() {
             "waveform scroll must not affect vector zoom"
         );
         harness.read(|editor| {
-            let after = editor.scope_request().unwrap();
-            assert!(Arc::ptr_eq(before.view(), after.view()));
-            assert_eq!(before.frame(), after.frame());
-            assert_eq!(before.mapping(), after.mapping());
+            let after = assert_native_scope(editor);
+            assert!(before.same_calculation(&after));
+            assert!(Arc::ptr_eq(
+                view.view(),
+                editor.displayed_frame().unwrap().view()
+            ));
         });
     });
 }
@@ -1258,6 +1256,7 @@ fn scope_plot_scale_and_target_widgets_produce_valid_completed_reductions() {
                 crate::scopes::Plot::Luma,
                 crate::scopes::Plot::Vector,
             ] {
+                let reductions = harness.read(|editor| editor.scopes.reduction_count());
                 select_scope(&mut harness, plot);
                 let vector = plot == crate::scopes::Plot::Vector;
                 for amplification in if vector { &[1, 2, 4, 8][..] } else { &[1][..] } {
@@ -1269,20 +1268,17 @@ fn scope_plot_scale_and_target_widgets_produce_valid_completed_reductions() {
                     harness.read(|editor| {
                         assert_eq!(editor.scopes.settings(target).amplification, *amplification);
                     });
-                    harness.render().unwrap();
-                    let settings = crate::scopes::Settings {
-                        target,
-                        plot,
-                        amplification: *amplification,
-                    };
-                    wait_for(&mut harness, |e| {
-                        let input = e.scope_request().unwrap();
-                        input.status(e.scopes.gpu(), settings) == Some(Ok(()))
-                    });
+                    let input = scope_binding::wait_native_scope(&mut harness);
                     harness.read(|editor| {
-                        let input = editor.scope_request().unwrap();
-                        assert_scope_binding(editor, &input);
-                        super::scope_binding::assert_full_scope(editor, &input);
+                        assert_eq!(input.target(), target);
+                        if plot == crate::scopes::Plot::Luma {
+                            assert_eq!(
+                                editor.scopes.reduction_count(),
+                                reductions,
+                                "waveform channels share one trace"
+                            );
+                        }
+                        scope_binding::assert_trace(editor);
                         assert_eq!(editor.document.accepted().project, project);
                     });
                 }
@@ -1332,6 +1328,6 @@ fn scope_plot_scale_and_target_widgets_produce_valid_completed_reductions() {
                 );
             }
         }
-        harness.read(|editor| assert!(editor.scopes.gpu().reduction_count() >= 3));
+        harness.read(|editor| assert!(editor.scopes.reduction_count() >= 3));
     });
 }

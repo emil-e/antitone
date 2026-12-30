@@ -44,7 +44,7 @@ impl Tool for AroundCanvas {
         }
         Some(canvas::Paint {
             layout,
-            displayed: None,
+            image: Default::default(),
         })
     }
 

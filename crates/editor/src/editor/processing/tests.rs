@@ -449,7 +449,7 @@ fn original_requests_and_scopes_capture_the_same_immutable_stack() {
             loop {
                 frame(app, &context);
                 if let Some(view) =
-                    app.read(|editor| editor.scope_request().map(|scope| scope.view().clone()))
+                    app.read(|editor| editor.displayed_frame().map(|paint| paint.view().clone()))
                     && view.matches_photograph(expected)
                 {
                     return view;
@@ -494,7 +494,7 @@ fn original_requests_and_scopes_capture_the_same_immutable_stack() {
         let after = paint(app, &changed);
         app.read(|editor| {
             assert_eq!(
-                editor.scope_request().unwrap().view().capture().recipe(),
+                editor.scope_request().unwrap().capture().recipe(),
                 changed.recipe()
             );
         });
@@ -520,8 +520,8 @@ fn original_requests_and_scopes_capture_the_same_immutable_stack() {
             editor.document.view().set_source(true);
             editor.document.view().set_source_exposure(2.);
             assert!(
-                !editor.scope_request().unwrap().view().is_inspection(),
-                "before repaint, scopes still describe the painted positive"
+                !editor.scope_request().unwrap().capture().is_inspection(),
+                "before repaint, the last canvas request still describes the positive"
             );
         });
         let inspection = app.read(|editor| {
@@ -534,7 +534,7 @@ fn original_requests_and_scopes_capture_the_same_immutable_stack() {
         });
         paint(app, &inspection);
         app.read(|editor| {
-            assert!(editor.scope_request().unwrap().view().is_inspection());
+            assert!(editor.scope_request().unwrap().capture().is_inspection());
             assert!(
                 editor
                     .document
@@ -567,7 +567,7 @@ fn original_recipes_follow_active_consumers_not_ui_history() {
     use std::{sync::Weak, time::Instant};
 
     with_painted_proxy(|editor, device, queue| {
-        let published = editor.scope_request().unwrap().view().clone();
+        let published = editor.displayed_frame().unwrap().view().clone();
         let before = crate::preview_readback::frame_pixels(&device, &queue, &published);
 
         let mut original = original_view::OriginalView::default();
@@ -692,7 +692,7 @@ fn capturing_other_photos_does_not_retain_unreferenced_recipes() {
 #[test]
 fn document_replacement_leaves_a_held_painted_frame_usable() {
     with_painted_proxy(|editor, device, queue| {
-        let published = editor.scope_request().unwrap().view().clone();
+        let published = editor.displayed_frame().unwrap().view().clone();
         let PhotographRequest::Recipe(recipe) = published.capture() else {
             panic!("paint must capture the selected recipe");
         };

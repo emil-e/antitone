@@ -1,7 +1,7 @@
 //! Connect GPU previews and scopes to the desktop paint callbacks.
 
 mod image;
-mod scope;
+mod trace;
 
 pub use image::ImagePaint;
-pub use scope::ScopePaint;
+pub(crate) use trace::{TraceDisplay, TracePaint};

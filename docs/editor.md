@@ -188,7 +188,7 @@ The Layers header names the selection and offers global, linear and radial creat
 
 The gradient icons and each gradient row’s pencil launch the [mask tool](../crates/editor/src/editor/adjustment_layers/mask.rs) without changing the view. The active pencil is amber; clicking it again ends editing. Global layers have no geometry action. Each row's power icon enables or bypasses the layer; bypass mutes its name and icon. Linear drawing starts at full effect and fades toward the release position; radial drawing starts at the centre. A valid release creates and selects a new adjustment, keeping the tool active for refinement and grading. A rejected creation stays armed for retry. The drawer shows the active gradient, creation guidance and errors, with Cancel during creation and Done during refinement.
 
-Gradient handles and coverage stay active across tabs and in fullscreen. Both views support drawing and refinement, including source inspection before calibration. Only the positive shows the gradient’s effect. During a drag, only the canvas preview uses unfinished geometry. Drags outside the handles navigate. Release checks the original mask and edits only the geometry, preserving intervening grades. The [standalone interaction](../crates/editor/src/editor/adjustment_layers/standalone.rs) exercises both edits and their independent history. **Done** ends refinement, dropping any unfinished gesture and keeping accepted changes. Changing the selected layer, leaving the photo or replacing the tool retires unfinished geometry.
+Gradient handles and coverage stay active across tabs and in fullscreen. Both views support drawing and refinement, including source inspection before calibration. Only the positive shows the gradient’s effect. During a drag, the canvas and scopes preview unfinished geometry. Drags outside the handles navigate. Release checks the original mask and edits only the geometry, preserving intervening grades. The [standalone interaction](../crates/editor/src/editor/adjustment_layers/standalone.rs) exercises both edits and their independent history. **Done** ends refinement, dropping any unfinished gesture and keeping accepted changes. Changing the selected layer, leaving the photo or replacing the tool retires unfinished geometry.
 
 Rows drag to reorder with an insertion line. A drop moves the dragged layer relative to the target row in the current stack, preserving intervening edits. Double-click starts inline rename; Enter or focus loss commits it, and Escape cancels. Layers retains its selection and inline text independently of image-tool replacement. Click a layer row to select and focus it. Delete/Backspace requests deletion while the selected row has focus. Confirmation applies only if the visit is still live and the captured source record is unchanged.
 
@@ -210,7 +210,7 @@ During navigation, [paint preparation](../crates/core/src/rendering/preview/view
 
 A failed preview keeps usable previous pixels and reports the failure in the existing status bar, with diagnostics on hover. Editing remains available; a changed preview request starts a new attempt, and changing photos retires the failure. The Single Photo viewer bar shows a spinner during photo loading and preview updates.
 
-The viewer bar precedes the [canvas](../crates/editor/src/editor/canvas.rs), so navigation readouts use the previous paint’s layout, available even before pixels arrive. Each canvas pass replaces that record; opening or closing a tool leaves it intact. [Scopes](scopes.md) follow the canvas and use the current paint’s submitted image, mapping and size when available.
+The viewer bar precedes the [canvas](../crates/editor/src/editor/canvas.rs), so navigation readouts use the previous paint’s layout, available even before pixels arrive. Each canvas pass replaces that record; opening or closing a tool leaves it intact. [Scopes](scopes.md) follow the current pass’s [requested photograph and visible region](../crates/editor/src/editor/canvas/request.rs), even when the canvas shows older pixels or none. Flat supplies its own painted reference.
 
 Crop uses the same Fit and detail rendering as Photo. Its [viewport](../crates/editor/src/viewport.rs) shows the uncropped photograph beneath the draft. When straightening, it requests the rectangle enclosing the visible area and maps that image back under the handles. Fit covers only its own composition, so a cropped rendering cannot supply newly exposed margins.
 
@@ -245,7 +245,7 @@ The editor uses several image representations for different jobs:
 | Source proxy | Reduced, unbalanced camera RGB for the provisional canvas and navigation cards |
 | Graded proxy | Positive navigation cards with current grading, look and framing |
 | Physical-view calculation | Preview-quality photograph on the requested grid |
-| Accepted target-linear view | Shared viewer/scope input; never graded or composed again |
+| Target-linear display frame | Ready for canvas presentation without further grading |
 | Original-sample regional result | Precision-tool refinement |
 | Embedded camera preview | Roll navigation placeholder and Digital brightness reference |
 

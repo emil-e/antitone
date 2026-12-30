@@ -153,8 +153,12 @@ fn paint(executor: &Executor<'_>, left: &Browser, right: &Browser) -> usize {
                     let mut canvas = Canvas::new(ui, &response, zoom, OutputTarget::Srgb);
                     let layout = viewer.navigate(&mut canvas, viewer.composition().unwrap());
                     let request = PhotographRequest::Recipe(Arc::new(viewer.photograph().unwrap()));
-                    let Some(painted) = viewer.handle().paint(&mut canvas, layout.view(), executor)
-                    else {
+                    let image = viewer.handle().paint(&mut canvas, layout.view(), executor);
+                    let requested = image
+                        .requested
+                        .expect("live edits even before the first draw");
+                    assert!(requested.capture() == &request);
+                    let Some(painted) = image.displayed else {
                         continue;
                     };
                     assert!(painted.view().matches_photograph(&request));
@@ -353,12 +357,17 @@ fn one_viewer_paints_source_on_different_surfaces_without_switching_the_normal_v
                                 );
                                 let layout =
                                     viewer.navigate(&mut canvas, viewer.composition().unwrap());
-                                let frame = if inspect {
+                                let image = if inspect {
                                     handle.paint_source(&mut canvas, layout.view(), &executor)
                                 } else {
                                     handle.paint(&mut canvas, layout.view(), &executor)
                                 };
-                                let Some(frame) = frame else { continue };
+                                let requested = image.requested.unwrap();
+                                assert_eq!(requested.target(), target);
+                                assert_eq!(requested.capture().is_inspection(), inspect);
+                                let Some(frame) = image.displayed else {
+                                    continue;
+                                };
                                 centres.push(rect.center());
                                 assert_eq!(frame.view().target(), target);
                                 assert!(frame.view().matches_photograph(if inspect {

@@ -1,12 +1,15 @@
 //! Preview production for one photograph. The caller supplies live edits as a
 //! photographic snapshot and chooses placement independently of image readiness.
-use super::fallback;
-use super::interactive::{Demand, WorkingView};
-use super::preview_frame;
+use super::{
+    ImageRequest, draw_size, fallback,
+    interactive::{Demand, WorkingView},
+    preview_frame,
+};
 use crate::{
     Error,
     application::{Executor, Task},
     canvas::{Canvas, Destination},
+    geometry::TextureMapping,
     paint::ImagePaint,
     rendering::{
         OutputTarget,
@@ -118,11 +121,18 @@ pub(in crate::editor) enum PaintStage {
     Ready,
 }
 
+#[derive(Default)]
+pub(in crate::editor) struct Preview {
+    pub requested: Option<ImageRequest>,
+    pub drawable: Option<Drawable>,
+}
+
 /// A drawable for this pass. The caller can instrument the actual paint callback
 /// without changing which frame and texture mapping the preview selected.
 pub(in crate::editor) struct Drawable {
     image: ImagePaint,
     draw: egui::Rect,
+    visible: [u32; 2],
     pub stage: PaintStage,
 }
 
@@ -132,10 +142,7 @@ impl Drawable {
         canvas: &Canvas<'_>,
         observer: Option<Arc<crate::editor::SelectionTiming>>,
     ) -> Option<PaintedFrame> {
-        let ppp = canvas.ui.ctx().pixels_per_point();
-        let size =
-            [self.draw.width(), self.draw.height()].map(|v| (v * ppp).round().max(1.) as u32);
-        let displayed = self.image.displayed(size);
+        let displayed = self.image.displayed(self.visible);
         let image = match observer {
             Some(observer) => self.image.on_paint(move || observer.painted(self.stage)),
             None => self.image,
@@ -254,14 +261,15 @@ impl PhotoPreview {
         pixels: Pixels<'_>,
         capture: PhotographRequest,
         executor: &Executor<'_>,
-    ) -> Result<Option<Drawable>, Error> {
+    ) -> Result<Preview, Error> {
         let context = canvas.ui.ctx();
         let pixels_per_point = context.pixels_per_point();
 
         let Some((physical_frame, fit_output, draw)) = view.working_rasters(pixels_per_point)
         else {
-            return Ok(None);
+            return Ok(Preview::default());
         };
+        let visible = draw_size(draw, pixels_per_point);
         self.fallback.begin_canvas(context.cumulative_pass_nr());
         let target = canvas.destination.target;
         if let Ok(presentation) = &mut self.presentation {
@@ -275,6 +283,14 @@ impl PhotoPreview {
                 capture.clone(),
                 target,
             )
+        });
+        let requested = demand.as_ref().map(|demand| {
+            let mapping = if view.layout.composition == view.composition {
+                TextureMapping::IDENTITY
+            } else {
+                view.mapping(draw, physical_frame)
+            };
+            ImageRequest::native(demand, mapping, visible)
         });
         let rendered = match self.working.show(demand, context, executor) {
             Ok(view) => view,
@@ -301,30 +317,47 @@ impl PhotoPreview {
 
         if let Some(image) = preferred {
             self.fallback.retire_current();
-            return Ok(Some(Drawable {
-                image,
-                draw,
-                stage: PaintStage::Ready,
-            }));
+            return Ok(Preview {
+                requested,
+                drawable: Some(Drawable {
+                    image,
+                    draw,
+                    visible,
+                    stage: PaintStage::Ready,
+                }),
+            });
         }
         let proxy = pixels.cached.or_else(|| self.developed_proxy());
-        let Some(proxy) = proxy else { return Ok(None) };
+        let Some(proxy) = proxy else {
+            return Ok(Preview {
+                requested,
+                drawable: None,
+            });
+        };
         let demand = fallback::Demand {
             proxy: proxy.clone(),
             frame: preview_frame(view.composition, proxy.size())?,
             capture,
             target,
         };
+        // A provisional draw does not supersede the requested native view.
+        let requested = requested.unwrap_or_else(|| {
+            ImageRequest::proxy(&demand, view.mapping(draw, demand.frame), visible)
+        });
         let image = self.preview_paint(demand, view, draw, context, executor);
-        Ok(image.map(|image| Drawable {
-            image,
-            draw,
-            stage: if pixels.cached.is_some() {
-                PaintStage::CachedProxy
-            } else {
-                PaintStage::Ready
-            },
-        }))
+        Ok(Preview {
+            requested: Some(requested),
+            drawable: image.map(|image| Drawable {
+                image,
+                draw,
+                visible,
+                stage: if pixels.cached.is_some() {
+                    PaintStage::CachedProxy
+                } else {
+                    PaintStage::Ready
+                },
+            }),
+        })
     }
 
     fn rendered_paint(

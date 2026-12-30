@@ -1,24 +1,285 @@
-use crate::Error;
+//! One global reduction in plot coordinates for each display instrument.
+use crate::{
+    Error,
+    evaluation::{
+        Binding, CellRegion, Domain, Error as EvaluationError, Fragment, Grid, Operation,
+        PlannedImage, Read, Resource, RetainedKey, Shared, Storage, Tiling, Value, Work, WorkUnits,
+        aligned_units,
+        value::{self, Access, Calculation, GpuRasterKernel},
+    },
+    geometry::TextureMapping,
+    rendering::preview::DisplayTexture,
+    scopes::{BINS, Basis, PLANE_LEN, Plot, Settings},
+};
+use std::{
+    hash::{Hash, Hasher},
+    sync::{Arc, Weak},
+};
 
-use crate::evaluation::Value;
-use crate::frame_raster::FrameRaster;
-use crate::geometry::TextureMapping;
-#[cfg(all(feature = "raw", feature = "project"))]
-use crate::gpu::submission::Queue;
-use crate::photographic::parameters::ProcessingParameters;
-use crate::rendering::preview::{CameraCalculation, DisplayTexture};
-#[cfg(all(feature = "raw", feature = "project"))]
-use crate::rendering::preview::{DisplayFrame, PaintedFrame};
-use crate::scopes::BINS;
-use crate::scopes::Basis;
-use crate::scopes::PLANE_LEN;
-use crate::scopes::Plot;
-use crate::scopes::Settings;
-use std::sync::{Arc, Mutex, Weak};
-use wgpu::util::DeviceExt;
+/// Measure a target-linear photographic value on the visible pixel grid, capped
+/// at 1024 samples on the longest side. The affine mapping takes normalized
+/// viewport coordinates to normalized coordinates in the finite input raster.
+///
+/// The 256×256 trace contains either opaque vectorscope colours or four waveform
+/// densities (R, G, B, luma). Switching waveform channels is a presentation choice.
+pub fn display_trace(
+    image: Value,
+    visible: [u32; 2],
+    mapping: TextureMapping,
+    settings: Settings,
+) -> Result<Value, Error> {
+    let source = Input::Raster(image.domain().finite()?);
+    let trace = Trace::new(source, visible, mapping, settings)?;
+    Ok(Value::from_operation(domain(), [image], trace))
+}
 
-mod vector;
-pub use vector::display_vectorscope;
+/// Measure an already submitted target-linear reference without a photographic
+/// value. The texture must remain immutable and belong to the evaluator's device.
+/// Mapping and trace channels follow [`display_trace`].
+pub fn texture_trace(
+    image: &Arc<DisplayTexture>,
+    visible: [u32; 2],
+    mapping: TextureMapping,
+    settings: Settings,
+) -> Result<Value, Error> {
+    if image.target() != settings.target {
+        return Err(Error::InvalidParameter(
+            "scope target differs from reference",
+        ));
+    }
+    let trace = Trace::new(Input::Reference(image.clone()), visible, mapping, settings)?;
+    Ok(Value::from_operation(domain(), [], trace))
+}
+
+/// RGB and luma share the four waveform channels.
+pub fn accumulation_settings(mut settings: Settings) -> Settings {
+    if settings.plot != Plot::Vector {
+        settings.amplification = 1;
+        settings.plot = Plot::Rgb;
+    }
+    settings
+}
+
+fn sample_size(visible: [u32; 2]) -> [u32; 2] {
+    let scale = (f64::from(visible[0].max(visible[1])) / 1024.).max(1.);
+    visible.map(|v| (f64::from(v) / scale).ceil() as u32)
+}
+
+fn domain() -> Domain {
+    Domain {
+        bounds: Some(plot()),
+        grid: Grid::axis_aligned([0.; 2], [1.; 2]),
+    }
+}
+
+fn plot() -> CellRegion {
+    CellRegion::new([0, 0], [BINS; 2])
+}
+
+#[derive(Clone)]
+enum Input {
+    Raster(CellRegion),
+    Reference(Arc<DisplayTexture>),
+}
+
+// A retained trace can identify its immutable reference without pinning its pixels.
+#[derive(Debug)]
+struct ReferenceIdentity(Weak<DisplayTexture>);
+
+impl PartialEq for ReferenceIdentity {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.ptr_eq(&other.0)
+    }
+}
+
+impl Hash for ReferenceIdentity {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.0.as_ptr().hash(state);
+    }
+}
+
+#[derive(Clone)]
+struct Trace {
+    source: Input,
+    samples: [u32; 2],
+    mapping: TextureMapping,
+    settings: Settings,
+}
+
+impl Trace {
+    fn new(
+        source: Input,
+        visible: [u32; 2],
+        mapping: TextureMapping,
+        settings: Settings,
+    ) -> Result<Self, Error> {
+        let samples = sample_size(visible);
+        let settings = accumulation_settings(settings.validate(samples)?);
+        if [mapping.origin, mapping.x_axis, mapping.y_axis]
+            .into_iter()
+            .flatten()
+            .any(|v| !v.is_finite())
+        {
+            return Err(Error::InvalidParameter("nonfinite scope mapping"));
+        }
+        Ok(Self {
+            source,
+            samples,
+            mapping,
+            settings,
+        })
+    }
+}
+
+impl Operation for Trace {
+    fn key(&self) -> Option<RetainedKey> {
+        let reference = match &self.source {
+            Input::Raster(_) => None,
+            Input::Reference(texture) => Some(ReferenceIdentity(Arc::downgrade(texture))),
+        };
+        let map = self.mapping;
+        Some(RetainedKey::new((
+            "display trace",
+            reference,
+            self.settings.target,
+            (self.settings.plot == Plot::Vector).then_some(self.settings.amplification),
+            self.samples,
+            [map.origin, map.x_axis, map.y_axis].map(|v| v.map(f32::to_bits)),
+        )))
+    }
+
+    fn access(&self) -> Access {
+        Access::Neighborhood
+    }
+
+    fn reads(&self, _: CellRegion) -> Result<Vec<Read>, EvaluationError> {
+        Ok(match self.source {
+            Input::Raster(region) => vec![Read::new(0, region)],
+            Input::Reference(_) => vec![],
+        })
+    }
+
+    fn work_units(&self, out: CellRegion, _: Tiling) -> Result<WorkUnits, EvaluationError> {
+        // Every bin depends on the same population, including samples outside the plot.
+        aligned_units(plot(), out, [BINS; 2])
+    }
+
+    fn calculation(
+        self: Arc<Self>,
+        inputs: &[Value],
+        domain: Domain,
+        out: CellRegion,
+        _: Tiling,
+    ) -> Result<Option<Calculation>, EvaluationError> {
+        let reads = self.reads(out)?.into_iter().map(|read| {
+            inputs[read.input]
+                .request(read.region)
+                .map(Calculation::input)
+        });
+        Calculation::new(
+            domain,
+            out,
+            reads.collect::<Result<_, _>>()?,
+            value::Operation::gpu_raster((*self).clone()),
+        )
+        .map(Some)
+    }
+}
+
+impl GpuRasterKernel for Trace {
+    fn lower(
+        &self,
+        fragment: &mut Fragment,
+        inputs: &[PlannedImage],
+        output: PlannedImage,
+    ) -> Result<(), EvaluationError> {
+        self.encode(fragment, inputs, output).map(|_| ())
+    }
+}
+
+impl Trace {
+    fn encode(
+        &self,
+        fragment: &mut Fragment,
+        inputs: &[PlannedImage],
+        output: PlannedImage,
+    ) -> Result<[Resource; 2], EvaluationError> {
+        let (code, mut bindings) = match (&self.source, inputs) {
+            (Input::Raster(_), [image]) => {
+                let layout = fragment.uniform(&[
+                    image.region.width,
+                    image.region.height,
+                    image.domain.grid.coverage,
+                    0,
+                ]);
+                (
+                    concat!(
+                        include_str!("rendering/attachment_pixel.wgsl"),
+                        include_str!("gpu_scopes/buffer.wgsl"),
+                        include_str!("gpu_scopes/trace.wgsl"),
+                    ),
+                    vec![(0, Binding::Read(image.resource)), (4, layout)],
+                )
+            }
+            (Input::Reference(texture), []) => {
+                let view = texture.linear.create_view(&Default::default());
+                (
+                    concat!(
+                        include_str!("gpu_scopes/texture.wgsl"),
+                        include_str!("gpu_scopes/trace.wgsl")
+                    ),
+                    vec![(0, Binding::Shared(Shared::Texture(view)))],
+                )
+            }
+            _ => return Err(EvaluationError::InvalidParameter("unexpected scope inputs")),
+        };
+        let code: Arc<str> = code.into();
+        let parameters =
+            fragment.uniform(&Parameters::new(self.samples, self.mapping, self.settings));
+        let (planes, totals) = match self.settings.plot {
+            Plot::Vector => (1, 1),
+            Plot::Rgb | Plot::Luma => (4, BINS + 1),
+        };
+        let count = planes * PLANE_LEN as u32;
+        let bins = fragment.resource(Storage::Buffer(u64::from(count) * 4));
+        let total = fragment.resource(Storage::Buffer(u64::from(totals) * 4));
+        fragment.compute(
+            code.clone(),
+            "clear",
+            vec![(2, Binding::Write(bins)), (3, Binding::Write(total))],
+            count,
+        );
+
+        bindings.extend([
+            (1, parameters.clone()),
+            (2, Binding::Write(bins)),
+            (3, Binding::Write(total)),
+        ]);
+        let [w, h] = self.samples;
+        fragment.work.push(Work::Compute {
+            code: code.clone(),
+            entry: "reduce",
+            bindings,
+            groups: [w.div_ceil(16), h.div_ceil(16), 1],
+            sampling_work: 1,
+            initialize: None,
+            unit_output: None,
+        });
+
+        fragment.compute(
+            code,
+            "resolve",
+            vec![
+                (1, parameters),
+                (2, Binding::Write(bins)),
+                (3, Binding::Write(total)),
+                (5, Binding::Write(output.resource)),
+            ],
+            PLANE_LEN as u32,
+        );
+        Ok([bins, total])
+    }
+}
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -67,828 +328,7 @@ impl Parameters {
     }
 }
 
-#[derive(Clone)]
-enum Source {
-    Camera(Weak<CameraCalculation>),
-    Frame(crate::photographic::graph::view_source::SourceRequest, bool),
-}
-
-#[derive(Clone)]
-struct Key {
-    source: Source,
-    image: Weak<DisplayTexture>,
-    settings: Settings,
-    frame: FrameRaster,
-    mapping: TextureMapping,
-}
-
-fn accumulation_settings(mut settings: Settings) -> Settings {
-    if settings.plot == Plot::Luma {
-        settings.plot = Plot::Rgb;
-    }
-    settings
-}
-
-impl Key {
-    fn camera(
-        source: Weak<CameraCalculation>,
-        texture: &Arc<DisplayTexture>,
-        frame: FrameRaster,
-        settings: Settings,
-    ) -> Self {
-        Self {
-            source: Source::Camera(source),
-            image: Arc::downgrade(texture),
-            settings: accumulation_settings(settings),
-            frame,
-            mapping: frame.composition.texture_mapping(
-                frame.min,
-                frame.max,
-                frame.composition.area(),
-            ),
-        }
-    }
-
-    #[cfg(all(feature = "raw", feature = "project"))]
-    fn rendered(
-        view: &DisplayFrame,
-        frame: FrameRaster,
-        mapping: TextureMapping,
-        settings: Settings,
-    ) -> Self {
-        Self {
-            source: Source::Frame(view.spec.clone(), view.capture.is_inspection()),
-            image: Arc::downgrade(&view.image),
-            settings: accumulation_settings(settings),
-            frame,
-            mapping,
-        }
-    }
-
-    fn matches(&self, request: &Self) -> bool {
-        self.can_hold(request)
-            && self.image.ptr_eq(&request.image)
-            && self.frame == request.frame
-            && self.mapping == request.mapping
-    }
-
-    fn can_hold(&self, request: &Self) -> bool {
-        let same_source = match (&self.source, &request.source) {
-            (Source::Frame(a, a_inspection), Source::Frame(b, b_inspection)) => {
-                a_inspection == b_inspection && a.same_source(b)
-            }
-            (Source::Camera(a), Source::Camera(b)) => a.ptr_eq(b),
-            _ => false,
-        };
-        same_source
-            && self.settings == request.settings
-            && self.frame.composition == request.frame.composition
-    }
-}
-
-struct Prepared {
-    key: Key,
-    plot: Plot,
-    group: Option<wgpu::BindGroup>,
-    result: Option<Result<(), String>>,
-}
-
-#[derive(Default)]
-struct ReductionState {
-    prepared: Option<Prepared>,
-    // The command's completion callback owns the flight, even when the plot is hidden.
-    pending: Weak<()>,
-}
-
-impl ReductionState {
-    fn finish(&mut self, flight: &Arc<()>, result: Result<(), String>) {
-        if !self.pending.ptr_eq(&Arc::downgrade(flight)) {
-            return;
-        }
-        self.pending = Weak::new();
-        if let Some(prepared) = &mut self.prepared {
-            if result.is_err() {
-                prepared.group = None;
-            }
-            prepared.result = Some(result);
-        }
-    }
-}
-
-pub struct GpuScopes {
-    reduce: wgpu::ComputePipeline,
-    display: wgpu::RenderPipeline,
-    pub bins: wgpu::Buffer,
-    pub totals: wgpu::Buffer,
-    state: Arc<Mutex<ReductionState>>,
-    reductions: std::sync::atomic::AtomicU64,
-}
-
-impl GpuScopes {
-    pub async fn new(device: &wgpu::Device) -> Result<Self, Error> {
-        let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let bins = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("scope density bins"),
-            size: (PLANE_LEN * 4 * 4) as u64,
-            usage: wgpu::BufferUsages::STORAGE
-                | wgpu::BufferUsages::COPY_DST
-                | wgpu::BufferUsages::COPY_SRC,
-            mapped_at_creation: false,
-        });
-        let totals = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("scope sample totals"),
-            size: u64::from(BINS + 1) * 4,
-            usage: wgpu::BufferUsages::STORAGE
-                | wgpu::BufferUsages::COPY_DST
-                | wgpu::BufferUsages::COPY_SRC,
-            mapped_at_creation: false,
-        });
-        let buffer = |binding, visibility, ty| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility,
-            count: None,
-            ty: wgpu::BindingType::Buffer {
-                ty,
-                has_dynamic_offset: false,
-                min_binding_size: None,
-            },
-        };
-        let reduce_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("scope reduction layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::COMPUTE,
-                    count: None,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                },
-                buffer(
-                    1,
-                    wgpu::ShaderStages::COMPUTE,
-                    wgpu::BufferBindingType::Uniform,
-                ),
-                buffer(
-                    2,
-                    wgpu::ShaderStages::COMPUTE,
-                    wgpu::BufferBindingType::Storage { read_only: false },
-                ),
-                buffer(
-                    3,
-                    wgpu::ShaderStages::COMPUTE,
-                    wgpu::BufferBindingType::Storage { read_only: false },
-                ),
-            ],
-        });
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("visible-frame scope reduction"),
-            source: wgpu::ShaderSource::Wgsl(
-                concat!(
-                    include_str!("gpu_scopes/texture.wgsl"),
-                    include_str!("gpu_scopes/reduce.wgsl")
-                )
-                .into(),
-            ),
-        });
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: None,
-            bind_group_layouts: &[Some(&reduce_layout)],
-            immediate_size: 0,
-        });
-        let reduce = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some("visible-frame scope reduction"),
-            layout: Some(&layout),
-            module: &module,
-            entry_point: Some("reduce"),
-            compilation_options: Default::default(),
-            cache: None,
-        });
-        let draw_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("scope display layout"),
-            entries: &[
-                buffer(
-                    0,
-                    wgpu::ShaderStages::FRAGMENT,
-                    wgpu::BufferBindingType::Storage { read_only: true },
-                ),
-                buffer(
-                    1,
-                    wgpu::ShaderStages::FRAGMENT,
-                    wgpu::BufferBindingType::Storage { read_only: true },
-                ),
-                buffer(
-                    2,
-                    wgpu::ShaderStages::FRAGMENT,
-                    wgpu::BufferBindingType::Uniform,
-                ),
-            ],
-        });
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("scope density display"),
-            source: wgpu::ShaderSource::Wgsl(
-                concat!(
-                    include_str!("gpu_scopes/density.wgsl"),
-                    include_str!("gpu_scopes/display.wgsl")
-                )
-                .into(),
-            ),
-        });
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: None,
-            bind_group_layouts: &[Some(&draw_layout)],
-            immediate_size: 0,
-        });
-        let display = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("scope density display"),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &module,
-                entry_point: Some("vertex"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &module,
-                entry_point: Some("fragment"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: wgpu::TextureFormat::Rgba16Float,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
-        if let Some(error) = scope.pop().await {
-            return Err(Error::Gpu(error.to_string()));
-        }
-        Ok(Self {
-            reduce,
-            display,
-            bins,
-            totals,
-            state: Arc::default(),
-            reductions: Default::default(),
-        })
-    }
-
-    /// Input is the complete final-frame linear-target raster, never a regional settled image.
-    pub fn encode(
-        &self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
-        frame: &wgpu::Texture,
-        settings: Settings,
-    ) -> Result<wgpu::BindGroup, Error> {
-        self.encode_mapped(
-            device,
-            encoder,
-            frame,
-            [frame.width(), frame.height()],
-            TextureMapping::IDENTITY,
-            settings,
-        )
-    }
-
-    /// Samples the requested composed frame from the rendered whole-active-area proxy.
-    pub fn encode_frame(
-        &self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
-        source: &wgpu::Texture,
-        frame: FrameRaster,
-        settings: Settings,
-    ) -> Result<wgpu::BindGroup, Error> {
-        let mapping =
-            frame
-                .composition
-                .texture_mapping(frame.min, frame.max, frame.composition.area());
-        self.encode_mapped(device, encoder, source, frame.output, mapping, settings)
-    }
-
-    fn encode_mapped(
-        &self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
-        source: &wgpu::Texture,
-        size: [u32; 2],
-        mapping: TextureMapping,
-        settings: Settings,
-    ) -> Result<wgpu::BindGroup, Error> {
-        settings.validate(size)?;
-        if source.format() != wgpu::TextureFormat::Rgba32Float {
-            return Err(Error::InvalidParameter(
-                "scopes require a linear-target float raster",
-            ));
-        }
-        let uniform = Self::uniform(device, size, mapping, settings);
-        let view = source.create_view(&Default::default());
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("scope reduction resources"),
-            layout: &self.reduce.get_bind_group_layout(0),
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: uniform.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: self.bins.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: self.totals.as_entire_binding(),
-                },
-            ],
-        });
-        encoder.clear_buffer(&self.bins, 0, None);
-        encoder.clear_buffer(&self.totals, 0, None);
-        {
-            let mut pass = encoder.begin_compute_pass(&Default::default());
-            pass.set_pipeline(&self.reduce);
-            pass.set_bind_group(0, &group, &[]);
-            pass.dispatch_workgroups(size[0].div_ceil(16), size[1].div_ceil(16), 1);
-        }
-        self.reductions
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        Ok(self.draw_group(device, &uniform))
-    }
-
-    fn uniform(
-        device: &wgpu::Device,
-        size: [u32; 2],
-        mapping: TextureMapping,
-        settings: Settings,
-    ) -> wgpu::Buffer {
-        let parameters = Parameters::new(size, mapping, settings);
-        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("scope target and plot parameters"),
-            contents: bytemuck::bytes_of(&parameters),
-            usage: wgpu::BufferUsages::UNIFORM,
-        })
-    }
-
-    fn draw_group(&self, device: &wgpu::Device, uniform: &wgpu::Buffer) -> wgpu::BindGroup {
-        device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("scope display resources"),
-            layout: &self.display.get_bind_group_layout(0),
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: self.bins.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: self.totals.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: uniform.as_entire_binding(),
-                },
-            ],
-        })
-    }
-
-    pub fn reduction_count(&self) -> u64 {
-        self.reductions.load(std::sync::atomic::Ordering::Relaxed)
-    }
-
-    pub fn status(
-        &self,
-        image: &Arc<CameraCalculation>,
-        parameters: ProcessingParameters,
-        frame: FrameRaster,
-        settings: Settings,
-    ) -> Option<Result<(), String>> {
-        let root = image
-            .inspection(parameters, None)
-            .and_then(|prefix| image.output(prefix, &Default::default()))
-            .ok()?;
-        self.status_calculation(image, &root, frame, settings)
-    }
-
-    pub fn status_calculation(
-        &self,
-        image: &Arc<CameraCalculation>,
-        calculation: &Value,
-        frame: FrameRaster,
-        settings: Settings,
-    ) -> Option<Result<(), String>> {
-        let texture = image.texture_for(calculation)?;
-        self.status_for(&Key::camera(
-            Arc::downgrade(image),
-            &texture,
-            frame,
-            settings,
-        ))
-    }
-
-    #[cfg(all(feature = "raw", feature = "project"))]
-    pub(crate) fn status_mapped_rendered(
-        &self,
-        view: &DisplayFrame,
-        frame: FrameRaster,
-        mapping: TextureMapping,
-        settings: Settings,
-    ) -> Option<Result<(), String>> {
-        self.status_for(&Key::rendered(view, frame, mapping, settings))
-    }
-
-    fn status_for(&self, key: &Key) -> Option<Result<(), String>> {
-        self.state
-            .lock()
-            .unwrap()
-            .prepared
-            .as_ref()
-            .filter(|prepared| prepared.key.matches(key))?
-            .result
-            .clone()
-    }
-
-    pub fn invalidate(&self) {
-        self.state.lock().unwrap().prepared = None;
-    }
-
-    pub fn paint(&self, pass: &mut wgpu::RenderPass<'static>, group: &wgpu::BindGroup) {
-        pass.set_pipeline(&self.display);
-        pass.set_bind_group(0, group, &[]);
-        pass.draw(0..3, 0..1);
-    }
-}
-
-#[cfg(all(test, feature = "raw", feature = "project"))]
+#[cfg(test)]
 pub(crate) mod testing;
-
-enum ScopeSource {
-    Camera {
-        source: Weak<CameraCalculation>,
-        texture: Arc<DisplayTexture>,
-    },
-    #[cfg(all(feature = "raw", feature = "project"))]
-    Frame {
-        view: Arc<DisplayFrame>,
-        mapping: TextureMapping,
-        queue: Queue,
-    },
-}
-
-/// One reduction and plot request, independent of the desktop callback that drives it.
-pub struct ScopeRequest {
-    source: ScopeSource,
-    frame: FrameRaster,
-    settings: Settings,
-}
-
-impl ScopeRequest {
-    pub async fn camera(
-        image: Arc<CameraCalculation>,
-        queue: &Queue,
-        root: Value,
-        frame: FrameRaster,
-        settings: Settings,
-    ) -> Result<Self, Error> {
-        let texture = image.request_calculation(queue, root).await?;
-        Ok(Self {
-            source: ScopeSource::Camera {
-                source: Arc::downgrade(&image),
-                texture,
-            },
-            frame,
-            settings,
-        })
-    }
-
-    #[cfg(all(feature = "raw", feature = "project"))]
-    pub(crate) fn display_frame(
-        view: Arc<DisplayFrame>,
-        frame: FrameRaster,
-        mapping: TextureMapping,
-        settings: Settings,
-        queue: Queue,
-    ) -> Self {
-        Self {
-            source: ScopeSource::Frame {
-                view,
-                mapping,
-                queue,
-            },
-            frame,
-            settings,
-        }
-    }
-}
-
-fn sample_size(visible: [u32; 2]) -> [u32; 2] {
-    let scale = (f64::from(visible[0].max(visible[1])) / 1024.).max(1.);
-    visible.map(|v| (f64::from(v) / scale).ceil() as u32)
-}
-
-/// The bounded raster of the actual canvas binding, for both status and drawing.
-#[cfg(all(feature = "raw", feature = "project"))]
-pub struct ScopeImage {
-    pub(crate) view: Arc<DisplayFrame>,
-    pub(crate) frame: FrameRaster,
-    pub(crate) mapping: TextureMapping,
-}
-
-#[cfg(all(feature = "raw", feature = "project"))]
-impl ScopeImage {
-    pub fn from_paint(painted: &PaintedFrame) -> Self {
-        let mut frame = painted.view().frame();
-        frame.output = sample_size(painted.size()).map(|v| v.max(1));
-        Self {
-            view: painted.view().clone(),
-            frame,
-            mapping: painted.mapping(),
-        }
-    }
-
-    /// The original display binding; the scope raster can be smaller than its canvas.
-    pub fn view(&self) -> &Arc<DisplayFrame> {
-        &self.view
-    }
-
-    pub fn mapping(&self) -> TextureMapping {
-        self.mapping
-    }
-
-    pub fn target(&self) -> crate::rendering::OutputTarget {
-        self.view.target()
-    }
-
-    pub fn frame(&self) -> FrameRaster {
-        self.frame
-    }
-
-    pub fn request(&self, mut settings: Settings, queue: Queue) -> ScopeRequest {
-        settings.target = self.target();
-        ScopeRequest::display_frame(self.view.clone(), self.frame, self.mapping, settings, queue)
-    }
-
-    pub fn status(&self, gpu: &GpuScopes, mut settings: Settings) -> Option<Result<(), String>> {
-        settings.target = self.target();
-        gpu.status_mapped_rendered(&self.view, self.frame, self.mapping, settings)
-    }
-}
-
-/// The compatible trace (if any) and whether its execution still needs polling.
-pub struct ScopeDraw {
-    pub(crate) group: Option<wgpu::BindGroup>,
-    pub(crate) poll_again: bool,
-    pipeline: wgpu::RenderPipeline,
-}
-
-impl ScopeDraw {
-    pub fn poll_again(&self) -> bool {
-        self.poll_again
-    }
-
-    pub fn paint(&self, pass: &mut wgpu::RenderPass<'static>) {
-        if let Some(group) = &self.group {
-            pass.set_pipeline(&self.pipeline);
-            pass.set_bind_group(0, group, &[]);
-            pass.draw(0..3, 0..1);
-        }
-    }
-}
-
-impl GpuScopes {
-    /// Record the current reduction if possible and select a compatible trace.
-    /// The wake callback only signals its caller; GPU callbacks may invoke it under
-    /// the queue lock. Callers with work still in flight arrange another poll.
-    pub fn prepare(
-        &self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
-        request: &ScopeRequest,
-        wake: &(impl Fn() + Clone + Send + 'static),
-    ) -> ScopeDraw {
-        let (key, texture) = match &request.source {
-            ScopeSource::Camera { source, texture } => (
-                Key::camera(source.clone(), texture, request.frame, request.settings),
-                texture,
-            ),
-            #[cfg(all(feature = "raw", feature = "project"))]
-            ScopeSource::Frame {
-                view,
-                mapping,
-                queue,
-            } => {
-                view.ensure_submitted(device, queue, wake);
-                (
-                    Key::rendered(view, request.frame, *mapping, request.settings),
-                    &view.image,
-                )
-            }
-        };
-        let mut state = self.state.lock().unwrap();
-        let pending = state.pending.upgrade().is_some();
-        if !pending && state.prepared.as_ref().is_some_and(|p| p.result.is_none()) {
-            // An abandoned encoder cannot leave its bins available for reuse.
-            state.prepared = None;
-        }
-        let matches = state
-            .prepared
-            .as_ref()
-            .is_some_and(|prepared| prepared.key.matches(&key));
-        // Let completion wake the caller to supply its latest demand.
-        if !matches && !pending {
-            let encoded = self.encode_mapped(
-                device,
-                encoder,
-                &texture.linear,
-                key.frame.output,
-                key.mapping,
-                request.settings,
-            );
-            let (group, result) = match encoded {
-                Ok(group) => {
-                    let flight = Arc::new(());
-                    state.pending = Arc::downgrade(&flight);
-                    let state = Arc::downgrade(&self.state);
-                    let wake = wake.clone();
-                    encoder.on_submitted_work_done(move || {
-                        if let Some(state) = state.upgrade() {
-                            state.lock().unwrap().finish(&flight, Ok(()));
-                            wake();
-                        }
-                    });
-                    (Some(group), None)
-                }
-                Err(error) => {
-                    wake();
-                    (None, Some(Err(error.to_string())))
-                }
-            };
-            state.prepared = Some(Prepared {
-                key: key.clone(),
-                plot: request.settings.plot,
-                group,
-                result,
-            });
-        }
-        let group = state.prepared.as_mut().and_then(|prepared| {
-            // Keep the previous trace during compatible grade/navigation updates.
-            // Its bins and normalization stay together.
-            if !prepared.key.can_hold(&key) {
-                return None;
-            }
-            if prepared.plot != request.settings.plot && prepared.group.is_some() {
-                let uniform = Self::uniform(
-                    device,
-                    prepared.key.frame.output,
-                    TextureMapping::IDENTITY,
-                    request.settings,
-                );
-                prepared.group = Some(self.draw_group(device, &uniform));
-                prepared.plot = request.settings.plot;
-            }
-            prepared.group.clone()
-        });
-        let flight = state.pending.upgrade();
-        drop(state);
-        let poll_again = flight.is_some_and(|flight| {
-            if let Err(error) = device.poll(wgpu::PollType::Poll) {
-                self.state
-                    .lock()
-                    .unwrap()
-                    .finish(&flight, Err(format!("Scope GPU polling failed: {error}")));
-                wake();
-                false
-            } else {
-                true
-            }
-        });
-        ScopeDraw {
-            group,
-            poll_again,
-            pipeline: self.display.clone(),
-        }
-    }
-}
-
-#[cfg(all(test, feature = "raw", feature = "project"))]
-mod tests {
-    use super::*;
-    use crate::geometry::Composition;
-    use crate::photographic::graph::{request::PhotographRequest, view_source::SourceRequest};
-    use crate::rendering::OutputTarget;
-    use std::{sync::mpsc, time::Duration};
-
-    #[test]
-    fn mapped_scope_reductions_coalesce_without_a_painter() {
-        let (device, queue) = crate::gpu::test_device();
-        let target = OutputTarget::Srgb;
-        let image =
-            Arc::new(pollster::block_on(DisplayTexture::new(&device, 4, 2, target)).unwrap());
-        let covered = [0.25_f32, 0.1, 0.5, 1.];
-        let missing = [0.; 4];
-        let pixels = [
-            covered, covered, missing, missing, covered, covered, covered, covered,
-        ];
-        queue.write_texture(
-            image.linear.as_image_copy(),
-            bytemuck::cast_slice(&pixels),
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(4 * 16),
-                rows_per_image: Some(2),
-            },
-            image.linear.size(),
-        );
-        let composition =
-            Composition::new([0, 0, 4, 2].into(), Default::default(), Default::default()).unwrap();
-        let full = FrameRaster::full(composition).unwrap();
-        let view = DisplayFrame::reference(
-            image,
-            SourceRequest::for_frame(full).unwrap(),
-            PhotographRequest::inspection(ProcessingParameters::source()).unwrap(),
-            target,
-        );
-        let visible = FrameRaster {
-            output: [2, 2],
-            ..full
-        };
-        let settings = Settings {
-            plot: Plot::Rgb,
-            target,
-            ..Default::default()
-        };
-        let gpu = pollster::block_on(GpuScopes::new(&device)).unwrap();
-        let left = TextureMapping::from([0., 0., 0.5, 1.]);
-        let right = TextureMapping::from([0.5, 0., 0.5, 1.]);
-        let request = |mapping| {
-            ScopeRequest::display_frame(view.clone(), visible, mapping, settings, queue.clone())
-        };
-        let status = |mapping| gpu.status_mapped_rendered(&view, visible, mapping, settings);
-        let (sent, received) = mpsc::channel();
-        let wake = move || {
-            let _ = sent.send(());
-        };
-        let submit = |encoder: wgpu::CommandEncoder| {
-            let submission = queue.submit([encoder.finish()]);
-            device
-                .poll(wgpu::PollType::Wait {
-                    submission_index: Some(submission),
-                    timeout: Some(Duration::from_secs(10)),
-                })
-                .unwrap();
-            received
-                .try_recv()
-                .expect("completion must wake the consumer");
-            assert_eq!(received.try_recv(), Err(mpsc::TryRecvError::Empty));
-        };
-
-        let mut encoder = device.create_command_encoder(&Default::default());
-        let earlier = gpu.prepare(&device, &mut encoder, &request(left), &wake);
-        assert!(earlier.poll_again && earlier.group.is_some());
-        let latest = gpu.prepare(&device, &mut encoder, &request(right), &wake);
-        assert!(latest.poll_again);
-        assert_eq!(latest.group, earlier.group, "hold the compatible trace");
-        assert_eq!(gpu.reduction_count(), 1, "don't queue a second reduction");
-        assert_eq!(status(right), None);
-        assert_eq!(received.try_recv(), Err(mpsc::TryRecvError::Empty));
-        submit(encoder);
-        assert_eq!(status(left), Some(Ok(())));
-        assert_eq!(
-            status(right),
-            None,
-            "the held trace is not the current result"
-        );
-        assert_eq!(
-            testing::sample_count(&device, &queue, &gpu, settings.plot),
-            4
-        );
-
-        let mut encoder = device.create_command_encoder(&Default::default());
-        let next = gpu.prepare(&device, &mut encoder, &request(right), &wake);
-        assert!(next.group.is_some());
-        assert_eq!(gpu.reduction_count(), 2);
-        submit(encoder);
-        assert_eq!(status(right), Some(Ok(())));
-        assert_eq!(
-            testing::sample_count(&device, &queue, &gpu, settings.plot),
-            2
-        );
-
-        let mut encoder = device.create_command_encoder(&Default::default());
-        let cached = gpu.prepare(&device, &mut encoder, &request(right), &wake);
-        assert_eq!(cached.group, next.group);
-        assert!(
-            !cached.poll_again,
-            "an already completed trace needs no poll"
-        );
-        assert_eq!(gpu.reduction_count(), 2);
-    }
-}
+#[cfg(test)]
+mod tests;

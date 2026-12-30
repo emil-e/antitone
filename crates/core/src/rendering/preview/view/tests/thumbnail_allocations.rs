@@ -72,7 +72,7 @@ fn compare_thumbnail_delivery(corrected: bool) -> Vec<[f32; 4]> {
         .unwrap();
         let capture = PhotographRequest::Recipe(recipe.clone());
         let context = renderer.evaluation();
-        let evaluation = PreparedRaster::evaluation(context, definition.clone()).unwrap();
+        let evaluation = context.request_full(definition.clone()).unwrap();
         let (recorded, measurement) = crate::evaluation::diagnostics::record(|| {
             if produce {
                 let pixels =

@@ -744,7 +744,7 @@ impl tool::Tool for RepairTool {
         canvas.ui.add_enabled_ui(!panning, |ui| {
             interaction.interact(ui, canvas.response, layout, cx);
         });
-        let displayed = viewer.paint_with_positive(
+        let image = viewer.paint_with_positive(
             canvas,
             layout.view(),
             || interaction.photograph(),
@@ -753,7 +753,7 @@ impl tool::Tool for RepairTool {
         interaction.paint_overlays(canvas.ui, layout, canvas_pointer);
         if canvas_pointer
             && canvas.ui.is_enabled()
-            && displayed.is_some()
+            && image.displayed.is_some()
             && !panning
             && !viewer.showing_source()
         {
@@ -772,7 +772,7 @@ impl tool::Tool for RepairTool {
                     .set_cursor_icon(interaction.canvas_cursor(layout, point, modifying));
             }
         }
-        Some(canvas::Paint { layout, displayed })
+        Some(canvas::Paint { layout, image })
     }
 
     fn action(&mut self, action: tool::Action, cx: &Context<'_>) -> tool::Outcome {

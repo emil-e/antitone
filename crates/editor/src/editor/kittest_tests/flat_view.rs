@@ -70,6 +70,7 @@ fn standalone_reference_supplies_the_painted_canvas_and_scopes_at_both_layouts()
         ] {
             set_layout(&mut harness, size, width);
             workflow::wait_settled(&mut harness);
+            scope_binding::wait_scope(&mut harness);
             harness.read(|editor| {
                 assert!(
                     editor.document.view().loaded().is_none(),
@@ -85,13 +86,14 @@ fn standalone_reference_supplies_the_painted_canvas_and_scopes_at_both_layouts()
                         .unwrap()
                 );
                 let painted = editor.displayed_frame().expect("reference paint product");
-                let scope_binding = editor.scope_request().unwrap();
-                let view = scope_binding.view().clone();
-                let mapping = scope_binding.mapping();
-                let frame = scope_binding.frame();
-                assert!(Arc::ptr_eq(&view, painted.view()));
-                assert_eq!(mapping, painted.mapping());
-                assert!(frame.output.into_iter().all(|edge| edge <= 1024));
+                let view = painted.view();
+                let input = editor.scope_request().unwrap();
+                assert!(input.is_reference());
+                scope_binding::assert_trace(editor);
+                assert_eq!(input.mapping(), painted.mapping());
+                assert_eq!(input.frame(), view.frame());
+                assert_eq!(input.visible(), painted.size());
+                assert_eq!(input.target(), view.target());
                 let preview = reference.info().viewing();
                 let expected =
                     crate::photographic::parameters::ProcessingParameters::source_preview(
@@ -101,6 +103,7 @@ fn standalone_reference_supplies_the_painted_canvas_and_scopes_at_both_layouts()
                     .unwrap();
                 let expected =
                     crate::rendering::preview::PhotographRequest::inspection(expected).unwrap();
+                assert!(input.capture() == &expected);
                 assert!(view.matches_photograph(&expected));
                 assert!(view.matches_camera(reference));
                 assert!(view.capture().correction_map().is_none());

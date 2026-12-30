@@ -4,18 +4,14 @@
 use antitone::photographic::stages::{grading::Grading, interpretation::InputTransform};
 use antitone::{
     Error,
-    evaluation::Value,
-    frame_raster::FrameRaster,
+    evaluation::{Context, GpuImage, Value},
     geometry::SourceRegion,
     gpu::submission::Queue,
-    gpu_scopes::{GpuScopes, ScopeRequest},
     grade::GradingSnapshot,
     photographic::parameters::ProcessingParameters,
     processing::{FilmBaseline, InputInterpretation},
     rendering::preview::CameraCalculation,
-    scopes::Settings,
 };
-use antitone_editor::paint::ScopePaint;
 use glam::DMat3;
 use std::sync::Arc;
 
@@ -63,18 +59,42 @@ pub fn inspection_with_field(
     })
 }
 
-pub async fn scope_paint(
-    gpu: &Arc<GpuScopes>,
-    image: &Arc<CameraCalculation>,
-    queue: &Queue,
-    root: Value,
-    frame: FrameRaster,
-    settings: Settings,
-) -> ScopePaint {
-    let request = ScopeRequest::camera(image.clone(), queue, root, frame, settings)
+pub async fn trace(context: &Context, queue: &Queue, trace: Value) -> GpuImage {
+    let job = context.request_full(trace).unwrap().without_retention();
+    context
+        .request_images(queue, vec![job])
         .await
-        .unwrap();
-    ScopePaint::for_request(gpu.clone(), request, egui::Context::default())
+        .unwrap()
+        .pop()
+        .unwrap()
+}
+
+pub fn trace_pixels(
+    device: &wgpu::Device,
+    queue: &antitone::gpu::submission::Queue,
+    image: &GpuImage,
+) -> Vec<[f32; 4]> {
+    let source = image.buffer();
+    let staging = device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: source.size(),
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut encoder = device.create_command_encoder(&Default::default());
+    encoder.copy_buffer_to_buffer(source, 0, &staging, 0, source.size());
+    queue.submit([encoder.finish()]);
+    let (send, recv) = std::sync::mpsc::channel();
+    staging.map_async(wgpu::MapMode::Read, .., move |result| {
+        send.send(result).unwrap();
+    });
+    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    recv.recv().unwrap().unwrap();
+    let mapped = staging.get_mapped_range(..).unwrap();
+    let output = bytemuck::cast_slice(&mapped).to_vec();
+    drop(mapped);
+    staging.unmap();
+    output
 }
 
 pub fn paint_callback(

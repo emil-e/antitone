@@ -9,17 +9,16 @@ use antitone::adjustment_layers::AdjustmentLayer;
 use antitone::adjustment_layers::AdjustmentLayerCoverage;
 use antitone::color::Balance;
 use antitone::flat_field::FlatField;
-use antitone::frame_raster::FrameRaster;
-use antitone::geometry::Composition;
 use antitone::geometry::SourcePoint;
 use antitone::geometry::SourceRegion;
+use antitone::geometry::TextureMapping;
 use antitone::grade::GradeSettings;
 use antitone::grade::GradingSnapshot;
 use antitone::photographic::stages::flat_field::GpuFlatField;
 #[path = "support/calculation.rs"]
 mod calculation;
 use crate::ocio::CpuRenderer;
-use antitone::gpu_scopes::GpuScopes;
+use antitone::gpu_scopes::display_trace;
 use antitone::photographic::camera::SourceGeometry;
 use antitone::photographic::parameters::ProcessingParameters;
 use antitone::processing::Calibration;
@@ -227,31 +226,6 @@ fn read_image(
     drop(mapped);
     buffer.unmap();
     pixels
-}
-
-fn read_buffer(
-    device: &wgpu::Device,
-    queue: &antitone::gpu::submission::Queue,
-    source: &wgpu::Buffer,
-) -> Vec<u32> {
-    let staging = device.create_buffer(&wgpu::BufferDescriptor {
-        label: None,
-        size: source.size(),
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
-    let mut encoder = device.create_command_encoder(&Default::default());
-    encoder.copy_buffer_to_buffer(source, 0, &staging, 0, source.size());
-    queue.submit([encoder.finish()]);
-    let (send, recv) = std::sync::mpsc::channel();
-    staging.map_async(wgpu::MapMode::Read, .., move |r| send.send(r).unwrap());
-    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-    recv.recv().unwrap().unwrap();
-    let mapped = staging.get_mapped_range(..).unwrap();
-    let result = bytemuck::cast_slice(&mapped).to_vec();
-    drop(mapped);
-    staging.unmap();
-    result
 }
 
 #[test]
@@ -614,13 +588,12 @@ fn viewer_textures_apply_locals_at_proxy_source_centres_with_and_without_correct
 }
 
 #[test]
-fn scopes_share_local_results_and_do_not_label_held_bins_as_the_new_grade() {
+fn independent_traces_match_each_grades_local_layers_and_survive_reordering() {
     pollster::block_on(async {
         let (device, queue) = device().await;
         let renderer = crate::render_fixture::RenderFixture::new(&device, &queue)
             .await
             .unwrap();
-        let gpu = Arc::new(GpuScopes::new(&device).await.unwrap());
         let geometry =
             SourceGeometry::new([AREA.x, AREA.y, AREA.width, AREA.height], [7, 5]).unwrap();
         let image = Arc::new(image(&renderer, geometry, [7, 5], OutputTarget::Srgb));
@@ -638,105 +611,45 @@ fn scopes_share_local_results_and_do_not_label_held_bins_as_the_new_grade() {
         let mut reversed = layers.clone();
         reversed.reverse();
         let latest = input(&device, base, reversed, None)(&image).unwrap();
-        let frame = FrameRaster::new(
-            Composition::new(AREA, Default::default(), Default::default()).unwrap(),
-            antitone::geometry::FramePoint([0., 0.]),
-            antitone::geometry::FramePoint([23., 19.]),
-            [7, 5],
-        )
-        .unwrap();
         let settings = Settings {
             target: OutputTarget::Srgb,
             plot: Plot::Rgb,
             amplification: 1,
         };
-        let paint = |root| calculation::scope_paint(&gpu, &image, &queue, root, frame, settings);
-        let bins = |texture: &DisplayTexture| {
-            scopes::reference([7, 5], &read_image(&device, &queue, texture), settings)
-                .unwrap()
-                .0
+        let measure = |root| {
+            calculation::trace(
+                renderer.evaluation(),
+                &queue,
+                display_trace(root, [7, 5], TextureMapping::IDENTITY, settings).unwrap(),
+            )
         };
-        let initial = paint(first.clone()).await;
-        let held = {
-            let submitted = image.texture_for(&first).unwrap();
-            let viewer = image
-                .request_calculation(&queue, first.clone())
-                .await
-                .unwrap();
-            assert!(Arc::ptr_eq(&submitted, &viewer));
-            bins(&submitted)
-        };
-        let updated = paint(latest.clone()).await;
-        let replacement = image.texture_for(&latest).unwrap();
-        assert!(image.texture_for(&first).is_none());
-        let expected_bins = bins(&replacement);
-        assert!(
-            held != expected_bins,
-            "reordering must distinguish these fixtures' scope data"
-        );
-
-        // Only the first scope request still holds the earlier texture.
-        let mut encoder = device.create_command_encoder(&Default::default());
-        initial.prepare_frame(&device, &mut encoder);
-        updated.prepare_frame(&device, &mut encoder);
-        assert_eq!(
-            gpu.reduction_count(),
-            1,
-            "one reduction remains outstanding"
-        );
-        assert!(
-            gpu.status_calculation(&image, &latest, frame, settings)
-                .is_none()
-        );
-        queue.submit([encoder.finish()]);
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        assert!(
-            gpu.status_calculation(&image, &latest, frame, settings)
-                .is_none(),
-            "old completion is not current"
-        );
-        let check_bins = |expected: &[u32]| {
-            let actual = read_buffer(&device, &queue, &gpu.bins);
-            assert_eq!(actual.len(), expected.len());
-            for (i, (actual, expected)) in actual.iter().zip(expected).enumerate() {
-                assert_eq!(actual, expected, "scope bin {i}");
-            }
-            assert_eq!(actual[..scopes::PLANE_LEN].iter().sum::<u32>(), 35);
-        };
-        check_bins(&held);
-        let mut encoder = device.create_command_encoder(&Default::default());
-        updated.prepare_frame(&device, &mut encoder);
-        queue.submit([encoder.finish()]);
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        assert_eq!(gpu.reduction_count(), 2);
-        check_bins(&expected_bins);
-        assert_eq!(
-            gpu.status_calculation(&image, &latest, frame, settings),
-            Some(Ok(()))
-        );
-        let duplicate = {
-            let mut a = layers.clone();
-            a.reverse();
-            input(&device, base, a, None)
-        };
-        let mut encoder = device.create_command_encoder(&Default::default());
-        paint(duplicate(&image).unwrap())
+        let initial = measure(first.clone()).await;
+        assert!(image.latest_texture().is_none());
+        let viewer = image
+            .request_calculation(&queue, first.clone())
             .await
-            .prepare_frame(&device, &mut encoder);
-        assert!(Arc::ptr_eq(
-            &replacement,
-            &image.texture_for(&latest).unwrap()
-        ));
-        assert_eq!(
-            gpu.reduction_count(),
-            2,
-            "identical content reuses bins across allocations"
-        );
-        gpu.invalidate();
-        queue.submit([encoder.finish()]);
+            .unwrap();
+        let updated = measure(latest.clone()).await;
+        assert!(Arc::ptr_eq(&viewer, &image.texture_for(&first).unwrap()));
+        let replacement = image.request_calculation(&queue, latest).await.unwrap();
+        let check = |trace, texture: &DisplayTexture| {
+            let pixels = calculation::trace_pixels(&device, &queue, trace);
+            let (bins, _, counts) =
+                scopes::reference([7, 5], &read_image(&device, &queue, texture), settings).unwrap();
+            assert_eq!(counts.valid, 35);
+            // At five samples per column, even one hit saturates the trace.
+            for (i, pixel) in pixels.iter().enumerate() {
+                for (plane, density) in pixel.iter().enumerate() {
+                    let bin = plane * scopes::PLANE_LEN + i;
+                    assert_eq!(*density, f32::from(bins[bin] != 0), "scope bin {bin}");
+                }
+            }
+            pixels
+        };
+        let held = check(&initial, &viewer);
         assert!(
-            gpu.status_calculation(&image, &latest, frame, settings)
-                .is_none()
+            held != check(&updated, &replacement),
+            "reordering must change the trace"
         );
     });
 }

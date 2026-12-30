@@ -335,7 +335,7 @@ impl PreparedRaster {
         }
         let context = source.context();
         let supplied = source.supplied()?;
-        let evaluation = Self::evaluation(context, root.clone())?;
+        let evaluation = context.request_full(root.clone())?;
         let image = context.record_image(evaluation, vec![supplied.clone()])?;
         let mut image = Self::from_recorded_fixture(
             source

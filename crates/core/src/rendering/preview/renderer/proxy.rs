@@ -27,6 +27,36 @@ impl PreviewRenderer {
         Ok(frames.pop().expect("one proxy frame"))
     }
 
+    /// The target-linear view when only a reduced camera source is available.
+    pub async fn proxy_image(
+        &self,
+        proxy: &GpuSourceProxy,
+        capture: &PhotographRequest,
+        frame: FrameRaster,
+        target: OutputTarget,
+    ) -> Result<crate::evaluation::Value, Error> {
+        let (_, image) = self
+            .proxy_definition(proxy, capture, SourceRequest::for_frame(frame)?, target)
+            .await?;
+        Ok(image)
+    }
+
+    async fn proxy_definition(
+        &self,
+        proxy: &GpuSourceProxy,
+        capture: &PhotographRequest,
+        spec: SourceRequest,
+        target: OutputTarget,
+    ) -> Result<(SourceRequest, crate::evaluation::Value), Error> {
+        proxy.require_device(&self.queue)?;
+        let spec = spec.capture(proxy.identity.clone())?;
+        let image = self
+            .preview(target)?
+            .proxy(capture, &proxy.source, &spec)
+            .await?;
+        Ok((spec, image))
+    }
+
     async fn proxy_request(
         &self,
         proxy: &GpuSourceProxy,
@@ -34,17 +64,12 @@ impl PreviewRenderer {
         spec: SourceRequest,
         target: OutputTarget,
     ) -> Result<Request, Error> {
-        proxy.require_device(&self.queue)?;
-        let spec = spec.capture(proxy.identity.clone())?;
-        let definition = self
-            .preview(target)?
-            .proxy(capture, &proxy.source, &spec)
-            .await?;
+        let view = self.proxy_definition(proxy, capture, spec, target).await?;
         Ok(Request::new(
             self.evaluation.clone(),
             capture.clone(),
             target,
-            vec![(spec, definition)],
+            vec![view],
         ))
     }
 }

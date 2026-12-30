@@ -51,7 +51,7 @@ fn draw_support(app: &mut TestApplication<'_, ()>, tools: &Tools, cx: &Context<'
         let mut renderer = renderer.borrow_mut();
         renderer.handle_delta(&mut output.textures_delta);
         let frame = result?;
-        let painted = frame.displayed?;
+        let painted = frame.image.displayed?;
         assert!(painted.view().capture().is_inspection());
         assert!(painted.view().capture().correction_map().is_none());
         assert!(

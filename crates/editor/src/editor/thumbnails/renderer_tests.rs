@@ -288,7 +288,7 @@ fn gpu_retention_settings_include_calculation_values_without_withdrawing_live_ow
 }
 
 #[test]
-fn authored_scopes_reuse_selected_processing_across_disk_thumbnail_requests() {
+fn authored_trace_and_selected_pixels_survive_disk_thumbnail_requests() {
     pollster::block_on(async {
         let instance = crate::gpu::instance();
         let adapter = instance.request_adapter(&Default::default()).await.unwrap();
@@ -337,52 +337,35 @@ fn authored_scopes_reuse_selected_processing_across_disk_thumbnail_requests() {
             .unwrap();
         let photograph = PhotographRequest::Recipe(key.version.recipe().unwrap().clone());
         let calculation = image.capture_calculation(&photograph).await.unwrap();
-        let composition = Composition::with_crop(
-            ready.area(),
-            document.project.input.scan_orientation(),
-            source.orientation.unwrap_or_default(),
-            source.crop,
-        )
-        .unwrap();
-        let scope_frame = crate::frame_raster::FrameRaster::new(
-            composition,
-            crate::geometry::FramePoint([0., 0.]),
-            crate::geometry::FramePoint(composition.size().map(f64::from)),
-            image.size(),
-        )
-        .unwrap();
-        let settings = crate::scopes::Settings {
-            target: OutputTarget::DisplayP3,
-            ..Default::default()
-        };
-        let gpu = Arc::new(crate::gpu_scopes::GpuScopes::new(&device).await.unwrap());
-        let request = crate::gpu_scopes::ScopeRequest::camera(
-            image.clone(),
-            &queue,
+        let texture = image
+            .request_calculation(&queue, calculation.clone())
+            .await
+            .unwrap();
+        let trace = crate::gpu_scopes::display_trace(
             calculation.clone(),
-            scope_frame,
-            settings,
+            image.size(),
+            crate::geometry::TextureMapping::IDENTITY,
+            crate::scopes::Settings {
+                target: OutputTarget::DisplayP3,
+                ..Default::default()
+            },
         )
-        .await
         .unwrap();
-        let texture = image.texture_for(&calculation).unwrap();
-        let scope =
-            crate::paint::ScopePaint::for_request(gpu.clone(), request, egui::Context::default());
+        let evaluation = renderer.evaluation();
+        let job = evaluation.request_full(trace).unwrap().without_retention();
+        let trace = evaluation
+            .request_images(&queue, vec![job])
+            .await
+            .unwrap()
+            .pop()
+            .unwrap();
+        let read = || crate::editor::tests::trace_pixels(&device, &queue, trace.buffer());
+        let before = read();
+        assert!(before.iter().any(|pixel| *pixel != before[0]));
         let job = tests::service_job(key.clone(), paths[2].clone(), true);
-        let mut encoder = device.create_command_encoder(&Default::default());
-        scope.prepare_frame(&device, &mut encoder);
-        queue.submit([encoder.finish()]);
-        assert!(Arc::ptr_eq(
-            &texture,
-            &image.texture_for(&calculation).unwrap()
-        ));
         tests::complete_service_request(&mut seeded, &document, job);
         assert_eq!(seeded.ready_count(&document, OutputTarget::DisplayP3), 1);
-        wait(&device, &queue);
-        assert_eq!(
-            gpu.status_calculation(&image, &calculation, scope_frame, settings),
-            Some(Ok(()))
-        );
+        assert_eq!(read(), before);
         let pixels = crate::preview_readback::image_pixels(&device, &queue, &texture);
         assert!(
             pixels
@@ -416,19 +399,12 @@ fn authored_scopes_reuse_selected_processing_across_disk_thumbnail_requests() {
         let job = tests::service_job(key, paths[2].clone(), true);
         tests::complete_service_request(&mut restarted, &document, job);
         assert_eq!(restarted.ready_count(&document, OutputTarget::DisplayP3), 1);
-        let mut encoder = device.create_command_encoder(&Default::default());
-        scope.prepare_frame(&device, &mut encoder);
-        queue.submit([encoder.finish()]);
         let reused = image
             .request_calculation(&queue, calculation.clone())
             .await
             .unwrap();
         assert!(Arc::ptr_eq(&texture, &reused));
-        wait(&device, &queue);
-        assert_eq!(
-            gpu.status_calculation(&image, &calculation, scope_frame, settings),
-            Some(Ok(()))
-        );
+        assert_eq!(read(), before);
         assert_eq!(
             crate::preview_readback::image_pixels(&device, &queue, &reused),
             pixels
@@ -470,14 +446,4 @@ fn authored_project_relative_locator_develops_a_cold_thumbnail() {
             1
         );
     });
-}
-
-fn wait(device: &wgpu::Device, queue: &crate::gpu::submission::Queue) {
-    let submission = queue.submit([]);
-    device
-        .poll(wgpu::PollType::Wait {
-            submission_index: Some(submission),
-            timeout: None,
-        })
-        .unwrap();
 }

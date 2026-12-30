@@ -1,7 +1,7 @@
 //! Request the visible detail and its optional Fit underlay as one batch.
 use super::*;
 use crate::{
-    evaluation::{Context, Evaluation, GpuImage, Region, Tiling, Value},
+    evaluation::{Context, Evaluation, GpuImage, Value},
     gpu::submission::Queue,
     photographic::graph::composition::preview::Preview,
     rendering::attachment,
@@ -12,15 +12,17 @@ mod tests;
 
 pub(crate) fn display_evaluation(context: &Context, value: Value) -> Result<Evaluation, Error> {
     let grid = value.domain().grid;
-    let bounds = value.domain().finite()?;
-    let request = context.request(
-        value,
-        Region { bounds, grid },
-        Tiling {
-            tile: [bounds.width, bounds.height],
-        },
-    )?;
+    let request = context.request_full(value)?;
     Ok(request.with_texture(attachment::pixels(grid)))
+}
+
+pub(in crate::rendering::preview) fn native_spec(
+    source: &crate::scan::CapturedSource,
+    frame: FrameRaster,
+) -> Result<SourceRequest, Error> {
+    Ok(SourceRequest::for_frame(frame)?.with_identity(
+        crate::photographic::camera::identity::Identity::camera(source.identity()),
+    ))
 }
 
 pub(crate) struct Request {
@@ -60,9 +62,7 @@ impl Request {
         let partial = frame.min != fit.min || frame.max != fit.max;
         let mut views = Vec::new();
         for raster in std::iter::once(frame).chain(partial.then_some(fit)) {
-            let spec = SourceRequest::for_frame(raster)?.with_identity(
-                crate::photographic::camera::identity::Identity::camera(raw.identity()),
-            );
+            let spec = native_spec(raw, raster)?;
             let value = preview.working(capture, raw, &spec).await?;
             views.push((spec, value));
         }

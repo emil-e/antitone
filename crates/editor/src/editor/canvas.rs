@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     canvas::{Canvas, Zoom},
-    rendering::preview::PhotographRequest,
+    rendering::preview::{PaintedFrame, PhotographRequest},
     viewport::CanvasLayout,
 };
 
@@ -12,6 +12,9 @@ pub(super) mod interactive;
 pub(super) mod original;
 pub(super) mod outline;
 pub(super) mod preview;
+mod request;
+
+pub(super) use request::{ImageRequest, ImageSource};
 
 #[cfg(test)]
 mod tests;
@@ -21,13 +24,20 @@ mod tests;
 pub(super) struct Frame {
     pub input_id: Option<egui::Id>,
     pub layout: Option<(CanvasLayout, f32)>,
-    pub displayed: Option<crate::rendering::preview::PaintedFrame>,
+    pub image: View,
 }
 
 /// A tool can lay out an image before any of its pixels are drawable.
 pub(super) struct Paint {
     pub layout: CanvasLayout,
-    pub displayed: Option<crate::rendering::preview::PaintedFrame>,
+    pub image: View,
+}
+
+/// The selected preview can lag behind this pass's requested photograph.
+#[derive(Default)]
+pub(super) struct View {
+    pub requested: Option<ImageRequest>,
+    pub displayed: Option<PaintedFrame>,
 }
 
 impl Editor {
@@ -37,8 +47,8 @@ impl Editor {
     }
 
     #[cfg(test)]
-    pub(super) fn displayed_frame(&self) -> Option<crate::rendering::preview::PaintedFrame> {
-        self.document.viewer.visit.canvas_frame.displayed.clone()
+    pub(super) fn displayed_frame(&self) -> Option<PaintedFrame> {
+        self.document.viewer.visit.canvas_frame.image.displayed.clone()
     }
 
     fn show_canvas(
@@ -81,11 +91,11 @@ impl Editor {
                     Ok(selected.map(|frame| self.show_photograph(&mut canvas, frame, cx)))
                 })
                 .inner;
-            if let Ok(Some(Paint { layout, displayed })) = paint {
+            if let Ok(Some(Paint { layout, image })) = paint {
                 let density = ui.ctx().pixels_per_point();
                 let frame = &mut self.document.viewer.visit.canvas_frame;
                 frame.layout = Some((layout, density));
-                frame.displayed = displayed;
+                frame.image = image;
                 return Some(layout);
             } else if let Err(error) = paint {
                 canvas_message(ui, rect, error.to_string());
@@ -152,7 +162,7 @@ impl Editor {
         if let Some((status, error)) = self.preview_failure_status() {
             return Some((status, error));
         }
-        let issue = match &self.document.viewer.visit.canvas_frame.displayed {
+        let issue = match &self.document.viewer.visit.canvas_frame.image.displayed {
             Some(frame) => self.display.renderer.as_ref()?.preview_issue(frame.view()),
             None => self.project_treatment_issue(),
         }?;
@@ -164,7 +174,7 @@ impl Editor {
     }
 
     pub(super) fn preview_failure_status(&self) -> Option<(ui::ContextualStatus, Error)> {
-        let displayed = self.document.viewer.visit.canvas_frame.displayed.is_some();
+        let displayed = self.document.viewer.visit.canvas_frame.image.displayed.is_some();
         let error = self.document.view().failure(displayed)?;
         let preview = if displayed {
             "Preview not updated — showing previous image"
@@ -273,8 +283,8 @@ impl Editor {
         if let Ok(request) = &mut request {
             self.document.flat.apply_preview_bypass(request);
         }
-        let displayed = viewer.paint_request(canvas, layout.view(), request, &cx.executor());
-        Paint { layout, displayed }
+        let image = viewer.paint_request(canvas, layout.view(), request, &cx.executor());
+        Paint { layout, image }
     }
 
     fn empty_viewer(&mut self, ui: &mut egui::Ui, canvas: egui::Rect, cx: &UiContext<'_, Self>) {
@@ -376,8 +386,10 @@ impl SourceView {
         layout: CanvasLayout,
         viewing: viewer::SourceViewing,
         cx: &context::Context<'_>,
-    ) -> Option<crate::rendering::preview::PaintedFrame> {
-        let ReferenceImage { source, proxy, .. } = self.ready.as_ref()?;
+    ) -> View {
+        let Some(ReferenceImage { source, proxy, .. }) = &self.ready else {
+            return View::default();
+        };
         let viewer::SourceViewing {
             exposure,
             white_balance,
@@ -396,7 +408,7 @@ impl SourceView {
                 canvas
                     .ui
                     .label(format!("Source inspection unavailable: {error}"));
-                return None;
+                return View::default();
             }
         };
         let ppp = canvas.ui.ctx().pixels_per_point();
@@ -427,7 +439,7 @@ impl SourceView {
             Err(error) => {
                 status.set(error.to_string());
                 canvas.ui.label("Preview unavailable");
-                return None;
+                return View::default();
             }
         };
         let visible = if let Some(rendered) = original {
@@ -439,7 +451,7 @@ impl SourceView {
                 Ok(frame) => frame,
                 Err(error) => {
                     status.set(error.to_string());
-                    return None;
+                    return View::default();
                 }
             };
             let demand = fallback::Demand {
@@ -469,9 +481,9 @@ impl SourceView {
             } else {
                 "Preview unavailable"
             });
-            return None;
+            return View::default();
         };
-        let size = [draw.width(), draw.height()].map(|v| (v * ppp).round().max(1.) as u32);
+        let size = draw_size(draw, ppp);
         let displayed = paint.displayed(size);
         #[cfg(test)]
         let paint = match self.paint_observer.clone() {
@@ -481,6 +493,13 @@ impl SourceView {
         canvas
             .painter()
             .add(egui_wgpu::Callback::new_paint_callback(draw, paint));
-        displayed
+        View {
+            requested: displayed.as_ref().map(ImageRequest::reference),
+            displayed,
+        }
     }
+}
+
+fn draw_size(draw: egui::Rect, pixels_per_point: f32) -> [u32; 2] {
+    [draw.width(), draw.height()].map(|v| (v * pixels_per_point).round().max(1.) as u32)
 }
