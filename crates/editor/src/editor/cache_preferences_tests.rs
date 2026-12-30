@@ -151,7 +151,7 @@ fn cache_controls_are_named_and_reset_persists_without_changing_the_project() {
     drop(frame);
     assert_eq!(
         editor.cache_limits(),
-        editor.document.thumbnails.default_limits()
+        editor.thumbnail_images().default_limits()
     );
     assert_ne!(editor.cache_limits(), limits);
     assert_eq!(

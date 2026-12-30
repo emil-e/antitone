@@ -141,8 +141,7 @@ fn cold_reopened_exports_apply_successful_heals_and_leave_failed_targets_unchang
             .await
             .unwrap();
         let mut editor = Editor::new(&device, &queue);
-        editor.document.thumbnails =
-            (Thumbnails::default()).with_sources(editor.document.cache.clone());
+        editor.disable_thumbnails();
         editor = crate::editor::tests::complete_document_operation(
             editor,
             Duration::from_secs(30),

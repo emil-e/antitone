@@ -30,7 +30,7 @@ fn document() -> Document {
 fn no_native_thumbnails(
     device: &wgpu::Device,
     queue: &crate::gpu::submission::Queue,
-) -> Thumbnails {
+) -> ThumbnailImages {
     let backend = source_loading::SourceLoader::new().provider(None);
     let provider =
         crate::editor::source::provider_fixture::ProviderFixture::observing(backend, |key, _| {
@@ -39,7 +39,7 @@ fn no_native_thumbnails(
                 key.path()
             );
         });
-    Thumbnails::with_provider(
+    ThumbnailImages::with_provider(
         device,
         queue,
         &crate::editor::display::DisplayFixture::for_device(device),
@@ -66,7 +66,7 @@ pub(super) fn assert_changed_pixels(
 }
 
 fn complete(
-    thumbnails: &mut Thumbnails,
+    thumbnails: &mut ThumbnailImages,
     document: &Document,
     key: ImageKey,
 ) -> Result<Arc<Product>, String> {
@@ -257,7 +257,7 @@ fn cached_proxy_finishes_repair_bearing_navigation_cards_without_a_developable_r
 fn thumbnail_looks_apply_to_proxy_pixels_even_when_the_document_has_repairs() {
     use crate::colour_treatments::{Lut3D, LutAsset};
     let (device, queue) = gpu();
-    let mut thumbnails = Thumbnails::with_disk(
+    let mut thumbnails = ThumbnailImages::with_disk(
         device.clone(),
         queue.clone(),
         Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),
@@ -302,7 +302,7 @@ fn thumbnail_looks_apply_to_proxy_pixels_even_when_the_document_has_repairs() {
 #[test]
 fn a_cold_target_keeps_the_painted_camera_until_the_replacement_draw() {
     let (device, queue) = gpu();
-    let mut thumbnails = Thumbnails::with_disk(
+    let mut thumbnails = ThumbnailImages::with_disk(
         device.clone(),
         queue.clone(),
         Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),
@@ -313,7 +313,7 @@ fn a_cold_target_keeps_the_painted_camera_until_the_replacement_draw() {
     let id = document.project.sources[0].id;
     thumbnails.visible = vec![id];
     let mut key = tests::key(&document, id);
-    let camera = |thumbnails: &mut Thumbnails, key| {
+    let camera = |thumbnails: &mut ThumbnailImages, key| {
         let product = complete(thumbnails, &document, key).unwrap();
         let Product::Camera(image) = product.as_ref() else {
             panic!("expected camera");
@@ -336,7 +336,7 @@ fn a_cold_target_keeps_the_painted_camera_until_the_replacement_draw() {
 
     key.target = OutputTarget::Srgb;
     let next = camera(&mut thumbnails, key);
-    let mut provider = ThumbnailProvider::default();
+    let mut provider = Demand::default();
     let Some(ThumbnailPixels::Finished(previous)) = provider
         .resident(&thumbnails, &next, request.clone())
         .unwrap()
@@ -355,7 +355,7 @@ fn a_cold_target_keeps_the_painted_camera_until_the_replacement_draw() {
         next.painted_texture().is_none(),
         "preparation must not publish pixels"
     );
-    let Some(ThumbnailPixels::Camera(ready)) = ThumbnailProvider::default()
+    let Some(ThumbnailPixels::Camera(ready)) = Demand::default()
         .resident(&thumbnails, &next, request.clone())
         .unwrap()
     else {
@@ -380,7 +380,7 @@ fn a_cold_target_keeps_the_painted_camera_until_the_replacement_draw() {
 fn resident_and_worker_cards_share_the_display_calculation_resources_across_paints() {
     use crate::colour_treatments::{monochrome, reproduction::Selection};
     let (device, queue) = gpu();
-    let mut thumbnails = Thumbnails::with_disk(
+    let mut thumbnails = ThumbnailImages::with_disk(
         device.clone(),
         queue.clone(),
         Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),
@@ -414,7 +414,7 @@ fn resident_and_worker_cards_share_the_display_calculation_resources_across_pain
         assert!(!context.has_requested_repaint());
     };
     settle();
-    let mut first = ThumbnailProvider::default();
+    let mut first = Demand::default();
     let cold = first
         .resident(&thumbnails, &image, request.clone())
         .unwrap();
@@ -442,7 +442,7 @@ fn resident_and_worker_cards_share_the_display_calculation_resources_across_pain
         "only new card storage needs admission"
     );
     assert!(key.estimated_product_bytes() >= worker.byte_len());
-    let mut next = ThumbnailProvider::default();
+    let mut next = Demand::default();
     let ThumbnailPixels::Camera(ready) = pollster::block_on(queued.clone()).unwrap() else {
         panic!("the new camera image still needs its first recording");
     };
@@ -456,7 +456,7 @@ fn resident_and_worker_cards_share_the_display_calculation_resources_across_pain
     assert!(thumbnails.composing.is_empty());
     settle();
     assert!(
-        ThumbnailProvider::default()
+        Demand::default()
             .resident(&thumbnails, &image, request)
             .unwrap()
             .is_some()
@@ -507,7 +507,7 @@ fn resident_and_worker_cards_share_the_display_calculation_resources_across_pain
 fn grading_keeps_the_previous_card_visible_and_replacement_does_not_accumulate_versions() {
     let (device, queue) = gpu();
     let presentation = pollster::block_on(Presentation::new(&device)).unwrap();
-    let mut thumbnails = Thumbnails::with_disk(
+    let mut thumbnails = ThumbnailImages::with_disk(
         device.clone(),
         queue.clone(),
         Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),
@@ -525,7 +525,7 @@ fn grading_keeps_the_previous_card_visible_and_replacement_does_not_accumulate_v
     let mut editor = Editor::state();
     editor.display.presentation = Ok(presentation);
     editor.document = document.into();
-    editor.document.thumbnails = thumbnails.with_sources(editor.document.cache.clone());
+    *editor.thumbnail_images_mut() = thumbnails.with_sources(editor.document.cache.clone());
     editor.load_input(editor.document.accepted().project.input.clone());
     editor.document.view().set_id(Some(id));
     let context = egui::Context::default();
@@ -554,7 +554,7 @@ fn grading_keeps_the_previous_card_visible_and_replacement_does_not_accumulate_v
         {
             app.update(|editor| {
                 if index == 3 {
-                    editor.document.thumbnails.card_limit = 0;
+                    editor.thumbnail_images_mut().card_limit = 0;
                     editor.set_cache_limits(cache_limits::CacheLimits {
                         cpu_bytes: 0,
                         gpu_bytes: 0,
@@ -651,18 +651,18 @@ fn grading_keeps_the_previous_card_visible_and_replacement_does_not_accumulate_v
                 output = frame(app);
             };
             let provider =
-                app.read(|editor| editor.document.thumbnails.acquisition.clone().unwrap());
+                app.read(|editor| editor.thumbnail_images().acquisition.clone().unwrap());
             let outcome =
                 pollster::block_on(worker.clone().process(submission.job, provider)).unwrap();
             assert!(submission.reply.send(outcome).is_ok());
             let key = app.read(|editor| tests::key(&editor.document.accepted(), id));
             app.run_until(Duration::from_secs(10), |editor| {
-                editor.document.thumbnails.processed.cache.contains(&key)
-                    && !editor.document.thumbnails.work.pending()
+                editor.thumbnail_images().processed.cache.contains(&key)
+                    && !editor.thumbnail_images().work.pending()
             });
             app.read(|editor| {
                 assert_eq!(
-                    editor.document.thumbnails.processed.cache.entries.len(),
+                    editor.thumbnail_images().processed.cache.entries.len(),
                     1,
                     "superseded grades must not compete with other roll photos for retention"
                 )
@@ -684,13 +684,11 @@ fn grading_keeps_the_previous_card_visible_and_replacement_does_not_accumulate_v
             }
             let key = tests::key(&editor.document.accepted(), id);
             editor
-                .document
-                .thumbnails
+                .thumbnail_images_mut()
                 .processed
                 .protect_images(vec![key.clone()]);
             editor
-                .document
-                .thumbnails
+                .thumbnail_images_mut()
                 .processed
                 .cache
                 .insert(key, Err("render rejected".into()));
@@ -711,7 +709,7 @@ fn grading_keeps_the_previous_card_visible_and_replacement_does_not_accumulate_v
 #[test]
 fn replacing_a_grade_preserves_other_photos_in_the_roll_cache() {
     let (device, queue) = gpu();
-    let mut thumbnails = Thumbnails::with_disk(
+    let mut thumbnails = ThumbnailImages::with_disk(
         device.clone(),
         queue,
         Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),
@@ -828,7 +826,7 @@ fn document_thumbnails_finish_without_visible_cards_or_a_settled_main_view() {
 
 fn assert_document_cards_finish(show_selected: bool) {
     let (device, queue) = gpu();
-    let thumbnails = Thumbnails::with_disk(
+    let thumbnails = ThumbnailImages::with_disk(
         device.clone(),
         queue,
         Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),
@@ -850,7 +848,7 @@ fn assert_document_cards_finish(show_selected: bool) {
     let selected = document.project.sources[0].id;
     let mut editor = Editor::state();
     editor.document = editor.replacement(document);
-    editor.document.thumbnails = thumbnails.with_sources(editor.document.cache.clone());
+    *editor.thumbnail_images_mut() = thumbnails.with_sources(editor.document.cache.clone());
     editor.set_cache_limits(cache_limits::CacheLimits {
         cpu_bytes: 0,
         gpu_bytes: 64 << 20,
@@ -859,7 +857,11 @@ fn assert_document_cards_finish(show_selected: bool) {
     // Keep the selected view unsettled throughout real thumbnail preparation.
     let frame = crate::frame_raster::FrameRaster::full(
         editor
-            .thumbnail_composition(
+            .document
+            .thumbnails
+            .preview()
+            .composition(
+                &editor.thumbnail_roll(),
                 editor.document.accepted().project.source(selected).unwrap(),
                 editor.document.source_area(selected).unwrap(),
             )
@@ -875,13 +877,16 @@ fn assert_document_cards_finish(show_selected: bool) {
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
             if show_selected {
-                editor.document.thumbnails.visible = vec![selected];
+                editor.thumbnail_images_mut().visible = vec![selected];
             }
-            editor.advance_thumbnail_demand(cx);
+            editor
+                .document
+                .thumbnails
+                .advance(&cx.executor(), &editor.display.output);
         });
         app.run_until(Duration::from_secs(10), |editor| {
-            editor.document.thumbnails.processed.attempted_sources.len() == 3
-                && editor.document.thumbnails.processed.pending.is_none()
+            editor.thumbnail_images().processed.attempted_sources.len() == 3
+                && editor.thumbnail_images().processed.pending.is_none()
         });
         app.read(|editor| {
             assert_eq!(
@@ -894,8 +899,7 @@ fn assert_document_cards_finish(show_selected: bool) {
             );
             assert!(
                 editor
-                    .document
-                    .thumbnails
+                    .thumbnail_images()
                     .processed
                     .cache
                     .contains(&tests::key(&editor.document.accepted(), selected))
@@ -904,11 +908,11 @@ fn assert_document_cards_finish(show_selected: bool) {
         app.read(|editor| {
             assert!(!editor.document.view().preview().working.idle());
             assert_eq!(
-                editor.document.thumbnails.processed.attempted_sources.len(),
+                editor.thumbnail_images().processed.attempted_sources.len(),
                 3
             );
             assert!(
-                !editor.document.thumbnails.work.pending(),
+                !editor.thumbnail_images().work.pending(),
                 "completed eager cards must not loop back into preparation"
             );
         });
@@ -919,7 +923,7 @@ fn assert_document_cards_finish(show_selected: bool) {
 fn authored_36_positive_cards_with_a_shared_full_size_look_survive_reverse_browsing() {
     use crate::colour_treatments::{Lut3D, LutAsset};
     let (device, queue) = gpu();
-    let mut thumbnails = Thumbnails::with_disk(
+    let mut thumbnails = ThumbnailImages::with_disk(
         device.clone(),
         queue,
         Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),
@@ -1003,7 +1007,7 @@ fn authored_36_positive_cards_with_a_shared_full_size_look_survive_reverse_brows
 #[test]
 fn repair_instructions_do_not_block_graded_navigation_cards() {
     let (device, queue) = gpu();
-    let mut thumbnails = Thumbnails::with_disk(
+    let mut thumbnails = ThumbnailImages::with_disk(
         device.clone(),
         queue,
         Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),

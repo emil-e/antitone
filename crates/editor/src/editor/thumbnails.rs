@@ -1,5 +1,7 @@
 use super::*;
+use super::{canvas::preview::DisplayTarget, editing::session::Reader};
 use crate::acquisition::Acquisition;
+use crate::application::Executor;
 #[cfg(test)]
 use crate::gpu::submission::Queue;
 use crate::rendering::preview::PhotographRequest;
@@ -15,6 +17,7 @@ use crate::thumbnails::{
 };
 #[cfg(test)]
 use crate::thumbnails::{Job, Stopped, Submission, lru::Cache};
+use std::{cell::RefCell, rc::Rc, time::Instant};
 
 const REFRESH_QUIET_PERIOD: Duration = Duration::from_millis(150);
 
@@ -41,7 +44,7 @@ impl ImageKey {
     }
 }
 
-/// Filmstrip inputs captured by its caller for the current presentation.
+/// Tool overrides shared by all cards in a workspace pass.
 #[derive(Default)]
 pub(super) struct Preview {
     pub photograph: Option<(SourceId, Arc<crate::image_recipe::ImageRecipe>)>,
@@ -66,7 +69,7 @@ fn thumbnail_renderer(
     resources.renderer(queue)
 }
 
-pub(super) struct Thumbnails {
+pub(super) struct ThumbnailImages {
     pub(super) processed: Processed,
     work: work::ThumbnailWork,
     composing: Vec<ResidentCalculation>,
@@ -91,7 +94,7 @@ pub(super) struct Thumbnails {
     preview: Preview,
 }
 
-impl Default for Thumbnails {
+impl Default for ThumbnailImages {
     fn default() -> Self {
         let card_limit = 128 << 20;
         #[cfg(test)]
@@ -121,22 +124,12 @@ impl Default for Thumbnails {
     }
 }
 
-impl Thumbnails {
+impl ThumbnailImages {
     #[cfg(test)]
     fn finish_visible_draws(&self) {
         for pending in &self.composing {
             pollster::block_on(pending.drawing.clone()).unwrap();
         }
-    }
-
-    #[cfg(test)]
-    pub(super) fn visible_order(&self) -> &[SourceId] {
-        &self.visible
-    }
-
-    #[cfg(test)]
-    pub(super) fn preview(&self) -> &Preview {
-        &self.preview
     }
 
     #[cfg(test)]
@@ -161,7 +154,7 @@ impl Thumbnails {
         self.visible.clear();
         self.composing.clear();
         self.handoffs.clear();
-        self.embedded.request_visible(&[]);
+        self.embedded.request_visible(Vec::new());
         self.processed.protect_images(Vec::new());
     }
 
@@ -260,10 +253,11 @@ impl Thumbnails {
             .gpu
             .as_ref()
             .map(|renderer| renderer.evaluation().clone());
-        memory::apply_budgets(budgets, &sources, self, evaluation.as_ref());
+        memory::apply_budgets(budgets, &sources, evaluation.as_ref());
+        self.apply_pressure(budgets.pressure);
     }
 
-    pub(super) fn apply_pressure(&mut self, pressure: memory::Pressure) {
+    fn apply_pressure(&mut self, pressure: memory::Pressure) {
         if pressure == memory::Pressure::Critical && self.pressure != pressure {
             self.processed.cancel();
             self.embedded.cancel();
@@ -423,108 +417,139 @@ impl Thumbnails {
     }
 }
 
-impl Editor {
-    #[cfg(test)]
-    pub(super) fn thumbnails_without_disk(&self) -> Thumbnails {
-        self.test_thumbnails(None)
+/// The registered roll supplies source facts; working settings supply the image.
+struct Roll {
+    document: Arc<Document>,
+    project: Arc<crate::project::Project>,
+    target: OutputTarget,
+}
+
+impl Roll {
+    fn read(reader: &Reader, output: &DisplayTarget) -> Result<Self, Error> {
+        let document = reader.accepted()?;
+        let project = reader.effective()?;
+        let target = output.resolve(project.rendering.display_target);
+        Ok(Self {
+            document,
+            project,
+            target,
+        })
     }
 
-    #[cfg(test)]
-    pub(super) fn test_thumbnails(&self, disk: Option<disk::DiskCache>) -> Thumbnails {
-        let renderer = self.display.renderer.as_ref().unwrap();
-        let backend = self.source_backend.clone().unwrap();
-        let mut state = Thumbnails::with_gpu(
-            renderer.clone(),
-            disk,
-            backend,
-            self.document.thumbnails.card_limit,
-        );
-        state.set_limits(state.default_limits());
-        state.with_sources(self.document.cache.clone())
-    }
-
-    fn thumbnail_key(&self, source: &Source) -> ImageKey {
-        let key = ThumbnailSourceKey::for_document(source, &self.document.accepted());
-        let version = if key.facts.info().is_ok() {
-            match self.thumbnail_recipe(source.id) {
+    fn key(&self, source: &Source, preview: &Preview) -> ImageKey {
+        let key = ThumbnailSourceKey::for_document(source, &self.document);
+        let version = if key.facts.info().is_err() {
+            // Acquire the camera proxy before binding edits to a raster.
+            Version::Camera
+        } else {
+            match self.recipe(source.id, preview) {
                 Ok(None) => Version::Camera,
                 Ok(Some(recipe)) => Version::Graded(recipe),
                 Err(reason) => Version::Unavailable(reason),
             }
-        } else {
-            // Acquire the camera proxy before binding edits to a raster.
-            Version::Camera
         };
         ImageKey {
             source: key,
             version,
-            target: self.preview_target(),
+            target: self.target,
         }
     }
 
-    fn thumbnail_composition(
-        &self,
-        source: &Source,
-        area: crate::geometry::SourceRegion,
-    ) -> Result<Composition, Error> {
-        if let Some((_, composition)) = self
-            .document
-            .thumbnails
-            .preview
-            .compositions
-            .iter()
-            .find(|(id, _)| *id == source.id)
-        {
-            return Ok(*composition);
-        }
-        self.source_composition(source, area)
-    }
-
-    fn thumbnail_recipe(
+    fn recipe(
         &self,
         id: SourceId,
+        preview: &Preview,
     ) -> Result<Option<Arc<crate::image_recipe::ImageRecipe>>, String> {
-        if self.thumbnail_uses_inspection(id) {
+        if !self.project.input.ready() || preview.sources.contains(&id) {
             return Ok(None);
         }
-        if let Some(recipe) = self.document.thumbnails.preview.photograph_for(id) {
+        if let Some(recipe) = preview.photograph_for(id) {
             return Ok(Some(recipe.clone()));
         }
         self.document
-            .photograph_for(id)
+            .image_recipe_in(&self.project, id)
             .map(|recipe| Some(Arc::new(recipe)))
             .map_err(|error| error.to_string())
     }
 
-    fn thumbnail_uses_inspection(&self, id: SourceId) -> bool {
-        !self.input().ready() || self.document.thumbnails.preview.sources.contains(&id)
-    }
-
-    fn thumbnail_request(&self, source: &Source) -> Result<PhotographRequest, String> {
-        match self.thumbnail_recipe(source.id)? {
-            Some(recipe) => Ok(PhotographRequest::Recipe(recipe)),
-            None => self.thumbnail_inspection(source),
+    fn request(
+        &self,
+        key: &ImageKey,
+        current: bool,
+        viewing: viewer::SourceViewing,
+    ) -> Result<PhotographRequest, String> {
+        if current {
+            match &key.version {
+                Version::Graded(recipe) => return Ok(PhotographRequest::Recipe(recipe.clone())),
+                Version::Unavailable(reason) => return Err(reason.clone()),
+                Version::Camera => {}
+            }
         }
-    }
-
-    fn thumbnail_inspection(&self, source: &Source) -> Result<PhotographRequest, String> {
-        self.document
-            .view()
-            .viewing()
-            .parameters(&self.input(), self.document.source_preview(source))
+        let preview = key
+            .source
+            .facts
+            .info()
+            .map(|info| info.viewing())
+            .unwrap_or_default();
+        viewing
+            .parameters(&self.project.input, preview)
             .and_then(PhotographRequest::inspection)
             .map_err(|error| error.to_string())
     }
 }
 
+impl Preview {
+    fn composition(
+        &self,
+        roll: &Roll,
+        source: &Source,
+        area: crate::geometry::SourceRegion,
+    ) -> Result<Composition, Error> {
+        if let Some((_, composition)) = self.compositions.iter().find(|(id, _)| *id == source.id) {
+            return Ok(*composition);
+        }
+        let photo = roll.project.source(source.id)?;
+        Composition::with_crop(
+            area,
+            roll.project.input.scan_orientation(),
+            roll.document.photo_orientation_for(photo),
+            photo.crop,
+        )
+    }
+}
+
 pub(super) mod card;
 
-/// Supplies thumbnails to roll views and reports their ordered visible demand
-/// to the document's single preview scheduler.
+/// One document owns the images and all continuations that can publish into them.
+pub(super) struct Thumbnails {
+    reader: Reader,
+    images: RefCell<ThumbnailImages>,
+}
+
+/// Transient choices for inspecting and navigating this roll.
+pub(super) struct View {
+    pub active: Option<SourceId>,
+    pub viewing: viewer::SourceViewing,
+    pub correction: correction::Handle,
+}
+
+/// Every lookup in the workspace contributes to one set of visible photos.
+/// The last pass's protection expires even when no surface asks for an image.
+pub(super) struct Pass<'s> {
+    owner: Rc<Thumbnails>,
+    executor: Executor<'s>,
+    output: DisplayTarget,
+    presentation: Result<Presentation, Error>,
+    view: View,
+    roll: Roll,
+    demand: Demand,
+}
+
 #[derive(Default)]
-pub(super) struct ThumbnailProvider {
-    wanted: Vec<ImageKey>,
-    camera_previews_wanted: Vec<(usize, ImageKey, PathBuf)>,
+struct Demand {
+    seen: std::collections::HashSet<SourceId>,
+    visible: Vec<SourceId>,
+    placeholders: Vec<ThumbnailSourceKey>,
     composing: Vec<ResidentCalculation>,
 }
 
@@ -686,17 +711,10 @@ fn clipped_mapping(
     ))
 }
 
-impl ThumbnailProvider {
-    pub(super) fn begin(editor: &mut Editor, preview: Preview, context: &egui::Context) -> Self {
-        let thumbnails = &mut editor.document.thumbnails;
-        thumbnails.preview = preview;
-        thumbnails.repaint.get_or_init(|| context.clone());
-        Self::default()
-    }
-
+impl Demand {
     fn resident(
         &mut self,
-        thumbnails: &Thumbnails,
+        thumbnails: &ThumbnailImages,
         image: &Arc<CameraCalculation>,
         request: PhotographRequest,
     ) -> Result<Option<ThumbnailPixels>, String> {
@@ -748,39 +766,36 @@ impl ThumbnailProvider {
             }
         }
     }
+}
 
-    pub(super) fn lookup<'a>(
-        &mut self,
-        editor: &'a Editor,
-        source: &Source,
-        path: &std::path::Path,
-        executor: &crate::application::Executor<'_>,
-    ) -> CardImage<'a> {
-        let key = editor.thumbnail_key(source);
-        let thumbnails = &editor.document.thumbnails;
-        let composition = key
-            .source
-            .facts
-            .info()
-            .and_then(|info| editor.thumbnail_composition(source, info.area.into()));
-        let camera_preview = thumbnails
+impl Pass<'_> {
+    pub(super) fn lookup(&mut self, source: &Source) -> CardImage<'_> {
+        let images = self.owner.images.borrow();
+        let key = self.roll.key(source, &images.preview);
+        let composition = key.source.facts.info().and_then(|info| {
+            images
+                .preview
+                .composition(&self.roll, source, info.area.into())
+        });
+        let camera_preview = images
             .embedded
             .get(&key.source)
             .zip(composition.as_ref().ok())
             .map(|(texture, composition)| CameraPreviewDraw::new(texture, *composition));
-        let processed = thumbnails.processed.image(&key);
+        let processed = images.processed.image(&key);
         let thumbnail = processed.and_then(|result| {
             let result = (|| {
                 let thumbnail = result?;
                 let pixels = match &*thumbnail.product {
                     Product::Graded(frame) => ThumbnailPixels::Finished(frame.texture.clone()),
                     Product::Camera(image) => {
-                        let request = if thumbnail.current {
-                            editor.thumbnail_request(source)?
-                        } else {
-                            editor.thumbnail_inspection(source)?
-                        };
-                        let correction = editor.display_correction(executor);
+                        let request =
+                            self.roll
+                                .request(&key, thumbnail.current, self.view.viewing)?;
+                        let correction = self
+                            .view
+                            .correction
+                            .display(self.roll.project.input.flat_field(), &self.executor);
                         if correction.pending() {
                             return Ok(None);
                         }
@@ -790,7 +805,7 @@ impl ThumbnailProvider {
                             None
                         };
                         let request = request.with_inspection_correction(correction);
-                        let Some(pixels) = self.resident(thumbnails, image, request)? else {
+                        let Some(pixels) = self.demand.resident(&images, image, request)? else {
                             return Ok(None);
                         };
                         pixels
@@ -799,208 +814,253 @@ impl ThumbnailProvider {
                 Ok(Some(ThumbnailDraw {
                     pixels,
                     composition: composition.map_err(|error| error.to_string())?,
-                    presentation: &editor.display.presentation,
+                    presentation: &self.presentation,
                 }))
             })();
             result.transpose()
         });
-        if thumbnail.is_none() {
-            self.camera_previews_wanted
-                .push((self.wanted.len(), key.clone(), path.to_owned()));
+        if self.demand.seen.insert(source.id) {
+            if self.view.active == Some(source.id) {
+                self.demand.visible.insert(0, source.id);
+            } else {
+                self.demand.visible.push(source.id);
+            }
+            if thumbnail.is_none() {
+                self.demand.placeholders.push(key.source);
+            }
         }
-        self.wanted.push(key);
         CardImage {
             thumbnail,
             camera_preview,
         }
     }
+}
 
-    pub(super) fn prioritize(&mut self, photo: SourceId) {
-        if let Some(index) = self.wanted.iter().position(|key| key.source.id == photo) {
-            self.wanted[..=index].rotate_right(1);
-        }
+impl Drop for Pass<'_> {
+    fn drop(&mut self) {
+        self.owner.publish(
+            std::mem::take(&mut self.demand),
+            &self.executor,
+            &self.output,
+        );
+    }
+}
+
+impl Thumbnails {
+    pub(super) fn new(reader: Reader, images: ThumbnailImages) -> Rc<Self> {
+        Rc::new(Self {
+            reader,
+            images: RefCell::new(images),
+        })
     }
 
-    pub(super) fn append(&mut self, lower_priority: Self) {
-        if self.wanted.is_empty() {
-            self.wanted = lower_priority.wanted;
-        } else if !lower_priority.wanted.is_empty() {
-            let mut seen: std::collections::HashSet<_> =
-                self.wanted.iter().map(|key| key.source.id).collect();
-            self.wanted.extend(
-                lower_priority
-                    .wanted
-                    .into_iter()
-                    .filter(|key| seen.insert(key.source.id)),
-            );
-        }
-        self.camera_previews_wanted
-            .extend(lower_priority.camera_previews_wanted);
-        let mut seen_previews = std::collections::HashSet::new();
-        self.camera_previews_wanted
-            .retain(|(_, key, _)| seen_previews.insert(key.source.id));
-        self.composing.extend(lower_priority.composing);
+    pub(super) fn for_document(
+        &self,
+        reader: Reader,
+        #[cfg(test)] sources: Arc<crate::source::PixelCache>,
+        acquisition: Option<Acquisition>,
+    ) -> Rc<Self> {
+        Self::new(
+            reader,
+            self.images.borrow().for_document(
+                #[cfg(test)]
+                sources,
+                acquisition,
+            ),
+        )
     }
 
-    pub(super) fn publish_demand(
-        self,
-        editor: &mut Editor,
+    pub(super) fn apply_pressure(&self, pressure: memory::Pressure) {
+        self.images.borrow_mut().apply_pressure(pressure);
+    }
+
+    pub(super) fn clear_visible(&self) {
+        self.images.borrow_mut().clear_visible();
+    }
+
+    pub(super) fn pass<'s>(
+        self: &Rc<Self>,
+        preview: Preview,
+        display: &canvas::preview::Display,
+        view: View,
         context: &egui::Context,
-        cx: &UiContext<'_, Editor>,
-    ) {
-        let Self {
-            wanted,
-            camera_previews_wanted,
-            composing,
-        } = self;
-        let thumbnails = &mut editor.document.thumbnails;
-        thumbnails.handoffs.retain(|(next, _)| {
-            composing
+        executor: Executor<'s>,
+    ) -> Pass<'s> {
+        let mut images = self.images.borrow_mut();
+        images.preview = preview;
+        images.repaint.get_or_init(|| context.clone());
+        Pass {
+            owner: self.clone(),
+            roll: Roll::read(&self.reader, &display.output).expect("live thumbnail document"),
+            output: display.output.clone(),
+            presentation: display.presentation.clone(),
+            view,
+            executor,
+            demand: Demand::default(),
+        }
+    }
+
+    fn publish(self: &Rc<Self>, demand: Demand, executor: &Executor<'_>, output: &DisplayTarget) {
+        let mut images = self.images.borrow_mut();
+        images.handoffs.retain(|(next, _)| {
+            demand
+                .composing
                 .iter()
                 .any(|pending| next.as_ptr() == Arc::as_ptr(&pending.image))
         });
-        thumbnails.composing = composing;
-        thumbnails.processed.touch_visible(&wanted);
-        thumbnails.repaint.get_or_init(|| context.clone());
-        thumbnails.visible = wanted.iter().map(|key| key.source.id).collect();
-        thumbnails.embedded.request_visible(&camera_previews_wanted);
-        editor.schedule_with_visible_keys(cx, std::time::Instant::now(), false, wanted);
-        start_next_embedded_preview(editor, context, cx);
-        if editor.document.thumbnails.processed.has_pending()
-            || editor.document.thumbnails.embedded.pending()
-        {
-            context.request_repaint_after(Duration::from_millis(50));
+        images.composing = demand.composing;
+        images.visible = demand.visible;
+        images.embedded.request_visible(demand.placeholders);
+        drop(images);
+        self.advance(executor, output);
+    }
+
+    pub(super) fn advance(self: &Rc<Self>, executor: &Executor<'_>, output: &DisplayTarget) {
+        self.schedule(executor, output, Instant::now(), false);
+        let context = self.images.borrow().repaint.get().cloned();
+        if let Some(context) = context {
+            self.start_embedded(&context, executor);
+            let images = self.images.borrow();
+            if images.processed.has_pending() || images.embedded.pending() {
+                context.request_repaint_after(Duration::from_millis(50));
+            }
         }
     }
-}
 
-fn start_next_embedded_preview(
-    editor: &mut Editor,
-    context: &egui::Context,
-    cx: &UiContext<'_, Editor>,
-) {
-    let document = &mut editor.document;
-    if document.thumbnails.pressure == memory::Pressure::Critical {
-        document.thumbnails.embedded.cancel();
-        return;
+    fn start_embedded(self: &Rc<Self>, context: &egui::Context, executor: &Executor<'_>) {
+        let Ok(document) = self.reader.accepted() else {
+            return;
+        };
+        let mut images = self.images.borrow_mut();
+        if images.pressure == memory::Pressure::Critical {
+            images.embedded.cancel();
+            return;
+        }
+        let sources = images
+            .acquisition
+            .as_ref()
+            .map(|p| p.photos.sources.clone());
+        let next = executor.clone();
+        let presentation = context.clone();
+        let owner = Rc::downgrade(self);
+        images
+            .embedded
+            .start(&document, sources, context, executor, move |finished| {
+                let Some(owner) = owner.upgrade() else { return };
+                let Ok(current) = owner.reader.accepted() else {
+                    return;
+                };
+                let more =
+                    owner
+                        .images
+                        .borrow_mut()
+                        .embedded
+                        .complete(finished, &current, &presentation);
+                if more {
+                    owner.start_embedded(&presentation, &next);
+                }
+                next.request_repaint();
+            });
     }
 
-    let sources = document
-        .thumbnails
-        .acquisition
-        .as_ref()
-        .map(|p| p.photos.sources.clone());
-    let presentation = context.clone();
-    let accepted = document.accepted();
-    document
-        .thumbnails
-        .embedded
-        .start(&accepted, sources, context, cx, move |cx, finished| {
-            cx.update(|editor| {
-                let document = &mut editor.document;
-                let accepted = document.accepted();
-                if document
-                    .thumbnails
-                    .embedded
-                    .complete(finished, &accepted, &presentation)
-                {
-                    start_next_embedded_preview(editor, &presentation, &cx);
-                }
-            });
-        });
-}
-
-impl Editor {
-    fn request_thumbnail(
-        &mut self,
+    fn request(
+        self: &Rc<Self>,
         key: ImageKey,
         render: bool,
         priority: source_loading::Priority,
-        cx: &UiContext<'_, Self>,
+        executor: &Executor<'_>,
+        output: &DisplayTarget,
     ) {
-        let locator = self
-            .document
-            .accepted()
+        let Ok(document) = self.reader.accepted() else {
+            return;
+        };
+        let locator = document
             .source_path(key.source.id)
             .expect("thumbnail locator");
-        let acquisition = self.document.thumbnails.acquisition.clone();
-        let processed = &mut self.document.thumbnails.processed;
-        let Some((request, task)) = processed.request(key, locator, render, priority, acquisition)
+        let mut images = self.images.borrow_mut();
+        let acquisition = images.acquisition.clone();
+        let Some((request, task)) =
+            images
+                .processed
+                .request(key, locator, render, priority, acquisition)
         else {
             return;
         };
         let completion = task.id.clone();
         let fallback = task.key.clone();
-        let Some(continuation) = cx.spawn(move |cx| async move {
+        let owner = Rc::downgrade(self);
+        let next = executor.clone();
+        let output = output.clone();
+        let Some(continuation) = executor.spawn(async move {
             let result = request.await;
-            cx.update(|editor| {
-                let Some(pending) = editor.document.thumbnails.work.take(&completion) else {
-                    return;
-                };
-
-                let rendered = match result {
-                    Ok(outcome) => {
-                        let current = editor.document.effective_document();
-                        let target = editor.preview_target();
-                        editor
-                            .document
-                            .thumbnails
-                            .complete(outcome, &current, target)
-                    }
-                    Err(_) => {
-                        editor
-                            .document
-                            .thumbnails
-                            .processed
-                            .stopped(completion, fallback);
-                        false
-                    }
-                };
-                drop(pending);
-                editor.schedule_thumbnail(&cx, std::time::Instant::now(), rendered);
-            });
+            let Some(owner) = owner.upgrade() else { return };
+            let mut images = owner.images.borrow_mut();
+            let Some(pending) = images.work.take(&completion) else {
+                return;
+            };
+            let rendered = match result {
+                Ok(outcome) => {
+                    let Ok(current) = owner.reader.effective_document() else {
+                        return;
+                    };
+                    let target = output.resolve(current.project.rendering.display_target);
+                    images.complete(outcome, &current, target)
+                }
+                Err(_) => {
+                    images.processed.stopped(completion, fallback);
+                    false
+                }
+            };
+            drop(pending);
+            drop(images);
+            owner.schedule(&next, &output, Instant::now(), rendered);
+            next.request_repaint();
         }) else {
-            processed.stopped(task.id, task.key);
+            images.processed.stopped(task.id, task.key);
             return;
         };
-        self.document.thumbnails.work.track(task, continuation);
+        images.work.track(task, continuation);
     }
 
-    pub(super) fn advance_thumbnail_demand(&mut self, cx: &UiContext<'_, Self>) {
-        self.schedule_thumbnail(cx, std::time::Instant::now(), false);
-        if let Some(context) = self.document.thumbnails.repaint.get().cloned() {
-            start_next_embedded_preview(self, &context, cx);
-        }
-    }
-
-    fn schedule_thumbnail(
-        &mut self,
-        cx: &UiContext<'_, Self>,
-        now: std::time::Instant,
+    fn schedule(
+        self: &Rc<Self>,
+        executor: &Executor<'_>,
+        output: &DisplayTarget,
+        now: Instant,
         continuing: bool,
     ) {
-        let document = self.document.accepted();
-        let mut protected = Vec::new();
-        for id in &self.document.thumbnails.visible {
-            if let Ok(source) = document.project.source(*id) {
-                protected.push(self.thumbnail_key(source));
-            }
+        let Ok(roll) = Roll::read(&self.reader, output) else {
+            return;
+        };
+        let request = self
+            .images
+            .borrow_mut()
+            .next_request(&roll, now, continuing);
+        if let Some((key, render, priority)) = request {
+            self.request(key, render, priority, executor, output);
         }
-        self.schedule_with_visible_keys(cx, now, continuing, protected);
     }
+}
 
-    fn schedule_with_visible_keys(
+impl ThumbnailImages {
+    fn next_request(
         &mut self,
-        cx: &UiContext<'_, Self>,
-        now: std::time::Instant,
+        roll: &Roll,
+        now: Instant,
         continuing: bool,
-        protected: Vec<ImageKey>,
-    ) {
-        let document = self.document.accepted();
-        let visible = self.document.thumbnails.visible.clone();
-        let pressure = self.document.thumbnails.pressure;
+    ) -> Option<(ImageKey, bool, source_loading::Priority)> {
+        let document = &roll.document;
+        let protected: Vec<_> = self
+            .visible
+            .iter()
+            .filter_map(|id| document.project.source(*id).ok())
+            .map(|source| roll.key(source, &self.preview))
+            .collect();
+        self.processed.touch_visible(&protected);
+        let visible = &self.visible;
+        let pressure = self.pressure;
         let eager = pressure == memory::Pressure::Normal;
-        if let Some(key) = self.document.thumbnails.processed.pending_key() {
+        if let Some(key) = self.processed.pending_key() {
             let visible = visible.contains(&key.source.id);
             let current = if visible {
                 protected.contains(key)
@@ -1009,78 +1069,61 @@ impl Editor {
                     .project
                     .source(key.source.id)
                     .ok()
-                    .map(|source| self.thumbnail_key(source))
+                    .map(|source| roll.key(source, &self.preview))
                     .as_ref()
                     == Some(key)
             };
-            self.document
-                .thumbnails
-                .processed
+            self.processed
                 .reconcile(current, visible, eager, &protected);
         }
-        self.document
-            .thumbnails
-            .processed
-            .protect_images(protected.clone());
-        let processed = &mut self.document.thumbnails.processed;
-        if processed.mark_unavailable(&protected)
+        self.processed.protect_images(protected.clone());
+        if self.processed.mark_unavailable(&protected)
             || pressure == memory::Pressure::Critical
-            || processed.has_pending()
+            || self.processed.has_pending()
         {
-            return;
+            return None;
         }
-        let eager_ids = document
+        let eager_keys = document
             .project
-            .source_ids()
-            .filter(|id| eager && !visible.contains(id));
+            .sources
+            .iter()
+            .filter(|source| eager && !visible.contains(&source.id))
+            .map(|source| {
+                (
+                    roll.key(source, &self.preview),
+                    source_loading::Priority::Eager,
+                )
+            });
         let candidates = protected
             .into_iter()
-            .map(|key| (key.source.id, Some(key)))
-            .chain(eager_ids.map(|id| (id, None)));
-        for (id, visible_key) in candidates {
-            let visible = visible_key.is_some();
-            let key = visible_key.unwrap_or_else(|| {
-                let source = document
-                    .project
-                    .source(id)
-                    .expect("thumbnail demand source");
-                self.thumbnail_key(source)
-            });
-            let thumbnails = &mut self.document.thumbnails;
-            let render = match thumbnails.processed.demand(&key, visible) {
+            .map(|key| (key, source_loading::Priority::Visible))
+            .chain(eager_keys);
+        for (key, priority) in candidates {
+            let render = match self
+                .processed
+                .demand(&key, priority == source_loading::Priority::Visible)
+            {
                 crate::thumbnails::Demand::Skip => continue,
                 crate::thumbnails::Demand::Request { render } => render,
             };
-            // Keep the accepted card while edits settle. Once the first replacement
-            // publishes, completion drains the rest without a delay per card.
+            // Defer the first replacement during a drag, not every card in the roll.
             if !continuing
                 && render
-                && thumbnails
+                && self
                     .processed
                     .previous_product(&key)
                     .is_some_and(|(_, product)| product.positive().is_some())
-                && thumbnails.defer_refresh(&key, now)
+                && self.defer_refresh(&key, now)
             {
-                return;
+                return None;
             }
-            thumbnails.refresh = None;
-            self.request_thumbnail(
-                key,
-                render,
-                if visible {
-                    source_loading::Priority::Visible
-                } else {
-                    source_loading::Priority::Eager
-                },
-                cx,
-            );
-            return;
+            self.refresh = None;
+            return Some((key, render, priority));
         }
-        self.document.thumbnails.refresh = None;
+        self.refresh = None;
+        None
     }
-}
 
-impl Thumbnails {
     fn defer_refresh(&mut self, key: &ImageKey, now: std::time::Instant) -> bool {
         let Some(repaint) = self.repaint.get() else {
             return false;

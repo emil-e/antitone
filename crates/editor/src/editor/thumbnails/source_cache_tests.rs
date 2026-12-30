@@ -127,7 +127,7 @@ fn visible_card_supplies_the_same_upload_to_selection_without_cpu_or_disk_retent
     let loader = source_loading::SourceLoader::new();
     let cache = Arc::new(crate::source::PixelCache::new(0));
     let acquisition = Acquisition::new(loader.provider(None), cache.clone(), None);
-    let mut thumbnails = Thumbnails::new(renderer.clone(), acquisition.clone(), 0);
+    let mut thumbnails = ThumbnailImages::new(renderer.clone(), acquisition.clone(), 0);
     thumbnails.processed.protect_images(vec![key.clone()]);
     let job = tests::service_job(key.clone(), file.path().into(), true);
     tests::complete_service_request(&mut thumbnails, &document, job);
@@ -191,7 +191,7 @@ fn a_pending_disk_lookup_and_a_visible_card_own_independent_uploads() {
     let (provider, control) = ProviderFixture::holding(loader.provider(None), |_, _| true);
     let cache = Arc::new(crate::source::PixelCache::new(0));
     let acquisition = Acquisition::new(provider, cache.clone(), Some(disk));
-    let mut thumbnails = Thumbnails::new(renderer.clone(), acquisition.clone(), 0);
+    let mut thumbnails = ThumbnailImages::new(renderer.clone(), acquisition.clone(), 0);
     let editing = Editing::new(document).unwrap();
     let document = editing.accepted();
     let mut viewer = Browser::new(
@@ -276,7 +276,7 @@ fn samples_only_work_persists_disk_at_zero_limits_then_materializes_on_demand() 
         let directory = tempfile::tempdir().unwrap();
         let disk = disk::DiskCache::at(directory.path().to_owned());
         let (device, queue) = gpu().await;
-        let mut thumbnails = Thumbnails::with_disk(
+        let mut thumbnails = ThumbnailImages::with_disk(
             device.clone(),
             queue,
             Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),
@@ -353,7 +353,7 @@ fn background_native_by_product_is_a_foreground_hit_under_the_shared_cpu_limit()
         let (device, queue) = gpu().await;
         let renderers = Arc::new(crate::editor::display::DisplayFixture::for_device(&device));
         let mut thumbnails =
-            Thumbnails::with_disk(device.clone(), queue.clone(), renderers.clone(), None);
+            ThumbnailImages::with_disk(device.clone(), queue.clone(), renderers.clone(), None);
         thumbnails.apply_test_budgets(memory::CacheBudgets::new(
             cache_limits::CacheLimits {
                 cpu_bytes: BUDGET,
@@ -404,7 +404,7 @@ fn cancelled_gpu_ticket_keeps_proper_disk_demand_during_foreground_acquisition()
         let renderers = Arc::new(crate::editor::display::DisplayFixture::for_device(&device));
         let directory = tempfile::tempdir().unwrap();
         let disk = disk::DiskCache::at(directory.path().to_owned());
-        let mut thumbnails = Thumbnails::with_provider(
+        let mut thumbnails = ThumbnailImages::with_provider(
             &device,
             &queue,
             &renderers,
@@ -477,7 +477,7 @@ fn newly_visible_thumbnail_can_finish_before_an_older_eager_acquisition() {
         let (provider, held) = ProviderFixture::holding(loader.provider(None), |_, _| true);
         let (device, queue) = gpu().await;
         let directory = tempfile::tempdir().unwrap();
-        let mut thumbnails = Thumbnails::with_provider(
+        let mut thumbnails = ThumbnailImages::with_provider(
             &device,
             &queue,
             &crate::editor::display::DisplayFixture::for_device(&device),

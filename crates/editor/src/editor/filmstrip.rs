@@ -23,60 +23,50 @@ impl Editor {
         &mut self,
         ui: &mut egui::Ui,
         cx: &UiContext<'_, Self>,
-    ) -> thumbnails::ThumbnailProvider {
+        thumbnails: &mut thumbnails::Pass<'_>,
+        preview: &RollPreview,
+    ) {
         if self.fullscreen.is_some() {
             self.document.roll_order.cancel_drag(ui.ctx());
-            return thumbnails::ThumbnailProvider::begin(self, Default::default(), ui.ctx());
+            return;
         }
-        let preview = self.roll_preview();
-        show_preview(self, ui, preview, cx)
+        let actions = show_cards(self, ui, thumbnails, preview);
+        if actions.remove {
+            self.request_removal(cx);
+        }
+        if let Some(slot) = actions.drop_slot {
+            self.drop_photo_order(slot);
+            ui.ctx().request_repaint();
+        }
+
+        if let Some((index, action)) = actions.select {
+            self.activate_photo_card(index, action, cx);
+            ui.ctx().request_repaint();
+        } else if let Some((index, target)) = actions.navigate {
+            self.select_roll_photo(index, egui::Modifiers::NONE, cx);
+            self.document.filmstrip.focus_photo = Some(target);
+            ui.ctx().request_repaint();
+        }
+        if let Some(sort) = actions.sort {
+            self.sort_photos(sort, cx);
+        }
+        if actions.add_scans {
+            self.file_action(FileAction::Add, cx);
+        }
     }
 
     #[cfg(test)]
     pub(super) fn hidden_filmstrip(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) {
         self.document.roll_order.cancel_drag(ui.ctx());
-        thumbnails::ThumbnailProvider::default().publish_demand(self, ui.ctx(), cx);
+        self.thumbnail_pass(ui.ctx(), Default::default(), cx);
     }
 
     #[cfg(test)]
     pub(super) fn filmstrip(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) {
-        self.show_filmstrip(ui, cx)
-            .publish_demand(self, ui.ctx(), cx);
+        let mut preview = self.roll_preview();
+        let mut thumbnails = self.thumbnail_pass(ui.ctx(), std::mem::take(&mut preview.images), cx);
+        self.show_filmstrip(ui, cx, &mut thumbnails, &preview);
     }
-}
-
-fn show_preview(
-    editor: &mut Editor,
-    ui: &mut egui::Ui,
-    mut preview: RollPreview,
-    cx: &UiContext<'_, Editor>,
-) -> thumbnails::ThumbnailProvider {
-    let mut thumbnails =
-        thumbnails::ThumbnailProvider::begin(editor, std::mem::take(&mut preview.images), ui.ctx());
-    let actions = show_cards(editor, ui, &mut thumbnails, &preview, &cx.executor());
-    if actions.remove {
-        editor.request_removal(cx);
-    }
-    if let Some(slot) = actions.drop_slot {
-        editor.drop_photo_order(slot);
-        ui.ctx().request_repaint();
-    }
-
-    if let Some((index, action)) = actions.select {
-        editor.activate_photo_card(index, action, cx);
-        ui.ctx().request_repaint();
-    } else if let Some((index, target)) = actions.navigate {
-        editor.select_roll_photo(index, egui::Modifiers::NONE, cx);
-        editor.document.filmstrip.focus_photo = Some(target);
-        ui.ctx().request_repaint();
-    }
-    if let Some(sort) = actions.sort {
-        editor.sort_photos(sort, cx);
-    }
-    if actions.add_scans {
-        editor.file_action(FileAction::Add, cx);
-    }
-    thumbnails
 }
 
 #[derive(Default)]
@@ -92,9 +82,8 @@ struct Actions {
 fn show_cards(
     editor: &mut Editor,
     ui: &mut egui::Ui,
-    thumbnails: &mut thumbnails::ThumbnailProvider,
+    thumbnails: &mut thumbnails::Pass<'_>,
     preview: &RollPreview,
-    executor: &crate::application::Executor<'_>,
 ) -> Actions {
     let mut actions = Actions::default();
     let resized_height = panel(ui, editor.preferences.filmstrip_height, |ui, layout| {
@@ -184,7 +173,7 @@ fn show_cards(
                     let source = project.source(id).expect("filmstrip source");
                     let path = document.source_path(id).expect("filmstrip locator");
                     let contents = thumbnails::card::Card {
-                        image: thumbnails.lookup(editor, source, &path, executor),
+                        image: thumbnails.lookup(source),
                         warning: preview
                             .warnings
                             .iter()

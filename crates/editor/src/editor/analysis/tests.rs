@@ -16,8 +16,7 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
             .unwrap();
         let mut editor = Editor::new(&device, &queue);
         // Thumbnail scheduling is separate; this worker test must not touch the user's disk cache.
-        editor.document.thumbnails =
-            (Thumbnails::default()).with_sources(editor.document.cache.clone());
+        editor.disable_thumbnails();
         editor = crate::editor::tests::complete_document_operation(
             editor,
             Duration::from_secs(60),

@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     application::test_support::{TestApplication, with_application},
     editor::{
-        Document, Thumbnails,
+        Document,
         source::provider_fixture::{HeldSources, ProviderFixture},
         source_loading,
     },
@@ -33,8 +33,7 @@ pub(super) fn fixture_with_provider(provider: Arc<dyn SourceProvider>) -> Editor
         queue: queue.clone(),
     });
     editor.display.renderer = Some(renderers.renderer(&queue));
-    editor.document.thumbnails =
-        (Thumbnails::default()).with_sources(editor.document.cache.clone());
+    editor.disable_thumbnails();
     let root =
         PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/raw");
     let paths = [root.join("roll-0.dng"), root.join("roll-1.dng")];

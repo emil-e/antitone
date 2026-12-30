@@ -32,7 +32,7 @@ impl HeldPhoto {
             let cache = Arc::new(crate::source::PixelCache::new(proxy.retained_bytes()));
             cache.publish_proxy(key.clone(), proxy).unwrap();
             editor.document.cache = cache.clone();
-            editor.document.thumbnails.set_sources(cache);
+            editor.thumbnail_images_mut().set_sources(cache);
             Self::holding(
                 editor.source_backend.clone().unwrap(),
                 move |request, priority| {

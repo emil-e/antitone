@@ -7,7 +7,7 @@ use crate::{
 fn held_second_photo() -> (Editor, HeldSources) {
     let mut editor = crate::editor::tests::authored_fixture(&["roll-0.dng", "roll-1.dng"]);
     *editor.document.editing.history_mut() = History::default();
-    editor.document.thumbnails = Thumbnails::default().with_sources(editor.document.cache.clone());
+    editor.disable_thumbnails();
     let (provider, held) = ProviderFixture::holding_after_acquisition(
         editor.source_backend.clone().unwrap(),
         |key, priority| {

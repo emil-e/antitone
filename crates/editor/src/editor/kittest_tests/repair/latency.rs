@@ -58,9 +58,9 @@ fn profile_repair_pointer_to_gpu_display() {
         .await
         .unwrap()
     });
-    let mut editor = Editor::new(&device, &queue);
+    let editor = Editor::new(&device, &queue);
     eprintln!("APP host_pressure={:?}", crate::sys::memory_pressure());
-    editor.document.thumbnails = Thumbnails::default().with_sources(editor.document.cache.clone());
+    editor.disable_thumbnails();
     let capture = Rc::new(RefCell::new(FloatCapture::default()));
     let renderer = FloatRenderer::new(&device, &queue, capture.clone());
     let owner = RefCell::new(None);

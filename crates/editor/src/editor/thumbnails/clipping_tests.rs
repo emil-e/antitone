@@ -199,7 +199,7 @@ fn scrolled_thumbnail_edges_match_crops_of_the_unclipped_gpu_image() {
                             .renderer(&queue),
                     );
                     editor.document.install(super::tests::fixture());
-                    editor.document.thumbnails.processed.gpu = Some(thumbnail_renderer(
+                    editor.thumbnail_images_mut().processed.gpu = Some(thumbnail_renderer(
                         &device,
                         &queue,
                         &crate::editor::display::DisplayFixture::for_device(&device),
@@ -237,7 +237,7 @@ fn scrolled_thumbnail_edges_match_crops_of_the_unclipped_gpu_image() {
                         .source_ids()
                         .collect::<Vec<_>>()
                     {
-                        editor.document.thumbnails.processed.cache.insert(
+                        editor.thumbnail_images_mut().processed.cache.insert(
                             super::tests::key(&editor.document.accepted(), id),
                             Ok(Product::camera(image.clone())),
                         );

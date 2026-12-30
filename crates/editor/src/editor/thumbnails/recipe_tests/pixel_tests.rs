@@ -94,7 +94,8 @@ fn navigation_reuses_retained_camera_arguments_for_native_and_downstream_edits()
             observed.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         },
     );
-    let mut thumbnails = Thumbnails::with_provider(&device, &queue, &renderers, None, provider);
+    let mut thumbnails =
+        ThumbnailImages::with_provider(&device, &queue, &renderers, None, provider);
     let mut document = tests::fixture();
     let id = document.project.sources[0].id;
     let as_shot = DMat3::from_cols(

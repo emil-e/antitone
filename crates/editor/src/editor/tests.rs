@@ -222,8 +222,7 @@ pub(super) fn authored_fixture(paths: &[&str]) -> Editor {
     let (device, queue) = fixture_gpu();
     let mut editor = Editor::new(device, queue);
     editor.set_source_backend(editor.source_backend.clone(), None);
-    editor.document.thumbnails =
-        (Thumbnails::default()).with_sources(editor.document.cache.clone());
+    editor.disable_thumbnails();
     if !paths.is_empty() {
         let root =
             PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/raw");
@@ -424,8 +423,7 @@ fn original_view_worker_renders_the_captured_source() {
             .await
             .unwrap();
         let mut editor = Editor::new(&device, &queue);
-        editor.document.thumbnails =
-            (Thumbnails::default()).with_sources(editor.document.cache.clone());
+        editor.disable_thumbnails();
         editor = complete_document_operation(editor, Duration::from_secs(15), |editor, cx| {
             editor.add_raws(
                 vec![

@@ -43,11 +43,9 @@ impl CacheBudgets {
 pub(super) fn apply_budgets(
     budgets: CacheBudgets,
     sources: &crate::source::PixelCache,
-    thumbnails: &mut super::Thumbnails,
     evaluation: Option<&crate::evaluation::Context>,
 ) {
     sources.set_budget(budgets.sources as u64);
-    thumbnails.apply_pressure(budgets.pressure);
     if let Some(evaluation) = evaluation {
         evaluation.set_retention_limit(budgets.images as u64);
     }
@@ -74,9 +72,9 @@ impl super::Editor {
         if let Some(renderer) = &self.display.renderer {
             renderer.set_look_retention(self.memory_pressure != Pressure::Critical);
         }
-        let sources = self.document.cache.clone();
         let evaluation = self.gpu.as_ref().map(|gpu| &gpu.evaluation);
-        apply_budgets(budgets, &sources, &mut self.document.thumbnails, evaluation);
+        apply_budgets(budgets, &self.document.cache, evaluation);
+        self.document.thumbnails.apply_pressure(budgets.pressure);
     }
 
     fn apply_memory_pressure(
@@ -86,7 +84,9 @@ impl super::Editor {
     ) {
         self.memory_pressure = pressure;
         self.apply_cache_budgets();
-        self.advance_thumbnail_demand(cx);
+        self.document
+            .thumbnails
+            .advance(&cx.executor(), &self.display.output);
     }
 
     /// Start once at application construction; the task survives document and viewing changes.

@@ -106,6 +106,25 @@ impl Editor {
             egui::Popup::is_any_open(&context) || ui.input(|input| input.pointer.any_down());
     }
 
+    pub(super) fn thumbnail_pass<'s>(
+        &self,
+        context: &egui::Context,
+        preview: super::thumbnails::Preview,
+        cx: &UiContext<'s, Self>,
+    ) -> super::thumbnails::Pass<'s> {
+        self.document.thumbnails.pass(
+            preview,
+            &self.display,
+            super::thumbnails::View {
+                active: self.document.view().id(),
+                viewing: self.document.view().viewing(),
+                correction: self.document.correction.handle(self.correction_cache()),
+            },
+            context,
+            cx.executor(),
+        )
+    }
+
     fn show_workspace(
         &mut self,
         ui: &mut egui::Ui,
@@ -113,7 +132,13 @@ impl Editor {
         pass: ui::Pass<'_>,
         cx: &UiContext<'_, Self>,
     ) {
-        let strip_demand = self.show_filmstrip(ui, cx);
+        let mut preview = if self.fullscreen.is_some() {
+            Default::default()
+        } else {
+            self.roll_preview()
+        };
+        let mut thumbnails = self.thumbnail_pass(ui.ctx(), std::mem::take(&mut preview.images), cx);
+        self.show_filmstrip(ui, cx, &mut thumbnails, &preview);
         self.disable_blocked_workspace(ui);
         let scope_slot = self.show_inspector(ui, cx, &pass);
         drop(pass);
@@ -122,9 +147,7 @@ impl Editor {
             self.document.view().set_source(true);
         }
         let menu_zoom = command.and_then(|command| viewer_ui::menu_zoom(command.action));
-        let mut demand = self.show_viewer(ui, menu_zoom, cx);
-        demand.append(strip_demand);
-        demand.publish_demand(self, ui.ctx(), cx);
+        self.show_viewer(ui, menu_zoom, cx, &mut thumbnails);
         self.paint_scope(scope_slot);
     }
 

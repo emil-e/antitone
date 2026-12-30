@@ -146,7 +146,7 @@ fn lightbox_compares_live_photo_grades_and_enters_canvas_tools_in_photo() {
         h.read(|e| {
             assert!(e.displayed_frame().is_none());
             assert!(
-                !e.document.thumbnails.processed.has_pending(),
+                !e.thumbnail_images().processed.has_pending(),
                 "warm switch queued render work"
             );
             assert_eq!(e.document.accepted().project, project);

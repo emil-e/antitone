@@ -77,7 +77,7 @@ use activity::{Activities, Activity, Options as ActivityOptions};
 mod fullscreen;
 use fullscreen::Fullscreen;
 mod thumbnails;
-use thumbnails::Thumbnails;
+use thumbnails::ThumbnailImages;
 mod adjustment_layers;
 pub mod external_edit;
 pub mod integrations;
@@ -273,8 +273,10 @@ impl Editor {
             editor.gpu.clone(),
             editor.correction_cache(),
         );
-        editor.document.thumbnails =
-            Thumbnails::new(display, acquisition, hardware.thumbnail_bytes());
+        editor.document.thumbnails = thumbnails::Thumbnails::new(
+            editor.document.editing.reader(),
+            ThumbnailImages::new(display, acquisition, hardware.thumbnail_bytes()),
+        );
         editor.set_cache_limits(hardware.defaults());
         editor.scopes = Scopes::new(device);
         editor

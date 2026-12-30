@@ -14,7 +14,7 @@ mod spatial_tests;
 /// Accepted document authority, cross-photo tool context and the dependent visit.
 /// Captured documents are data snapshots, not histories or continuation owners.
 pub(super) struct DocumentScope {
-    pub thumbnails: super::Thumbnails,
+    pub thumbnails: Rc<super::thumbnails::Thumbnails>,
     pub editing: Editing,
     pub negative: super::conversion_ui::Negative,
 
@@ -125,6 +125,7 @@ impl DocumentScope {
             self.rendering.session.clone(),
         );
         next.thumbnails = self.thumbnails.for_document(
+            next.editing.reader(),
             #[cfg(test)]
             next.cache.clone(),
             next.acquisition.clone(),
@@ -155,6 +156,7 @@ impl DocumentScope {
         self.view().photograph()
     }
 
+    #[cfg(test)]
     pub(super) fn photograph_for(
         &self,
         id: SourceId,
@@ -169,10 +171,6 @@ impl DocumentScope {
     #[cfg(test)]
     pub(super) fn set_target(&mut self, target: super::OutputTarget) {
         self.fixture().project.rendering.display_target = target;
-    }
-
-    pub(super) fn effective_document(&self) -> Arc<Document> {
-        self.editing.effective_document()
     }
 
     pub fn capture(&self) -> Document {
@@ -210,6 +208,7 @@ impl DocumentScope {
         self.photo_analysis.retain(&accepted);
     }
 
+    #[cfg(test)]
     pub fn source_preview(&self, source: &crate::project::Source) -> crate::raw::SourcePreview {
         let Ok(key) = self.accepted().source_key(source.id) else {
             return Default::default();
@@ -308,10 +307,13 @@ impl DocumentScope {
         );
         let visit = PhotoScope::new(&tools, view, editing.writer(), measurements.clone());
         Self {
-            #[cfg(test)]
-            thumbnails: super::Thumbnails::for_sources(cache.clone()),
-            #[cfg(not(test))]
-            thumbnails: Default::default(),
+            thumbnails: super::thumbnails::Thumbnails::new(
+                editing.reader(),
+                #[cfg(test)]
+                super::ThumbnailImages::for_sources(cache.clone()),
+                #[cfg(not(test))]
+                Default::default(),
+            ),
 
             correction,
             flat,

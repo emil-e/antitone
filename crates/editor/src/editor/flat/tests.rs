@@ -359,9 +359,8 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
         let (device, queue) = crate::gpu::submission::request_device(&adapter, &Default::default())
             .await
             .unwrap();
-        let mut editor = Editor::new(&device, &queue);
-        editor.document.thumbnails =
-            (Thumbnails::default()).with_sources(editor.document.cache.clone());
+        let editor = Editor::new(&device, &queue);
+        editor.disable_thumbnails();
         with_application(editor, |app| {
             app.enter(|e, cx| e.add_raws(vec![root.join("illuminated-patches.dng")], cx));
             app.run_until(Duration::from_secs(60), |e| {

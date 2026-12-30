@@ -855,11 +855,11 @@ fn editor_harness_with_gpu<R>(
     });
     let mut editor = Editor::new(&device, &queue);
     editor.set_source_backend(editor.source_backend.clone(), None);
-    editor.document.thumbnails = if thumbnails {
-        editor.thumbnails_without_disk()
+    if thumbnails {
+        editor.use_test_thumbnails(None);
     } else {
-        Thumbnails::default().with_sources(editor.document.cache.clone())
-    };
+        editor.disable_thumbnails();
+    }
     let capture = Rc::new(RefCell::new(FloatCapture::default()));
     let renderer = FloatRenderer::new(&device, &queue, capture.clone());
     let owner = RefCell::new(None);
