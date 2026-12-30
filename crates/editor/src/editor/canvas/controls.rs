@@ -168,7 +168,9 @@ impl Editor {
                     self.view_mode_switch(ui);
                 }
                 if self.showing_lightbox() {
-                    (self.lightbox_bar(ui, fullscreen), PhotoBar::default())
+                    let enabled = !self.interaction_blocked();
+                    self.document.lightbox.size_controls(ui, enabled);
+                    (self.fullscreen_button(ui, fullscreen), PhotoBar::default())
                 } else {
                     self.photo_bar(ui, fullscreen, hosted.as_ref(), &cx.executor())
                 }

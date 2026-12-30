@@ -180,6 +180,23 @@ impl Editor {
         ))
     }
 
+    pub(super) fn show_lightbox(
+        &mut self,
+        ui: &mut egui::Ui,
+        cx: &UiContext<'_, Self>,
+        thumbnails: &mut super::thumbnails::Pass<'_>,
+    ) {
+        let context = self.context(cx);
+        let response = self.document.lightbox.show(
+            ui,
+            &mut self.document.viewer,
+            thumbnails,
+            &self.workspace_input,
+            &context,
+        );
+        self.apply_card_response(response);
+    }
+
     pub(super) fn show_viewer(
         &mut self,
         ui: &mut egui::Ui,

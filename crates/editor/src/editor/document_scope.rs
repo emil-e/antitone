@@ -16,7 +16,7 @@ pub(super) struct DocumentScope {
     pub editing: Editing,
     pub negative: super::conversion_ui::Negative,
 
-    pub lightbox: super::lightbox::View,
+    pub lightbox: super::lightbox::Lightbox,
     pub filmstrip: super::filmstrip::Filmstrip,
 
     pub export: super::export::State,

@@ -9,6 +9,7 @@ use crate::{
         editing::session::Editing,
         files,
         filmstrip::{Filmstrip, Options},
+        lightbox::Lightbox,
         measurement,
         roll_order::Reordering,
         status::Status,
@@ -24,7 +25,7 @@ use egui_kittest::{Harness, kittest::Queryable};
 use std::sync::Arc;
 
 #[test]
-fn filmstrip_browses_and_reorders_without_a_workspace() {
+fn filmstrip_and_lightbox_browse_the_same_reordered_roll_without_a_workspace() {
     let mut document = Document::default();
     let [a, b, c] = ["c.dng", "b.dng", "a.dng"]
         .map(|name| document.register(Source::new(name.into())).unwrap());
@@ -55,6 +56,9 @@ fn filmstrip_browses_and_reorders_without_a_workspace() {
     viewer.reset(Some(a));
     let first = viewer.view().handle();
     let mut height = 130.;
+    let show_grid = std::cell::Cell::new(false);
+    let mut grid = Lightbox::default();
+    grid.enter();
     let mut h = Harness::builder()
         .with_size(egui::vec2(900., 650.))
         .build_ui_state(
@@ -75,6 +79,10 @@ fn filmstrip_browses_and_reorders_without_a_workspace() {
                     ui.ctx(),
                     cx.executor(),
                 );
+                if show_grid.get() {
+                    grid.show(ui, viewer, &mut thumbnails, &input, &cx);
+                    return;
+                }
                 strip.show(
                     ui,
                     viewer,
@@ -113,4 +121,28 @@ fn filmstrip_browses_and_reorders_without_a_workspace() {
     h.run_steps(2);
     assert_eq!(h.state().view().id(), Some(c));
     assert_eq!(h.state().selection().ids(), &[c]);
+
+    let visit = h.state().view().handle();
+    show_grid.set(true);
+    h.run_steps(3);
+    assert!(visit.is_live());
+    // The grid has two columns: Down from the first tile selects the third.
+    h.key_press(egui::Key::ArrowDown);
+    h.run_steps(3);
+    assert_eq!(h.state().selection().active(), Some(a));
+    assert!(!visit.is_live());
+    let last = h.state().view().handle();
+    h.get_by_label("a.dng")
+        .click_modifiers(egui::Modifiers::SHIFT);
+    h.run_steps(2);
+    assert_eq!(h.state().selection().ids(), &[c, b, a]);
+    assert!(last.is_live());
+
+    show_grid.set(false);
+    h.run_steps(3);
+    h.get_by_label("b.dng").click();
+    h.run_steps(2);
+    assert_eq!(h.state().selection().ids(), &[c, b, a]);
+    assert_eq!(h.state().view().id(), Some(b));
+    assert!(!last.is_live());
 }
