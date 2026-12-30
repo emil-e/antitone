@@ -60,7 +60,9 @@
     "source_model": "crates/core/src/colour_treatments/frontier/positive.rs",
     "basis": "Inverse K exposure and density transforms, normalized to unit white for Frontier. Each record below 6% of the peak enters a reciprocal continuation.",
     "encoding": "Apply the default colour characteristic to the protected records. Map density differences from metered grey through inverse K density and the corrected observation matrix, then scale about each bank’s native grey.",
-    "density_rows": "Average corrected scanner Jacobian times inverse Academy printing-density Jacobian times diagonal relative gamma, row-normalized for balanced density input."
+    "chromatic_terms": "Mean quadratic residual from 24 optical donors using the scanner calibration's net APD mixtures and reference-print grey and relative gains. Corrected Frontier density relative to the neutral of equal mean balanced offset, normalized by each channel's neutral slope at grey. Coefficient order u, v, u², uv, v², uG, vG for u = R − G, v = B − G.",
+    "optical_inputs": "APD and optics digests in assets/scan/provenance.json; S4 donor profiles and exposure tables identified by donor_sha256 in assets/looks/reference-print/model.json.",
+    "scanner_definition_sha256": "e0f302c8a338845e07cc9238660927e0b6c1a7f1d63db4d588ea9de1df2d98cc"
   },
   "stock_input": {
     "source_model": "crates/core/src/colour_treatments/frontier/negative.rs",

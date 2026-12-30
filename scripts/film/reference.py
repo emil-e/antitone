@@ -13,10 +13,10 @@ import zlib
 
 import numpy as np
 
-from .calibrate import APD_SHA256, read_apd
 from .fit import WAVELENGTH, normalize, printing_observer
+from .inputs import APD_SHA256, read_apd
 from .materials import ROOT, producer_hashes, read, write_material
-from .optics import donors
+from .optics import STILLS, donors
 from .printing import neutral_density
 
 VISIBLE = (WAVELENGTH >= 400) & (WAVELENGTH <= 700)
@@ -48,28 +48,33 @@ def match_grey(base, dyes, support, target, gain, observe):
     return grey, dyes @ step
 
 
-def pool(directory, optics, observe):
-    """Average grey and spectral directions over the donors supporting each band."""
+def stock_anchors(directory, observe):
+    """Net APD origins and relative channel gains for the balanced density build."""
     catalog = json.loads(zlib.decompress((directory / "catalog.json.z").read_bytes()))
     films = {f["id"]: f for f in catalog["negative"]}
     # Identify the donor inputs, not the catalogue revision: the latter
     # includes the paper calibrations that this fit itself feeds.
     hashes = {}
     targets = {}
+    for name in STILLS:
+        film = films[name]
+        data = zlib.decompress((directory / film["exposure_file"]).read_bytes())
+        digest = sha256(json.dumps(film, sort_keys=True).encode())
+        digest.update(data)
+        hashes[name] = digest.hexdigest()
+        n = catalog["spectra_size"]
+        table = np.frombuffer(data, "<f4").reshape(n, n, 3)
+        targets[name] = anchors(film, table, observe)
+    return targets, hashes
+
+
+def pool(directory, optics, observe):
+    """Average grey and spectral directions over the donors supporting each band."""
+    targets, hashes = stock_anchors(directory, observe)
     count = np.zeros(len(WAVELENGTH))
     grey = np.zeros_like(count)
     directions = np.zeros((len(count), 3))
     for name, base, dyes, support in donors(optics):
-        if name not in targets:
-            film = films[name]
-            data = zlib.decompress((directory / film["exposure_file"]).read_bytes())
-            digest = sha256(json.dumps(film, sort_keys=True).encode())
-            digest.update(data)
-            hashes[name] = digest.hexdigest()
-            n = catalog["spectra_size"]
-            table = np.frombuffer(data, "<f4").reshape(n, n, 3)
-            targets[name] = anchors(film, table, observe)
-
         middle, change = match_grey(base, dyes, support, *targets[name], observe)
         directions[support] += change[support]
         grey[support] += middle[support]

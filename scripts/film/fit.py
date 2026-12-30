@@ -5,8 +5,6 @@ https://github.com/andreavolpato/spektrafilm). See assets/spektrafilm/
 for the code license, CC BY-SA 4.0 data terms and modifications.
 """
 
-import math
-
 import numpy as np
 from numpy.linalg import inv
 
@@ -108,16 +106,10 @@ class Film:
         self.support = np.array(stock["support"], bool)
         self.base = 10 ** (-self.mask) * self.support
 
-        # The Frontier density fit uses a two-stop increment in log exposure.
-        h = np.array([math.log10(value + 1e-10) for value in grey_light])
-        self.grey, self.bright = develop(stock, h + np.array([[0.0], [2.0]]) * np.log10(2))
         # For the stock receiver, meter the same neutral inputs as the renderer:
         # scale the light before applying the log-exposure floor.
         light = grey_light * np.array([[0.25], [4.0]])
         self.midscale = develop(stock, np.log10(light + 1e-10))
-
-    def printing(self, apd, dyes):
-        return printing_observer(apd, self.mask, dyes, self.support)
 
     def observe(self, sensors, dyes):
         return Observation(sensors * self.base[:, None], dyes)
@@ -132,16 +124,18 @@ def ridge(features, targets):
     return np.vstack([targets.mean(0) - features.mean(0) @ step, step])
 
 
+def mixtures(name):
+    """Use the same net APD samples for every dye alternative and sensor."""
+    random = np.random.default_rng(STOCK_SEEDS[name])
+    return (random.uniform(0, 1.5, (384, 1)) + random.normal(0, 0.27, (384, 3))).clip(0, 1.85)
+
+
 def scanner(donors, apd, camera, css, white, bands):
     """Fit camera density as a quadratic in net printing density, without a neutral prior."""
     models = []
     for name, base, dyes, support in donors:
         reference = printing_observer(apd, base, dyes, support)
-        random = np.random.default_rng(STOCK_SEEDS[name])
-        # Sample the same APD coordinates for all dye alternatives of one still film.
-        density = (random.uniform(0, 1.5, (384, 1)) + random.normal(0, 0.27, (384, 3))).clip(
-            0, 1.85
-        )
+        density = mixtures(name)
         amounts = reference.amounts(density)
         r, g, b = density.T
         design = np.stack([r, g, b, r * r, g * g, b * b, r * g, g * b, b * r], axis=1)

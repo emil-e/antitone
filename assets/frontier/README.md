@@ -6,7 +6,7 @@
 
 Both inputs use one estimated Frontier observation. The [calibration](../../scripts/film/README.md#scanner-bank) fits tapered RGB bands with Fujifilm’s software correction held fixed. The wider red band slightly improves agreement with paired negatives at matched contrast. Its peak compensates for the long-wave taper to keep the effective centre fixed. The resulting means (635.5, 525.6 and 448.5 nm) describe the model, not measured hardware.
 
-The stock adapter integrates these bands directly. The positive adapter uses their average effect in balanced density coordinates. Both feed the [same bank slopes and native grey coordinates](readout.json):
+The stock adapter integrates these bands directly. The positive adapter estimates their response from balanced density offsets. Both feed the [same bank slopes and native grey coordinates](readout.json):
 
 ```text
 q = grey_codes + codes_per_OD × gains_RGB × neutral_rows × delta
@@ -16,9 +16,9 @@ q = grey_codes + codes_per_OD × gains_RGB × neutral_rows × delta
 
 With **Simulated negative: None**, the [positive adapter](../../crates/core/src/colour_treatments/frontier/positive.rs) uses the [matched reference-negative build](../spektrafilm/README.md#positive-input-records) with unit-white rows. It produces balanced density offsets `ΔD` from scene grey.
 
-The [positive calibration](positive.json) gives `delta = density_rows × ΔD`. Black follows from the reference density at grey and the gain. The scale of about 448 codes/OD gives 81 codes per stop on the straight line before channel gains, 1.15 times the Crystal Archive-aligned reference. Soft gives more open shadows and lower midtone contrast.
+The [calibration](../../scripts/film/README.md#frontier) fits the corrected scanner response over the same optical donors and Academy printing density mixtures as [camera characterization](../scan/README.md#fit). For `ΔD = (R, G, B)`, let `u = R − G` and `v = B − G`. Add the seven [RGB coefficients](positive.json) weighted by `u, v, u², uv, v², uG, vG` to `ΔD` to obtain `delta`. Every term vanishes on neutrals, so colour separation can vary with density without changing the bank’s contrast.
 
-For each reference stock, the software-corrected scanner Jacobian times the inverse Academy printing-density Jacobian and diagonal relative gamma maps balanced densities to the scanner. Both Jacobians use the [empirically corrected dyes](../scan/README.md#fit); relative gamma uses the catalogue dyes. Average across stocks and normalize rows.
+The scale of about 448 codes/OD gives 81 codes per stop on the straight line before channel gains, 1.15 times the Crystal Archive-aligned reference. Soft gives more open shadows and lower midtone contrast.
 
 ## Selected colour stock
 
@@ -30,7 +30,7 @@ span = D(+2 EV) − D(−2 EV)
 delta = (D − Dgrey) × mean(span) / span
 ```
 
-The neutral ramp is centred at 18% scene grey. Balancing its span equalizes channel contrast while retaining each stock’s mean response. One scale (about 495 codes/OD) matches the nine-stock mean span in native codes to the positive reference. Applying the positive density matrix here would count the scanner twice.
+The neutral ramp is centred at 18% scene grey. Balancing its span equalizes channel contrast while retaining each stock’s mean response. One scale (about 495 codes/OD) matches the nine-stock mean span in native codes to the positive reference. Applying the positive calibration here would count the scanner twice.
 
 ## Native readout and output reconstruction
 

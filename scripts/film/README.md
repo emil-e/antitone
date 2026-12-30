@@ -66,12 +66,18 @@ The scanner also takes these fields in `bank.npz`:
 | `delta` | 81×3 | Frontier only: additive correction to the three dye spectra |
 | `target` | 3×3 | Frontier only: paired-frame density mapping relative to `bands[0]` and the GFX 100 at `css[22]` |
 
-To also calibrate both [Frontier inputs](../../assets/frontier/README.md#shared-scanner), add `--reference assets/spektrafilm --correction ez171scnsc-nega.dat` to `calibrate` with the [identified file](../../assets/frontier/provenance.json). The [Frontier fit](receiver.py) uses the source export’s own dyes. It matches the mean corrected response across nine stocks and three density levels (0.35, 0.65 and 0.95 OD) to that single target. The tool then sets the red Gaussian width to 84.24 nm FWHM and solves for the peak that preserves the fitted centroid after tapering. It normalizes each software correction row to preserve common OD.
+### Frontier
 
-Check the two derived files as a pair:
+To refit [Frontier/None](../../assets/frontier/README.md#positive-input) using the installed scanner bands and correction:
 
-- `frontier-density-rows.json` supplies `density_rows` in [positive.json](../../assets/frontier/positive.json), mapping balanced density offsets to the corrected scanner response.
-- [negative.json](../../assets/frontier/negative.json) stores the same bands and correction, with a scale derived from the positive gain and the nine stocks’ corrected neutral spans. Use catalogue dyes for these spans, not the empirical correction used to estimate the bands.
+```sh
+python -m scripts.film.calibrate --apd apd.csv --optics optics.npz \
+  --frontier assets/frontier/negative.json --output .cache/frontier-positive
+```
+
+The [fit](receiver.py) uses the camera characterization’s 384 net APD mixtures per optical donor. Convert each mixture to balanced offsets using the [reference negative’s](#spectral-reference-negative) grey and relative +2 EV gains. Compare the corrected Frontier observation of that mixture with the observation of a neutral at the same mean offset. Divide each channel difference by its neutral slope at grey, then fit a quadratic to the residual from the input colour difference. Average the 24 fits. The resulting [positive.json](../../assets/frontier/positive.json) retains the installed neutral scale.
+
+To re-estimate the bands as well, add `--reference assets/spektrafilm --correction ez171scnsc-nega.dat` to the **bank** command with the [identified file](../../assets/frontier/provenance.json). This step fits the paired-frame target with nine source stocks at 0.35, 0.65 and 0.95 OD using the empirical dye correction. It widens red to 84.24 nm FWHM while preserving its tapered centroid. [negative.json](../../assets/frontier/negative.json) stores the bands, row-normalized software correction and scale from the nine stocks’ unadjusted dye spans. Check it together with the regenerated positive calibration.
 
 ## Spectral reference negative
 
