@@ -271,7 +271,7 @@ fn photo_cards_focus_on_click_and_open_only_on_unmodified_double_click() {
                 h.read(|e| {
                     assert!(e.showing_lightbox());
                     assert_eq!(e.document.view().id(), Some(first));
-                    assert_eq!(e.document.roll_selection.contains(second), selected);
+                    assert_eq!(e.document.selection().contains(second), selected);
                 });
             }
 

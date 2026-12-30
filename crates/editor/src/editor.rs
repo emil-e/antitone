@@ -151,7 +151,6 @@ mod roll_selection;
 use conversion_ui::negative::calibration;
 #[cfg(test)]
 mod tests;
-use roll_selection::RollSelection;
 
 #[cfg(test)]
 use tests::{FailureCase, PickerCase};

@@ -12,7 +12,12 @@ fn handles(image: egui::Rect) -> [(egui::Pos2, [i8; 2]); 8] {
 
 impl DocumentScope {
     fn crop_fixture(&self) -> Rc<RefCell<CropTool>> {
-        self.visit.crop.fixture.upgrade().expect("active crop")
+        self.viewer
+            .visit
+            .crop
+            .fixture
+            .upgrade()
+            .expect("active crop")
     }
 
     pub(in crate::editor) fn crop_edit(&self) -> Option<CropEdit> {
@@ -20,16 +25,30 @@ impl DocumentScope {
     }
 
     pub(in crate::editor) fn crop_state(&self) -> Option<Rc<RefCell<CropEdit>>> {
-        Some(self.visit.crop.fixture.upgrade()?.borrow().edit.clone())
+        Some(
+            self.viewer
+                .visit
+                .crop
+                .fixture
+                .upgrade()?
+                .borrow()
+                .edit
+                .clone(),
+        )
     }
 
     pub(in crate::editor) fn crop_auto_crop_pending(&self) -> bool {
-        self.visit.crop.fixture.upgrade().is_some_and(|crop| {
-            crop.borrow()
-                .auto_crop_task
-                .as_ref()
-                .is_some_and(|task| !task.is_finished())
-        })
+        self.viewer
+            .visit
+            .crop
+            .fixture
+            .upgrade()
+            .is_some_and(|crop| {
+                crop.borrow()
+                    .auto_crop_task
+                    .as_ref()
+                    .is_some_and(|task| !task.is_finished())
+            })
     }
 
     pub(in crate::editor) fn crop_viewport(&self) -> Viewport {
@@ -772,7 +791,7 @@ impl Harness {
         let mut editor = Editor::state();
         crate::editor::tests::with_registered_photo(&mut editor);
         let photo = editor.document.accepted().project.source_ids().next();
-        editor.document.view().set_id(photo);
+        editor.document.viewer.reset(photo);
         *editor
             .document
             .fixture()

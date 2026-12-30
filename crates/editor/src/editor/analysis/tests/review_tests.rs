@@ -292,8 +292,8 @@ fn unavailable_analysis_device_tears_down_review_and_restore_working_photo() {
             );
             assert_eq!(editor.document.view().id(), Some(other));
             assert!(
-                editor.document.roll_selection.contains(first.unwrap())
-                    && editor.document.roll_selection.contains(other)
+                editor.document.selection().contains(first.unwrap())
+                    && editor.document.selection().contains(other)
             );
             assert_eq!(editor.document.accepted().project, before);
         });
@@ -602,23 +602,23 @@ fn review_browsing_and_cancel_keep_the_displayed_photo_without_changing_multi_se
             let other = add_review_photo(editor, other);
             editor.select_roll_photo(1, egui::Modifiers::COMMAND, cx);
             assert!(
-                editor.document.roll_selection.contains(first)
-                    && editor.document.roll_selection.contains(other)
+                editor.document.selection().contains(first)
+                    && editor.document.selection().contains(other)
             );
             prepared(editor, cx);
             editor.select_roll_photo(1, egui::Modifiers::NONE, cx);
             let pending = editor.visit_lifetime();
             assert_eq!(editor.document.view().id(), Some(other));
             assert!(
-                editor.document.roll_selection.contains(first)
-                    && editor.document.roll_selection.contains(other)
+                editor.document.selection().contains(first)
+                    && editor.document.selection().contains(other)
             );
             editor.finish_pick(cx);
             assert_eq!(editor.document.view().id(), Some(other));
             assert_eq!(editor.document.active_index(), Some(1));
             assert!(
-                editor.document.roll_selection.contains(first)
-                    && editor.document.roll_selection.contains(other)
+                editor.document.selection().contains(first)
+                    && editor.document.selection().contains(other)
             );
             assert!(pending.is_live());
             assert!(

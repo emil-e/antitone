@@ -1,9 +1,10 @@
-//! Photo handles stay with one visit. A Viewer follows successive views
-//! without keeping any of their acquisition or display work alive.
+//! Viewer owns roll selection and the current visit. A Viewer handle follows
+//! navigation; a PhotoHandle expires on departure, even on a same-photo restart.
 use super::{
     Document, NativePhoto, Source, SourceId,
     canvas::preview::{Drawable, PaintStage, PhotoPreview, Pixels},
-    editing::session::{PhotoTarget, Reader},
+    editing::session::{PhotoTarget, Reader, Writer},
+    photo_scope::PhotoScope,
     source,
 };
 use crate::{
@@ -26,6 +27,10 @@ use std::{
 };
 
 mod camera;
+mod navigation;
+mod selection;
+pub(super) use navigation::Navigation;
+pub(super) use selection::{Gesture, Selection};
 mod paint;
 pub(super) use paint::{SourceViewing, ViewingSettings};
 #[cfg(test)]
@@ -42,6 +47,10 @@ pub(super) struct PhotoHandle(Weak<State>);
 
 /// Only the owner can select a new view. Observers resolve it at the point of use.
 pub(super) struct Viewer {
+    selection: Selection,
+    pub visit: PhotoScope,
+    writer: Writer,
+    measurements: super::measurement::Services,
     shared: Rc<Shared>,
     current: Rc<RefCell<PhotoHandle>>,
 }
@@ -87,7 +96,7 @@ struct Visit {
     id: Option<Rc<SourceId>>,
     source: source::State,
     camera: camera::Camera,
-    on_paint: Option<Arc<dyn Fn(PaintStage) + Send + Sync>>,
+    timing: Option<Arc<super::SelectionTiming>>,
     viewport: Viewport,
     preview: PhotoPreview,
 }
@@ -144,22 +153,33 @@ pub(super) fn source_composition(
 
 impl Viewer {
     pub(super) fn new(
-        reader: Reader,
+        writer: Writer,
+        preview: PhotoPreview,
         acquisition: Option<Acquisition>,
         correction: super::correction::Failures,
+        tools: &super::tool::ToolHost,
+        measurements: super::measurement::Services,
     ) -> Self {
+        let reader = writer.reader();
         let source = !reader
             .effective()
             .is_ok_and(|project| project.input.ready());
+        let shared = Rc::new(Shared {
+            reader,
+            correction,
+            acquisition: RefCell::new(acquisition),
+            source: Cell::new(source),
+            viewing: Default::default(),
+        });
+        let view = PhotoView::new(shared.clone(), None, preview);
+        let current = Rc::new(RefCell::new(view.handle()));
         Self {
-            shared: Rc::new(Shared {
-                reader,
-                correction,
-                acquisition: RefCell::new(acquisition),
-                source: Cell::new(source),
-                viewing: Default::default(),
-            }),
-            current: Default::default(),
+            selection: Selection::default(),
+            visit: PhotoScope::new(tools, view, writer.clone(), measurements.clone()),
+            writer,
+            measurements,
+            shared,
+            current,
         }
     }
 
@@ -167,34 +187,36 @@ impl Viewer {
         Handle(Rc::downgrade(&self.current))
     }
 
-    #[must_use]
-    pub(super) fn visit(&mut self, id: Option<SourceId>, preview: PhotoPreview) -> PhotoView {
-        let view = PhotoView(Rc::new(State {
-            shared: self.shared.clone(),
-            visit: RefCell::new(Visit {
-                id: id.map(Rc::new),
-                preview,
-                ..Visit::default()
-            }),
-        }));
-        self.current.replace(view.handle());
-        view
+    pub(super) fn selection(&self) -> &Selection {
+        &self.selection
     }
 
-    /// Keep the previous view until this returns: releasing its camera lease
-    /// can evict the next resident hit. Even if scheduling fails, the new
-    /// selection owns the view and replaces the previous one.
-    pub(super) fn select<'scope>(
-        &mut self,
-        id: SourceId,
-        preview: PhotoPreview,
-        executor: &Executor<'scope>,
-        arrived: impl FnOnce(Result<&NativePhoto, String>) + 'scope,
-    ) -> (PhotoView, Result<(), Error>) {
-        let previous = self.current.borrow().0.upgrade();
-        let mut view = self.visit(Some(id), preview);
-        let result = view.start(id, previous.as_deref(), executor, arrived);
-        (view, result)
+    pub(super) fn view(&self) -> &PhotoView {
+        self.visit.view()
+    }
+
+    fn replace_visit(&mut self) -> PhotoScope {
+        let view = PhotoView::new(
+            self.shared.clone(),
+            self.selection.active(),
+            self.view().fresh_preview(),
+        );
+        self.current.replace(view.handle());
+        let next = PhotoScope::new(
+            &self.visit.tools,
+            view,
+            self.writer.clone(),
+            self.measurements.clone(),
+        );
+        std::mem::replace(&mut self.visit, next)
+    }
+
+    #[cfg(test)]
+    pub(super) fn reset(&mut self, id: Option<SourceId>) {
+        if self.selection.active() != id {
+            self.selection.only(id);
+        }
+        self.replace_visit();
     }
 
     pub(super) fn set_acquisition(&self, acquisition: Option<Acquisition>) {
@@ -203,6 +225,17 @@ impl Viewer {
 }
 
 impl PhotoView {
+    fn new(shared: Rc<Shared>, id: Option<SourceId>, preview: PhotoPreview) -> Self {
+        Self(Rc::new(State {
+            shared,
+            visit: RefCell::new(Visit {
+                id: id.map(Rc::new),
+                preview,
+                ..Visit::default()
+            }),
+        }))
+    }
+
     pub(super) fn handle(&self) -> PhotoHandle {
         PhotoHandle(Rc::downgrade(&self.0))
     }
@@ -222,22 +255,19 @@ impl PhotoView {
     }
 
     fn start<'scope>(
-        &mut self,
-        id: SourceId,
-        previous: Option<&State>,
+        &self,
+        previous: &PhotoView,
         executor: &Executor<'scope>,
-        arrived: impl FnOnce(Result<&NativePhoto, String>) + 'scope,
+        arrived: impl FnOnce(&PhotoView, source::Completion<'_>) + 'scope,
     ) -> Result<(), Error> {
+        let id = self.id().expect("acquisition requires an active photo");
         let document = self.0.shared.reader.accepted()?;
         let handle = self.handle();
         let worker = executor.clone();
         let acquisition = self.0.shared.acquisition.borrow().clone();
         let provider = acquisition.as_ref().map(|p| p.photos.sources.clone());
-        let previous = previous.map(|state| state.visit.borrow());
-        let prior = previous
-            .as_deref()
-            .filter(|visit| visit.id() == Some(id))
-            .map(|visit| &visit.source);
+        let previous = previous.0.visit.borrow();
+        let prior = (previous.id() == Some(id)).then_some(&previous.source);
         let source = source::State::start(
             prior,
             &document,
@@ -253,8 +283,7 @@ impl PhotoView {
                     .visit
                     .borrow_mut()
                     .native_arrived(result.as_ref().ok().copied(), &worker);
-                drop(state);
-                arrived(result);
+                arrived(&PhotoView(state), result);
             },
         )?;
         self.0.visit.borrow_mut().source = source;
@@ -274,7 +303,7 @@ impl PhotoView {
         self.0.visit.borrow().source.pending()
     }
 
-    pub(super) fn matches_source(&self) -> bool {
+    fn matches_source(&self) -> bool {
         let visit = self.0.visit.borrow();
         visit.id().is_some_and(|id| {
             self.0
@@ -544,10 +573,6 @@ impl PhotoView {
 
     pub(super) fn acquisition_mut(&self) -> std::cell::RefMut<'_, source::State> {
         std::cell::RefMut::map(self.0.visit.borrow_mut(), |v| &mut v.source)
-    }
-
-    pub(super) fn set_id(&self, id: Option<SourceId>) {
-        self.0.visit.borrow_mut().id = id.map(Rc::new);
     }
 
     pub(super) fn set_loaded(&self, ready: Option<NativePhoto>) {

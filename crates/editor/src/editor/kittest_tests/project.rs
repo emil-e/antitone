@@ -1108,9 +1108,11 @@ fn switch_to_negative_after_file_removal(keep_active: bool) {
         });
         if !keep_active {
             // File removal alone cannot invalidate a live selection's capture.
-            harness.enter(|editor, cx| editor.activate_photo(None, cx));
+            harness.enter(|editor, cx| {
+                editor.navigate_roll(crate::editor::viewer::Navigation::Clear, cx)
+            });
             wait_for(&mut harness, |_| capture.upgrade().is_none());
-            harness.enter(|editor, cx| editor.activate_photo(source, cx));
+            harness.enter(|editor, cx| editor.browse_photo(source.unwrap(), cx));
             wait_opened_photo(&mut harness);
             harness.read(|editor| assert!(editor.document.view().loaded().is_none()));
         }

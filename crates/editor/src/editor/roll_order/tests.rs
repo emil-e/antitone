@@ -102,7 +102,7 @@ fn capture_sort_includes_a_cold_date_without_an_as_shot_white_for_digital() {
     document.save(&before, crate::project::Save::New).unwrap();
     let mut editor = editor_with_source_provider();
     editor.document.install(Document::open(&before).unwrap());
-    editor.document.view().set_id(Some(old));
+    editor.document.viewer.reset(Some(old));
     crate::editor::source::testing::capture_selected_demand(&mut editor);
     let saved = directory.path().join("sorted.antitone");
     crate::application::test_support::with_application(editor, |app| {
@@ -363,7 +363,7 @@ fn dropping_a_selected_block_and_sort_each_make_one_history_entry() {
     else {
         panic!("four photos")
     };
-    editor.document.view().set_id(Some(a));
+    editor.document.viewer.reset(Some(a));
     crate::editor::source::testing::capture_selected_demand(&mut editor);
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
@@ -378,7 +378,7 @@ fn dropping_a_selected_block_and_sort_each_make_one_history_entry() {
             editor.document.roll_order.drag = Some(Drag::new(
                 editor.document.accepted().project.source_ids().collect(),
                 d,
-                &editor.document.roll_selection,
+                editor.document.selection(),
                 String::new(),
                 None,
             ));
@@ -450,7 +450,7 @@ fn dropping_at_the_same_position_is_not_an_edit() {
     editor.document.roll_order.drag = Some(Drag::new(
         vec![a, b],
         a,
-        &editor.document.roll_selection,
+        editor.document.selection(),
         String::new(),
         None,
     ));

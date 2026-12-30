@@ -11,21 +11,29 @@ use crate::{
 use egui_kittest::TestRenderer;
 use std::time::Duration;
 
-/// Standalone composition: no document scope or workspace interactions.
+/// Standalone composition: no document scope or workspace.
 pub(in crate::editor) struct Browser {
     viewer: Viewer,
-    view: PhotoView,
 }
 
 impl Browser {
     pub(in crate::editor) fn new(
-        reader: Reader,
+        writer: Writer,
         preview: PhotoPreview,
         acquisition: Option<Acquisition>,
     ) -> Self {
-        let mut viewer = Viewer::new(reader, acquisition, Default::default());
-        let view = viewer.visit(None, preview);
-        Self { viewer, view }
+        let correction = crate::editor::correction::State::default();
+        let measurements =
+            crate::editor::measurement::Services::new(correction.handle(None), None, None);
+        let viewer = Viewer::new(
+            writer,
+            preview,
+            acquisition,
+            correction.failures(),
+            &Default::default(),
+            measurements,
+        );
+        Self { viewer }
     }
 
     pub(in crate::editor) fn select<'scope>(
@@ -34,11 +42,11 @@ impl Browser {
         executor: &Executor<'scope>,
         arrived: impl FnOnce(Result<&NativePhoto, String>) + 'scope,
     ) -> Result<(), Error> {
-        let (view, result) = self
-            .viewer
-            .select(id, self.view.fresh_preview(), executor, arrived);
-        self.view = view;
-        result
+        self.viewer.selection.activate(id);
+        let previous = self.viewer.replace_visit();
+        self.viewer
+            .view()
+            .start(previous.view(), executor, move |_, result| arrived(result))
     }
 
     pub(in crate::editor) fn following(&self) -> Handle {
@@ -46,7 +54,7 @@ impl Browser {
     }
 
     pub(in crate::editor) fn reset(&mut self, id: Option<SourceId>) {
-        self.view = self.viewer.visit(id, self.view.fresh_preview());
+        self.viewer.reset(id);
     }
 }
 
@@ -54,8 +62,59 @@ impl std::ops::Deref for Browser {
     type Target = PhotoView;
 
     fn deref(&self) -> &PhotoView {
-        &self.view
+        self.viewer.view()
     }
+}
+
+#[test]
+fn navigation_replaces_only_the_active_visit_and_restart_keeps_selection() {
+    use crate::editor::{
+        Activities, context::Context, dialogs::Dialogs, status::Status,
+        workspace_input::WorkspaceInput,
+    };
+    let mut document = Document::default();
+    let [a, b] = ["a.dng", "b.dng"].map(|name| {
+        document
+            .register_fixture(Source::new(name.into()), [0, 0, 900, 600])
+            .unwrap()
+    });
+    let editing = Editing::new(document).unwrap();
+    let mut viewer = Browser::new(editing.writer(), PhotoPreview::default(), None).viewer;
+    let following = viewer.handle();
+    let input = WorkspaceInput::default();
+    let activities = Activities::new(input.clone());
+    let dialogs = Dialogs::new(input);
+    let status = Status::default();
+    with_application((), |app| {
+        let cx = Context::new(app.access().executor(), &activities, &dialogs, &status);
+        assert!(viewer.navigate(Navigation::Browse(a), &cx));
+        let first = following.current();
+        let tools = viewer.visit.tools.handle();
+        let edit = editing.edit_photo("Exposure", first.edit_target()).unwrap();
+        assert!(!viewer.navigate(Navigation::Select(1, Gesture::Toggle), &cx));
+        assert!(tools.is_live() && first.same_view(&following.current()));
+        assert!(viewer.navigate(Navigation::Select(0, Gesture::Toggle), &cx));
+        assert!(!first.is_live() && !tools.is_live());
+        assert!(editing.writer().commit(edit).is_err());
+        assert_eq!(viewer.selection().active(), Some(b));
+        let second = following.current();
+        assert_eq!(second.id(), Some(b));
+        assert!(viewer.view().loading());
+        // Plain selection moves just the anchor from A to B.
+        assert!(!viewer.navigate(Navigation::Select(1, Gesture::Plain), &cx));
+        assert_eq!(viewer.selection().anchor(), Some(b));
+        assert!(second.is_live());
+        app.run_until(Duration::from_secs(5), |_| !viewer.view().loading());
+        assert!(viewer.view().loaded().is_none());
+        assert!(!viewer.navigate(Navigation::Browse(b), &cx));
+        assert!(second.is_live());
+        assert!(!viewer.navigate(Navigation::Select(0, Gesture::Toggle), &cx));
+        viewer.restart(&cx);
+        assert!(!second.is_live());
+        assert_eq!(following.current().id(), Some(b));
+        assert_eq!(viewer.selection().ids(), &[b, a]);
+        assert_eq!(viewer.selection().anchor(), Some(b));
+    });
 }
 
 pub(super) fn display() -> Display {
@@ -120,7 +179,7 @@ fn viewers_share_edits_but_browse_paint_and_retire_independently() {
     let display = display();
     let [mut left, mut right] = [a, b].map(|_| {
         Browser::new(
-            editing.reader(),
+            editing.writer(),
             display.photo_preview(),
             Some(crate::acquisition::Acquisition::new(
                 loader.provider(None),
@@ -222,7 +281,7 @@ fn one_viewer_paints_source_on_different_surfaces_without_switching_the_normal_v
     let editing = Editing::new(document).unwrap();
     let loader = SourceLoader::new();
     let mut viewer = Browser::new(
-        editing.reader(),
+        editing.writer(),
         display().photo_preview(),
         Some(Acquisition::new(
             loader.provider(None),
@@ -352,7 +411,7 @@ fn retiring_the_visit_from_its_arrival_callback_cannot_start_a_proxy_for_its_suc
     let editing = Editing::new(document).unwrap();
     let loader = SourceLoader::new();
     let viewer = Browser::new(
-        editing.reader(),
+        editing.writer(),
         display().photo_preview(),
         Some(crate::acquisition::Acquisition::new(
             loader.provider(None),
@@ -390,7 +449,7 @@ fn only_the_current_visit_can_deliver_an_acquisition_failure() {
         )
         .unwrap();
     let editing = Editing::new(document).unwrap();
-    let mut viewer = Browser::new(editing.reader(), PhotoPreview::default(), None);
+    let mut viewer = Browser::new(editing.writer(), PhotoPreview::default(), None);
     with_application((), |app| {
         let executor = app.access().executor();
         viewer

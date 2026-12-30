@@ -11,23 +11,24 @@ use std::time::Duration;
 impl Editor {
     pub(in crate::editor) fn start_dmin_pick(&mut self, cx: &UiContext<'_, Self>) {
         let cx = self.context(cx);
-        self.document.visit.conversion.start_dmin(&cx);
+        self.document.viewer.visit.conversion.start_dmin(&cx);
     }
 
     pub(in crate::editor) fn start_gamma_pick(&mut self, cx: &UiContext<'_, Self>) {
         let cx = self.context(cx);
-        self.document.visit.conversion.start_gamma(&cx);
+        self.document.viewer.visit.conversion.start_gamma(&cx);
     }
 
     pub(in crate::editor) fn start_film_balance(&mut self, cx: &UiContext<'_, Self>) {
         let cx = self.context(cx);
-        self.document.visit.conversion.start_film(&cx);
+        self.document.viewer.visit.conversion.start_film(&cx);
     }
 }
 
 pub(in crate::editor) fn set_dmin(editor: &mut Editor, value: DVec3) -> Result<(), String> {
     editor
         .document
+        .viewer
         .visit
         .conversion
         .set_dmin(value)
@@ -319,6 +320,7 @@ fn another_edit_supersedes_submitted_calibration_before_resume_or_after_measurem
             let gate = measurement::testing::Gate::after_work();
             editor
                 .document
+                .viewer
                 .visit
                 .measurement_gate
                 .replace(Some(gate.clone()));

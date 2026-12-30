@@ -874,7 +874,7 @@ fn filmstrip_camera_preview_replaces_loading_only_and_cannot_become_selected_rea
     let mut editor = Editor::state();
     editor.document.install(fixture());
     let selected = editor.document.accepted().project.sources[0].id;
-    editor.document.view().set_id(Some(selected));
+    editor.document.viewer.reset(Some(selected));
     let original = editor.document.accepted().project.clone();
     let context = egui::Context::default();
     context.enable_accesskit();

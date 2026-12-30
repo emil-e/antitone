@@ -20,7 +20,7 @@ fn negative_edits_only_when_enabled_and_picks_from_each_presented_visit() {
         .register(Source::new("unavailable.dng".into()))
         .unwrap();
     let mut scope = DocumentScope::from(document);
-    scope.reset_view(Some(id));
+    scope.viewer.reset(Some(id));
     let before = scope.view().handle();
     let app = Application::new(|| {}, || {});
     let input = WorkspaceInput::default();
@@ -43,7 +43,7 @@ fn negative_edits_only_when_enabled_and_picks_from_each_presented_visit() {
                 scope.negative.show(
                     ui,
                     &widgets.pass(cx.clone(), &input),
-                    &mut scope.visit.conversion,
+                    &mut scope.viewer.visit.conversion,
                     &mut picker,
                 );
             },
@@ -88,10 +88,10 @@ fn negative_edits_only_when_enabled_and_picks_from_each_presented_visit() {
         h.get_by_label("Pick Dmin (film base)").click();
         h.run();
         assert_eq!(
-            h.state().visit.picker.display(),
+            h.state().viewer.visit.picker.display(),
             Some(negative::calibration::DMIN)
         );
-        h.state_mut().reset_view(Some(id));
+        h.state_mut().viewer.reset(Some(id));
         assert!(!h.state().tools.occupied());
         h.run();
     }

@@ -72,7 +72,7 @@ impl Editor {
         let focus_active = std::mem::take(&mut self.document.lightbox.focus_active);
         let preferred_width = TILE_WIDTHS[self.document.lightbox.size];
         let mut action = None;
-        let active = self.document.view().id();
+        let active = self.document.selection().active();
         let document = self.document.accepted();
         let order: Vec<_> = document.project.source_ids().collect();
         let tiles = ui.id().with("lightbox-photo");
@@ -117,7 +117,7 @@ impl Editor {
                             ui,
                             bounds.min + egui::vec2(column as f32 * layout.pitch(), 0.),
                             tiles.with(id),
-                            self.document.roll_selection.contains(id),
+                            self.document.selection().contains(id),
                             active == Some(id),
                             ui.is_enabled().then(egui::Sense::click),
                         );

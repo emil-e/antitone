@@ -156,6 +156,7 @@ impl Editor {
             .map(|renderer| renderer.corrections().clone())
     }
 
+    #[cfg(test)]
     pub(super) fn correction(&self) -> Resources {
         let project = self.document.project_snapshot();
         self.document

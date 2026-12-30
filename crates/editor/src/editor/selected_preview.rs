@@ -46,13 +46,9 @@ impl SelectionTiming {
     }
 }
 
+#[cfg(test)]
 impl Editor {
     pub(super) fn set_selection_timing(&mut self, timing: Option<Arc<SelectionTiming>>) {
-        self.document.view().observe_paint(
-            timing
-                .clone()
-                .map(|timing| move |stage| timing.painted(stage)),
-        );
-        self.document.visit.selection_timing = timing;
+        self.document.view().set_selection_timing(timing);
     }
 }

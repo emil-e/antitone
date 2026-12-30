@@ -141,7 +141,7 @@ fn visible_card_supplies_the_same_upload_to_selection_without_cpu_or_disk_retent
     assert!(cache.get_proxy(&native).is_none());
     assert!(cache.get(&native).is_none());
     let mut viewer = Browser::new(
-        editing.reader(),
+        editing.writer(),
         Display::new(renderer).photo_preview(),
         Some(acquisition.clone()),
     );
@@ -195,7 +195,7 @@ fn a_pending_disk_lookup_and_a_visible_card_own_independent_uploads() {
     let editing = Editing::new(document).unwrap();
     let document = editing.accepted();
     let mut viewer = Browser::new(
-        editing.reader(),
+        editing.writer(),
         Display::new(renderer.clone()).photo_preview(),
         Some(acquisition.clone()),
     );

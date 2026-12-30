@@ -527,7 +527,7 @@ fn grading_keeps_the_previous_card_visible_and_replacement_does_not_accumulate_v
     editor.document = document.into();
     *editor.thumbnail_images_mut() = thumbnails.with_sources(editor.document.cache.clone());
     editor.load_input(editor.document.accepted().project.input.clone());
-    editor.document.view().set_id(Some(id));
+    editor.document.viewer.reset(Some(id));
     let context = egui::Context::default();
     context.enable_accesskit();
     crate::application::test_support::with_application(editor, |app| {
@@ -853,7 +853,7 @@ fn assert_document_cards_finish(show_selected: bool) {
         cpu_bytes: 0,
         gpu_bytes: 64 << 20,
     });
-    editor.document.view().set_id(Some(selected));
+    editor.document.viewer.reset(Some(selected));
     // Keep the selected view unsettled throughout real thumbnail preparation.
     let frame = crate::frame_raster::FrameRaster::full(
         editor

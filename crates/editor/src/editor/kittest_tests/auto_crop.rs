@@ -876,8 +876,8 @@ fn whole_roll_entry_ignores_selection_and_keeps_abstentions_unchanged() {
         let before = h.read(|editor| editor.document.accepted().project.clone());
         h.read(|editor| {
             assert!(
-                editor.document.roll_selection.contains(ids[0])
-                    && !editor.document.roll_selection.contains(ids[2])
+                editor.document.selection().contains(ids[0])
+                    && !editor.document.selection().contains(ids[2])
             )
         });
         stage(&mut h, "Conversion");

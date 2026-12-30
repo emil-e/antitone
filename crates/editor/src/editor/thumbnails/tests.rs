@@ -756,7 +756,7 @@ fn thumbnail_grades_follow_roll_and_layers_without_inspection_gain_or_redecode()
     );
     let id = editor.document.accepted().project.sources[0].id;
     let other = editor.document.accepted().project.sources[1].id;
-    editor.document.view().set_id(Some(id));
+    editor.document.viewer.reset(Some(id));
     editor.document.view().set_source_exposure(3.);
     let source = editor
         .document
@@ -895,7 +895,7 @@ fn uncalibrated_thumbnails_share_inspection_ev_without_changing_grade_or_cache_i
     editor.set_dmin(None);
     let id = editor.document.accepted().project.sources[0].id;
     let other = editor.document.accepted().project.sources[1].id;
-    editor.document.view().set_id(Some(id));
+    editor.document.viewer.reset(Some(id));
     let before = editor.document.accepted().project.clone();
     let original_key = key(&editor.document.accepted(), id);
     for ev in [-16.0_f64, 0., 2., 16.] {
@@ -975,7 +975,7 @@ fn source_thumbnails_use_each_photos_viewing_white_and_share_canvas_exposure() {
     let red = request(&editor, ids[1]);
     assert!(neutral != red);
     for id in &ids {
-        editor.document.view().set_id(Some(*id));
+        editor.document.viewer.reset(Some(*id));
         let selected = PhotographRequest::inspection(
             editor
                 .source_parameters(editor.document.view().viewing().exposure)

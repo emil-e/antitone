@@ -417,7 +417,7 @@ fn accepted_history_restores_exact_settings_and_activates_the_edited_photo_witho
     editor.set_test_photo_settings(|photo| photo.exposure = 7.123456789012345);
     editor.record_edit(before.clone(), "Photo exposure", Some(ids[0]));
     let after = editor.document.accepted().project.clone();
-    editor.document.view().set_id(Some(ids[1]));
+    editor.document.viewer.reset(Some(ids[1]));
     editor.set_test_photo_settings(|photo| *photo = GradeSettings::default());
     editor.document.view().viewport_mut().zoom = Some(1.75);
     let viewport = editor.document.view().viewport();
@@ -913,7 +913,7 @@ fn restoration_is_immediate_without_services_and_does_not_change_when_facts_reso
         let id = state.project.sources[0].id;
         let mut editor = crate::editor::tests::fixture();
         editor.document = state.into();
-        editor.document.view().set_id(Some(id));
+        editor.document.viewer.reset(Some(id));
         assert!(editor.source_backend.is_none() && editor.source_loader.is_none());
         assert!(editor.document.accepted().known_info(id).is_err());
         if resolved {

@@ -166,11 +166,7 @@ fn changed_supporting_geometry_prevents_any_selected_crop_from_being_applied() {
     let info = crate::source::SourceInfo::from(&crate::raw::capture::inspect(&copy).unwrap());
     editor.document.fixture().record_info(peer, info);
     supplied(&mut editor);
-    editor.document.roll_selection = Default::default();
-    editor.document.roll_selection.reconcile(
-        &editor.document.accepted().project,
-        editor.document.view().id(),
-    );
+    editor.select_active_photo_only();
     let undo = editor.history_label(history::Direction::Undo);
     with_application(editor, |app| {
         app.enter(|editor, cx| {
@@ -181,7 +177,7 @@ fn changed_supporting_geometry_prevents_any_selected_crop_from_being_applied() {
                     .accepted()
                     .project
                     .source_ids()
-                    .filter(|id| editor.document.roll_selection.contains(*id))
+                    .filter(|id| editor.document.selection().contains(*id))
                     .collect(),
                 cx,
             )
@@ -218,11 +214,7 @@ fn selected_targets_are_captured_at_request_time_and_cancel_does_not_accept_marg
     let document = editor.document.accepted();
     let first = document.project.sources[0].id;
     let second = document.project.sources[1].id;
-    editor.document.roll_selection = Default::default();
-    editor
-        .document
-        .roll_selection
-        .reconcile(&document.project, Some(first));
+    editor.select_active_photo_only();
     with_application(editor, |app| {
         app.enter(|editor, cx| {
             auto_crop::start_review(
@@ -232,16 +224,14 @@ fn selected_targets_are_captured_at_request_time_and_cancel_does_not_accept_marg
                     .accepted()
                     .project
                     .source_ids()
-                    .filter(|id| editor.document.roll_selection.contains(*id))
+                    .filter(|id| editor.document.selection().contains(*id))
                     .collect(),
                 cx,
             );
             assert!(editor.document.auto_crop.active() && !editor.document.auto_crop.reviewing());
-            editor.document.roll_selection = Default::default();
-            editor
-                .document
-                .roll_selection
-                .reconcile(&editor.document.accepted().project, Some(second));
+            // Change the target without adding a viewer request to the acquisition count.
+            editor.document.viewer.reset(Some(second));
+            assert_eq!(editor.document.selection().active(), Some(second));
         });
         app.run_until(LIMIT, |editor| editor.document.auto_crop.reviewing());
         app.update(|editor| {

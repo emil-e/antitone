@@ -9,7 +9,7 @@ fn open(editor: &mut Editor, cx: &UiContext<'_, Editor>) -> Rc<RefCell<Review>> 
         editor.document.view(),
         editor.document.editing.writer(),
         editor.dust_services(),
-        &editor.document.visit.tools.handle(),
+        &editor.document.viewer.visit.tools.handle(),
         &editor.context(cx),
     )
     .unwrap()
@@ -345,7 +345,7 @@ fn nominations_do_not_wait_for_correction_or_display() {
                 editor.document.view(),
                 editor.document.editing.writer(),
                 services,
-                &editor.document.visit.tools.handle(),
+                &editor.document.viewer.visit.tools.handle(),
                 &editor.context(cx),
             );
             assert!(matches!(result, Err(error) if error == "Missing camera evaluation services"));

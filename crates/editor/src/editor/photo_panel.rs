@@ -90,9 +90,9 @@ mod tests {
             crate::processing::Illumination::NarrowbandRgb {};
         let photo = document.project.sources[0].id;
         let mut scope = DocumentScope::from(document);
-        scope.reset_view(Some(photo));
+        scope.viewer.reset(Some(photo));
         let before = scope.accepted();
-        let selected = scope.visit.panel.layers.selected().unwrap();
+        let selected = scope.viewer.visit.panel.layers.selected().unwrap();
 
         let loader = SourceLoader::new();
         let (device, queue) = fixture_gpu();
@@ -114,9 +114,10 @@ mod tests {
         let status = Status::default();
         with_application((), |app| {
             let cx = Context::new(app.access().executor(), &activities, &dialogs, &status);
-            scope.visit.panel.pick_white_balance(&cx);
+            scope.viewer.visit.panel.pick_white_balance(&cx);
             assert!(scope.tools.occupied());
             scope
+                .viewer
                 .visit
                 .picker
                 .set_region(Some(Coverage::rectangle(crate::raw::Rect {
@@ -129,6 +130,7 @@ mod tests {
             assert!(!scope.tools.occupied());
             app.run_until(std::time::Duration::from_secs(10), |_| {
                 scope
+                    .viewer
                     .visit
                     .panel
                     .white_balance_task()
@@ -137,7 +139,7 @@ mod tests {
             });
         });
         assert!(scope.view().loaded().is_none());
-        let result = scope.visit.panel.layers.selected().unwrap();
+        let result = scope.viewer.visit.panel.layers.selected().unwrap();
         assert_eq!(result.id, selected.id);
         assert_ne!(
             result.adjustment.grade.wb,
@@ -155,7 +157,7 @@ mod tests {
         let mut document = Document::default();
         let photo = document.register(Source::new("photo.dng".into())).unwrap();
         let editing = Editing::new(document).unwrap();
-        let mut viewer = Browser::new(editing.reader(), Default::default(), None);
+        let mut viewer = Browser::new(editing.writer(), Default::default(), None);
         viewer.reset(Some(photo));
         let host = ToolHost::default();
         let widgets = ui::Widgets::default();

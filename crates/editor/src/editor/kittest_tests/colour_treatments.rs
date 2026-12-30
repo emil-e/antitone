@@ -408,7 +408,7 @@ fn held_lut_preparation_keeps_native_snapshots_history_browsing_and_tools_availa
                     .accepted()
                     .project
                     .source_ids()
-                    .filter(|id| editor.document.roll_selection.contains(*id))
+                    .filter(|id| editor.document.selection().contains(*id))
                     .count()
             });
             let label = format!(

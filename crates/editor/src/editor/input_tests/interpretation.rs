@@ -32,7 +32,13 @@ fn mixed_import_preserves_negative_and_the_active_workspace() {
         let capture = app.read(|editor| editor.document.view().loaded().unwrap().capture);
         let before = app.update(|editor| {
             editor.document.view().viewport_mut().zoom = Some(1.75);
-            editor.document.visit.panel.layers.set_show_coverage(true);
+            editor
+                .document
+                .viewer
+                .visit
+                .panel
+                .layers
+                .set_show_coverage(true);
             editor.document.capture()
         });
         app.enter(|editor, cx| editor.add_raws(vec![b.path().into()], cx));
@@ -44,7 +50,7 @@ fn mixed_import_preserves_negative_and_the_active_workspace() {
             assert_eq!(editor.document.accepted().project.sources.len(), 2);
             assert_eq!(editor.document.view().id(), Some(selected));
             assert_eq!(editor.document.view().viewport().zoom, Some(1.75));
-            assert!(editor.document.visit.panel.layers.show_coverage());
+            assert!(editor.document.viewer.visit.panel.layers.show_coverage());
             assert!(Arc::ptr_eq(
                 &capture,
                 &editor.document.view().loaded().unwrap().capture
@@ -72,7 +78,7 @@ fn mixed_import_preserves_negative_and_the_active_workspace() {
         app.read(|editor| {
             assert_eq!(editor.document.accepted().project, before.project);
             assert_eq!(editor.document.view().id(), Some(selected));
-            assert!(editor.document.visit.panel.layers.show_coverage());
+            assert!(editor.document.viewer.visit.panel.layers.show_coverage());
             assert!(Arc::ptr_eq(
                 &capture,
                 &editor.document.view().loaded().unwrap().capture
@@ -175,7 +181,7 @@ fn undo_and_reopen_restore_calibration_while_every_camera_can_acquire() {
         app.run_until(Duration::from_secs(5), |editor| {
             editor.document.input_change.is_none()
         });
-        app.update(|editor| editor.document.view().set_id(Some(ids[1])));
+        app.update(|editor| editor.document.viewer.reset(Some(ids[1])));
         app.enter(|editor, cx| editor.restore_history(history::Direction::Undo, cx));
         app.run_until(Duration::from_secs(5), |editor| {
             !editor.document.view().loading()

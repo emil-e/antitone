@@ -341,8 +341,8 @@ fn section_scope_and_filmstrip_preferences_restore_in_a_fresh_context_without_pr
     with_registered_photo(&mut editor);
     editor
         .document
-        .view()
-        .set_id(editor.document.accepted().project.source_ids().next());
+        .viewer
+        .reset(editor.document.accepted().project.source_ids().next());
     editor
         .document
         .fixture()
@@ -384,7 +384,7 @@ fn section_scope_and_filmstrip_preferences_restore_in_a_fresh_context_without_pr
     assert!(!restored.sections["photo-white-balance"]);
     let mut reopened = fixture();
     with_registered_photo(&mut reopened);
-    reopened.document.view().set_id(
+    reopened.document.viewer.reset(
         reopened
             .document
             .accepted()

@@ -116,7 +116,7 @@ impl Editor {
             preview,
             &self.display,
             super::thumbnails::View {
-                active: self.document.view().id(),
+                active: self.document.selection().active(),
                 viewing: self.document.view().viewing(),
                 correction: self.document.correction.handle(self.correction_cache()),
             },
@@ -322,13 +322,13 @@ impl Editor {
                                 self.document.negative.show(
                                     ui,
                                     pass,
-                                    &mut self.document.visit.conversion,
+                                    &mut self.document.viewer.visit.conversion,
                                     &mut self.file_picker,
                                 );
                             }
                         });
                     }
-                    Photo => self.document.visit.panel.show(ui, pass),
+                    Photo => self.document.viewer.visit.panel.show(ui, pass),
                     Project => {
                         self.disable_blocked_workspace(ui);
                         project_grade::show(ui, pass, &self.document.editing.writer());

@@ -308,8 +308,7 @@ fn matching_success_retires_source_and_measurement_activity() {
             app.enter(|editor, access| match operation {
                 0 => {
                     let ready = editor.document.view().take_loaded().unwrap();
-                    let id = editor.document.view().id().unwrap();
-                    editor.start_source_acquisition(id, access);
+                    editor.reinterpret_photo_source(access);
                     assert!(editor.document.view().loading());
                     source_completion = Some(ready);
                 }

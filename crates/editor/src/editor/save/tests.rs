@@ -14,8 +14,8 @@ fn editor() -> (Editor, crate::source::SourceLoader) {
     editor.document.install(document);
     editor
         .document
-        .view()
-        .set_id(editor.document.accepted().project.source_ids().next());
+        .viewer
+        .reset(editor.document.accepted().project.source_ids().next());
     let scheduler = crate::source::SourceLoader::new();
     editor.set_source_backend(Some(scheduler.provider(None)), None);
     (editor, scheduler)

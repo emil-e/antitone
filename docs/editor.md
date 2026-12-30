@@ -194,7 +194,7 @@ Rows drag to reorder with an insertion line. A drop moves the dragged layer rela
 
 ## A stable working view while grading
 
-[Viewer](../crates/editor/src/editor/viewer.rs) keeps viewing preferences and a weak handle to the current PhotoView. [DocumentScope](../crates/editor/src/editor/document_scope.rs) installs each new view with its interactions in one [PhotoScope](../crates/editor/src/editor/photo_scope.rs). The view owns navigation and reads effective framing and photographic intent from Editing. One working view follows the latest canvas request. Use [independent viewers](../crates/editor/src/editor/viewer/tests.rs) for simultaneous working images of the same live edit, each with its own selection and viewport.
+[Viewer](../crates/editor/src/editor/viewer.rs) keeps viewing preferences across visits. It [starts a visit](../crates/editor/src/editor/viewer/navigation.rs) by installing a [PhotoScope](../crates/editor/src/editor/photo_scope.rs) with a fresh PhotoView and its interactions, before pixels arrive. PhotoView owns zoom and pan and reads effective framing and photographic intent from Editing. One working view follows the latest canvas request. Use [independent viewers](../crates/editor/src/editor/viewer/tests.rs) for simultaneous working images of the same live edit, each with its own selection and viewport.
 
 Each visit owns its [source acquisition](../crates/editor/src/editor/source.rs) and a [PhotoPreview](../crates/editor/src/editor/canvas/preview.rs). At each paint the preview uses camera inputs, a photographic snapshot, geometry and the Canvas destination to reuse or start work and return the best available image. Edits and Undo change the inputs; starting work from those commands could render the previous paint’s snapshot.
 
@@ -257,10 +257,11 @@ An embedded preview is already camera-rendered and carries a **Camera** badge. T
 
 ## Select and remove roll photos
 
-[Roll selection](../crates/editor/src/editor/roll_selection.rs) tracks the selected set and range anchor. The current PhotoView identifies the active photograph; its position follows the filmstrip order. The active photo always belongs to the selected set and has a lighter neutral card background plus the selection outline.
+Viewer’s [roll selection](../crates/editor/src/editor/viewer/selection.rs) tracks the active photograph, selected set and range anchor by ID. Positions follow the filmstrip order. The active photo always belongs to the selected set and has a lighter neutral card background plus the selection outline.
 
-- Plain click makes that photo active, retaining or replacing the selection; arrow navigation uses the same rule.
-- Cmd-click toggles membership without changing the active photo; Shift-click selects the contiguous range from the last plain-click anchor; Shift–Cmd–A reduces the selection to the active photo.
+- Plain click and arrows activate a photo, retaining the set if it already contains that photo and selecting only that photo otherwise.
+- Cmd-click toggles membership. Deselecting the active photo activates the next selected photo, or the last selected predecessor. The sole selection cannot be deselected.
+- Shift-click selects the range from the last plain selection and activates that anchor. Shift–Cmd–A selects only the active photo.
 
 The filmstrip's [sort control](../crates/editor/src/editor/roll_order.rs) reorders the roll by File name or Capture time. Each sort that changes the order is one undoable edit, and ties keep their previous order. The Capture time command acquires its edit before reading missing dates from RAW headers in the background, without developing pixels. Undated or unreadable photos stay at the end in either direction.
 

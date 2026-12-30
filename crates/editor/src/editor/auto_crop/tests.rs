@@ -270,7 +270,7 @@ fn partial_proposals_keep_source_reasons_without_warning_about_uncaptured_photos
                     .accepted()
                     .project
                     .source_ids()
-                    .filter(|id| e.document.roll_selection.contains(*id))
+                    .filter(|id| e.document.selection().contains(*id))
                     .collect(),
             );
             assert!(e.auto_crop_valid());
@@ -412,7 +412,7 @@ fn scopes_capture_drafts_and_apply_only_their_fixed_successful_sources() {
                     .accepted()
                     .project
                     .source_ids()
-                    .filter(|id| e.document.roll_selection.contains(*id))
+                    .filter(|id| e.document.selection().contains(*id))
                     .collect(),
             );
             e.select_roll_photo(3, egui::Modifiers::COMMAND, cx);
@@ -502,7 +502,7 @@ fn margin_uses_originals_and_target_identity_across_browsing_and_reselection() {
                     .accepted()
                     .project
                     .source_ids()
-                    .filter(|id| e.document.roll_selection.contains(*id))
+                    .filter(|id| e.document.selection().contains(*id))
                     .collect(),
             );
             let proposals = e
@@ -716,7 +716,7 @@ fn a_whole_source_proposal_is_an_explicit_draft_reset_not_an_absent_override() {
             .accepted()
             .project
             .source_ids()
-            .filter(|id| e.document.roll_selection.contains(*id))
+            .filter(|id| e.document.selection().contains(*id))
             .collect(),
     );
     e.adjust_auto_crop_margin(0.);

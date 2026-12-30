@@ -47,7 +47,7 @@ fn the_measurement_picker_samples_an_independent_egui_surface() {
         Arc::new(Looks::new(device)),
     ));
     let mut viewer = Browser::new(
-        editing.reader(),
+        editing.writer(),
         display.photo_preview(),
         Some(crate::acquisition::Acquisition::new(
             loader.provider(None),
@@ -144,7 +144,7 @@ fn the_measurement_picker_samples_an_independent_egui_surface() {
 #[test]
 fn a_delivered_patch_survives_replacement_before_the_caller_resumes() {
     let editing = Editing::new(Document::default()).unwrap();
-    let viewer = Browser::new(editing.reader(), Default::default(), None);
+    let viewer = Browser::new(editing.writer(), Default::default(), None);
     let host = ToolHost::default();
     let tools = host.handle();
     let picker = Picker::new(viewer.handle(), tools.clone());

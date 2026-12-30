@@ -131,7 +131,7 @@ fn show_cards(
             view.cancel_drag(ui.ctx());
         }
 
-        let active = editor.document.view().id();
+        let active = editor.document.selection().active();
         let target = active
             .filter(|_| editor.document.roll_order.drag.is_none())
             .and_then(|id| {
@@ -151,8 +151,8 @@ fn show_cards(
                 let pitch = layout.pitch();
                 for index in indices {
                     let id = order[index];
-                    let active = editor.document.view().id() == Some(id);
-                    let selected = active || editor.document.roll_selection.contains(id);
+                    let active = editor.document.selection().active() == Some(id);
+                    let selected = editor.document.selection().contains(id);
                     let card = layout.begin(
                         ui,
                         content.min + egui::vec2(index as f32 * pitch, 0.),
@@ -200,7 +200,7 @@ fn show_cards(
                         *drag = Some(Drag::new(
                             order.to_vec(),
                             id,
-                            &editor.document.roll_selection,
+                            editor.document.viewer.selection(),
                             name.into_owned(),
                             drag_preview,
                         ));

@@ -157,7 +157,7 @@ impl Drag {
     pub fn new(
         order: Vec<SourceId>,
         lead: SourceId,
-        selection: &RollSelection,
+        selection: &viewer::Selection,
         name: String,
         camera_preview: Option<thumbnails::CameraPreviewDraw>,
     ) -> Self {

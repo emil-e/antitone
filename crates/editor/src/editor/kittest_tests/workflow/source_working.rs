@@ -316,15 +316,9 @@ fn reopened_digital_photo_paints_its_saved_grade_from_disk_before_native_or_card
         assert_eq!(acquisition.priority, source_loading::Priority::Foreground);
         harness.render().unwrap();
         let proxy = harness.read(|editor| {
-            let visit = &editor.document.visit;
+            let visit = editor.document.view();
             assert!(editor.document.view().loading() && editor.document.view().loaded().is_none());
-            assert!(
-                visit
-                    .selection_timing
-                    .as_ref()
-                    .unwrap()
-                    .pending_was_painted()
-            );
+            assert!(visit.selection_timing().unwrap().pending_was_painted());
             assert_eq!(
                 editor
                     .document
@@ -637,9 +631,8 @@ fn selecting_and_zooming_with_blocked_acquisition(film: bool) {
             assert!(
                 editor
                     .document
-                    .visit
-                    .selection_timing
-                    .as_ref()
+                    .view()
+                    .selection_timing()
                     .unwrap()
                     .ready_was_painted()
             );

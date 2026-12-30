@@ -1,6 +1,6 @@
 //! A request describes what to paint now. Explicit tool requests do not change
 //! how the user normally views the photograph.
-use super::{PaintStage, PhotoHandle, PhotoView};
+use super::{PhotoHandle, PhotoView};
 use crate::{
     Error,
     application::Executor,
@@ -85,13 +85,6 @@ impl PhotoView {
             white_balance,
             ..self.viewing()
         });
-    }
-
-    pub(in crate::editor) fn observe_paint(
-        &self,
-        callback: Option<impl Fn(PaintStage) + Send + Sync + 'static>,
-    ) {
-        self.0.visit.borrow_mut().on_paint = callback.map(|f| Arc::new(f) as _);
     }
 }
 
@@ -201,10 +194,7 @@ impl PhotoHandle {
             .inspect_err(|_| viewer.clear())
             .and_then(|capture| viewer.image(canvas, view, capture, executor));
         match result {
-            Ok(Some(drawable)) => {
-                let observer = viewer.0.visit.borrow().on_paint.clone();
-                drawable.paint(canvas, observer)
-            }
+            Ok(Some(drawable)) => drawable.paint(canvas, viewer.selection_timing()),
             Ok(None) => {
                 if view.visible().is_positive() {
                     canvas.ui.label(if viewer.updating(false) {

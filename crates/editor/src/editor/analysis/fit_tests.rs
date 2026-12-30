@@ -113,8 +113,7 @@ fn reviewed_fit_with_browsing(hold_source: bool) {
             assert_eq!(e.inspector_tab, crate::editor::ui::InspectorTab::Rendering);
             assert!(e.scopes.visible);
             assert!(
-                !e.document.roll_selection.contains(first)
-                    && e.document.roll_selection.contains(other)
+                !e.document.selection().contains(first) && e.document.selection().contains(other)
             );
             assert_ne!(e.document.accepted().project.dmin(), before.dmin());
             assert_eq!(

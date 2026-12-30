@@ -141,7 +141,7 @@ fn with_album(test: impl FnOnce(&mut TestApplication<'_, Album>, AutoCrop, &spat
 
     let input = WorkspaceInput::default();
     let album = Album {
-        viewer: Browser::new(editing.reader(), display().photo_preview(), Some(previews)),
+        viewer: Browser::new(editing.writer(), display().photo_preview(), Some(previews)),
         editing,
         host: Default::default(),
         activities: Activities::new(input.clone()),

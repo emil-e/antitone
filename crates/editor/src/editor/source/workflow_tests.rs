@@ -303,7 +303,7 @@ fn a_cache_miss_never_requests_pixels_and_a_blocked_disk_hit_can_follow_capture(
         });
         assert!(control.take().is_none());
         app.read(|editor| assert!(editor.document.view().pending_proxy().is_none()));
-        app.enter(|editor, cx| editor.activate_photo(None, cx));
+        app.enter(|editor, cx| editor.navigate_roll(crate::editor::viewer::Navigation::Clear, cx));
         app.pump();
         assert!(first.is_retired());
 
@@ -314,7 +314,7 @@ fn a_cache_miss_never_requests_pixels_and_a_blocked_disk_hit_can_follow_capture(
         let pause = crate::background::testing::pause();
         start(app);
         let abandoned = wait_selected(&control, app);
-        app.enter(|editor, cx| editor.activate_photo(None, cx));
+        app.enter(|editor, cx| editor.navigate_roll(crate::editor::viewer::Navigation::Clear, cx));
         drop(pause);
         app.pump();
         assert!(abandoned.is_retired());
@@ -637,14 +637,13 @@ fn save_preserves_pending_visit_and_later_edits_in_both_completion_orders() {
     for complete_first in [false, true] {
         let editor = super::super::tests::authored_fixture(&["patches.dng"]);
         let ready = editor.document.view().loaded().unwrap();
-        let id = editor.document.view().id().unwrap();
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("written.antitone");
         let hold = crate::background::testing::pause();
         with_application(editor, |app| {
             let (view, captured) = app.enter(|e, cx| {
                 e.document.view().set_loaded(None);
-                e.start_source_acquisition(id, cx);
+                e.reinterpret_photo_source(cx);
                 assert!(e.document.view().loading());
                 let view = e.visit_lifetime();
                 let expected = e.document.capture();

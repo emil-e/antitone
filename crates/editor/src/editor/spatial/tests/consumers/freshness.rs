@@ -11,11 +11,7 @@ fn a_completed_reply_cannot_publish_after_a_peer_changes_or_the_roll_grows() {
         let metadata = supplied(&mut editor);
         *editor.document.spatial.store() = crate::spatial_metadata::Store::default();
         let reply = programmed(&mut editor);
-        editor.document.roll_selection = Default::default();
-        editor
-            .document
-            .roll_selection
-            .reconcile(&accepted, editor.document.view().id());
+        editor.select_active_photo_only();
 
         with_application(editor, |app| {
             app.enter(|editor, cx| {
@@ -26,7 +22,7 @@ fn a_completed_reply_cannot_publish_after_a_peer_changes_or_the_roll_grows() {
                         .accepted()
                         .project
                         .source_ids()
-                        .filter(|id| editor.document.roll_selection.contains(*id))
+                        .filter(|id| editor.document.selection().contains(*id))
                         .collect(),
                     cx,
                 );
