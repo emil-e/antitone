@@ -32,6 +32,37 @@ impl Source for Plane {
     }
 }
 
+#[test]
+fn texture_limits_reject_before_acquisition_without_restricting_buffer_delivery() {
+    let (device, queue) = crate::evaluation::test_device();
+    let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
+    let reads = Arc::new(AtomicUsize::new(0));
+    let size = [device.limits().max_texture_dimension_2d + 1, 1];
+    let input = source(Arc::new(Plane(reads.clone(), size)));
+    let domain = input.domain();
+    let evaluation = context
+        .request(
+            input,
+            Region {
+                bounds: domain.finite().unwrap(),
+                grid: domain.grid,
+            },
+            Tiling { tile: size },
+        )
+        .unwrap();
+    let mapped = evaluation.clone().with_texture(mapped_alpha(1));
+    assert!(matches!(
+        context.request_image_on_worker(mapped, &queue, || false),
+        Err(Error::EvaluationLimit(_))
+    ));
+    assert_eq!(reads.load(Ordering::Relaxed), 0);
+    let image = context
+        .request_image_on_worker(evaluation, &queue, || false)
+        .unwrap();
+    assert_eq!(image.buffer().size(), u64::from(size[0]) * 16);
+    assert!(image.texture().is_none());
+}
+
 struct Combine;
 impl Operation for Combine {
     fn key(&self) -> Option<RetainedKey> {
@@ -154,28 +185,8 @@ fn overlapping_branch_demands_compute_one_shared_value_with_cold_or_available_in
         assert_eq!(shared.can_record(), resident);
         let pixels = if resident {
             let recorded = shared.record(&context).unwrap();
-            let mut encoder = device.create_command_encoder(&Default::default());
-            recorded
-                .pending
-                .lock()
-                .unwrap()
-                .as_ref()
-                .unwrap()
-                .encode_result(&device, &mut encoder, &recorded.pixels)
-                .unwrap();
-            queue.submit([encoder.finish()]);
-            recorded
-                .pending
-                .lock()
-                .unwrap()
-                .as_ref()
-                .unwrap()
-                .submitted();
-            recorded
-                .pixels
-                .submitted(&context.materializations(), recorded.retain_on_submit);
-            device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-            super::super::super::super::execute::read(&device, &queue, &recorded.pixels)
+            recorded.submit(&queue, |_| Ok(()), || || {}).unwrap();
+            read_buffer(&device, &queue, recorded.buffer())
         } else {
             let image = pollster::block_on(
                 context
@@ -365,25 +376,8 @@ fn shared_values_remain_recordable_without_a_speculative_working_reserve() {
     assert!(work.can_record());
 
     let recorded = work.record(&context).unwrap();
-    let mut encoder = device.create_command_encoder(&Default::default());
-    recorded
-        .pending
-        .lock()
-        .unwrap()
-        .as_ref()
-        .unwrap()
-        .encode_result(&device, &mut encoder, &recorded.pixels)
-        .unwrap();
-    queue.submit([encoder.finish()]);
-    recorded
-        .pending
-        .lock()
-        .unwrap()
-        .as_ref()
-        .unwrap()
-        .submitted();
-    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-    let pixels = super::super::super::super::execute::read(&device, &queue, &recorded.pixels);
+    recorded.submit(&queue, |_| Ok(()), || || {}).unwrap();
+    let pixels = read_buffer(&device, &queue, recorded.buffer());
     for (index, pixel) in pixels.iter().enumerate() {
         let x = region.x as f32 + (index % 8) as f32;
         let y = region.y as f32 + (index / 8) as f32;
@@ -457,38 +451,22 @@ fn recorded_dependencies_enter_the_cache_only_after_submission() {
             .find_ready::<ImageLayout>(&identity, |_| true)
             .is_none()
     );
-    let mut abandoned = device.create_command_encoder(&Default::default());
-    recorded
-        .pending
-        .lock()
-        .unwrap()
-        .as_ref()
-        .unwrap()
-        .encode_result(&device, &mut abandoned, &recorded.pixels)
-        .unwrap();
-    drop((abandoned, recorded));
+    recorded.inspect_recording(|pending| {
+        let mut abandoned = device.create_command_encoder(&Default::default());
+        pending
+            .unwrap()
+            .encode_result(&device, &mut abandoned, recorded.buffer())
+            .unwrap();
+    });
+    drop(recorded);
     assert!(
         context
             .materializations()
             .find_ready::<ImageLayout>(&identity, |_| true)
             .is_none()
     );
-    let recorded = context
-        .prepare_image(request)
-        .unwrap()
-        .record(&context)
-        .unwrap();
-    let mut encoder = device.create_command_encoder(&Default::default());
-    recorded
-        .pending
-        .lock()
-        .unwrap()
-        .as_ref()
-        .unwrap()
-        .encode_result(&device, &mut encoder, &recorded.pixels)
-        .unwrap();
-    queue.submit([encoder.finish()]);
-    recorded.pending.into_inner().unwrap().unwrap().submitted();
+    let recorded = context.record_image(request, Vec::new()).unwrap();
+    recorded.submit(&queue, |_| Ok(()), || || {}).unwrap();
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
     assert!(
         context
@@ -610,7 +588,7 @@ fn a_reduction_outweighs_an_equal_sized_single_sample_draw_on_resident_inputs() 
     let density = |size| {
         let plane = source(Arc::new(Plane(Arc::default(), [8 * size, 4 * size])));
         let _resident = context
-            .produce_image_on_worker(request(&context, plane.clone()), &queue)
+            .request_image_on_worker(request(&context, plane.clone()), &queue, || false)
             .unwrap();
         let domain = Domain {
             bounds: Some(CellRegion::new([0; 2], [8, 4])),
@@ -727,18 +705,20 @@ fn reusable_boundary_can_record_and_only_publishes_after_submit() {
             "resident inputs can use the drawing path"
         );
         let recorded = prepared.record(&context).unwrap();
-        let pending = recorded.pending.lock().unwrap();
-        let commands = pending.as_ref().unwrap();
-        let mut encoder = device.create_command_encoder(&Default::default());
-        commands
-            .encode_result(&device, &mut encoder, &recorded.pixels)
-            .unwrap();
-        assert!(scope.ready::<ImageLayout>(key).is_empty());
+        let result = recorded.submit(
+            &queue,
+            |_| {
+                assert!(scope.ready::<ImageLayout>(key).is_empty());
+                if !submit {
+                    return Err(Error::Cancelled);
+                }
+                Ok(())
+            },
+            || || {},
+        );
         if submit {
-            queue.submit([encoder.finish()]);
-            commands.submitted();
-            let pixels =
-                super::super::super::super::execute::read(&device, &queue, &recorded.pixels);
+            result.unwrap();
+            let pixels = read_buffer(&device, &queue, recorded.buffer());
             assert_eq!(pixels[0], [-15., 24., -12., 8.]);
             assert!(
                 scope
@@ -746,6 +726,9 @@ fn reusable_boundary_can_record_and_only_publishes_after_submit() {
                     .iter()
                     .any(|image| image.descriptor.region == region)
             );
+        } else {
+            assert_eq!(result, Err(Error::Cancelled));
+            assert!(scope.ready::<ImageLayout>(key).is_empty());
         }
     }
     assert_eq!(reads.load(Ordering::Relaxed), before);
@@ -849,16 +832,11 @@ fn check_projection_reuse(extent: [u32; 2], samples: [u32; 2]) {
     assert!(next.can_record());
     {
         let recorded = next.record(&context).unwrap();
-        let cached = projection.upgrade().unwrap();
         assert!(
             recorded
-                .pending
-                .lock()
-                .unwrap()
-                .as_ref()
-                .unwrap()
-                .image_inputs()
-                .any(|input| Arc::ptr_eq(input, &cached)),
+                .pending_image_inputs()
+                .iter()
+                .any(|input| input.ptr_eq(&projection)),
             "the warm plan binds the exact previously assembled buffer"
         );
     }

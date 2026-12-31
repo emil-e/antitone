@@ -91,13 +91,19 @@ pub(super) fn wait_settled(harness: &mut Harness<'_, Editor>) {
     wait_for(harness, |e| {
         if let Some(state) = e.document.flat_edit() {
             let state = state.borrow();
-            let original = state.view.test_original();
-            assert!(!original.failed(), "{}", e.status);
-            return original
-                .wanted
-                .as_ref()
-                .is_some_and(|demand| demand.target == e.document.target())
-                && original.settled().is_some();
+            let Some(reference) = &state.reference else {
+                return false;
+            };
+            let working = &reference.preview.working;
+            assert!(working.error().is_none(), "{:?}", working.error());
+            return !working.updating
+                && working.displayed.as_ref().is_some_and(|view| {
+                    view.target() == e.document.target()
+                        && working
+                            .capture()
+                            .is_some_and(|capture| view.matches_photograph(capture))
+                        && Some(view.frame()) == working.current_frame()
+                });
         }
         if e.document.view().revision().is_none() {
             return false;
@@ -435,10 +441,10 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
         }
         harness.read(|editor| assert_eq!(editor.document.accepted().project, project));
         harness.read(|editor| {
-            let scope_binding = editor.scope_request().unwrap();
-            let view = scope_binding.view().clone();
-            assert!(view.capture().is_inspection());
-            assert!(Arc::ptr_eq(&view, editor.displayed_frame().unwrap().view()));
+            let input = assert_native_scope(editor);
+            let paint = editor.displayed_frame().unwrap();
+            assert!(input.capture().is_inspection());
+            assert!(paint.view().matches_photograph(input.capture()));
         });
         harness.get_by_label("View source").click();
         harness.step();
@@ -847,20 +853,16 @@ fn physical_view_global_widgets_keep_detail_through_edits_idle_and_target_switch
                 .query_by_label("Original-resolution reference")
                 .is_none()
         );
-        let scope_binding = harness.read(|editor| editor.scope_request().unwrap());
-        let view = scope_binding.view().clone();
         harness.read(|editor| {
+            let paint = editor.displayed_frame().unwrap();
+            let working = &editor.document.view().preview().working;
             assert!(Arc::ptr_eq(
-                &view,
-                editor
-                    .document
-                    .view()
-                    .preview()
-                    .working
-                    .displayed
-                    .as_ref()
-                    .unwrap()
-            ))
+                paint.view(),
+                working.displayed.as_ref().unwrap()
+            ));
+            let input = assert_native_scope(editor);
+            assert_eq!(input.target(), OutputTarget::Srgb);
+            assert!(srgb.matches_photograph(input.capture()));
         });
         harness.get_by_label("100%").click();
         harness.step();
@@ -916,49 +918,60 @@ fn physical_view_global_widgets_keep_detail_through_edits_idle_and_target_switch
     });
 }
 
-fn open_waveform_settings(harness: &mut Harness<'_, Editor>) {
-    harness.get_by_label("Waveform settings").click();
-    harness.step();
+fn open_scope_settings(harness: &mut Harness<'_, Editor>, name: &str) {
+    harness
+        .get_by_role_and_label(egui::accesskit::Role::Button, name)
+        .click();
+    harness.run_steps(2);
+}
+
+fn key(harness: &mut Harness<'_, Editor>, key: egui::Key) {
+    harness.key_press(key);
     harness.step();
 }
 
-fn select_scope(harness: &mut Harness<'_, Editor>, plot: crate::scopes::Plot) {
+pub(super) fn select_scope(harness: &mut Harness<'_, Editor>, plot: crate::scopes::Plot) {
     use crate::scopes::Plot;
-    let name = if plot == Plot::Vector {
-        "Vectorscope"
-    } else {
-        "Waveform"
+    let (name, options) = match plot {
+        Plot::Vector => ("Vectorscope", Some(("Vectorscope settings", "Display"))),
+        Plot::SceneVector => ("Vectorscope", Some(("Vectorscope settings", "Scene"))),
+        Plot::Balance => ("Balance", None),
+        Plot::Rgb => ("Waveform", Some(("Waveform settings", "RGB"))),
+        Plot::Luma => ("Waveform", Some(("Waveform settings", "Luma"))),
     };
     harness
         .get_by_role_and_label(egui::accesskit::Role::RadioButton, name)
         .click();
     harness.step();
     harness.step();
-    if plot != Plot::Vector {
-        open_waveform_settings(harness);
+    if let Some((settings, choice)) = options {
+        open_scope_settings(harness, settings);
         harness
-            .get_by_label(if plot == Plot::Luma { "Luma" } else { "RGB" })
+            .get_by_role_and_label(egui::accesskit::Role::RadioButton, choice)
             .click();
-        harness.step();
-        harness.step();
+        harness.run_steps(2);
+        key(harness, egui::Key::Escape);
     }
     harness.read(|editor| assert_eq!(editor.scopes.settings(editor.document.target()).plot, plot));
 }
 
+fn scope_trace_regions(
+    harness: &Harness<'_, Editor>,
+) -> impl Iterator<Item = (egui::Rect, egui::Rect)> {
+    let heading = harness.get_by_label("Scopes").rect();
+    let right = harness.ctx.content_rect().right();
+    harness.output().shapes.iter().filter_map(move |shape| {
+        let egui::Shape::Callback(callback) = &shape.shape else {
+            return None;
+        };
+        let rect = callback.rect;
+        (rect.left() >= heading.left() && rect.right() <= right && rect.top() > heading.bottom())
+            .then_some((rect, shape.clip_rect))
+    })
+}
+
 #[test]
 fn compact_scope_header_fits_and_disclosure_preserves_state_at_both_densities() {
-    fn key(harness: &mut Harness<'_, Editor>, key: egui::Key) {
-        for pressed in [true, false] {
-            harness.event(egui::Event::Key {
-                key,
-                physical_key: None,
-                pressed,
-                repeat: false,
-                modifiers: egui::Modifiers::NONE,
-            });
-            harness.step();
-        }
-    }
     tools::calibrated_harness(|mut harness| {
         let project = harness.read(|editor| editor.document.accepted().project.clone());
         let source = harness.read(|editor| editor.document.view().id());
@@ -978,6 +991,8 @@ fn compact_scope_header_fits_and_disclosure_preserves_state_at_both_densities() 
                 wait_settled(&mut harness);
                 for plot in [
                     crate::scopes::Plot::Vector,
+                    crate::scopes::Plot::SceneVector,
+                    crate::scopes::Plot::Balance,
                     crate::scopes::Plot::Rgb,
                     crate::scopes::Plot::Luma,
                 ] {
@@ -987,39 +1002,41 @@ fn compact_scope_header_fits_and_disclosure_preserves_state_at_both_densities() 
                     let heading = header.rect();
                     let vector = harness.get_by_label("Vectorscope");
                     let waveform = harness.get_by_label("Waveform");
-                    let is_vector = plot == crate::scopes::Plot::Vector;
-                    assert_eq!(
-                        vector.accesskit_node().toggled(),
-                        Some(if is_vector {
-                            egui::accesskit::Toggled::True
-                        } else {
-                            egui::accesskit::Toggled::False
-                        })
-                    );
-                    assert_eq!(
-                        waveform.accesskit_node().toggled(),
-                        Some(if is_vector {
-                            egui::accesskit::Toggled::False
-                        } else {
-                            egui::accesskit::Toggled::True
-                        })
-                    );
+                    let balance = harness.get_by_label("Balance");
+                    let is_vector = plot.is_vector();
+                    let is_balance = plot == crate::scopes::Plot::Balance;
+                    for (button, selected) in [
+                        (&vector, is_vector),
+                        (&balance, is_balance),
+                        (&waveform, !is_vector && !is_balance),
+                    ] {
+                        assert_eq!(
+                            button.accesskit_node().toggled(),
+                            Some(if selected {
+                                egui::accesskit::Toggled::True
+                            } else {
+                                egui::accesskit::Toggled::False
+                            })
+                        );
+                    }
+                    assert!(vector.rect().right() <= balance.rect().left());
+                    assert!(balance.rect().right() <= waveform.rect().left());
                     let selector = vector.rect().union(waveform.rect());
                     assert!(heading.left() >= size.x - width);
                     assert!(!heading.intersects(selector));
                     assert!(selector.right() <= size.x);
-                    if is_vector {
-                        assert!(harness.query_by_label("Waveform settings").is_none());
+                    let name = if is_vector {
+                        "Vectorscope settings"
+                    } else if is_balance {
+                        "Balance settings"
                     } else {
-                        let settings = harness
-                            .get_by_role_and_label(
-                                egui::accesskit::Role::Button,
-                                "Waveform settings",
-                            )
-                            .rect();
-                        assert!(heading.right() <= settings.left());
-                        assert!(settings.right() < selector.left());
-                    }
+                        "Waveform settings"
+                    };
+                    let settings = harness
+                        .get_by_role_and_label(egui::accesskit::Role::Button, name)
+                        .rect();
+                    assert!(heading.right() <= settings.left());
+                    assert!(settings.right() < selector.left());
                     harness.event(egui::Event::PointerGone);
                     harness.step();
                     harness.render().unwrap();
@@ -1030,29 +1047,30 @@ fn compact_scope_header_fits_and_disclosure_preserves_state_at_both_densities() 
                             plot,
                             amplification: 1,
                         };
-                        input.status(editor.scopes.gpu.as_ref().unwrap(), settings) == Some(Ok(()))
+                        editor.scopes.status(&input, settings) == Some(Ok(()))
                     });
                     let png = harness.render().unwrap();
-                    let (trace, plot_rect) = harness
-                        .output()
-                        .shapes
-                        .iter()
-                        .find_map(|shape| match &shape.shape {
-                            egui::Shape::Callback(callback)
-                                if callback.rect.left() >= heading.left()
-                                    && callback.rect.right() <= size.x
-                                    && callback.rect.top() > heading.bottom() =>
-                            {
-                                Some((callback.rect, shape.clip_rect))
-                            }
-                            _ => None,
-                        })
-                        .expect("scope callback below its header");
+                    let mut traces = scope_trace_regions(&harness);
+                    let (trace, plot_rect) =
+                        traces.next().expect("scope callback below its header");
+                    if is_balance {
+                        let (tint, clip) = traces.next().expect("second balance row");
+                        assert_eq!(clip, plot_rect);
+                        assert!(plot_rect.contains_rect(tint));
+                        assert_eq!(trace.x_range(), tint.x_range());
+                        assert!(trace.bottom() < tint.top());
+                    }
+                    assert!(traces.next().is_none());
                     let viewport = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
                     assert!(viewport.contains_rect(plot_rect));
                     assert!(plot_rect.contains_rect(trace));
-                    if plot != crate::scopes::Plot::Vector {
-                        for label in ["0", "100"] {
+                    if !is_vector {
+                        let labels = if is_balance {
+                            &["Warmth", "Tint", "−4", "0 EV", "+4", "±1.0", "±0.3"][..]
+                        } else {
+                            &["0", "100"][..]
+                        };
+                        for &label in labels {
                             let text = harness
                                 .output()
                                 .shapes
@@ -1066,10 +1084,10 @@ fn compact_scope_header_fits_and_disclosure_preserves_state_at_both_densities() 
                                     }
                                     _ => None,
                                 })
-                                .expect("waveform endpoint label in the scope plot");
+                                .unwrap_or_else(|| panic!("missing scope label {label}"));
                             assert!(
                                 plot_rect.contains_rect(text.visual_bounding_rect()),
-                                "waveform endpoint label is clipped"
+                                "scope label {label} is clipped"
                             );
                         }
                     }
@@ -1079,7 +1097,7 @@ fn compact_scope_header_fits_and_disclosure_preserves_state_at_both_densities() 
                         .rect();
                     assert!(viewport.contains_rect(stage));
                     assert!(stage.top() >= plot_rect.bottom());
-                    if plot == crate::scopes::Plot::Vector {
+                    if is_vector {
                         assert!((trace.width() - trace.height()).abs() < 0.01);
                         for label in ["Zoom in on vectorscope", "Zoom out on vectorscope"] {
                             let button = harness.get_by_label(label).rect();
@@ -1091,8 +1109,8 @@ fn compact_scope_header_fits_and_disclosure_preserves_state_at_both_densities() 
                     }
                     save_capture(&png, &format!("scopes-compact-{layout}-{scale}x-{plot:?}"));
                 }
-                open_waveform_settings(&mut harness);
-                for label in ["RGB", "Luma"] {
+                open_scope_settings(&mut harness, "Waveform settings");
+                for label in ["RGB", "Luma", "Monochrome"] {
                     let rect = harness.get_by_label(label).rect();
                     assert!(egui::Rect::from_min_size(egui::Pos2::ZERO, size).contains_rect(rect));
                 }
@@ -1126,18 +1144,12 @@ fn compact_scope_header_fits_and_disclosure_preserves_state_at_both_densities() 
                 harness.step();
                 let png = harness.render().unwrap();
                 save_capture(&png, &format!("scopes-collapsed-{layout}-{scale}x"));
-                let reductions =
-                    harness.read(|editor| editor.scopes.gpu.as_ref().unwrap().reduction_count());
+                let reductions = harness.read(|editor| editor.scopes.reduction_count());
                 for _ in 0..3 {
                     harness.step();
                     harness.render().unwrap();
                 }
-                harness.read(|editor| {
-                    assert_eq!(
-                        editor.scopes.gpu.as_ref().unwrap().reduction_count(),
-                        reductions
-                    )
-                });
+                harness.read(|editor| assert_eq!(editor.scopes.reduction_count(), reductions));
                 for pressed in [true, false] {
                     harness.event(egui::Event::PointerButton {
                         pos: expand_at,
@@ -1151,7 +1163,30 @@ fn compact_scope_header_fits_and_disclosure_preserves_state_at_both_densities() 
                 harness.read(|editor| assert!(editor.scopes.visible));
                 harness.read(|editor| assert!(editor.preferences.scopes_visible));
                 key(&mut harness, egui::Key::Tab);
+                assert!(harness.get_by_label("Vectorscope settings").is_focused());
+                key(&mut harness, egui::Key::Space);
+                for label in ["Display", "Scene", "Monochrome"] {
+                    key(&mut harness, egui::Key::Tab);
+                    assert!(harness.get_by_label(label).is_focused(), "{label}");
+                    let rect = harness.get_by_label(label).rect();
+                    assert!(egui::Rect::from_min_size(egui::Pos2::ZERO, size).contains_rect(rect));
+                }
+                key(&mut harness, egui::Key::Space);
+                assert_eq!(
+                    harness
+                        .get_by_role_and_label(egui::accesskit::Role::CheckBox, "Monochrome")
+                        .accesskit_node()
+                        .toggled(),
+                    Some(egui::accesskit::Toggled::True)
+                );
+                key(&mut harness, egui::Key::Space);
+                key(&mut harness, egui::Key::Escape);
+                assert!(harness.query_by_label("Scene").is_none());
+                assert!(harness.get_by_label("Vectorscope settings").is_focused());
+                key(&mut harness, egui::Key::Tab);
                 assert!(harness.get_by_label("Vectorscope").is_focused());
+                key(&mut harness, egui::Key::Tab);
+                assert!(harness.get_by_label("Balance").is_focused());
                 key(&mut harness, egui::Key::Tab);
                 assert!(harness.get_by_label("Waveform").is_focused());
                 key(&mut harness, egui::Key::Space);
@@ -1176,6 +1211,92 @@ fn compact_scope_header_fits_and_disclosure_preserves_state_at_both_densities() 
 }
 
 #[test]
+fn monochrome_repaints_each_instrument_without_reducing_again_or_changing_rgb() {
+    use crate::scopes::Plot;
+    use egui::accesskit::{Role, Toggled};
+
+    fn traces(harness: &mut Harness<'_, Editor>) -> Vec<image::RgbaImage> {
+        harness.event(egui::Event::PointerGone);
+        scope_binding::wait_native_scope(harness);
+        let png = harness.render().unwrap();
+        scope_trace_regions(harness)
+            .map(|(rect, _)| {
+                let rect = rect * harness.output().pixels_per_point;
+                image::imageops::crop_imm(
+                    &png,
+                    rect.left() as u32,
+                    rect.top() as u32,
+                    rect.width() as u32,
+                    rect.height() as u32,
+                )
+                .to_image()
+            })
+            .collect()
+    }
+
+    fn coloured_pixels(image: &image::RgbaImage) -> usize {
+        image
+            .pixels()
+            .filter(|pixel| pixel[0] != pixel[1] || pixel[1] != pixel[2])
+            .count()
+    }
+
+    tools::calibrated_harness(|mut harness| {
+        wait_settled(&mut harness);
+        let project = harness.read(|editor| editor.document.accepted().project.clone());
+        select_scope(&mut harness, Plot::Rgb);
+        let rgb = traces(&mut harness);
+        assert_eq!(rgb.len(), 1);
+        for (plot, launcher, initial) in [
+            (Plot::Luma, "Waveform settings", Toggled::False),
+            (Plot::Vector, "Vectorscope settings", Toggled::False),
+            (Plot::Balance, "Balance settings", Toggled::False),
+            (Plot::SceneVector, "Vectorscope settings", Toggled::True),
+        ] {
+            select_scope(&mut harness, plot);
+            let before = traces(&mut harness);
+            assert_eq!(before.len(), if plot == Plot::Balance { 2 } else { 1 });
+            let reductions = harness.read(|editor| editor.scopes.reduction_count());
+            open_scope_settings(&mut harness, launcher);
+            let checkbox = harness.get_by_role_and_label(Role::CheckBox, "Monochrome");
+            assert_eq!(checkbox.accesskit_node().toggled(), Some(initial));
+            checkbox.click();
+            harness.run_steps(2);
+            key(&mut harness, egui::Key::Escape);
+            let after = traces(&mut harness);
+            assert_eq!(before.len(), after.len());
+            // The coloured graticule remains in both images.
+            let (colour, mono) = if initial == Toggled::True {
+                (after, before)
+            } else {
+                (before, after)
+            };
+            for (colour, mono) in colour.iter().zip(&mono) {
+                assert!(coloured_pixels(colour) > coloured_pixels(mono), "{plot:?}");
+            }
+            harness.read(|editor| {
+                assert_eq!(editor.scopes.reduction_count(), reductions, "{plot:?}");
+                assert_eq!(editor.document.accepted().project, project);
+            });
+        }
+
+        select_scope(&mut harness, Plot::Rgb);
+        assert!(rgb == traces(&mut harness));
+        open_scope_settings(&mut harness, "Waveform settings");
+        assert!(harness.query_by_label("Monochrome").is_none());
+        harness.get_by_label("Luma").click();
+        harness.run_steps(2);
+        assert_eq!(
+            harness
+                .get_by_role_and_label(Role::CheckBox, "Monochrome")
+                .accesskit_node()
+                .toggled(),
+            Some(Toggled::True)
+        );
+    });
+}
+
+#[test]
 fn scope_wheel_zooms_only_the_vectorscope_and_leaves_the_viewer_alone() {
     use crate::scopes::Plot;
 
@@ -1191,7 +1312,8 @@ fn scope_wheel_zooms_only_the_vectorscope_and_leaves_the_viewer_alone() {
 
     tools::calibrated_harness(|mut harness| {
         wait_settled(&mut harness);
-        let before = harness.read(|editor| editor.scope_request().unwrap());
+        let before = harness.read(assert_native_scope);
+        let view = harness.read(|editor| editor.displayed_frame().unwrap());
         let zoom_point = harness
             .get_by_label("Zoom in on vectorscope")
             .rect()
@@ -1231,23 +1353,56 @@ fn scope_wheel_zooms_only_the_vectorscope_and_leaves_the_viewer_alone() {
             "smoothing must not add extra zoom steps"
         );
 
-        select_scope(&mut harness, Plot::Rgb);
-        harness.hover_at(zoom_point);
-        harness.step();
-        scroll(&mut harness, Line, 1.);
-        select_scope(&mut harness, Plot::Vector);
-        assert_eq!(
-            read_gain(&harness),
-            2,
-            "waveform scroll must not affect vector zoom"
-        );
+        for plot in [Plot::Rgb, Plot::Balance] {
+            select_scope(&mut harness, plot);
+            harness.hover_at(zoom_point);
+            harness.step();
+            scroll(&mut harness, Line, 1.);
+            assert_eq!(read_gain(&harness), 1);
+            select_scope(&mut harness, Plot::Vector);
+            assert_eq!(
+                read_gain(&harness),
+                2,
+                "{plot:?} scroll changed vector zoom"
+            );
+        }
         harness.read(|editor| {
-            let after = editor.scope_request().unwrap();
-            assert!(Arc::ptr_eq(before.view(), after.view()));
-            assert_eq!(before.frame(), after.frame());
-            assert_eq!(before.mapping(), after.mapping());
+            let after = assert_native_scope(editor);
+            assert!(before.same_calculation(&after));
+            assert!(Arc::ptr_eq(
+                view.view(),
+                editor.displayed_frame().unwrap().view()
+            ));
         });
     });
+}
+
+#[test]
+fn scene_measurements_follow_photo_white_balance_independently_of_display_target() {
+    use crate::scopes::Plot;
+    for plot in [Plot::SceneVector, Plot::Balance] {
+        calibrated_workflow(|mut harness, _, _| {
+            stage(&mut harness, "Photo");
+            select_scope(&mut harness, plot);
+            scope_binding::wait_native_scope(&mut harness);
+            let initial = harness.read(scope_binding::read_trace);
+            enter_numeric(&mut harness, "Warmth", "0.25");
+            harness.read(|editor| assert_eq!(editor.photo_settings().wb.warmth, 0.25));
+            scope_binding::wait_native_scope(&mut harness);
+            let warm = harness.read(scope_binding::read_trace);
+            assert!(initial != warm);
+            let count = harness.read(|editor| editor.scopes.reduction_count());
+            stage(&mut harness, "Rendering");
+            for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
+                select_target(&mut harness, target);
+                wait_settled(&mut harness);
+                let request = scope_binding::wait_native_scope(&mut harness);
+                assert_eq!(request.target(), target);
+                assert!(harness.read(scope_binding::read_trace) == warm);
+                harness.read(|editor| assert_eq!(editor.scopes.reduction_count(), count));
+            }
+        });
+    }
 }
 
 #[test]
@@ -1261,10 +1416,13 @@ fn scope_plot_scale_and_target_widgets_produce_valid_completed_reductions() {
             for plot in [
                 crate::scopes::Plot::Rgb,
                 crate::scopes::Plot::Luma,
+                crate::scopes::Plot::Balance,
                 crate::scopes::Plot::Vector,
+                crate::scopes::Plot::SceneVector,
             ] {
+                let reductions = harness.read(|editor| editor.scopes.reduction_count());
                 select_scope(&mut harness, plot);
-                let vector = plot == crate::scopes::Plot::Vector;
+                let vector = plot.is_vector();
                 for amplification in if vector { &[1, 2, 4, 8][..] } else { &[1][..] } {
                     if vector && *amplification > 1 {
                         harness.get_by_label("Zoom in on vectorscope").click();
@@ -1274,20 +1432,23 @@ fn scope_plot_scale_and_target_widgets_produce_valid_completed_reductions() {
                     harness.read(|editor| {
                         assert_eq!(editor.scopes.settings(target).amplification, *amplification);
                     });
-                    harness.render().unwrap();
-                    let settings = crate::scopes::Settings {
-                        target,
-                        plot,
-                        amplification: *amplification,
-                    };
-                    wait_for(&mut harness, |e| {
-                        let input = e.scope_request().unwrap();
-                        input.status(e.scopes.gpu.as_ref().unwrap(), settings) == Some(Ok(()))
-                    });
+                    let input = scope_binding::wait_native_scope(&mut harness);
                     harness.read(|editor| {
-                        let input = editor.scope_request().unwrap();
-                        assert_scope_binding(editor, &input);
-                        super::scope_binding::assert_full_scope(editor, &input);
+                        assert_eq!(input.target(), target);
+                        if plot == crate::scopes::Plot::Luma {
+                            assert_eq!(
+                                editor.scopes.reduction_count(),
+                                reductions,
+                                "waveform channels share one trace"
+                            );
+                        } else if plot == crate::scopes::Plot::Balance {
+                            assert_eq!(
+                                editor.scopes.reduction_count(),
+                                reductions + 1,
+                                "both Balance rows share one trace"
+                            );
+                        }
+                        scope_binding::assert_trace(editor);
                         assert_eq!(editor.document.accepted().project, project);
                     });
                 }
@@ -1332,11 +1493,13 @@ fn scope_plot_scale_and_target_widgets_produce_valid_completed_reductions() {
                             crate::scopes::Plot::Rgb => "rgb",
                             crate::scopes::Plot::Luma => "luma",
                             crate::scopes::Plot::Vector => "vector",
+                            crate::scopes::Plot::SceneVector => "scene",
+                            crate::scopes::Plot::Balance => "balance",
                         }
                     ),
                 );
             }
         }
-        harness.read(|editor| assert!(editor.scopes.gpu.as_ref().unwrap().reduction_count() >= 3));
+        harness.read(|editor| assert!(editor.scopes.reduction_count() >= 3));
     });
 }

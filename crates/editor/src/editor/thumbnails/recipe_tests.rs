@@ -55,8 +55,8 @@ pub(super) fn assert_changed_pixels(
     b: &Product,
 ) {
     use crate::preview_readback::image_pixels;
-    let a = image_pixels(device, queue, a.texture());
-    let b = image_pixels(device, queue, b.texture());
+    let a = image_pixels(device, queue, &a.positive().unwrap().texture);
+    let b = image_pixels(device, queue, &b.positive().unwrap().texture);
     assert_eq!(a.len(), b.len());
     assert!(
         a.iter()
@@ -142,7 +142,10 @@ fn authored_positive_cards_keep_grade_reuse_and_freshness() {
     let graded = complete(&mut thumbnails, &document, graded_key.clone()).unwrap();
     assert!(graded.positive().is_some());
     assert_changed_pixels(&device, &queue, &plain, &graded);
-    assert!(!Arc::ptr_eq(plain.texture(), graded.texture()));
+    assert!(!Arc::ptr_eq(
+        &plain.positive().unwrap().texture,
+        &graded.positive().unwrap().texture,
+    ));
     assert_eq!(graded.byte_len(), plain.byte_len());
     assert!(Arc::ptr_eq(
         &plain.positive().unwrap().camera,
@@ -294,13 +297,19 @@ fn thumbnail_looks_apply_to_proxy_pixels_even_when_the_document_has_repairs() {
     let restored = complete(&mut thumbnails, &document, tests::key(&document, id)).unwrap();
     assert!(restored.positive().is_some());
     assert_eq!(
-        crate::preview_readback::image_pixels(&device, &queue, restored.texture()),
-        crate::preview_readback::image_pixels(&device, &queue, plain.texture())
+        crate::preview_readback::image_pixels(
+            &device,
+            &queue,
+            &restored.positive().unwrap().texture
+        ),
+        crate::preview_readback::image_pixels(&device, &queue, &plain.positive().unwrap().texture)
     );
 }
 
 #[test]
-fn a_cold_target_keeps_the_painted_camera_until_the_replacement_draw() {
+fn a_cold_target_keeps_the_previous_texture_until_the_replacement_is_submitted() {
+    use crate::preview_readback::image_pixels;
+
     let (device, queue) = gpu();
     let mut thumbnails = ThumbnailImages::with_disk(
         device.clone(),
@@ -321,59 +330,77 @@ fn a_cold_target_keeps_the_painted_camera_until_the_replacement_draw() {
         image.clone()
     };
     let request = PhotographRequest::inspection(ProcessingParameters::source()).unwrap();
-    let draw = |prepared: &PreparedCamera| {
-        let mut encoder = device.create_command_encoder(&Default::default());
-        prepared.encode(&device, &mut encoder).unwrap();
-        queue.submit([encoder.finish()]);
-        crate::preview_readback::image_pixels(&device, &queue, prepared.texture())
-    };
     let first = camera(&mut thumbnails, key.clone());
+    assert!(
+        thumbnails
+            .resident(&first, request.clone())
+            .unwrap()
+            .is_none()
+    );
+    thumbnails.finish_pass();
+    assert_eq!(thumbnails.composing.borrow().len(), 1);
+    // Scrolling away before the next poll must withdraw the suspended request.
+    thumbnails.finish_pass();
+    assert!(thumbnails.composing.borrow().is_empty());
+    assert!(first.latest_texture().is_none());
+
     let root = pollster::block_on(first.capture_calculation(&request)).unwrap();
-    let pixels = draw(&pollster::block_on(first.request_calculation(root)).unwrap());
+    let texture = pollster::block_on(first.request_calculation(&queue, root)).unwrap();
+    let pixels = image_pixels(&device, &queue, &texture);
     assert!(pixels.iter().any(|pixel| pixel[3] == 1. && pixel[0] > 0.));
-    let original = Arc::downgrade(first.texture());
-    drop(first);
+    let original = Arc::downgrade(&texture);
+    drop((texture, first));
 
     key.target = OutputTarget::Srgb;
     let next = camera(&mut thumbnails, key);
-    let mut provider = Demand::default();
-    let Some(ThumbnailPixels::Finished(previous)) = provider
-        .resident(&thumbnails, &next, request.clone())
-        .unwrap()
-    else {
-        panic!("the first draw for a new target must keep the painted texture while compiling");
-    };
-    assert!(Arc::ptr_eq(&previous, &original.upgrade().unwrap()));
-    assert_eq!(
-        crate::preview_readback::image_pixels(&device, &queue, &previous),
-        pixels
-    );
-    drop(previous);
-    thumbnails.composing = provider.composing;
+    for _panel in 0..2 {
+        let previous = thumbnails
+            .resident(&next, request.clone())
+            .unwrap()
+            .unwrap();
+        assert!(Arc::ptr_eq(&previous, &original.upgrade().unwrap()));
+        assert_eq!(image_pixels(&device, &queue, &previous), pixels);
+    }
+    assert_eq!(thumbnails.composing.borrow().len(), 1);
+    thumbnails.finish_pass();
     thumbnails.finish_visible_draws();
-    assert!(
-        next.painted_texture().is_none(),
-        "preparation must not publish pixels"
-    );
-    let Some(ThumbnailPixels::Camera(ready)) = Demand::default()
-        .resident(&thumbnails, &next, request.clone())
+
+    let ready = thumbnails
+        .resident(&next, request.clone())
         .unwrap()
-    else {
-        panic!("expected the new recording");
-    };
-    let actual = draw(&ready);
-    let root = pollster::block_on(next.capture_calculation(&request)).unwrap();
-    assert!(next.prepared(&root));
-    let mut encoder = device.create_command_encoder(&Default::default());
-    next.encode_calculation(&device, &mut encoder, &root)
         .unwrap();
-    queue.submit([encoder.finish()]);
-    assert_eq!(
-        actual,
-        crate::preview_readback::image_pixels(&device, &queue, next.texture())
-    );
-    thumbnails.clear_visible();
+    assert_eq!(ready.target(), OutputTarget::Srgb);
+    thumbnails.finish_pass();
     assert!(original.upgrade().is_none());
+    let before = image_pixels(&device, &queue, &ready);
+    assert!(before.iter().any(|pixel| pixel[3] == 1. && pixel[0] > 0.));
+
+    // A later inspection can be submitted before an earlier card is painted.
+    let darker =
+        PhotographRequest::inspection(ProcessingParameters::source_inspection(-2.).unwrap())
+            .unwrap();
+    let changed = thumbnails.resident(&next, darker).unwrap().unwrap();
+    assert!(!Arc::ptr_eq(&ready, &changed));
+    // No other test polls this device. While the submitted exposure is in
+    // flight, keep drawing it and retire each superseded replacement.
+    assert!(next.completion().in_flight());
+    for ev in [-1.5, -1., -0.5, 0.] {
+        let edit =
+            PhotographRequest::inspection(ProcessingParameters::source_inspection(ev).unwrap())
+                .unwrap();
+        let held = thumbnails.resident(&next, edit).unwrap().unwrap();
+        assert!(Arc::ptr_eq(&held, &changed));
+        thumbnails.finish_pass();
+        let pending = thumbnails.composing.borrow();
+        assert_eq!(pending.len(), 1);
+    }
+    let after = image_pixels(&device, &queue, &changed);
+    assert!(before.iter().zip(after).any(|(a, b)| a[0] - b[0] > 0.001));
+    assert_eq!(image_pixels(&device, &queue, &ready), before);
+    let restored = thumbnails.resident(&next, request).unwrap().unwrap();
+    thumbnails.finish_pass();
+    assert!(thumbnails.composing.borrow().is_empty());
+    assert_eq!(image_pixels(&device, &queue, &restored), before);
 }
 
 #[test]
@@ -414,13 +441,9 @@ fn resident_and_worker_cards_share_the_display_calculation_resources_across_pain
         assert!(!context.has_requested_repaint());
     };
     settle();
-    let mut first = Demand::default();
-    let cold = first
-        .resident(&thumbnails, &image, request.clone())
-        .unwrap();
+    let cold = thumbnails.resident(&image, request.clone()).unwrap();
     assert!(cold.is_none());
-    thumbnails.composing = first.composing;
-    let queued = thumbnails.composing[0].drawing.clone();
+    thumbnails.finish_pass();
     let worker = complete(&mut thumbnails, &document, key.clone()).unwrap();
     assert!(
         context.has_requested_repaint(),
@@ -442,32 +465,19 @@ fn resident_and_worker_cards_share_the_display_calculation_resources_across_pain
         "only new card storage needs admission"
     );
     assert!(key.estimated_product_bytes() >= worker.byte_len());
-    let mut next = Demand::default();
-    let ThumbnailPixels::Camera(ready) = pollster::block_on(queued.clone()).unwrap() else {
-        panic!("the new camera image still needs its first recording");
-    };
-    let Some(ThumbnailPixels::Camera(recording)) =
-        next.resident(&thumbnails, &image, request.clone()).unwrap()
-    else {
-        panic!("the worker completed the shared bake and recording");
-    };
-    assert!(Arc::ptr_eq(&ready, &recording));
-    thumbnails.composing = next.composing;
-    assert!(thumbnails.composing.is_empty());
+    thumbnails.finish_visible_draws();
+    let ready = image.latest_texture().expect("submitted resident camera");
     settle();
-    assert!(
-        Demand::default()
-            .resident(&thumbnails, &image, request)
-            .unwrap()
-            .is_some()
-    );
+    let reused = thumbnails.resident(&image, request).unwrap().unwrap();
+    assert!(Arc::ptr_eq(&ready, &reused));
+    assert!(thumbnails.composing.borrow().is_empty());
 
     assert!(
         !context.has_requested_repaint(),
         "a ready card must not request another paint"
     );
 
-    drop((ready, recording, image, queued));
+    drop((ready, reused, image));
     // The completed card has no graph. A new demand after all graph users have
     // left should still reuse the warm process.
     let renderer = thumbnails.processed.gpu.as_ref().unwrap();

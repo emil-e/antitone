@@ -151,11 +151,9 @@ fn proxy_products_share_immutable_input_without_retaining_each_other_or_the_prox
         let request =
             pollster::block_on(display.proxy_request(&proxy, &capture, spec.clone(), target))
                 .unwrap();
-        let image = pollster::block_on(request.images(&queue))
+        pollster::block_on(request.images(&queue))
             .unwrap()
-            .remove(0);
-        assert!(image.has_pending_work());
-        DisplayFrame::from_image(&device, image, capture, target).unwrap()
+            .remove(0)
     };
     let srgb = make(OutputTarget::Srgb, ProcessingParameters::source());
     let p3 = make(
@@ -163,12 +161,12 @@ fn proxy_products_share_immutable_input_without_retaining_each_other_or_the_prox
         ProcessingParameters::source_inspection(1.).unwrap(),
     );
     assert!(shares_resident_camera(
-        &srgb.product().unwrap().definition,
-        &p3.product().unwrap().definition
+        srgb.evaluated_image().0,
+        p3.evaluated_image().0
     ));
     assert_ne!(
-        srgb.product().unwrap().pixels(),
-        p3.product().unwrap().pixels()
+        srgb.evaluated_image().1.buffer(),
+        p3.evaluated_image().1.buffer()
     );
     assert_eq!(
         proxy.byte_len(),
@@ -183,7 +181,6 @@ fn proxy_products_share_immutable_input_without_retaining_each_other_or_the_prox
         source.upgrade().is_none(),
         "the endpoint captures pixels, not the proxy owner"
     );
-    p3.ensure_submitted(&device, &queue, &|| {});
     let pixels = crate::rendering::preview::readback::image_pixels(&device, &queue, &p3.image);
     assert_eq!(pixels.len(), (size[0] * size[1]) as usize);
     assert!(
@@ -252,7 +249,7 @@ fn corrected_proxy_products_share_camera_pixels_and_own_only_their_own_map() {
             "the display frame retains its correction"
         );
 
-        let definition = &product.product().unwrap().definition;
+        let definition = product.evaluated_image().0;
         let correction = definition
             .ancestors()
             .find(|node| node.operation_as::<ScanCorrection>().is_some())
@@ -297,11 +294,10 @@ fn corrected_proxy_products_share_camera_pixels_and_own_only_their_own_map() {
 
     let [(first, first_map), (second, second_map)] = products.try_into().ok().unwrap();
     assert!(shares_resident_camera(
-        &first.product().unwrap().definition,
-        &second.product().unwrap().definition,
+        first.evaluated_image().0,
+        second.evaluated_image().0,
     ));
     let read = |view: &Arc<DisplayFrame>| {
-        view.ensure_submitted(&device, &queue, &|| {});
         crate::rendering::preview::readback::image_pixels(&device, &queue, &view.image)
     };
     let before = read(&first);
@@ -391,21 +387,14 @@ fn proxy_preview_validates_the_complete_calculation_before_native_submission() {
     ))
     .unwrap();
     assert_eq!(count.load(Ordering::Relaxed), 0);
-    let source = pollster::block_on(request.images(&queue))
+    let rendered = pollster::block_on(request.images(&queue))
         .unwrap()
         .remove(0);
-    assert!(source.has_pending_work());
     assert!(
-        crate::photographic::stages::interpretation::has_filtered_inspection(&source.definition)
+        crate::photographic::stages::interpretation::has_filtered_inspection(
+            rendered.evaluated_image().0
+        )
     );
-    let rendered = crate::rendering::preview::view::DisplayFrame::from_image(
-        &device,
-        source,
-        crate::photographic::graph::request::PhotographRequest::Fixture(valid),
-        OutputTarget::Srgb,
-    )
-    .unwrap();
-    rendered.ensure_submitted(&device, &queue, &|| {});
     assert_eq!(count.load(Ordering::Relaxed), 1);
     let pixels =
         crate::rendering::preview::readback::image_pixels(&device, &queue, &rendered.image);

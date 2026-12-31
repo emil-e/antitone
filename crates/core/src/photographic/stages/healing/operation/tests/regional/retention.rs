@@ -92,11 +92,7 @@ fn regional_retention(capacity: u64, keeps_regions: bool) {
             .iter()
             .map(|root| query(&context, root.clone()))
             .collect();
-        let drawables = pollster::block_on(context.request_images(&queue, requests)).unwrap();
-        for drawable in &drawables {
-            drawable.submit(&queue, |_| Ok(()), || || {}).unwrap();
-        }
-        drawables
+        pollster::block_on(context.request_images(&queue, requests)).unwrap()
     };
     let pixels = |root: Value| {
         let bounds = root.domain().finite().unwrap();

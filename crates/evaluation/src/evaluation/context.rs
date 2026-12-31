@@ -39,7 +39,9 @@ mod source_residency;
 mod traversal;
 pub use traversal::{BlockProbe, InputLayoutChanges, Traversal};
 mod prepared;
+#[cfg(any(test, feature = "test-fixtures"))]
 pub use prepared::RecordedImage;
+pub use prepared::{Completion, GpuImage};
 
 #[derive(Clone)]
 pub struct Context {
@@ -121,6 +123,22 @@ impl Context {
         self.retention.bytes()
     }
 
+    /// Request a finite image on its own grid with one output-sized tile.
+    pub fn request_full(&self, image: Value) -> Result<Evaluation, Error> {
+        let domain = image.domain();
+        let bounds = domain.finite()?;
+        self.request(
+            image,
+            Region {
+                bounds,
+                grid: domain.grid,
+            },
+            Tiling {
+                tile: [bounds.width, bounds.height],
+            },
+        )
+    }
+
     pub fn request(
         &self,
         image: impl Into<value::Value>,
@@ -140,6 +158,7 @@ impl Context {
         }
         Ok(Evaluation {
             retain: true,
+            texture: None,
             job: Job::new(image, region.bounds, budget)?
                 .with_limits(self.device.limits())
                 .with_policy(Policy::Composed)
@@ -163,18 +182,7 @@ impl Context {
 
     /// Prepare component-generated code without acquiring pixels or allocating working images.
     pub fn prewarm_image(&self, image: Value) -> Result<(), Error> {
-        let domain = image.domain();
-        let bounds = domain.finite()?;
-        let evaluation = self.request(
-            image,
-            Region {
-                bounds,
-                grid: domain.grid,
-            },
-            Tiling {
-                tile: [bounds.width, bounds.height],
-            },
-        )?;
+        let evaluation = self.request_full(image)?;
         for plan in evaluation.plans() {
             for tile in plan?.tiles {
                 self.prewarm(&tile.fragment.work)?;
@@ -185,19 +193,6 @@ impl Context {
 
     pub(crate) fn executor(&self) -> Executor {
         Executor::with_scope(self.programs.clone(), self.materializations())
-    }
-
-    pub fn record(
-        &self,
-        evaluation: Evaluation,
-        scope: Materializations,
-        supplied: Vec<SuppliedImage>,
-    ) -> Result<Recorded, Error> {
-        let job = evaluation
-            .job
-            .with_supplied(supplied.into())
-            .with_materializations(scope);
-        self.recording(&job, None, Compilation::Allow)
     }
 
     pub fn prewarm_texture(&self, image: Value, write: TextureWrite) -> Result<(), Error> {
@@ -225,87 +220,10 @@ impl Context {
         )?
         .with_policy(Policy::Composed)
         .with_limits(self.device.limits());
-        for tile in job.texture_plan(&texture, write, Compilation::Allow)?.tiles {
+        for tile in job.texture_plan(&texture, write)?.tiles {
             self.prewarm(&tile.fragment.work)?;
         }
         Ok(())
-    }
-
-    pub fn record_to_texture(
-        &self,
-        evaluation: Evaluation,
-        scope: Materializations,
-        supplied: Vec<SuppliedImage>,
-        texture: &wgpu::Texture,
-        write: TextureWrite,
-    ) -> Result<Recorded, Error> {
-        let job = evaluation
-            .job
-            .with_supplied(supplied.into())
-            .with_materializations(scope);
-        self.recording(&job, Some((texture, write)), Compilation::Allow)
-    }
-
-    /// Prepare a single resident recording for the caller's encoder. As with
-    /// image batches, only already compiled work can finish on the first poll.
-    pub async fn request_recording(
-        &self,
-        evaluation: Evaluation,
-        supplied: Vec<SuppliedImage>,
-        attachment: Option<(&wgpu::Texture, TextureWrite)>,
-    ) -> Result<Recorded, Error> {
-        let job = evaluation
-            .job
-            .with_supplied(supplied.into())
-            .with_materializations(self.materializations());
-        match self.recording(&job, attachment, Compilation::Cached) {
-            Err(error) if Compilation::required(&error) => (),
-            result => return result,
-        }
-        let context = self.clone();
-        let attachment = attachment.map(|(texture, write)| (texture.clone(), write));
-        worker::run(move |stop, _| {
-            if stop.is_cancelled() {
-                return Err(Error::Cancelled);
-            }
-            let attachment = attachment
-                .as_ref()
-                .map(|(texture, write)| (texture, *write));
-            context.recording(&job, attachment, Compilation::Allow)
-        })
-        .await
-        .map_err(|_| Error::Gpu("recording worker panicked".into()))?
-    }
-
-    fn recording(
-        &self,
-        job: &Job,
-        attachment: Option<(&wgpu::Texture, TextureWrite)>,
-        compilation: Compilation,
-    ) -> Result<Recorded, Error> {
-        let scope = job.materializations().expect("recording scope");
-        if !scope.belongs_to(self) {
-            return Err(Error::InvalidParameter(
-                "materializations belong to a different evaluation context",
-            ));
-        }
-        let plan = if let Some((texture, write)) = attachment {
-            job.texture_plan(texture, write, compilation)?
-        } else {
-            let region = job.region();
-            let [width, height] = job.tiling().tile;
-            if width < region.width || height < region.height {
-                return Err(Error::InvalidParameter(
-                    "record-only execution requires one bounded tile",
-                ));
-            }
-            job.plan_image(region, compilation)?
-        };
-        Executor::with_scope(self.programs.clone(), scope.clone()).prepare_using(
-            &self.device,
-            plan,
-            compilation,
-        )
     }
 
     pub(crate) fn record_work(
@@ -426,9 +344,17 @@ impl Context {
 pub struct Evaluation {
     job: Job,
     retain: bool,
+    texture: Option<TextureWrite>,
 }
 
 impl Evaluation {
+    /// Ask GPU image requests to also render the result to an RGBA32Float texture.
+    /// The mapping affects only this delivery, not the value used for reuse.
+    pub fn with_texture(mut self, write: TextureWrite) -> Self {
+        self.texture = Some(write);
+        self
+    }
+
     /// Keep this result through its consumers, without requesting optional cache ownership.
     /// Independent requests and declared dependency units can still retain their values.
     pub fn without_retention(mut self) -> Self {

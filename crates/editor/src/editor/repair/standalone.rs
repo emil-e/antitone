@@ -137,7 +137,7 @@ fn a_released_stroke_preserves_intervening_edits_and_a_held_mask_belongs_only_to
             app.pump();
             h.step();
             h.render().unwrap();
-            if let Some(frame) = &h.state().as_ref().unwrap().displayed
+            if let Some(frame) = &h.state().as_ref().unwrap().image.displayed
                 && frame.view().matches_photograph(&expected)
             {
                 assert_eq!(frame.view().capture().recipe().unwrap().repairs, repairs);

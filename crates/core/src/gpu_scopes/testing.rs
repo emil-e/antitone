@@ -1,8 +1,9 @@
-use super::{GpuScopes, Plot};
+use super::*;
+use crate::evaluation::Context;
 use crate::gpu::submission::Queue;
 use std::{sync::mpsc, time::Duration};
 
-pub(crate) fn read_words(device: &wgpu::Device, queue: &Queue, source: &wgpu::Buffer) -> Vec<u32> {
+fn read_words(device: &wgpu::Device, queue: &Queue, source: &wgpu::Buffer) -> Vec<u32> {
     let staging = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("scope test readback"),
         size: source.size(),
@@ -31,16 +32,51 @@ pub(crate) fn read_words(device: &wgpu::Device, queue: &Queue, source: &wgpu::Bu
     words
 }
 
-pub(crate) fn sample_count(
-    device: &wgpu::Device,
+/// Inspect the actual reduction before its density curve saturates. Keep both
+/// scratch buffers readable past the last pass instead of recycling their slots.
+pub(crate) fn histogram(
+    context: &Context,
     queue: &Queue,
-    scopes: &GpuScopes,
-    plot: Plot,
-) -> u32 {
-    let totals = read_words(device, queue, &scopes.totals);
-    if plot == Plot::Vector {
-        totals[0]
-    } else {
-        totals[1..].iter().sum()
-    }
+    trace: &Value,
+    pixels: &wgpu::Buffer,
+) -> [Vec<u32>; 2] {
+    let device = context.device();
+    let mut fragment = Fragment::default();
+    let input = trace.unary_input().unwrap().domain();
+    let image = PlannedImage {
+        domain: input,
+        region: input.finite().unwrap(),
+        resource: fragment.resource(Storage::Input {
+            slot: 0,
+            bytes: pixels.size(),
+            writable: false,
+        }),
+    };
+    let output = fragment.image(trace.domain(), trace.domain().finite().unwrap());
+    let resources = trace
+        .operation_as::<Trace>()
+        .unwrap()
+        .encode(&mut fragment, image, output);
+    let [bins, totals] = std::array::from_fn(|slot| {
+        let storage = &mut fragment.resources[resources[slot].0];
+        let bytes = storage.bytes();
+        *storage = Storage::Input {
+            slot: slot + 1,
+            bytes,
+            writable: true,
+        };
+        device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("scope histogram readback"),
+            size: bytes,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: false,
+        })
+    });
+
+    let mut encoder = device.create_command_encoder(&Default::default());
+    context
+        .encode_work(fragment, output, &mut encoder, &[pixels, &bins, &totals])
+        .unwrap();
+    queue.submit([encoder.finish()]);
+    [bins, totals].map(|buffer| read_words(device, queue, &buffer))
 }

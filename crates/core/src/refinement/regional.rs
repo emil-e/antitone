@@ -3,7 +3,7 @@
 use crate::Error;
 use crate::evaluation;
 
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(target_os = "macos")]
 #[path = "regional_tests.rs"]
 mod tests;
 
@@ -27,7 +27,7 @@ fn validate_demand(area: crate::raw::Rect, demand: Demand) -> Result<(), Error> 
     Ok(())
 }
 
-pub(crate) fn definition(
+pub(super) fn definition(
     root: evaluation::Value,
     demand: Demand,
 ) -> Result<evaluation::Value, Error> {
@@ -61,7 +61,7 @@ pub(crate) fn definition(
     crate::reconstruction::reconstruct(root, domain)
 }
 
-pub(crate) fn execute(
+pub(super) fn execute(
     context: &evaluation::Context,
     device: &wgpu::Device,
     queue: &crate::gpu::submission::Queue,
@@ -90,7 +90,6 @@ pub(crate) fn execute(
             "regional output differs from demand",
         ));
     }
-    let started = std::time::Instant::now();
     let tile_size = [512, 128];
     let budget = evaluation::Tiling { tile: tile_size };
     let pixels = device.create_buffer(&wgpu::BufferDescriptor {
@@ -183,9 +182,5 @@ pub(crate) fn execute(
     if cancelled() {
         return Ok(None);
     }
-    log::debug!(
-        output_width=size[0],output_height=size[1],
-        seconds=started.elapsed().as_secs_f64();"settled_preview"
-    );
     Ok(Some(()))
 }

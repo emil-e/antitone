@@ -5,7 +5,7 @@ use crate::{
     acquisition::Acquisition,
     project::SourceId,
     rendering::OutputTarget,
-    rendering::preview::{CameraCalculation, DisplayTexture, FinishedThumbnail, PreviewRenderer},
+    rendering::preview::{CameraCalculation, FinishedThumbnail, PreviewRenderer},
     source::{self as source_loading, SourceKey as NativeKey},
 };
 use std::{
@@ -364,22 +364,18 @@ impl Product {
         }
     }
 
-    pub(crate) fn texture(&self) -> &Arc<DisplayTexture> {
-        match self {
-            Self::Camera(image) => image.texture(),
-            Self::Graded(frame) => &frame.texture,
-        }
+    fn raster_bytes([width, height]: [u32; 2]) -> usize {
+        width as usize * height as usize * size_of::<[f32; 4]>()
     }
 
-    // The card cache budgets raster payloads, not the temporary cost of rendering them.
-    // Both paths retain float4 camera samples and a target texture. A live inspection
-    // also needs a working raster to change gain without replacing the card.
-    fn raster_bytes([width, height]: [u32; 2], graded: bool) -> usize {
-        width as usize * height as usize * size_of::<[f32; 4]>() * if graded { 2 } else { 3 }
-    }
-
+    // Reserve the display texture even before first use, so a resident card's
+    // charge stays fixed as its view changes. Working storage belongs to evaluation.
     pub(crate) fn byte_len(&self) -> usize {
-        Self::raster_bytes(self.texture().size(), self.positive().is_some())
+        let (source, size) = match self {
+            Self::Camera(image) => (image.source_byte_len(), image.size()),
+            Self::Graded(frame) => (frame.camera.byte_len(), frame.texture.size()),
+        };
+        source as usize + Self::raster_bytes(size)
     }
 }
 
@@ -419,7 +415,8 @@ impl ImageKey {
             .ok()
             .and_then(|info| Proxy::dimensions_for(info.area.into()).ok())
             .unwrap_or([Proxy::MAX_EDGE; 2]);
-        self.storage_bytes() + Product::raster_bytes(size, self.version.recipe().is_some())
+        // The worker retains a float4 camera proxy and one float4 display texture.
+        self.storage_bytes() + 2 * Product::raster_bytes(size)
     }
 }
 

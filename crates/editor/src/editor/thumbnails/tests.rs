@@ -2035,7 +2035,7 @@ fn crop_draft_preserves_offscreen_rendering_and_its_completion() {
 }
 
 #[test]
-fn camera_product_forecast_bounds_a_square_continuous_source() {
+fn camera_product_budgets_the_continuous_source_and_one_display_texture() {
     pollster::block_on(async {
         let instance = crate::gpu::instance();
         let adapter = instance.request_adapter(&Default::default()).await.unwrap();
@@ -2059,10 +2059,16 @@ fn camera_product_forecast_bounds_a_square_continuous_source() {
             glam::DMat3::IDENTITY,
             None,
         )
-        .await
         .unwrap();
         let product = Product::camera(Arc::new(image));
-        assert!(key(&document, id).estimated_product_bytes() >= product.byte_len());
+        let key = key(&document, id);
+        let mut processed = Processed::new(key.estimated_product_bytes());
+        assert_eq!(product.byte_len(), 2 * 256 * 256 * size_of::<[f32; 4]>());
+        processed.cache.insert(key.clone(), Ok(product));
+        assert_eq!(
+            processed.cache.measured_bytes(),
+            key.estimated_product_bytes()
+        );
     });
 }
 
@@ -2107,7 +2113,6 @@ fn warm_normal_roll_survives_rapid_forward_and_reverse_scrolling() {
                     glam::DMat3::IDENTITY,
                     None,
                 )
-                .await
                 .unwrap(),
             );
             editor.thumbnail_images_mut().processed.cache.insert(

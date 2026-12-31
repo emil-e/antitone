@@ -1101,22 +1101,9 @@ impl Executor {
         );
     }
 
-    pub fn prepare(self, device: &wgpu::Device, plan: Plan) -> Result<Recorded, Error> {
-        self.prepare_using(device, plan, Compilation::Allow)
-    }
-
-    pub(super) fn prepare_using(
-        self,
-        device: &wgpu::Device,
-        plan: Plan,
-        compilation: Compilation,
-    ) -> Result<Recorded, Error> {
+    pub fn prepare(mut self, device: &wgpu::Device, plan: Plan) -> Result<Recorded, Error> {
         Self::validate_recording(&plan)?;
-        Self::admit(&device.limits(), &plan)?;
-        for tile in &plan.tiles {
-            self.programs
-                .resolve(device, &tile.fragment.work, compilation)?;
-        }
+        self.compile(device, &plan)?;
         self.prepare_compiled(device, plan)
     }
 
@@ -1376,10 +1363,14 @@ impl Executor {
                         dimension: wgpu::TextureDimension::D2,
                         format: wgpu::TextureFormat::Rgba32Float,
                         usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                            | wgpu::TextureUsages::TEXTURE_BINDING,
+                            | wgpu::TextureUsages::TEXTURE_BINDING
+                            | wgpu::TextureUsages::COPY_SRC
+                            | wgpu::TextureUsages::COPY_DST,
                         view_formats: &[],
                     })?;
-                    diagnostics::intermediate_texture_created();
+                    if index != tile.assignment[tile.result.resource.0] {
+                        diagnostics::intermediate_texture_created();
+                    }
                     let view = texture.create_view(&Default::default());
                     Allocation::Texture(texture, view)
                 }
@@ -1397,6 +1388,16 @@ pub struct Recorded {
 }
 
 impl Recorded {
+    pub(super) fn output_texture(&self) -> &wgpu::Texture {
+        let tile = &self.plan.tiles[0];
+        let slot = tile.assignment[tile.result.resource.0];
+        let Some(Allocation::Texture(texture, _)) = &self.executor.pool[slot] else {
+            unreachable!("texture delivery allocates a texture result")
+        };
+        texture
+    }
+
+    #[cfg(any(test, feature = "test-fixtures"))]
     pub(super) fn scheduled_bytes(&self) -> u64 {
         self.plan.scheduled_bytes()
     }
@@ -1595,6 +1596,7 @@ impl Recorded {
             .find(|value| &value.key == key)
     }
 
+    #[cfg(any(test, feature = "test-fixtures"))]
     pub(super) fn cached_image_for_operation(
         &self,
         mut matches: impl FnMut(&RetainedKey) -> bool,
@@ -1611,6 +1613,7 @@ impl Recorded {
         self.executor.submitted();
     }
 
+    #[cfg(any(test, feature = "test-fixtures"))]
     pub(super) fn image_inputs(&self) -> impl Iterator<Item = &Arc<ImageValue>> {
         self.executor
             .used_images

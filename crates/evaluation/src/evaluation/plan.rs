@@ -101,6 +101,7 @@ impl Job {
         self
     }
 
+    #[cfg(any(test, feature = "test-fixtures"))]
     pub(super) fn with_supplied(mut self, supplied: Arc<[SuppliedImage]>) -> Self {
         self.supplied = supplied;
         self
@@ -161,7 +162,6 @@ impl Job {
         &self,
         texture: &wgpu::Texture,
         write: TextureWrite,
-        compilation: Compilation,
     ) -> Result<Plan, Error> {
         if texture.format() != wgpu::TextureFormat::Rgba32Float
             || texture.dimension() != wgpu::TextureDimension::D2
@@ -178,7 +178,7 @@ impl Job {
                 "texture attachment differs from composed image",
             ));
         }
-        self.plan_region(self.region, compilation, |prefix, planning| {
+        self.plan_region(self.region, Compilation::Allow, |prefix, planning| {
             for callable in [true, false] {
                 let mut fragment = prefix.clone();
                 let sample = if callable {
@@ -187,10 +187,8 @@ impl Job {
                     evaluate_region(&self.root, self.region, &mut fragment, planning)
                         .map(|image| Sampled::raster(&mut fragment.gpu, image))
                 };
-                let sample = match sample {
-                    Ok(sample) => sample,
-                    Err(error) if Compilation::required(&error) => return Err(error),
-                    Err(_) => continue,
+                let Ok(sample) = sample else {
+                    continue;
                 };
                 if productions_are_required(&self.root, self.region, &fragment.gpu.work, planning)
                     .unwrap_or(false)
@@ -243,6 +241,7 @@ impl Plan {
     }
 
     /// Largest declared slot set, not a native allocation or complete live-memory peak.
+    #[cfg(any(test, feature = "test-fixtures"))]
     pub(crate) fn scheduled_bytes(&self) -> u64 {
         self.tiles
             .iter()

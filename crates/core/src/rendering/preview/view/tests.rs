@@ -1,5 +1,5 @@
 use super::*;
-use crate::gpu_scopes::{GpuScopes, ScopeRequest};
+use crate::gpu_scopes::{testing::histogram, trace};
 use crate::grade::GradeSettings;
 use crate::photographic::graph::view_source::SourceRequest;
 use crate::photographic::stages::flat_field::GpuFlatField;
@@ -176,6 +176,51 @@ fn read(
     result
 }
 
+fn waveform(
+    queue: &crate::gpu::submission::Queue,
+    view: &DisplayFrame,
+    requested: FrameRaster,
+    settings: crate::scopes::Settings,
+) -> [Vec<u32>; 2] {
+    // The fixture supplies the neutral raster explicitly. Measure the display
+    // calculation from that same input, without its presentation attachment.
+    let product = view.product.as_ref().unwrap();
+    let context = product.context();
+    let evaluate = |root| {
+        let job = context.request_full(root).unwrap();
+        let result = context
+            .record_image(job, vec![product.supplied().unwrap()])
+            .unwrap();
+        result.submit(queue, |_| Ok(()), || || {}).unwrap();
+        result
+    };
+    let display = view.definition().unwrap();
+    let trace = trace(
+        display.clone(),
+        requested.output,
+        view.mapping(requested),
+        settings.into(),
+    )
+    .unwrap();
+    let result = evaluate(trace.clone());
+    let pixels = evaluate(display.clone());
+    let [bins, totals] = histogram(context, queue, &trace, pixels.buffer());
+    let columns = &totals[1..];
+    let actual = read(context.device(), queue, result.buffer());
+    let (densities, luma) = actual.split_at(crate::scopes::PLANE_LEN);
+    assert_eq!(luma.len(), densities.len());
+    for (i, rgba) in densities.iter().enumerate() {
+        assert_eq!(rgba[3], luma[i][3]);
+        let total = columns[i % columns.len()].max(1) as f32;
+        for (channel, &value) in rgba.iter().enumerate() {
+            let count = bins[channel * crate::scopes::PLANE_LEN + i] as f32;
+            let density = ((1. + count / total * 1000.).log2() * 0.18).min(1.);
+            assert!((value - density).abs() < 1e-6);
+        }
+    }
+    [bins[..4 * crate::scopes::PLANE_LEN].to_vec(), totals]
+}
+
 #[test]
 fn native_graph_identity_captures_source_response_correction_and_grid() {
     pollster::block_on(async {
@@ -336,9 +381,9 @@ fn physical_view_acquisition_and_publication_preserve_original_reference_and_tar
             assert!(!view.in_flight());
             let buffer = view.product.as_ref().unwrap().pixels().clone();
             let (send, wakes) = std::sync::mpsc::channel();
-            let complete = view.complete.clone();
+            let owner = Arc::downgrade(&view);
             let wake = move || {
-                let _ = send.send(complete.load(Ordering::Acquire));
+                let _ = send.send(!owner.upgrade().unwrap().in_flight());
             };
 
             view.ensure_submitted(&device, &queue, &wake);
@@ -439,38 +484,17 @@ fn physical_view_acquisition_and_publication_preserve_original_reference_and_tar
             partial.ensure_submitted(&device, &queue, &|| {});
             let actual = image(&device, &queue, &partial.image);
             assert_eq!(actual.last().unwrap()[3], 0.);
-            let gpu = GpuScopes::new(&device).await.unwrap();
             let settings = crate::scopes::Settings {
                 target: OutputTarget::Srgb,
                 ..Default::default()
             };
-            let mapping = TextureMapping::IDENTITY;
-            let request = ScopeRequest::display_frame(
-                partial.clone(),
-                frame,
-                mapping,
-                settings,
-                gate.clone(),
-            );
-            let mut encoder = device.create_command_encoder(&Default::default());
-            gpu.prepare(&device, &mut encoder, &request, &|| {});
-            queue.submit([encoder.finish()]);
-            let totals = crate::gpu_scopes::testing::read_words(&device, &gate, &gpu.totals);
+            let [bins, totals] = waveform(&queue, &partial, frame, settings);
             let (expected_bins, expected_columns, expected_counts) =
                 crate::scopes::reference(frame.output, &actual, settings).unwrap();
-            assert_eq!(
-                gpu.status_mapped_rendered(&partial, frame, mapping, settings),
-                Some(Ok(()))
-            );
             assert_eq!(expected_counts.valid, frame.output[0] * frame.output[1] - 1);
             assert_eq!(&totals[1..], &expected_columns);
-            let bins: Vec<u32> = read(&device, &queue, &gpu.bins)
-                .iter()
-                .flatten()
-                .map(|v| v.to_bits())
-                .collect();
             assert_eq!(bins, expected_bins);
-            assert_eq!(gpu.reduction_count(), 1);
+
             let stopped = Arc::new(std::sync::atomic::AtomicBool::new(false));
             let signal = stopped.clone();
             let _submissions_observation = gate.observe_submissions(move || {

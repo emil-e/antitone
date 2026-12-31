@@ -33,20 +33,14 @@ pub(super) fn wait_context(h: &mut Harness<'_, Editor>) {
             layout.composition.crop(),
             Crop::from_region(e.document.view().loaded().unwrap().area())
         );
-        let scope_binding = e.scope_request().unwrap();
-        let view = scope_binding.view().clone();
-        let frame = scope_binding.frame();
+        let input = assert_native_scope(e);
+        assert_eq!(input.frame().composition, layout.composition);
+        let working = &e.document.view().preview().working;
+        let paint = e.displayed_frame().unwrap();
         assert!(Arc::ptr_eq(
-            &view,
-            e.document
-                .view()
-                .preview()
-                .working
-                .displayed
-                .as_ref()
-                .unwrap()
+            paint.view(),
+            working.displayed.as_ref().unwrap()
         ));
-        assert_eq!(frame.composition, layout.composition);
     });
 }
 

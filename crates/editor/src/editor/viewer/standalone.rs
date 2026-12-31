@@ -49,7 +49,11 @@ fn paint_selection(app: &mut TestApplication<'_, ()>, viewer: &Browser) {
             let mut canvas = Canvas::new(ui, &response, None, OutputTarget::Srgb);
             let layout =
                 viewer.navigate(&mut canvas, viewer.handle().drawable_composition().unwrap());
-            painted = viewer.handle().paint(&mut canvas, layout.view(), &executor);
+            let image = viewer.handle().paint(&mut canvas, layout.view(), &executor);
+            let requested = image.requested.unwrap();
+            assert_eq!(requested.is_proxy(), native.is_none());
+            assert!(requested.capture() == &request);
+            painted = image.displayed;
         });
         let mut renderer = renderer.borrow_mut();
         renderer.handle_delta(&mut output.textures_delta);

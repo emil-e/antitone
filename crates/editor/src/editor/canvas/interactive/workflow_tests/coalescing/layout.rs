@@ -55,6 +55,7 @@ fn superseded_layouts_cannot_publish_in_cold_or_warm_visits() {
                 app.run_until(Duration::from_secs(15), |e| {
                     e.document.view().preview().working.support_ready()
                 });
+                app.read(finish_current);
                 None
             };
             app.read(|editor| {
@@ -73,7 +74,7 @@ fn superseded_layouts_cannot_publish_in_cold_or_warm_visits() {
                     assert!(
                         working
                             .prepared()
-                            .is_none_or(|frame| frame.source.frame() != first.frame),
+                            .is_none_or(|frame| frame.images.detail.frame() != first.frame),
                         "a superseded layout cannot publish even temporarily"
                     );
                 }

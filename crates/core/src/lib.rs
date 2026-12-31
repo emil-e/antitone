@@ -110,6 +110,7 @@ pub mod project;
 #[cfg(feature = "raw")]
 pub mod raw;
 #[cfg(all(
+    test,
     feature = "gpu",
     feature = "raw",
     feature = "project",

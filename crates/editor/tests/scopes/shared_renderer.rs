@@ -7,7 +7,84 @@ use antitone::{
     photographic::stages::flat_field::GpuFlatField,
     processing::{Calibration, FilmBaseline},
 };
-use glam::DVec3;
+use antitone::{
+    geometry::TextureMapping, gpu_scopes::trace, rendering::preview::CameraCalculation,
+};
+use antitone_editor::paint::ImagePaint;
+use glam::{DMat3, DVec3};
+
+fn paint_pixels(
+    device: &wgpu::Device,
+    queue: &antitone::gpu::submission::Queue,
+    mut encoder: wgpu::CommandEncoder,
+    paint: impl FnOnce(&mut wgpu::RenderPass<'static>),
+) -> Vec<[f32; 4]> {
+    let output = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("scope presentation regression"),
+        size: wgpu::Extent3d {
+            width: 256,
+            height: 256,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba16Float,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let view = output.create_view(&Default::default());
+    {
+        let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        });
+        paint(&mut pass.forget_lifetime());
+    }
+    let staging = device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: 256 * 256 * 8,
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    encoder.copy_texture_to_buffer(
+        output.as_image_copy(),
+        wgpu::TexelCopyBufferInfo {
+            buffer: &staging,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(256 * 8),
+                rows_per_image: Some(256),
+            },
+        },
+        output.size(),
+    );
+    queue.submit([encoder.finish()]);
+    let (send, recv) = std::sync::mpsc::channel();
+    staging.map_async(wgpu::MapMode::Read, .., move |result| {
+        send.send(result).unwrap();
+    });
+    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    recv.recv().unwrap().unwrap();
+    let mapped = staging.get_mapped_range(..).unwrap();
+    let pixels = bytemuck::cast_slice::<u8, u16>(&mapped)
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|rgba| std::array::from_fn(|c| half::f16::from_bits(rgba[c]).to_f32()))
+        .collect();
+    drop(mapped);
+    staging.unmap();
+    pixels
+}
 
 #[test]
 fn shared_renderer_keeps_scope_viewer_and_background_image_state_independent() {
@@ -47,73 +124,86 @@ fn shared_renderer_keeps_scope_viewer_and_background_image_state_independent() {
                 let pixels: Vec<_> = (0..32u16)
                     .map(|i| [2000 + i * 900, 3000 + i * 700, 4000 + i * 1100, 0])
                     .collect();
-                let image = CameraCalculation::new_shared(
-                    renderer.evaluation().clone(),
-                    renderer.looks().clone(),
-                    renderer.drt(target),
-                    [8, 4],
-                    &pixels,
-                    DMat3::IDENTITY,
-                    Some(SourceGeometry::new([12, 7, 8, 4], [8, 4]).unwrap()),
-                )
-                .await
-                .unwrap();
-                let image = Arc::new(image);
+                let camera = |pixels: &[[u16; 4]]| {
+                    Arc::new(
+                        CameraCalculation::new_shared(
+                            renderer.evaluation().clone(),
+                            renderer.looks().clone(),
+                            renderer.drt(target),
+                            [8, 4],
+                            pixels,
+                            DMat3::IDENTITY,
+                            Some(SourceGeometry::new([12, 7, 8, 4], [8, 4]).unwrap()),
+                        )
+                        .unwrap(),
+                    )
+                };
+                let image = camera(&pixels);
                 let frame = full_frame([8, 4]);
                 let settings = Settings {
                     target,
                     plot: Plot::Vector,
                     ..Default::default()
                 };
-                let gpu = Arc::new(GpuScopes::new(&device).await.unwrap());
-                let scope = calculation::scope_paint(
-                    gpu.clone(),
-                    image.clone(),
-                    parameters.clone(),
-                    frame,
-                    settings,
-                    egui::Context::default(),
-                )
-                .unwrap();
-                let viewer = calculation::image_paint(
-                    &presentation,
-                    image.clone(),
-                    parameters.clone(),
-                    [0.25, 0., 0.5, 1.],
-                )
-                .unwrap();
-                let mut encoder = device.create_command_encoder(&Default::default());
-                if viewer_first {
-                    viewer.prepare_frame(&device, &mut encoder);
-                    assert!(
-                        !image
-                            .prepare_authored(&device, &mut encoder, &parameters)
-                            .unwrap()
-                    );
-                    scope.prepare_frame(&device, &mut encoder);
-                } else {
-                    scope.prepare_frame(&device, &mut encoder);
-                    assert!(
-                        !image
-                            .prepare_authored(&device, &mut encoder, &parameters)
-                            .unwrap()
-                    );
-                    viewer.prepare_frame(&device, &mut encoder);
-                }
-                queue.submit([encoder.finish()]);
-                device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-                assert_eq!(
-                    gpu.status_authored(&image, &parameters, frame, settings),
-                    Some(Ok(()))
-                );
-                assert_eq!(
-                    read(&device, &queue, &gpu.totals)[0],
-                    32,
-                    "viewer crop must not narrow scope coverage"
-                );
-                let bins = read(&device, &queue, &gpu.bins);
+                let paint = async |image: &Arc<CameraCalculation>| {
+                    let root = parameters(image).unwrap();
+                    let viewer = async || {
+                        let rendered = image
+                            .request_calculation(&queue, parameters(image).unwrap())
+                            .await
+                            .unwrap();
+                        let draw = ImagePaint::finished_texture(
+                            &presentation,
+                            &rendered,
+                            [0.25, 0., 0.5, 1.],
+                        )
+                        .unwrap();
+                        (rendered, draw)
+                    };
+                    let scope = || {
+                        calculation::trace(
+                            renderer.evaluation(),
+                            &queue,
+                            trace(
+                                root.clone(),
+                                frame.output,
+                                TextureMapping::IDENTITY,
+                                settings.into(),
+                            )
+                            .unwrap(),
+                        )
+                    };
+                    assert!(image.latest_texture().is_none());
+                    let (rendered, draw, scope) = if viewer_first {
+                        let (rendered, draw) = viewer().await;
+                        (rendered, draw, scope().await)
+                    } else {
+                        let scope = scope().await;
+                        assert!(
+                            image.latest_texture().is_none(),
+                            "measuring a photograph does not create a viewer texture"
+                        );
+                        let (rendered, draw) = viewer().await;
+                        (rendered, draw, scope)
+                    };
+                    assert!(Arc::ptr_eq(&rendered, &image.texture_for(&root).unwrap()));
 
-                // Different matrices, source storage and parameters still share only pipelines.
+                    let pixels = paint_pixels(
+                        &device,
+                        &queue,
+                        device.create_command_encoder(&Default::default()),
+                        |pass| {
+                            calculation::paint_callback(&draw, pass, [256, 256]);
+                        },
+                    );
+                    (rendered, scope, pixels)
+                };
+                let (rendered, scope, initial_pixels) = paint(&image).await;
+                let read = |image| calculation::trace_pixels(&device, &queue, image);
+                let initial = read(&scope);
+                assert!(initial.iter().any(|pixel| *pixel != initial[0]));
+
+                // Background requests share the evaluator, not the viewer's output.
                 let thumbnail = Arc::new(
                     CameraCalculation::new_shared(
                         renderer.evaluation().clone(),
@@ -124,7 +214,6 @@ fn shared_renderer_keeps_scope_viewer_and_background_image_state_independent() {
                         DMat3::from_diagonal(DVec3::new(0.8, 1.1, 0.9)),
                         None,
                     )
-                    .await
                     .unwrap(),
                 );
                 let tile = CameraCalculation::new_shared(
@@ -136,7 +225,6 @@ fn shared_renderer_keeps_scope_viewer_and_background_image_state_independent() {
                     DMat3::from_diagonal(DVec3::new(1.2, 0.7, 1.1)),
                     None,
                 )
-                .await
                 .unwrap();
                 let tile_parameters = antitone::grade::GradingSnapshot::new(vec![
                     antitone::adjustment_layers::AdjustmentLayer::global(GradeSettings {
@@ -159,89 +247,35 @@ fn shared_renderer_keeps_scope_viewer_and_background_image_state_independent() {
                     )
                 })
                 .unwrap();
-                let mut encoder = device.create_command_encoder(&Default::default());
-                assert!(
-                    thumbnail
-                        .prepare_authored(
-                            &device,
-                            &mut encoder,
-                            &calculation::inspection(ProcessingParameters::source())
-                        )
-                        .unwrap()
-                );
-                tile.encode_authored(&device, &mut encoder, &tile_parameters)
-                    .unwrap();
-                scope.prepare_frame(&device, &mut encoder);
-                assert!(
-                    !image
-                        .prepare_authored(&device, &mut encoder, &parameters)
-                        .unwrap()
-                );
-                queue.submit([encoder.finish()]);
-                device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-                assert_eq!(gpu.reduction_count(), 1);
-                assert_eq!(
-                    gpu.status_authored(&image, &parameters, frame, settings),
-                    Some(Ok(()))
-                );
-                assert_eq!(read(&device, &queue, &gpu.bins), bins);
-                assert!(
-                    gpu.status_authored(&thumbnail, &parameters, frame, settings)
-                        .is_none(),
-                    "renderer identity must not substitute for image identity"
-                );
-
-                let original = image.clone();
-                let image = Arc::new(
-                    CameraCalculation::new_shared(
-                        renderer.evaluation().clone(),
-                        renderer.looks().clone(),
-                        renderer.drt(target),
-                        [8, 4],
-                        &[[8000, 16000, 24000, 0]; 32],
-                        DMat3::IDENTITY,
-                        Some(SourceGeometry::new([12, 7, 8, 4], [8, 4]).unwrap()),
-                    )
+                let inspection = calculation::inspection(ProcessingParameters::source());
+                let thumbnail_root = inspection(&thumbnail).unwrap();
+                let thumbnail_texture = thumbnail
+                    .request_calculation(&queue, thumbnail_root.clone())
                     .await
-                    .unwrap(),
-                );
+                    .unwrap();
+                assert_eq!(thumbnail_texture.size(), [4, 2]);
+                let tile_texture = tile
+                    .request_calculation(&queue, tile_parameters(&tile).unwrap())
+                    .await
+                    .unwrap();
+                assert!(!Arc::ptr_eq(&tile_texture, &rendered));
+                let root = parameters(&image).unwrap();
+                assert!(Arc::ptr_eq(&rendered, &image.texture_for(&root).unwrap()));
+                assert_eq!(read(&scope), initial);
+
+                let replacement = camera(&[[8000, 16000, 24000, 0]; 32]);
+                let (updated, new_scope, replacement_pixels) = paint(&replacement).await;
+                assert!(!Arc::ptr_eq(&rendered, &updated));
                 assert!(
-                    gpu.status_authored(&original, &parameters, frame, settings)
-                        .is_some(),
-                    "replacement samples leave the old image and its result valid"
+                    initial_pixels != replacement_pixels,
+                    "replacement samples must change the viewer"
                 );
-                assert!(
-                    gpu.status_authored(&image, &parameters, frame, settings)
-                        .is_none()
+                assert_ne!(read(&new_scope), initial);
+                assert_eq!(
+                    read(&scope),
+                    initial,
+                    "late draws still see the first trace"
                 );
-                let scope = calculation::scope_paint(
-                    gpu.clone(),
-                    image.clone(),
-                    parameters.clone(),
-                    frame,
-                    settings,
-                    egui::Context::default(),
-                )
-                .unwrap();
-                let viewer = calculation::image_paint(
-                    &presentation,
-                    image.clone(),
-                    parameters.clone(),
-                    [0.25, 0., 0.5, 1.],
-                )
-                .unwrap();
-                let mut encoder = device.create_command_encoder(&Default::default());
-                scope.prepare_frame(&device, &mut encoder);
-                viewer.prepare_frame(&device, &mut encoder);
-                assert!(
-                    !image
-                        .prepare_authored(&device, &mut encoder, &parameters)
-                        .unwrap()
-                );
-                queue.submit([encoder.finish()]);
-                device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-                assert_eq!(gpu.reduction_count(), 2);
-                assert_ne!(read(&device, &queue, &gpu.bins), bins);
             }
         }
     });

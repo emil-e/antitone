@@ -227,7 +227,7 @@ impl Editor {
         let mut apply = false;
         let frame = &self.document.viewer.visit.canvas_frame;
         let layout = frame.layout;
-        let displayed = frame.displayed.is_some();
+        let displayed = frame.image.displayed.is_some();
         let navigating = layout.is_some() && !self.interaction_blocked();
 
         let tool_group = hosted

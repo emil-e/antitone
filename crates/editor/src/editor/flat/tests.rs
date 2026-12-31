@@ -261,12 +261,11 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
         ..Default::default()
     }
     .write();
-    let (image, _) = pollster::block_on(preview(
-        reference.path().into(),
-        editor.document.acquisition.clone().unwrap(),
-        editor.display.renderer.clone().unwrap(),
-    ))
-    .unwrap();
+    let image = Reference {
+        path: reference.path().into(),
+        source: CapturedSource::open(reference.path()).unwrap(),
+        preview: editor.display.photo_preview(),
+    };
     let area = image.source.area();
     assert!(area.x > 0 && area.y > 0);
     let region = Rect {

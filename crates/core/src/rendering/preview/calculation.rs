@@ -1,13 +1,14 @@
-//! Render an explicitly requested calculation over resident camera samples into reusable target storage.
+//! An uploaded camera raster and its most recently delivered, immutable card.
 
-use super::DisplayTexture;
+use super::{DisplayTexture, GpuSourceProxy, view::rendering::display_evaluation};
 use crate::Error;
 use crate::colour_treatments::LutChain;
-use crate::evaluation::{self, Value};
-use crate::gpu::allocation::DeviceAllocationExt;
+use crate::evaluation::{self, Completion, Value};
+use crate::gpu::submission::Queue;
 use crate::photographic::camera::{ProcessingSource, SourceGeometry};
 use crate::photographic::graph::resident;
 use crate::photographic::parameters::ProcessingParameters;
+use crate::photographic::stages::flat_field::resources::Cache;
 use crate::photographic::stages::{
     display_rendering as drt,
     grading::Grading,
@@ -16,14 +17,13 @@ use crate::photographic::stages::{
 };
 #[cfg(test)]
 use crate::photographic::test_inputs::AuthoredPhotograph;
-use crate::{photographic::raster::Raster, rendering::OutputTarget};
+use crate::rendering::OutputTarget;
 use glam::DMat3;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 enum Input {
-    Samples(Arc<ProcessingSource>),
-    #[cfg(all(feature = "raw", feature = "project"))]
-    Proxy(Arc<super::GpuSourceProxy>),
+    Samples(ProcessingSource),
+    Proxy(Arc<GpuSourceProxy>),
 }
 
 impl std::ops::Deref for Input {
@@ -32,60 +32,28 @@ impl std::ops::Deref for Input {
     fn deref(&self) -> &Self::Target {
         match self {
             Self::Samples(source) => source,
-            #[cfg(all(feature = "raw", feature = "project"))]
             Self::Proxy(proxy) => &proxy.source,
         }
     }
 }
 
 pub struct CameraCalculation {
-    texture: Arc<DisplayTexture>,
     evaluation: evaluation::Context,
     looks: Arc<Looks>,
     transform: drt::Target,
+    corrections: Arc<Cache>,
     source: Input,
-    #[cfg(all(feature = "raw", feature = "project"))]
-    corrections: Arc<crate::photographic::stages::flat_field::resources::Cache>,
-    working: wgpu::Buffer,
-    camera: std::sync::Mutex<Option<crate::evaluation::Value>>,
-    last_calculation: std::sync::Mutex<Option<crate::evaluation::Value>>,
+    size: [u32; 2],
+    latest: Mutex<Option<Card>>,
 }
 
-/// A resident calculation whose programs and bindings are ready for a paint encoder.
-/// Preparing it never writes the shared card texture; only an accepted draw does.
-pub struct PreparedCamera {
-    image: Arc<CameraCalculation>,
+struct Card {
     root: Value,
-    processing: evaluation::Recorded,
-    display: evaluation::Recorded,
-}
-
-impl PreparedCamera {
-    pub fn texture(&self) -> &Arc<DisplayTexture> {
-        self.image.texture()
-    }
-
-    pub fn encode(
-        &self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
-    ) -> Result<(), Error> {
-        self.image.prepare_if_changed(&self.root, || {
-            self.processing
-                .encode_result(device, encoder, &self.image.working)?;
-            self.display
-                .encode_work(device, encoder, &[&self.image.working])?;
-            Ok(())
-        })?;
-        Ok(())
-    }
+    texture: Arc<DisplayTexture>,
+    completion: Completion,
 }
 
 impl CameraCalculation {
-    pub fn texture(&self) -> &Arc<DisplayTexture> {
-        &self.texture
-    }
-
     pub async fn new(
         device: &wgpu::Device,
         queue: &crate::gpu::submission::Queue,
@@ -107,10 +75,10 @@ impl CameraCalculation {
             camera_to_ap1,
             geometry,
         )
-        .await
     }
+
     /// Create a resident camera image using shared resources from the same GPU device.
-    pub async fn new_shared(
+    pub fn new_shared(
         evaluation: evaluation::Context,
         looks: Arc<Looks>,
         transform: &drt::Target,
@@ -125,18 +93,13 @@ impl CameraCalculation {
             ));
         }
         let source = ProcessingSource::new(evaluation.device(), pixels, camera_to_ap1, geometry)?;
-        Self::from_camera(
-            evaluation,
-            looks,
-            transform,
-            Input::Samples(Arc::new(source)),
-            size,
-        )
-        .await
+        Ok(Self::from_samples(
+            evaluation, looks, transform, source, size,
+        ))
     }
 
     /// Upload signed camera light in units of nominal sensor white.
-    pub async fn new_continuous_shared(
+    pub fn new_continuous_shared(
         evaluation: evaluation::Context,
         looks: Arc<Looks>,
         transform: &drt::Target,
@@ -152,59 +115,60 @@ impl CameraCalculation {
         }
         let source =
             ProcessingSource::new_continuous(evaluation.device(), pixels, camera_to_ap1, geometry)?;
-        Self::from_camera(
-            evaluation,
-            looks,
-            transform,
-            Input::Samples(Arc::new(source)),
-            size,
-        )
-        .await
+        Ok(Self::from_samples(
+            evaluation, looks, transform, source, size,
+        ))
     }
 
-    async fn from_camera(
+    fn from_samples(
         evaluation: evaluation::Context,
         looks: Arc<Looks>,
         transform: &drt::Target,
-        source: Input,
+        source: ProcessingSource,
         size: [u32; 2],
-    ) -> Result<Self, Error> {
-        let device = evaluation.device();
-        let [width, height] = size;
-        let texture =
-            Arc::new(DisplayTexture::new(device, width, height, transform.output_target()).await?);
-        let working = device.try_create_buffer(&wgpu::BufferDescriptor {
-            label: Some("processed AP1 preview"),
-            size: u64::from(width) * u64::from(height) * 16,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        })?;
-        Ok(Self {
-            texture,
-            #[cfg(all(feature = "raw", feature = "project"))]
-            corrections: Arc::new(
-                crate::photographic::stages::flat_field::resources::Cache::new(device),
-            ),
+    ) -> Self {
+        Self {
+            corrections: Arc::new(Cache::new(evaluation.device())),
             evaluation,
             looks,
             transform: transform.clone(),
-            source,
-            working,
-            camera: std::sync::Mutex::new(None),
-            last_calculation: std::sync::Mutex::new(None),
-        })
+            source: Input::Samples(source),
+            size,
+            latest: Mutex::default(),
+        }
     }
 
-    /// Resident camera and working raster payloads, excluding the display texture.
-    pub fn processing_byte_len(&self) -> (u64, u64) {
-        (self.source.byte_len(), self.working.size())
+    pub(super) fn from_proxy(
+        evaluation: evaluation::Context,
+        looks: Arc<Looks>,
+        transform: &drt::Target,
+        corrections: Arc<Cache>,
+        proxy: Arc<GpuSourceProxy>,
+    ) -> Self {
+        Self {
+            evaluation,
+            looks,
+            transform: transform.clone(),
+            corrections,
+            size: proxy.size(),
+            source: Input::Proxy(proxy),
+            latest: Mutex::default(),
+        }
+    }
+
+    pub fn size(&self) -> [u32; 2] {
+        self.size
+    }
+
+    pub fn source_byte_len(&self) -> u64 {
+        self.source.byte_len()
     }
 
     #[cfg(test)]
     pub(crate) fn require_processing(&self, input: &AuthoredPhotograph) -> Result<(), Error> {
         for asset in input.luts().assets() {
             crate::photographic::stages::look::Lut::require_limits(
-                &self.texture.device_limits,
+                &self.evaluation.device().limits(),
                 asset.lut(),
             )?;
         }
@@ -217,56 +181,10 @@ impl CameraCalculation {
         Ok(())
     }
 
-    /// Prepare an immutable adjustment-layer input; invalid inputs leave the prior preparation intact.
-    #[cfg(test)]
-    pub(crate) fn prepare_processing(
-        &self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
-        input: &AuthoredPhotograph,
-    ) -> Result<bool, Error> {
-        let root = self.legacy_calculation(input)?;
-        self.prepare_calculation(device, encoder, &root)
+    fn camera(&self) -> Result<Value, Error> {
+        resident::camera_light(&self.source, resident::raster(&self.source, self.size))
     }
 
-    pub fn encode(
-        &self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
-        parameters: ProcessingParameters,
-    ) {
-        let root = self
-            .inspection(parameters, None)
-            .and_then(|prefix| self.output(prefix, &Default::default()))
-            .expect("processable source inspection");
-        self.encode_calculation(device, encoder, &root)
-            .expect("processable image");
-    }
-
-    #[cfg(test)]
-    pub(crate) fn encode_processing(
-        &self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
-        input: &AuthoredPhotograph,
-    ) -> Result<(), Error> {
-        let root = self.legacy_calculation(input)?;
-        self.encode_calculation(device, encoder, &root)
-    }
-
-    fn camera(&self, raster: Raster) -> Result<Value, Error> {
-        let mut camera = self.camera.lock().unwrap();
-        let domain = crate::evaluation::Domain {
-            bounds: Some(crate::evaluation::CellRegion::new([0, 0], raster.size())),
-            grid: crate::evaluation::Grid::from(raster),
-        };
-        if let Some(camera) = camera.as_ref().filter(|camera| camera.domain() == domain) {
-            return Ok(camera.clone());
-        }
-        let captured = resident::camera_light(&self.source, raster)?;
-        *camera = Some(captured.clone());
-        Ok(captured)
-    }
     /// Select target-linear output for an explicitly requested photographic prefix.
     pub fn output(&self, prefix: Value, luts: &LutChain) -> Result<Value, Error> {
         self.transform.apply(self.looks.apply(prefix, luts)?)
@@ -279,15 +197,7 @@ impl CameraCalculation {
         grading: Grading,
         field: Option<Arc<crate::photographic::stages::flat_field::GpuFlatField>>,
     ) -> Result<Value, Error> {
-        let raster = resident::raster(&self.source, self.texture.size());
-        resident::photograph(
-            self.camera(raster)?,
-            &self.source,
-            field,
-            program,
-            grading,
-            &[],
-        )
+        resident::photograph(self.camera()?, &self.source, field, program, grading, &[])
     }
 
     pub fn inspection(
@@ -296,48 +206,29 @@ impl CameraCalculation {
         field: Option<Arc<crate::photographic::stages::flat_field::GpuFlatField>>,
     ) -> Result<Value, Error> {
         let view = InspectionView::from_parameters(parameters)?;
-        let raster = resident::raster(&self.source, self.texture.size());
-        resident::inspection(self.camera(raster)?, &self.source, field, view)
+        resident::inspection(self.camera()?, &self.source, field, view)
     }
 
-    #[cfg(all(feature = "raw", feature = "project"))]
-    pub(super) async fn from_proxy(
-        evaluation: evaluation::Context,
-        looks: Arc<Looks>,
-        transform: &drt::Target,
-        corrections: Arc<crate::photographic::stages::flat_field::resources::Cache>,
-        proxy: Arc<super::GpuSourceProxy>,
-    ) -> Result<Self, Error> {
-        let size = proxy.size();
-        let mut image =
-            Self::from_camera(evaluation, looks, transform, Input::Proxy(proxy), size).await?;
-        image.corrections = corrections;
-        Ok(image)
-    }
-
-    #[cfg(all(feature = "raw", feature = "project"))]
-    pub fn source_proxy(&self) -> Option<&Arc<super::GpuSourceProxy>> {
+    pub fn source_proxy(&self) -> Option<&Arc<GpuSourceProxy>> {
         match &self.source {
             Input::Proxy(proxy) => Some(proxy),
             Input::Samples(_) => None,
         }
     }
 
-    #[cfg(all(feature = "raw", feature = "project"))]
     pub async fn capture_calculation(
         &self,
         capture: &crate::photographic::graph::request::PhotographRequest,
     ) -> Result<Value, Error> {
         crate::photographic::graph::composition::preview::Preview {
-            limits: &self.texture.device_limits,
+            limits: &self.evaluation.device().limits(),
             corrections: &self.corrections,
-            looks: &self.looks,
-            target: &self.transform,
+            display: Some((&self.looks, &self.transform)),
         }
         .resident(
             capture,
             &self.source,
-            self.texture.size(),
+            self.size,
             self.source_proxy().map(|proxy| &proxy.identity),
         )
         .await
@@ -348,9 +239,8 @@ impl CameraCalculation {
         self.require_processing(input)?;
         let image = if let Some(program) = input.source_transform() {
             let stages = input.definition();
-            let raster = resident::raster(&self.source, self.texture.size());
             stages.compose(resident::photograph(
-                self.camera(raster)?,
+                self.camera()?,
                 &self.source,
                 input.field.clone(),
                 program.clone(),
@@ -363,148 +253,79 @@ impl CameraCalculation {
         self.output(image, input.luts())
     }
 
-    pub(crate) fn prepared_definition(&self) -> Option<Value> {
-        self.last_calculation.lock().unwrap().clone()
-    }
-
     pub fn require_calculation(&self, root: &Value) -> Result<(), Error> {
-        if root.domain().finite()?
-            != crate::evaluation::CellRegion::new([0, 0], self.texture.size())
-        {
+        if root.domain().finite()? != crate::evaluation::CellRegion::new([0, 0], self.size) {
             return Err(Error::InvalidParameter(
-                "calculation differs from working image storage",
+                "calculation differs from the camera raster",
             ));
         }
 
         Ok(())
     }
 
-    /// An upload alone has no display pixels to show during replacement.
-    pub fn painted_texture(&self) -> Option<&Arc<DisplayTexture>> {
-        self.last_calculation
-            .lock()
-            .unwrap()
-            .is_some()
-            .then_some(&self.texture)
-    }
-
-    pub fn prepared(&self, root: &Value) -> bool {
-        self.last_calculation
+    pub fn texture_for(&self, root: &Value) -> Option<Arc<DisplayTexture>> {
+        self.latest
             .lock()
             .unwrap()
             .as_ref()
-            .is_some_and(|old| old.same_definition(root))
+            .filter(|card| card.root.same_definition(root))
+            .map(|card| card.texture.clone())
     }
 
-    /// Request the processing and display recordings together, without changing
-    /// which calculation occupies the texture while either is pending.
+    pub fn latest_texture(&self) -> Option<Arc<DisplayTexture>> {
+        self.latest
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|card| card.texture.clone())
+    }
+
+    /// The last delivery is drawable immediately. Interactive replacements
+    /// can wait for its work to retire while the host polls the device.
+    pub fn completion(&self) -> Completion {
+        self.latest
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|card| card.completion.clone())
+            .unwrap_or_default()
+    }
+
+    /// Keep a completed card reusable across paints. Each draw owns its texture,
+    /// so delivering another calculation cannot change an earlier draw's pixels.
     pub async fn request_calculation(
-        self: &Arc<Self>,
+        &self,
+        queue: &Queue,
         root: Value,
-    ) -> Result<Arc<PreparedCamera>, Error> {
-        self.require_calculation(&root)?;
-        let bounds = root.domain().finite()?;
-        let grid = root.domain().grid;
-        let request = self.evaluation.request(
-            root.clone(),
-            evaluation::Region { bounds, grid },
-            evaluation::Tiling {
-                tile: [bounds.width, bounds.height],
-            },
-        )?;
-        let processing = self
-            .evaluation
-            .request_recording(request.clone(), Vec::new(), None)
-            .await?;
-        let source =
-            evaluation::SuppliedImage::resident_buffer(root.clone(), bounds, self.working.clone())?;
-        let display = self
-            .evaluation
-            .request_recording(
-                request,
-                vec![source],
-                Some((
-                    &self.texture.linear,
-                    crate::rendering::attachment::pixels(grid),
-                )),
-            )
-            .await?;
-        Ok(Arc::new(PreparedCamera {
-            image: self.clone(),
-            root,
-            processing,
-            display,
-        }))
-    }
-
-    /// Record the calculation only if it differs from the last prepared definition.
-    pub fn prepare_calculation(
-        &self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
-        root: &Value,
-    ) -> Result<bool, Error> {
-        self.require_calculation(root)?;
-        self.prepare_if_changed(root, || {
-            self.record_calculation(device, encoder, root.clone())
-        })
-    }
-
-    fn prepare_if_changed(
-        &self,
-        root: &Value,
-        encode: impl FnOnce() -> Result<(), Error>,
-    ) -> Result<bool, Error> {
-        let mut previous = self.last_calculation.lock().unwrap();
-        let same_pixels = previous
-            .as_ref()
-            .is_some_and(|old| old.same_definition(root));
-        if same_pixels {
-            return Ok(false);
+    ) -> Result<Arc<DisplayTexture>, Error> {
+        if let Some(texture) = self.texture_for(&root) {
+            return Ok(texture);
         }
-        encode()?;
-        *previous = Some(root.clone());
-        Ok(true)
-    }
-
-    pub fn encode_calculation(
-        &self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
-        root: &Value,
-    ) -> Result<(), Error> {
-        self.require_calculation(root)?;
-        let mut previous = self.last_calculation.lock().unwrap();
-        self.record_calculation(device, encoder, root.clone())?;
-        *previous = None;
-        Ok(())
-    }
-
-    fn record_calculation(
-        &self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
-        root: Value,
-    ) -> Result<(), Error> {
-        let raster = Raster::from_grid(root.domain().grid, root.domain().finite()?);
-        let prepared = crate::rendering::recorded_image::Prepared::from_composition(
-            device,
-            raster,
-            root.clone(),
-            self.evaluation.clone(),
-        )?;
-        prepared.encode_result(device, encoder, &self.working)?;
-        let prepared_binding = crate::rendering::recorded_image::Texture::new(
-            &self.evaluation,
-            device,
-            crate::evaluation::SuppliedImage::resident_buffer(
-                root.clone(),
-                root.domain().finite()?,
-                self.working.clone(),
-            )?,
+        let (texture, completion) = self.render_calculation(queue, root.clone()).await?;
+        *self.latest.lock().unwrap() = Some(Card {
             root,
-            &self.texture.linear,
-        )?;
-        prepared_binding.encode(device, encoder)
+            texture: texture.clone(),
+            completion,
+        });
+        Ok(texture)
+    }
+
+    pub(crate) async fn render_calculation(
+        &self,
+        queue: &Queue,
+        root: Value,
+    ) -> Result<(Arc<DisplayTexture>, Completion), Error> {
+        self.require_calculation(&root)?;
+        let request = display_evaluation(&self.evaluation, root)?.without_retention();
+        let image = self
+            .evaluation
+            .request_images(queue, vec![request])
+            .await?
+            .pop()
+            .expect("one camera calculation");
+        Ok((
+            DisplayTexture::from_delivery(&image, self.transform.output_target()),
+            image.completion().clone(),
+        ))
     }
 }

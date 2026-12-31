@@ -26,8 +26,8 @@ use crate::project_fixtures::ProjectFixture;
 #[cfg(test)]
 use crate::raw::Rect;
 use crate::rendering::OutputTarget;
-use crate::rendering::preview::OriginalViewRequest as ViewRequest;
 use crate::rendering::preview::Presentation;
+#[cfg(test)]
 use crate::scan::CapturedSource;
 #[cfg(test)]
 use crate::viewport::Viewport;
@@ -86,9 +86,9 @@ mod photo_panel;
 mod processing;
 mod treatments;
 mod white_balance;
+use canvas::controls as viewer_ui;
 #[cfg(test)]
 use canvas::interactive::{self as working_view, WorkingView};
-use canvas::{controls as viewer_ui, original as original_view};
 mod selected_preview;
 mod viewer;
 use selected_preview::SelectionTiming;
@@ -205,6 +205,7 @@ pub struct Editor {
 }
 
 impl Editor {
+    #[cfg(test)]
     fn preview_target(&self) -> OutputTarget {
         self.display.target(self.document.target())
     }
@@ -274,10 +275,10 @@ impl Editor {
         );
         editor.document.thumbnails = thumbnails::Thumbnails::new(
             editor.document.editing.reader(),
-            ThumbnailImages::new(display, acquisition, hardware.thumbnail_bytes()),
+            ThumbnailImages::new(display.clone(), acquisition, hardware.thumbnail_bytes()),
         );
         editor.set_cache_limits(hardware.defaults());
-        editor.scopes = Scopes::new(device);
+        editor.scopes = Scopes::new(display);
         editor
     }
 

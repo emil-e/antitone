@@ -1,10 +1,11 @@
 use super::*;
-use crate::editor::kittest_tests::scope_binding::{assert_full_scope, painted_scope};
+use crate::editor::kittest_tests::scope_binding::{assert_trace, read_trace, wait_native_scope};
 
 #[test]
 fn successive_pans_keep_the_canvas_covered_while_a_prior_composite_is_held() {
     calibrated_workflow(|mut harness, _, _| {
         wait_settled(&mut harness);
+        select_scope(&mut harness, crate::scopes::Plot::Rgb);
         harness.update(|editor| editor.document.view().viewport_mut().zoom = Some(4.));
         harness.step();
         wait_for(&mut harness, |editor| {
@@ -22,7 +23,9 @@ fn successive_pans_keep_the_canvas_covered_while_a_prior_composite_is_held() {
                 .clone()
         });
 
-        let acquisition = crate::background::testing::pause();
+        // Park only the viewer's new detail requests. Scope evaluation can
+        // still run to completion on the requested native viewport.
+        harness.update(|editor| editor.document.view().preview_mut().working.proxy_only = true);
         let pan = |harness: &mut Harness<'_, Editor>, delta| {
             harness.update(|editor| {
                 let (layout, density) = editor.canvas_layout().unwrap();
@@ -35,12 +38,14 @@ fn successive_pans_keep_the_canvas_covered_while_a_prior_composite_is_held() {
             harness.step();
         };
         pan(&mut harness, 120.);
-        let first = painted_scope(&mut harness);
+        let first = wait_native_scope(&mut harness);
+        harness.render().unwrap();
         harness.read(|editor| {
-            assert_full_scope(editor, &first);
-            let view = first.view();
+            assert_trace(editor);
+            let paint = editor.displayed_frame().unwrap();
+            let view = paint.view();
             let working = &editor.document.view().preview().working;
-            assert_eq!(Some(view.frame()), working.current_frame());
+            assert_eq!(view.frame(), first.frame());
             assert!(view.is_composite());
             assert!(!Arc::ptr_eq(view, &detail));
             assert!(!working.support_ready());
@@ -55,57 +60,46 @@ fn successive_pans_keep_the_canvas_covered_while_a_prior_composite_is_held() {
                 .working
                 .hold_navigation_candidate(true)
         });
-        let whole_image = |editor: &Editor, input: &crate::gpu_scopes::ScopeImage| {
-            assert_full_scope(editor, input);
-            let coarse = input.view().frame();
+        let whole_image = |editor: &Editor| {
+            let input = assert_native_scope(editor);
+            let paint = editor.displayed_frame().unwrap();
+            let coarse = paint.view().frame();
+            assert_ne!(coarse, input.frame());
+            assert_ne!(paint.mapping(), input.mapping());
+            assert_eq!(input.mapping(), crate::geometry::TextureMapping::IDENTITY);
+            assert_eq!(input.visible(), paint.size());
+            assert!(!editor.document.view().preview().working.support_ready());
             assert_eq!(coarse.min.0, [0., 0.]);
             assert_eq!(coarse.max.0, coarse.composition.size().map(f64::from));
-            let wanted = editor
-                .document
-                .view()
-                .preview()
-                .working
-                .current_frame()
-                .unwrap();
+            let wanted = input.frame();
             for axis in 0..2 {
                 assert!(coarse.min.0[axis] <= wanted.min.0[axis]);
                 assert!(coarse.max.0[axis] >= wanted.max.0[axis]);
             }
+            (paint.view().clone(), read_trace(editor))
         };
         pan(&mut harness, -240.);
-        let second = painted_scope(&mut harness);
-        let second_frame = harness.read(|editor| {
-            let working = &editor.document.view().preview().working;
-            let current = working.current_frame().unwrap();
-            assert!(current.max.0[0] > first.view().frame().max.0[0]);
-            assert!(!working.support_ready());
-            whole_image(editor, &second);
-            current
-        });
+        let second = wait_native_scope(&mut harness);
+        harness.render().unwrap();
+        assert!(second.frame().max.0[0] > first.frame().max.0[0]);
+        let (underlay, waveform) = harness.read(whole_image);
 
         pan(&mut harness, -60.);
-        let third = painted_scope(&mut harness);
-        harness.read(|editor| {
-            let current = editor
-                .document
-                .view()
-                .preview()
-                .working
-                .current_frame()
-                .unwrap();
-            assert!(current.max.0[0] > second_frame.max.0[0]);
-            whole_image(editor, &third);
-        });
+        let third = wait_native_scope(&mut harness);
+        harness.render().unwrap();
+        assert!(third.frame().max.0[0] > second.frame().max.0[0]);
+        let (next_underlay, next_waveform) = harness.read(whole_image);
+        assert!(Arc::ptr_eq(&underlay, &next_underlay));
+        assert!(
+            waveform != next_waveform,
+            "panning across the ramp must change the trace even when Fit stays on screen"
+        );
+        let reductions = harness.read(|editor| editor.scopes.reduction_count());
         harness.update(|editor| {
-            editor
-                .document
-                .view()
-                .preview_mut()
-                .working
-                .hold_navigation_candidate(false)
+            let working = &mut editor.document.view().preview_mut().working;
+            working.hold_navigation_candidate(false);
+            working.proxy_only = false;
         });
-
-        drop(acquisition);
         wait_for(&mut harness, |editor| {
             editor.document.view().preview().working.idle()
         });
@@ -115,6 +109,12 @@ fn successive_pans_keep_the_canvas_covered_while_a_prior_composite_is_held() {
             let painted = paint.view();
             assert_eq!(Some(painted.frame()), working.current_frame());
             assert!(Arc::ptr_eq(painted, working.regional().unwrap()));
+            assert!(third.same_calculation(&assert_native_scope(editor)));
+            assert_eq!(
+                editor.scopes.reduction_count(),
+                reductions,
+                "detail arrival"
+            );
         });
     });
 }
@@ -163,7 +163,7 @@ fn warm_physical_view_underlay_keeps_navigation_covered_during_blocked_acquisiti
             );
             assert!(renderer.evaluation().retained_bytes() > 0);
         });
-        // Hold physical acquisition, not the UI executor or frame-bound colour work.
+        // Hold physical acquisition while resident edits can still regrade the prior grid.
         let hold = crate::background::testing::pause();
         for (index, delta) in [
             egui::vec2(500., 0.),
@@ -197,47 +197,34 @@ fn warm_physical_view_underlay_keeps_navigation_covered_during_blocked_acquisiti
             harness.step();
             wait_for(&mut harness, |e| {
                 let working = &e.document.view().preview().working;
-                working.displayed.as_ref().is_some_and(|r| {
-                    r.matches_photograph(working.capture().unwrap())
-                        && r.target() == e.document.target()
+                e.displayed_frame().is_some_and(|paint| {
+                    let view = paint.view();
+                    view.matches_photograph(working.capture().unwrap())
+                        && view.target() == e.document.target()
+                        && Some(view.frame()) == working.current_frame()
                 })
             });
             harness.render().unwrap();
-            harness
-                .read(|editor| assert!(!editor.document.view().preview().working.support_ready()));
             harness.read(|editor| {
+                let input = assert_native_scope(editor);
+                let paint = editor.displayed_frame().unwrap();
                 let working = &editor.document.view().preview().working;
+                assert!(!working.support_ready());
+                assert!(working.preparing());
                 let shown = working.regional().unwrap();
                 assert!(same_detail(editor, shown, &retained));
-            });
-            harness.read(|editor| {
-                let working = &editor.document.view().preview().working;
-                assert_eq!(
-                    working.displayed.as_ref().unwrap().frame(),
-                    working.current_frame().unwrap()
-                )
-            });
-            harness.read(|editor| {
-                let working = &editor.document.view().preview().working;
-                assert!(!Arc::ptr_eq(
-                    working.displayed.as_ref().unwrap(),
-                    working.regional().unwrap()
-                ))
-            });
-            let input = painted_scope(&mut harness);
-            harness.read(|editor| {
-                let working = &editor.document.view().preview().working;
-                assert!(Arc::ptr_eq(
-                    input.view(),
-                    working.displayed.as_ref().unwrap()
-                ));
-                assert_eq!(input.view().frame(), working.current_frame().unwrap());
+                assert!(!Arc::ptr_eq(paint.view(), shown));
+                assert!(paint.view().is_composite());
+                assert_eq!(input.frame(), paint.view().frame());
                 assert_eq!(input.mapping(), crate::geometry::TextureMapping::IDENTITY);
-                assert_full_scope(editor, &input);
+                assert!(paint.view().matches_photograph(input.capture()));
             });
-            harness.read(|editor| assert!(editor.document.view().preview().working.preparing()));
         }
+        let latest = harness.read(assert_native_scope);
         drop(hold);
+        let completed = wait_native_scope(&mut harness);
+        assert!(latest.same_calculation(&completed));
+        harness.read(assert_trace);
         wait_for(&mut harness, |e| {
             e.document.view().preview().working.support_ready()
         });

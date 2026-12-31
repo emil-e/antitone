@@ -155,11 +155,13 @@ fn authored_raw_produces_resident_and_graded_thumbnails_without_a_painter() {
         .unwrap();
     assert!(!uploaded.same_source(&independent));
 
-    assert_eq!(camera.texture().size(), proxy.dimensions());
-    let mut encoder = device.create_command_encoder(&Default::default());
-    camera.encode(&device, &mut encoder, ProcessingParameters::source());
-    queue.submit([encoder.finish()]);
-    let inspected = image_pixels(&device, &queue, camera.texture());
+    assert_eq!(camera.size(), proxy.dimensions());
+    let prefix = camera
+        .inspection(ProcessingParameters::source(), None)
+        .unwrap();
+    let root = camera.output(prefix, &Default::default()).unwrap();
+    let texture = pollster::block_on(camera.request_calculation(&queue, root)).unwrap();
+    let inspected = image_pixels(&device, &queue, &texture);
     let center = inspected.len() / 2;
     assert!(inspected[center][1] > 0. && inspected[center][3] == 1.);
 

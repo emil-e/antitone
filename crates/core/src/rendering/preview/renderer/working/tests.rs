@@ -68,44 +68,137 @@ fn request(
     .unwrap()
 }
 
-fn produce(work: &ViewWork) -> ViewImages {
-    pollster::block_on(work.clone()).unwrap()
-}
-
-fn prepare(images: &ViewImages, device: &wgpu::Device, queue: &Queue) {
-    for view in [&images.detail, images.underlay.as_ref().unwrap()] {
-        view.display()
-            .unwrap()
-            .ensure_submitted(device, queue, &|| {});
-    }
-    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-}
-
-fn output_identity(view: &PreparedView) -> RetainedKey {
-    view.raster
-        .definition
-        .output(view.raster.region)
+fn output_identity(view: &DisplayFrame) -> RetainedKey {
+    let (definition, _) = view.evaluated_image();
+    definition
+        .output(definition.domain().finite().unwrap())
         .unwrap()
         .identity()
         .unwrap()
         .clone()
 }
 
-fn ready_output(view: &PreparedView) -> Image<ImageLayout> {
+fn ready_output(context: &Context, view: &DisplayFrame) -> Image<ImageLayout> {
+    let (definition, pixels) = view.evaluated_image();
+    let domain = definition.domain();
     let layout = ImageLayout {
-        domain: view.raster.definition.domain(),
-        region: view.raster.region,
+        domain,
+        region: domain.finite().unwrap(),
         format: ImageFormat::Rgba32Float,
         backing: ImageBacking::Buffer,
     };
-    let image = view
-        .raster
-        .context()
+    let image = context
         .materializations()
         .find_ready::<ImageLayout>(&output_identity(view), |stored| *stored == layout)
-        .expect("a completed production frame publishes its exact raster");
-    assert_eq!(image.as_buffer().unwrap(), view.raster.pixels());
+        .expect("a submitted frame publishes its exact raster");
+    assert_eq!(image.as_buffer().unwrap(), pixels.buffer());
     image
+}
+
+#[test]
+fn graded_views_include_native_repairs_and_denoise_but_ignore_rendering_edits() {
+    use crate::{
+        colour_treatments::LutAsset,
+        processing::FilmNoiseReduction,
+        rendering::preview::GpuSourceProxy,
+        repair::{RepairMask, RepairOrigin},
+    };
+
+    let (device, queue) = crate::gpu::test_device();
+    let looks = Arc::new(Looks::new(&device));
+    let renderer = PreviewRenderer::new(
+        Context::new(&device, Default::default()),
+        queue.clone(),
+        looks.clone(),
+    );
+    let (raw, mut project, id, frame) = photo();
+    let samples = crate::photographic::camera::proxy(renderer.evaluation(), &queue, &raw).unwrap();
+    let proxy = GpuSourceProxy::fixture(&device, &queue, &samples, raw.info().area).unwrap();
+    let images = |request: &PhotographRequest, endpoint| {
+        [
+            pollster::block_on(renderer.working_image(&raw, request, frame, endpoint)).unwrap(),
+            pollster::block_on(renderer.proxy_image(&proxy, request, frame, endpoint)).unwrap(),
+        ]
+    };
+    let graded = PreviewEndpoint::Graded;
+    let display = PreviewEndpoint::Display(OutputTarget::Srgb);
+    let request = |project: &Project| {
+        PhotographRequest::Recipe(Arc::new(
+            project.image_recipe_for_capture(id, &raw, None).unwrap(),
+        ))
+    };
+    let original = request(&project);
+    project
+        .source_mut(id)
+        .unwrap()
+        .repairs
+        .insert(
+            RepairMask::new([90, 30], [2, 2], vec![true; 4]).unwrap(),
+            RepairOrigin::Manual,
+            [-56, 0],
+        )
+        .unwrap();
+    let repaired = request(&project);
+    let mut recipe = (**repaired.recipe().unwrap()).clone();
+    recipe.denoise = Some(FilmNoiseReduction {
+        luminance: 1.,
+        ..Default::default()
+    });
+    let clean = PhotographRequest::Recipe(Arc::new(recipe.clone()));
+    let [original_native, original_proxy] = images(&original, graded);
+    let [repaired_native, repaired_proxy] = images(&repaired, graded);
+    let [native, provisional] = images(&clean, graded);
+    assert!(!original_native.same_definition(&repaired_native));
+    assert!(!repaired_native.same_definition(&native));
+    assert!(original_proxy.same_definition(&repaired_proxy));
+    assert!(original_proxy.same_definition(&provisional));
+
+    let target = renderer.targets().unwrap().get(OutputTarget::Srgb);
+    for (scene, rendered) in [native.clone(), provisional.clone()]
+        .into_iter()
+        .zip(images(&clean, display))
+    {
+        assert!(target.apply(scene).unwrap().same_definition(&rendered));
+    }
+
+    recipe.grain.enabled = true;
+    recipe.grain_seed += 1;
+    recipe.halation.enabled = true;
+    recipe.treatments.lut = Some(Arc::new(
+        LutAsset::import_cube(
+            &format!("LUT_3D_SIZE 2\n{}", "0.37 0.63 0.42\n".repeat(8)),
+            "constant colour",
+        )
+        .unwrap(),
+    ));
+    let rendered = PhotographRequest::Recipe(Arc::new(recipe.clone()));
+    let unchanged = |capture| {
+        let [a, b] = images(capture, graded);
+        assert!(native.same_definition(&a));
+        assert!(provisional.same_definition(&b));
+    };
+    unchanged(&rendered);
+    assert_eq!(looks.uploads(), 0);
+    for (plain, processed) in images(&clean, display)
+        .into_iter()
+        .zip(images(&rendered, display))
+    {
+        assert!(!plain.same_definition(&processed));
+    }
+    assert!(looks.uploads() > 0);
+
+    // Inadmissible downstream effects must not prevent grading.
+    recipe.halation.size = 0.;
+    let invalid = PhotographRequest::Recipe(Arc::new(recipe.clone()));
+    unchanged(&invalid);
+    assert!(pollster::block_on(renderer.working_image(&raw, &invalid, frame, display)).is_err());
+    assert!(pollster::block_on(renderer.proxy_image(&proxy, &invalid, frame, display)).is_err());
+
+    recipe.baseline.exposure += 1.;
+    let brighter = PhotographRequest::Recipe(Arc::new(recipe));
+    let [a, b] = images(&brighter, graded);
+    assert!(!native.same_definition(&a));
+    assert!(!provisional.same_definition(&b));
 }
 
 #[test]
@@ -139,20 +232,20 @@ fn completed_repaired_and_plain_views_reuse_exact_budgeted_rasters() {
         );
         let store = context.materializations();
         let make = || request(&context, &queue, &raw, &capture, frame, &looks);
-        let first = make();
-        assert!(first.clone().now_or_never().is_none());
-        let images = produce(&first);
-        prepare(&images, &device, &queue);
+        let mut first = make();
+        assert!(first.as_mut().now_or_never().is_none());
+        let images = pollster::block_on(first).unwrap();
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
         let first = {
             let fingerprints = [&images.detail, images.underlay.as_ref().unwrap()].map(|view| {
-                let pixels = ready_output(view);
+                let pixels = ready_output(&context, view);
                 (
                     pixels.identity.clone(),
                     pixels.descriptor.clone(),
                     Arc::downgrade(&pixels.image),
                 )
             });
-            drop((first, images));
+            drop(images);
             fingerprints
         };
         for (key, layout, previous) in &first {
@@ -162,9 +255,7 @@ fn completed_repaired_and_plain_views_reuse_exact_budgeted_rasters() {
             assert!(Arc::ptr_eq(&retained.image, &previous.upgrade().unwrap()));
         }
 
-        let revisited = make();
-        let ready = revisited
-            .clone()
+        let ready = make()
             .now_or_never()
             .expect("both exact rasters are already drawable")
             .unwrap();
@@ -173,14 +264,14 @@ fn completed_repaired_and_plain_views_reuse_exact_budgeted_rasters() {
             .zip(&first)
         {
             assert!(Arc::ptr_eq(
-                &ready_output(view).image,
+                &ready_output(&context, view).image,
                 &previous.upgrade().unwrap()
             ));
         }
         context.set_retention_limit(0);
         assert_eq!(context.retained_bytes(), 0);
         assert!(first.iter().all(|(_, _, old)| old.upgrade().is_some()));
-        drop((revisited, ready));
+        drop(ready);
         assert!(first.iter().all(|(_, _, old)| old.upgrade().is_none()));
     }
 }
@@ -229,14 +320,14 @@ fn changed_gamma_and_inspection_keep_the_same_budgeted_native_input_but_distinct
     let mut products = Vec::new();
     for capture in [first, edited, inspection] {
         let work = request(&context, &queue, &raw, &capture, frame, &looks);
-        let images = produce(&work);
+        let images = pollster::block_on(work).unwrap();
         assert_eq!(
             crate::photographic::stages::interpretation::has_filtered_inspection(
-                &images.detail.raster.definition
+                images.detail.evaluated_image().0
             ),
             capture.is_inspection()
         );
-        prepare(&images, &device, &queue);
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
         let acquired = store
             .find_ready::<ImageLayout>(key, |layout| {
                 before.as_ref().map_or_else(
@@ -259,7 +350,11 @@ fn changed_gamma_and_inspection_keep_the_same_budgeted_native_input_but_distinct
     assert!(context.retained_bytes() > 0);
     context.set_retention_limit(0);
     assert_eq!(context.retained_bytes(), 0);
-    assert!(products.iter().all(|view| view.display().is_ok()));
+    assert!(
+        products
+            .iter()
+            .all(|view| view.texture().size() == frame.output)
+    );
 }
 
 #[test]
@@ -318,15 +413,15 @@ fn smaller_effect_support_draws_from_the_larger_acquired_neighbourhood() {
             .is_none()
     );
     let wide = request(&context, &queue, &raw, &large, frame, &looks);
-    let full_support = produce(&wide);
-    prepare(&full_support, &device, &queue);
+    let full_support = pollster::block_on(wide).unwrap();
+    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
 
     let narrow = request(&context, &queue, &raw, &small, frame, &looks);
     let ready = narrow
         .now_or_never()
         .expect("smaller demand does not reacquire originals")
         .unwrap();
-    assert!(ready.detail.display().unwrap().matches_photograph(&small));
+    assert!(ready.detail.matches_photograph(&small));
     assert_ne!(
         output_identity(&full_support.detail),
         output_identity(&ready.detail)
@@ -345,7 +440,7 @@ fn painted_snapshot_keeps_its_binding_when_a_new_mapping_is_bound() {
     let looks = Arc::new(Looks::new(&device));
     let context = Context::new(&device, Default::default());
     let work = request(&context, &queue, &raw, &capture, frame, &looks);
-    let view = produce(&work).detail.display().unwrap();
+    let view = pollster::block_on(work).unwrap().detail;
     let presentation = pollster::block_on(Presentation::new(&device)).unwrap();
     let initial = TextureMapping {
         origin: [0.125, 0.25],
@@ -429,9 +524,9 @@ fn a_busy_navigation_composite_holds_its_raster_until_completion() {
         pollster::block_on(crate::rendering::preview::ViewCompositor::new(&device)).unwrap();
     let context = Context::new(&device, Default::default());
     let request = request(&context, &queue, &raw, &capture, initial, &looks);
-    let ready = produce(&request);
-    let detail = ready.detail.display().unwrap();
-    let coarse = ready.underlay.unwrap().display().unwrap();
+    let ready = pollster::block_on(request).unwrap();
+    let detail = ready.detail;
+    let coarse = ready.underlay.unwrap();
     let pane = |offset: f64| FrameRaster {
         min: FramePoint([initial.min.0[0] + offset, initial.min.0[1]]),
         max: FramePoint([initial.max.0[0] + offset, initial.max.0[1]]),
@@ -491,9 +586,7 @@ fn downstream_grade_look_and_target_edits_use_ready_repaired_support() {
     let store = context.materializations();
     let initial = PhotographRequest::Recipe(Arc::new(original.clone()));
     let first = request(&context, &queue, &raw, &initial, frame, &looks);
-    let images = produce(&first);
-    let first_view = images.detail.display().unwrap();
-    first_view.ensure_submitted(&device, &queue, &|| {});
+    let first_view = pollster::block_on(first).unwrap().detail;
     let original_pixels = image_pixels(&device, &queue, first_view.texture());
 
     let source = crate::photographic::camera::camera_source(&raw).unwrap();
@@ -527,26 +620,20 @@ fn downstream_grade_look_and_target_edits_use_ready_repaired_support() {
     ] {
         assert_eq!(recipe.repairs, original.repairs);
         let capture = PhotographRequest::Recipe(Arc::new(recipe));
-        let changed = pollster::block_on(
-            PreviewRenderer::new(context.clone(), queue.clone(), looks.clone()).working_view(
-                &raw,
-                &capture,
-                frame,
-                target,
-                frame.composition.size(),
-            ),
-        )
-        .unwrap();
-        let ready = pollster::block_on(changed).unwrap();
-        assert!(
-            ready.detail.raster.has_pending_work(),
-            "downstream grade, LUT and target edits record against repaired support without submitting new work"
-        );
-        let view = ready.detail.display().unwrap();
+        let renderer = PreviewRenderer::new(context.clone(), queue.clone(), looks.clone());
+        let ready = pollster::block_on(renderer.regrade_view(
+            &raw,
+            &capture,
+            frame,
+            target,
+            frame.composition.size(),
+        ))
+        .unwrap()
+        .expect("downstream edits only need the resident repaired inputs");
+        let view = ready.detail;
         assert!(view.matches_photograph(&capture));
         assert_eq!(view.target(), target);
         assert!(view.matches_camera(&raw));
-        view.ensure_submitted(&device, &queue, &|| {});
         assert_ne!(
             image_pixels(&device, &queue, view.texture()),
             original_pixels
@@ -639,7 +726,7 @@ fn deferred_proxy_produces_the_bound_capture_without_an_egui_painter() {
         assert!(view.matches_photograph(&capture));
         assert_eq!(view.frame(), frame);
         assert_eq!(view.target(), target);
-        let definition = &view.product().unwrap().definition;
+        let definition = view.evaluated_image().0;
         let on_view_grid = crate::evaluation::Grid {
             coverage: 8,
             ..frame.into()
@@ -656,7 +743,6 @@ fn deferred_proxy_produces_the_bound_capture_without_an_egui_painter() {
                 .all(|node| node.domain().grid == on_view_grid),
             "there must be no finer working grid even when the proxy could supply one"
         );
-        view.ensure_submitted(&device, &queue, &|| {});
         let pixels = image_pixels(&device, &queue, view.texture());
         assert_eq!(pixels.len(), (frame.output[0] * frame.output[1]) as usize);
         assert!(

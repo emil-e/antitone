@@ -6,11 +6,9 @@ use crate::{
     frame_raster::FrameRaster,
     geometry::Composition,
     image_recipe::ImageRecipe,
-    photographic::graph::request::PhotographRequest,
     photographic::graph::view_source::SourceRequest,
     rendering::preview::{
-        CameraCalculation, DisplayTexture, GpuSourceProxy,
-        view::{DisplayFrame, PreparedRaster},
+        CameraCalculation, DisplayTexture, GpuSourceProxy, view::rendering::display_evaluation,
     },
 };
 use std::sync::Arc;
@@ -18,9 +16,7 @@ use std::sync::Arc;
 /// A complete graded thumbnail calculation and the source retained for later edits.
 pub struct ThumbnailCalculation {
     camera: Arc<GpuSourceProxy>,
-    spec: SourceRequest,
-    definition: crate::evaluation::Value,
-    recipe: Arc<ImageRecipe>,
+    evaluation: crate::evaluation::Evaluation,
     target: OutputTarget,
 }
 
@@ -50,14 +46,13 @@ impl PreviewRenderer {
         target: OutputTarget,
     ) -> Result<Arc<CameraCalculation>, Error> {
         proxy.require_device(&self.queue)?;
-        pollster::block_on(CameraCalculation::from_proxy(
+        Ok(Arc::new(CameraCalculation::from_proxy(
             self.evaluation.clone(),
             self.looks.clone(),
             self.targets()?.get(target),
             self.corrections.clone(),
             proxy,
-        ))
-        .map(Arc::new)
+        )))
     }
 
     pub async fn thumbnail(
@@ -69,14 +64,12 @@ impl PreviewRenderer {
         camera.require_device(&self.queue)?;
         let spec = camera.thumbnail_request()?;
         let definition = self
-            .preview(target)?
+            .preview(super::PreviewEndpoint::Display(target))?
             .thumbnail(&recipe, &camera.source, &spec)
             .await?;
         Ok(ThumbnailCalculation {
             camera,
-            spec,
-            definition,
-            recipe,
+            evaluation: display_evaluation(&self.evaluation, definition)?.without_retention(),
             target,
         })
     }
@@ -88,27 +81,18 @@ impl PreviewRenderer {
     ) -> Result<Option<FinishedThumbnail>, Error> {
         let ThumbnailCalculation {
             camera,
-            spec,
-            definition,
-            recipe,
+            evaluation,
             target,
         } = calculation;
         camera.require_device(&self.queue)?;
-        let device = self.evaluation.device();
-        let region = definition.domain().finite()?;
-        let image = self.evaluation.request_image_on_worker(
-            PreparedRaster::evaluation(&self.evaluation, definition.clone())?,
-            &self.queue,
-            cancelled,
-        )?;
-        let prepared = PreparedRaster::from_recorded(spec, definition, region, image)?;
-        let frame =
-            DisplayFrame::from_image(device, prepared, PhotographRequest::Recipe(recipe), target)?;
+        let image = self
+            .evaluation
+            .request_image_on_worker(evaluation, &self.queue, cancelled)?;
         Ok(self
-            .finish_frame(&frame, cancelled)?
+            .finish_submission(image.completion(), cancelled)?
             .then(|| FinishedThumbnail {
                 camera,
-                texture: frame.texture().clone(),
+                texture: DisplayTexture::from_delivery(&image, target),
             }))
     }
 }

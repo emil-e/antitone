@@ -210,7 +210,28 @@ impl Editor {
         }
         let menu_zoom = command.and_then(|command| viewer_ui::menu_zoom(command.action));
         self.show_viewer(ui, menu_zoom, cx, &mut thumbnails);
-        self.paint_scope(scope_slot);
+        self.scopes.paint(
+            scope_slot,
+            self.document
+                .viewer
+                .visit
+                .canvas_frame
+                .image
+                .requested
+                .as_ref(),
+            &cx.executor(),
+        );
+    }
+
+    #[cfg(test)]
+    pub(super) fn scope_request(&self) -> Option<super::canvas::ImageRequest> {
+        self.document
+            .viewer
+            .visit
+            .canvas_frame
+            .image
+            .requested
+            .clone()
     }
 
     fn workspace_shortcuts(
@@ -336,7 +357,7 @@ impl Editor {
         ui::restore_expansion(ui.ctx(), self.preferences.sections.clone());
         let show_scopes = !self.showing_lightbox();
         let scope_slot = if show_scopes {
-            self.scope_panel(ui)
+            self.scopes.layout(ui, 180.)
         } else {
             None
         };

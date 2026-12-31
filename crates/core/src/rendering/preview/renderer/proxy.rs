@@ -1,8 +1,7 @@
 //! Immutable camera samples and their use in a provisional display frame.
-use super::PreviewRenderer;
+use super::{PreviewEndpoint, PreviewRenderer};
 use crate::rendering::preview::{
-    DisplayFrame, GpuSourceProxy, PhotographRequest,
-    view::rendering::{ImageRequest, Request},
+    DisplayFrame, GpuSourceProxy, PhotographRequest, view::rendering::Request,
 };
 use crate::{
     Error, frame_raster::FrameRaster, photographic::graph::view_source::SourceRequest,
@@ -24,9 +23,38 @@ impl PreviewRenderer {
         let request = self
             .proxy_request(proxy, &capture, SourceRequest::for_frame(frame)?, target)
             .await?;
-        let images = request.images(&self.queue).await?;
-        let image = images.into_iter().next().expect("one proxy frame raster");
-        DisplayFrame::from_image(self.evaluation.device(), image, capture, target)
+        let mut frames = request.images(&self.queue).await?;
+        Ok(frames.pop().expect("one proxy frame"))
+    }
+
+    /// One working grid reconstructed from reduced camera samples.
+    pub async fn proxy_image(
+        &self,
+        proxy: &GpuSourceProxy,
+        capture: &PhotographRequest,
+        frame: FrameRaster,
+        endpoint: PreviewEndpoint,
+    ) -> Result<crate::evaluation::Value, Error> {
+        let (_, image) = self
+            .proxy_definition(proxy, capture, SourceRequest::for_frame(frame)?, endpoint)
+            .await?;
+        Ok(image)
+    }
+
+    async fn proxy_definition(
+        &self,
+        proxy: &GpuSourceProxy,
+        capture: &PhotographRequest,
+        spec: SourceRequest,
+        endpoint: PreviewEndpoint,
+    ) -> Result<(SourceRequest, crate::evaluation::Value), Error> {
+        proxy.require_device(&self.queue)?;
+        let spec = spec.capture(proxy.identity.clone())?;
+        let image = self
+            .preview(endpoint)?
+            .proxy(capture, &proxy.source, &spec)
+            .await?;
+        Ok((spec, image))
     }
 
     async fn proxy_request(
@@ -36,15 +64,14 @@ impl PreviewRenderer {
         spec: SourceRequest,
         target: OutputTarget,
     ) -> Result<Request, Error> {
-        proxy.require_device(&self.queue)?;
-        let spec = spec.capture(proxy.identity.clone())?;
-        let definition = self
-            .preview(target)?
-            .proxy(capture, &proxy.source, &spec)
+        let view = self
+            .proxy_definition(proxy, capture, spec, PreviewEndpoint::Display(target))
             .await?;
         Ok(Request::new(
             self.evaluation.clone(),
-            vec![ImageRequest::new(definition, spec)?],
+            capture.clone(),
+            target,
+            vec![view],
         ))
     }
 }

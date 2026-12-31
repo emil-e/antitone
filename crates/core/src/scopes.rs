@@ -1,8 +1,20 @@
-use crate::{Error, rendering::OutputTarget};
-use glam::{DVec2, DVec3};
+use crate::{
+    Error,
+    color::{ap1_to_cones, opponent_coordinates, white_balance_axes},
+    processing::characteristic::MIDDLE_GREY,
+    rendering::OutputTarget,
+};
+use glam::{DMat2, DMat3, DVec2, DVec3};
 
 pub const BINS: u32 = 256;
 pub const PLANE_LEN: usize = (BINS * BINS) as usize;
+/// Scene vector half-extent at 1×, in oriented white balance units.
+pub const SCENE_EXTENT: f64 = 1.;
+
+/// Balance plot half-extents in stops from middle grey and raw WB coordinates.
+pub const BALANCE_EV: f64 = 4.;
+pub const BALANCE_WARMTH: f64 = 1.;
+pub const BALANCE_TINT: f64 = 0.3;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Plot {
@@ -10,6 +22,14 @@ pub enum Plot {
     Rgb,
     Luma,
     Vector,
+    SceneVector,
+    Balance,
+}
+
+impl Plot {
+    pub fn is_vector(self) -> bool {
+        matches!(self, Self::Vector | Self::SceneVector)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -64,6 +84,55 @@ impl Basis {
     }
 }
 
+/// D60-normalized Bradford responses and the plotted log-opponent axes.
+pub(crate) struct SceneBasis {
+    pub cones: DMat3,
+    pub log_axes: DMat2,
+}
+
+impl SceneBasis {
+    pub fn balance() -> Self {
+        let cones = ap1_to_cones();
+        let white = cones * DVec3::ONE;
+        Self {
+            cones: DMat3::from_cols(
+                cones.x_axis / white,
+                cones.y_axis / white,
+                cones.z_axis / white,
+            ),
+            // Subtracting the middle log response from all three leaves
+            // opponent coordinates unchanged and removes the middle column.
+            log_axes: DMat2::from_cols(
+                opponent_coordinates(DVec3::X),
+                opponent_coordinates(DVec3::Z),
+            ),
+        }
+    }
+
+    pub fn vectorscope() -> Self {
+        let basis = Self::balance();
+        Self {
+            log_axes: white_balance_axes() * basis.log_axes,
+            ..basis
+        }
+    }
+
+    fn measure(&self, ap1: DVec3) -> Option<(DVec2, DVec3)> {
+        // Normalized rows sum to one. Using differences from green
+        // keeps neutrals exact, including on the centre-bin boundary.
+        let cones = DVec3::splat(ap1.y)
+            + self.cones.x_axis * (ap1.x - ap1.y)
+            + self.cones.z_axis * (ap1.z - ap1.y);
+        let represented = cones.as_vec3();
+        if !represented.is_finite() || represented.min_element() <= 0. {
+            return None;
+        }
+        let logs = cones.ln();
+        let point = self.log_axes * DVec2::new(logs.x - logs.y, logs.z - logs.y);
+        Some((point, logs))
+    }
+}
+
 pub fn references() -> [(&'static str, DVec3); 6] {
     [
         ("R", DVec3::X),
@@ -77,6 +146,7 @@ pub fn references() -> [(&'static str, DVec3); 6] {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Settings {
+    /// Current canvas target; scene measurements are independent of it.
     pub target: OutputTarget,
     pub plot: Plot,
     pub amplification: u32,
@@ -94,79 +164,144 @@ impl Default for Settings {
 
 impl Settings {
     pub fn validate(self, size: [u32; 2]) -> Result<Self, Error> {
-        if ![1, 2, 4, 8].contains(&self.amplification)
-            || size[0].checked_mul(size[1]).is_none_or(|count| count == 0)
-        {
-            return Err(Error::InvalidParameter(
-                "invalid scope raster or amplification",
-            ));
-        }
+        let gain = if self.plot == Plot::Balance {
+            1
+        } else {
+            self.amplification
+        };
+        validate_raster(size, gain)?;
         Ok(self)
     }
 
     pub fn half_extent(self) -> f64 {
-        Basis::new(self.target).extent / self.amplification as f64
+        let extent = match self.plot {
+            Plot::Balance => return BALANCE_EV,
+            Plot::SceneVector => SCENE_EXTENT,
+            _ => Basis::new(self.target).extent,
+        };
+        extent / f64::from(self.amplification)
     }
+}
+
+pub(crate) fn validate_raster(size: [u32; 2], amplification: u32) -> Result<(), Error> {
+    if ![1, 2, 4, 8].contains(&amplification)
+        || size[0].checked_mul(size[1]).is_none_or(|count| count == 0)
+    {
+        return Err(Error::InvalidParameter(
+            "invalid scope raster or amplification",
+        ));
+    }
+    Ok(())
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Counts {
     pub valid: u32,
+    /// Usable samples that fall outside every plane.
     pub outside: u32,
 }
 
-/// Scalar oracle for a whole-frame linear-target raster, not viewer canvas/UV coordinates.
+/// Scalar reference for a whole-frame raster with positive coverage in channel four.
+/// Scene vectors and Balance take scene-linear AP1; display instruments take target-linear RGB.
 pub fn reference(
     size: [u32; 2],
     linear: &[[f32; 4]],
     settings: Settings,
 ) -> Result<(Vec<u32>, [u32; BINS as usize], Counts), Error> {
+    enum Sample {
+        Vector(DVec2),
+        Balance { ev: f64, coordinates: DVec2 },
+        Waveform([f64; 4]),
+    }
+
     settings.validate(size)?;
     if u64::from(size[0]) * u64::from(size[1]) != linear.len() as u64 {
         return Err(Error::InvalidParameter(
             "scope pixels do not match raster dimensions",
         ));
     }
-    let mut bins = vec![0; PLANE_LEN * 4];
-    let mut columns = [0; BINS as usize];
-    let mut counts = Counts::default();
+
     let target = settings.target;
     let peak = target.linear_peak();
     let basis = Basis::new(target);
-    let half_extent = basis.extent / settings.amplification as f64;
-    for (i, pixel) in linear.iter().enumerate() {
-        if pixel[3] <= 0. || pixel[3].is_nan() {
-            continue;
+    let scene = match settings.plot {
+        Plot::Balance => Some(SceneBasis::balance()),
+        Plot::SceneVector => Some(SceneBasis::vectorscope()),
+        _ => None,
+    };
+    let half_extent = settings.half_extent();
+    let display_channel = |linear: f64| {
+        if target.is_hdr() {
+            crate::photographic::stages::display_rendering::validate_channel(linear, peak)
+                .map(|()| linear / peak)
+        } else {
+            target.encode(linear)
         }
-        let [Ok(r), Ok(g), Ok(b)] = [pixel[0], pixel[1], pixel[2]].map(|value| {
-            let linear = f64::from(value);
-            if target.is_hdr() {
-                crate::photographic::stages::display_rendering::validate_channel(linear, peak)
-                    .map(|()| linear / peak)
+    };
+    let measure = |rgb: [f64; 3]| {
+        if let Some(scene) = &scene {
+            let (coordinates, logs) = scene.measure(DVec3::from_array(rgb))?;
+            return Some(if settings.plot == Plot::Balance {
+                let ev = (logs.element_sum() / 3. - MIDDLE_GREY.ln()) / std::f64::consts::LN_2;
+                Sample::Balance { ev, coordinates }
             } else {
-                target.encode(linear)
-            }
-        }) else {
-            continue;
+                Sample::Vector(coordinates)
+            });
+        }
+        let [Ok(r), Ok(g), Ok(b)] = rgb.map(display_channel) else {
+            return None;
         };
         let channels = DVec3::new(r, g, b);
+        Some(if settings.plot == Plot::Vector {
+            Sample::Vector(basis.vector(channels))
+        } else {
+            Sample::Waveform([r, g, b, basis.luma.dot(channels)])
+        })
+    };
+
+    let mut bins = vec![0; PLANE_LEN * 4];
+    let mut columns = [0; BINS as usize];
+    let mut counts = Counts::default();
+    for (i, &[r, g, b, coverage]) in linear.iter().enumerate() {
+        if coverage <= 0. || coverage.is_nan() {
+            continue;
+        }
+        let Some(sample) = measure([r, g, b].map(f64::from)) else {
+            continue;
+        };
         counts.valid += 1;
         let x = i as u32 % size[0];
         let column = ((x as f64 + 0.5) / size[0] as f64 * BINS as f64).floor() as usize;
         columns[column] += 1;
-        if settings.plot == Plot::Vector {
-            let point = basis.vector(channels) / (2. * half_extent) + DVec2::splat(0.5);
-            if point.min_element() < 0. || point.max_element() > 1. {
-                counts.outside += 1;
-            } else {
-                let bx = bin(point.x);
-                let by = bin(1. - point.y);
-                bins[by * BINS as usize + bx] += 1;
+        match sample {
+            Sample::Vector(vector) => {
+                let point = vector / (2. * half_extent) + DVec2::splat(0.5);
+                if point.min_element() < 0. || point.max_element() > 1. {
+                    counts.outside += 1;
+                } else {
+                    let bx = bin(point.x);
+                    let by = bin(1. - point.y);
+                    bins[by * BINS as usize + bx] += 1;
+                }
             }
-        } else {
-            let values = [channels.x, channels.y, channels.z, basis.luma.dot(channels)];
-            for (plane, value) in values.into_iter().enumerate() {
-                bins[plane * PLANE_LEN + bin(1. - value) * BINS as usize + column] += 1;
+            Sample::Balance { ev, coordinates } => {
+                let axes = coordinates / DVec2::new(BALANCE_WARMTH, BALANCE_TINT);
+                if ev.abs() > BALANCE_EV || axes.abs().min_element() > 1. {
+                    counts.outside += 1;
+                    continue;
+                }
+                let x = bin(0.5 + 0.5 * ev / BALANCE_EV);
+                for (plane, axis) in axes.to_array().into_iter().enumerate() {
+                    if axis.abs() <= 1. {
+                        let y = bin(0.5 - 0.5 * axis);
+                        bins[plane * PLANE_LEN + y * BINS as usize + x] += 1;
+                    }
+                }
+            }
+            Sample::Waveform(values) => {
+                for (plane, value) in values.into_iter().enumerate() {
+                    bins[plane * PLANE_LEN + bin(1. - value) * BINS as usize + column] += 1;
+                }
             }
         }
     }
@@ -180,6 +315,30 @@ fn bin(value: f64) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scene_white_balance_translates_even_off_plot_colours_without_clamping() {
+        use crate::color::{Balance, wb_matrix};
+
+        let scene = SceneBasis::vectorscope();
+        let vector = |ap1| scene.measure(ap1).unwrap().0;
+        let balance = Balance {
+            warmth: 0.6,
+            tint: -0.3,
+        };
+        let wb = wb_matrix(balance).unwrap();
+        let shift = vector(wb * DVec3::ONE);
+        assert!(shift.x < -0.5);
+        for ap1 in [
+            DVec3::new(0.18, 0.21, 0.24),
+            DVec3::new(2., 0.2, 0.2),
+            DVec3::new(-0.4, 1., 1.),
+        ] {
+            let start = vector(ap1);
+            let end = vector(wb * ap1);
+            assert!((end - start - shift).length() < 1e-12);
+        }
+    }
 
     #[test]
     fn target_weights_neutrals_and_hue_directions() {

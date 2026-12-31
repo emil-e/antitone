@@ -342,8 +342,8 @@ impl tool::Tool for ReviewTool {
         let selected = viewer.drawable_composition()?;
         let Some(draft) = self.proposals.get_mut().and_then(Option::as_mut) else {
             let layout = viewer.navigate(canvas, selected)?;
-            let displayed = viewer.paint(canvas, layout.view(), &cx.executor());
-            return Some(canvas::Paint { layout, displayed });
+            let image = viewer.paint(canvas, layout.view(), &cx.executor());
+            return Some(canvas::Paint { layout, image });
         };
 
         if !self.view.visit.same_view(&viewer) {
@@ -368,14 +368,14 @@ impl tool::Tool for ReviewTool {
         if let Some(cursor) = cursor {
             canvas.ui.ctx().set_cursor_icon(cursor);
         }
-        let displayed = viewer.paint(canvas, layout.view(), &cx.executor());
+        let image = viewer.paint(canvas, layout.view(), &cx.executor());
         if draft.artwork_visible(canvas.ui)
             && let Some(inputs) = self.session.inputs()
             && let Some(outline) = draft.outline(&inputs, layout)
         {
             outline::paint(canvas.ui, layout.canvas, outline, false, 64);
         }
-        Some(canvas::Paint { layout, displayed })
+        Some(canvas::Paint { layout, image })
     }
 
     fn action(&mut self, action: tool::Action, cx: &Context<'_>) -> tool::Outcome {

@@ -278,19 +278,21 @@ fn same_detail(
         && previous.matches_camera(&source)
 }
 
-fn assert_scope_binding(editor: &Editor, input: &crate::gpu_scopes::ScopeImage) {
-    let paint = editor.displayed_frame().unwrap();
-    assert!(Arc::ptr_eq(input.view(), paint.view()));
-    assert_eq!(input.mapping(), paint.mapping());
-    let painted = paint.size();
-    let sampled = input.frame().output;
-    if painted.into_iter().max().unwrap() <= 1024 {
-        assert_eq!(sampled, painted);
-    } else {
-        assert_eq!(sampled.into_iter().max(), Some(1024));
-        let ratio = f64::from(painted[0]) / f64::from(painted[1]);
-        assert!((f64::from(sampled[0]) - ratio * f64::from(sampled[1])).abs() <= ratio.max(1.));
-    }
+/// Compare the native demand, independently of any provisional canvas paint.
+fn assert_native_scope(editor: &Editor) -> crate::editor::canvas::ImageRequest {
+    let input = editor.scope_request().expect("scope demand");
+    let working = &editor.document.view().preview().working;
+    let crate::editor::canvas::ImageSource::Native(source) = input.source() else {
+        panic!("expected native scope demand");
+    };
+    assert_eq!(
+        source.identity(),
+        working.requested_source().unwrap().identity()
+    );
+    assert_eq!(input.target(), editor.document.target());
+    assert_eq!(input.frame(), working.current_frame().unwrap());
+    assert!(input.capture() == working.capture().unwrap());
+    input
 }
 
 #[derive(Default)]
@@ -339,6 +341,11 @@ pub(super) fn offscreen_renderer(
 
 impl TestRenderer for FloatRenderer {
     fn handle_delta(&mut self, delta: &mut egui::TexturesDelta) {
+        // Drive queue callbacks even on harness steps without an offscreen render,
+        // just as the native host does between frames.
+        if self.queue.pending() {
+            self.device.poll(wgpu::PollType::Poll).unwrap();
+        }
         for (id, updates) in delta.set.drain() {
             for update in updates {
                 self.queue.with_upload_queue(|queue| {

@@ -4,17 +4,14 @@
 use antitone::photographic::stages::{grading::Grading, interpretation::InputTransform};
 use antitone::{
     Error,
-    evaluation::Value,
-    frame_raster::FrameRaster,
-    geometry::{SourceRegion, TextureMapping},
-    gpu_scopes::GpuScopes,
+    evaluation::{Context, GpuImage, Value},
+    geometry::SourceRegion,
+    gpu::submission::Queue,
     grade::GradingSnapshot,
     photographic::parameters::ProcessingParameters,
     processing::{FilmBaseline, InputInterpretation},
-    rendering::preview::{CameraCalculation, Presentation},
-    scopes::Settings,
+    rendering::preview::CameraCalculation,
 };
-use antitone_editor::paint::{ImagePaint, ScopePaint};
 use glam::DMat3;
 use std::sync::Arc;
 
@@ -62,81 +59,59 @@ pub fn inspection_with_field(
     })
 }
 
-pub trait ImageCalculations {
-    fn prepare_authored(
-        &self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
-        calculation: &Calculation,
-    ) -> Result<bool, Error>;
-    fn encode_authored(
-        &self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
-        calculation: &Calculation,
-    ) -> Result<(), Error>;
+pub async fn trace(context: &Context, queue: &Queue, trace: Value) -> GpuImage {
+    let job = context.request_full(trace).unwrap().without_retention();
+    context
+        .request_images(queue, vec![job])
+        .await
+        .unwrap()
+        .pop()
+        .unwrap()
 }
 
-impl ImageCalculations for CameraCalculation {
-    fn prepare_authored(
-        &self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
-        calculation: &Calculation,
-    ) -> Result<bool, Error> {
-        self.prepare_calculation(device, encoder, &calculation(self)?)
-    }
-    fn encode_authored(
-        &self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
-        calculation: &Calculation,
-    ) -> Result<(), Error> {
-        self.encode_calculation(device, encoder, &calculation(self)?)
-    }
+pub fn trace_pixels(
+    device: &wgpu::Device,
+    queue: &antitone::gpu::submission::Queue,
+    image: &GpuImage,
+) -> Vec<[f32; 4]> {
+    let source = image.buffer();
+    let staging = device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: source.size(),
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut encoder = device.create_command_encoder(&Default::default());
+    encoder.copy_buffer_to_buffer(source, 0, &staging, 0, source.size());
+    queue.submit([encoder.finish()]);
+    let (send, recv) = std::sync::mpsc::channel();
+    staging.map_async(wgpu::MapMode::Read, .., move |result| {
+        send.send(result).unwrap();
+    });
+    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    recv.recv().unwrap().unwrap();
+    let mapped = staging.get_mapped_range(..).unwrap();
+    let output = bytemuck::cast_slice(&mapped).to_vec();
+    drop(mapped);
+    staging.unmap();
+    output
 }
 
-pub fn image_paint(
-    presentation: &Presentation,
-    image: Arc<CameraCalculation>,
-    calculation: Calculation,
-    uv: impl Into<TextureMapping>,
-) -> Result<ImagePaint, Error> {
-    let root = calculation(&image)?;
-    let prepared = pollster::block_on(image.request_calculation(root))?;
-    ImagePaint::camera_calculation(presentation, prepared, uv)
-}
-
-pub fn scope_paint(
-    gpu: Arc<GpuScopes>,
-    image: Arc<CameraCalculation>,
-    calculation: Calculation,
-    frame: FrameRaster,
-    settings: Settings,
-    context: egui::Context,
-) -> Result<ScopePaint, Error> {
-    let root = calculation(&image)?;
-    ScopePaint::with_calculation(gpu, image, root, frame, settings, context)
-}
-
-pub trait ScopeCalculations {
-    fn status_authored(
-        &self,
-        image: &Arc<CameraCalculation>,
-        calculation: &Calculation,
-        frame: FrameRaster,
-        settings: Settings,
-    ) -> Option<Result<(), String>>;
-}
-
-impl ScopeCalculations for GpuScopes {
-    fn status_authored(
-        &self,
-        image: &Arc<CameraCalculation>,
-        calculation: &Calculation,
-        frame: FrameRaster,
-        settings: Settings,
-    ) -> Option<Result<(), String>> {
-        self.status_calculation(image, &calculation(image).ok()?, frame, settings)
-    }
+pub fn paint_callback(
+    callback: &impl egui_wgpu::CallbackTrait,
+    pass: &mut wgpu::RenderPass<'static>,
+    size: [u32; 2],
+) {
+    let rect =
+        egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(size[0] as f32, size[1] as f32));
+    callback.paint(
+        egui::PaintCallbackInfo {
+            viewport: rect,
+            clip_rect: rect,
+            pixels_per_point: 1.,
+            screen_size_px: size,
+        },
+        pass,
+        &egui_wgpu::CallbackResources::default(),
+    );
 }

@@ -93,7 +93,7 @@ fn two_photographs_share_a_display_but_move_and_zoom_independently() {
                         );
                         let layout = canvas.layout(&mut viewports[i], *composition);
                         let (layout, _) = canvas.navigate(&mut viewports[i], layout);
-                        let Some(drawable) = preview
+                        let image = preview
                             .image(
                                 &canvas,
                                 layout.view(),
@@ -104,8 +104,14 @@ fn two_photographs_share_a_display_but_move_and_zoom_independently() {
                                 capture.clone(),
                                 &executor,
                             )
-                            .unwrap()
-                        else {
+                            .unwrap();
+                        let requested = image.requested.unwrap();
+                        assert!(
+                            !requested.is_proxy(),
+                            "a fallback draw still requests originals"
+                        );
+                        assert!(requested.capture() == capture);
+                        let Some(drawable) = image.drawable else {
                             continue;
                         };
                         let painted = drawable

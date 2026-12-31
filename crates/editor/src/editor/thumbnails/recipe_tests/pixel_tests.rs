@@ -271,7 +271,7 @@ fn navigation_reuses_retained_camera_arguments_for_native_and_downstream_edits()
                     thumbnails.sources.get_proxy(&source_key).is_none(),
                     "subsequent calculations must use retained GPU arguments, not a CPU proxy"
                 );
-                let actual = linear_pixels(&device, &queue, image.texture());
+                let actual = linear_pixels(&device, &queue, &image.positive().unwrap().texture);
                 assert_rendered(&actual, &expected);
                 assert_eq!(native_reads.load(std::sync::atomic::Ordering::Relaxed), 0);
             }

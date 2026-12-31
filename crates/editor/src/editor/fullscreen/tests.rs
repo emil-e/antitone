@@ -94,38 +94,44 @@ fn fullscreen_hides_workspace_and_keeps_view_edits_after_window_return() {
         .document
         .view()
         .set_source_white_balance(crate::raw::SourceWhiteBalance::AsShot);
-    frame_with_size(
-        &mut editor,
-        &context,
-        Some(false),
-        fullscreen_size,
-        key(egui::Key::Escape),
-    );
-    assert!(!editor.fullscreen_requested());
-    assert!(
-        editor.fullscreen.is_some(),
-        "retain the fullscreen view until window restoration"
-    );
-    editor.fullscreen_changed(false);
-    frame(&mut editor, &context, Some(false), vec![]);
-    assert!(editor.fullscreen.is_none());
-    assert_eq!(editor.document.view().viewport(), viewport);
-    assert_eq!(
-        (
-            editor.document.view().showing_source(),
-            editor.document.view().viewing().exposure,
-            editor.document.view().viewing().white_balance,
-            editor.inspector_tab
-        ),
-        (
-            !before.0,
-            2.,
-            crate::raw::SourceWhiteBalance::AsShot,
-            before.3
-        )
-    );
-    assert_eq!(editor.preferences, preferences);
-    assert_eq!(editor.document.accepted().project, project);
+    crate::application::test_support::with_application(editor, |app| {
+        frame_with_size(
+            app,
+            &context,
+            Some(false),
+            fullscreen_size,
+            key(egui::Key::Escape),
+        );
+        app.update(|editor| {
+            assert!(!editor.fullscreen_requested());
+            assert!(
+                editor.fullscreen.is_some(),
+                "retain the fullscreen view until window restoration"
+            );
+            editor.fullscreen_changed(false);
+        });
+        frame(app, &context, Some(false), vec![]);
+        app.read(|editor| {
+            assert!(editor.fullscreen.is_none());
+            assert_eq!(editor.document.view().viewport(), viewport);
+            assert_eq!(
+                (
+                    editor.document.view().showing_source(),
+                    editor.document.view().viewing().exposure,
+                    editor.document.view().viewing().white_balance,
+                    editor.inspector_tab
+                ),
+                (
+                    !before.0,
+                    2.,
+                    crate::raw::SourceWhiteBalance::AsShot,
+                    before.3
+                )
+            );
+            assert_eq!(editor.preferences, preferences);
+            assert_eq!(editor.document.accepted().project, project);
+        });
+    });
 }
 
 #[test]
@@ -138,35 +144,37 @@ fn requested_exit_waits_for_host_acknowledgement_and_accepts_os_adjusted_bounds(
     let fullscreen_size = egui::vec2(1920., 1080.);
     frame_with_size(&mut editor, &context, Some(true), fullscreen_size, vec![]);
     editor.document.view().set_source_exposure(3.);
-    frame_with_size(
-        &mut editor,
-        &context,
-        Some(false),
-        fullscreen_size,
-        key(egui::Key::Escape),
-    );
-    frame_with_size(&mut editor, &context, Some(false), fullscreen_size, vec![]);
-    assert!(
-        editor.fullscreen.is_some(),
-        "a windowed native flag is not geometry restoration"
-    );
-    assert_eq!(editor.document.view().viewing().exposure, 3.);
-    frame(&mut editor, &context, Some(false), vec![]);
-    assert!(
-        editor.fullscreen.is_some(),
-        "geometry alone cannot acknowledge restoration"
-    );
-    editor.fullscreen_changed(false);
-    frame_with_size(
-        &mut editor,
-        &context,
-        Some(false),
-        egui::vec2(1000., 700.),
-        vec![],
-    );
-    assert!(editor.fullscreen.is_none());
-    assert_eq!(editor.document.view().viewport(), viewport);
-    assert_eq!(editor.document.view().viewing().exposure, 3.);
+    crate::application::test_support::with_application(editor, |app| {
+        frame_with_size(
+            app,
+            &context,
+            Some(false),
+            fullscreen_size,
+            key(egui::Key::Escape),
+        );
+        frame_with_size(app, &context, Some(false), fullscreen_size, vec![]);
+        app.read(|editor| {
+            assert!(
+                editor.fullscreen.is_some(),
+                "a windowed native flag is not geometry restoration"
+            );
+            assert_eq!(editor.document.view().viewing().exposure, 3.);
+        });
+        frame(app, &context, Some(false), vec![]);
+        app.update(|editor| {
+            assert!(
+                editor.fullscreen.is_some(),
+                "geometry alone cannot acknowledge restoration"
+            );
+            editor.fullscreen_changed(false);
+        });
+        frame_with_size(app, &context, Some(false), egui::vec2(1000., 700.), vec![]);
+        app.read(|editor| {
+            assert!(editor.fullscreen.is_none());
+            assert_eq!(editor.document.view().viewport(), viewport);
+            assert_eq!(editor.document.view().viewing().exposure, 3.);
+        });
+    });
 }
 
 #[test]
@@ -466,12 +474,18 @@ fn ending_reference_fullscreen_does_not_restore_its_view_over_the_working_photo(
     let reference = editor.document.view().loaded().unwrap();
     super::super::tests::paused_reference_fixture(&mut editor, reference, None);
     editor.document.set_flat_zoom(3.);
-    frame(&mut editor, &context, Some(false), key(egui::Key::F));
-    assert!(editor.fullscreen.is_some());
-    editor.finish_flat_edit();
-    frame(&mut editor, &context, Some(false), vec![]);
-    assert!(editor.fullscreen.is_some());
-    assert_eq!(editor.document.view().viewport(), working);
+    crate::application::test_support::with_application(editor, |app| {
+        frame(app, &context, Some(false), key(egui::Key::F));
+        app.update(|editor| {
+            assert!(editor.fullscreen.is_some());
+            editor.finish_flat_edit();
+        });
+        frame(app, &context, Some(false), vec![]);
+        app.read(|editor| {
+            assert!(editor.fullscreen.is_some());
+            assert_eq!(editor.document.view().viewport(), working);
+        });
+    });
 }
 
 #[test]

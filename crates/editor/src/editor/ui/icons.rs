@@ -14,6 +14,7 @@ pub(in crate::editor) enum Icon {
     ZoomOut,
     ZoomIn,
     Vectorscope,
+    BalanceScope,
     Waveform,
     Source,
     Inspection,
@@ -285,6 +286,10 @@ impl Icon {
                 line(&[[0.5, 8.], [4.5, 8.]]);
                 line(&[[11.5, 8.], [15.5, 8.]]);
                 ui.painter().circle_filled(point(8., 8.), 1., stroke.color);
+            }
+            Self::BalanceScope => {
+                line(&[[1., 6.], [4., 6.], [7., 2.], [12., 5.], [15., 5.]]);
+                line(&[[1., 11.], [5., 10.], [9., 14.], [12., 10.], [15., 10.]]);
             }
             Self::Waveform => {
                 line(&[

@@ -1,7 +1,6 @@
 //! Raster adapter for declared GPU work over an explicit image value.
 
 use crate::Error;
-#[cfg(test)]
 use crate::photographic::graph::authoring::Assembly;
 use crate::{evaluation, photographic::raster::Raster};
 
@@ -10,7 +9,6 @@ pub(crate) struct Prepared {
 }
 
 impl Prepared {
-    #[cfg(test)]
     pub fn new(device: &wgpu::Device, pipeline: &Assembly, raster: Raster) -> Result<Self, Error> {
         Self::with_context(
             device,
@@ -20,7 +18,6 @@ impl Prepared {
         )
     }
 
-    #[cfg(test)]
     pub fn with_context(
         device: &wgpu::Device,
         pipeline: &Assembly,
@@ -72,7 +69,6 @@ impl Prepared {
         })
     }
 
-    #[cfg(test)]
     pub fn encode(
         &self,
         device: &wgpu::Device,
@@ -85,7 +81,6 @@ impl Prepared {
         Ok(())
     }
 
-    #[cfg(test)]
     pub fn encode_from(
         &self,
         device: &wgpu::Device,
@@ -97,19 +92,6 @@ impl Prepared {
             .as_ref()
             .ok_or(Error::InvalidParameter("missing recorded composition"))?
             .encode_into(device, encoder, input, destination)
-            .map_err(Into::into)
-    }
-
-    pub(crate) fn encode_result(
-        &self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
-        destination: &wgpu::Buffer,
-    ) -> Result<(), Error> {
-        self.execution
-            .as_ref()
-            .ok_or(Error::InvalidParameter("missing recorded composition"))?
-            .encode_result(device, encoder, destination)
             .map_err(Into::into)
     }
 }

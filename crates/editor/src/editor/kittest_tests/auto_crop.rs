@@ -135,22 +135,15 @@ fn wait_crop(h: &mut Harness<'_, Editor>, crop: Crop) {
     h.step();
     h.render().unwrap();
     assert!(timing.ready_was_painted());
-    let input = h.read(|editor| editor.scope_request().unwrap());
-    assert_eq!(input.frame().composition.crop(), crop);
-    let scope_binding = input;
-    let view = scope_binding.view().clone();
     h.read(|editor| {
+        let input = assert_native_scope(editor);
+        assert_eq!(input.frame().composition.crop(), crop);
+        let working = &editor.document.view().preview().working;
+        let paint = editor.displayed_frame().unwrap();
         assert!(Arc::ptr_eq(
-            &view,
-            editor
-                .document
-                .view()
-                .preview()
-                .working
-                .displayed
-                .as_ref()
-                .unwrap()
-        ))
+            paint.view(),
+            working.displayed.as_ref().unwrap()
+        ));
     });
 }
 

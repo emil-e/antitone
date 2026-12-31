@@ -94,7 +94,7 @@ impl tool::Tool for Review {
         };
         let viewer = &self.photo.view;
         viewer.set_viewport(viewport);
-        let displayed = viewer.paint(canvas, layout.view(), &cx.executor());
+        let image = viewer.paint(canvas, layout.view(), &cx.executor());
         if let Some(choice) = choice {
             if layout.image != previous_image {
                 markers = project(choice, layout);
@@ -137,7 +137,7 @@ impl tool::Tool for Review {
                 );
             }
         }
-        Some(canvas::Paint { layout, displayed })
+        Some(canvas::Paint { layout, image })
     }
 
     fn action(&mut self, action: tool::Action, cx: &Context<'_>) -> tool::Outcome {

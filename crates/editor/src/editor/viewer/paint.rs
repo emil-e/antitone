@@ -5,11 +5,12 @@ use crate::{
     Error,
     application::Executor,
     canvas::Canvas,
+    editor::canvas::View,
     image_recipe::ImageRecipe,
     photographic::parameters::ProcessingParameters,
     processing::InputSettings,
     raw::{SourcePreview, SourceWhiteBalance},
-    rendering::preview::{PaintedFrame, PhotographRequest},
+    rendering::preview::PhotographRequest,
     viewport::ImageView,
 };
 use std::sync::Arc;
@@ -121,7 +122,7 @@ impl PhotoHandle {
         canvas: &mut Canvas<'_>,
         view: ImageView,
         executor: &Executor<'_>,
-    ) -> Option<PaintedFrame> {
+    ) -> View {
         self.paint_request(canvas, view, self.request(), executor)
     }
 
@@ -130,7 +131,7 @@ impl PhotoHandle {
         canvas: &mut Canvas<'_>,
         view: ImageView,
         executor: &Executor<'_>,
-    ) -> Option<PaintedFrame> {
+    ) -> View {
         self.submit(
             canvas,
             view,
@@ -158,7 +159,7 @@ impl PhotoHandle {
         view: ImageView,
         positive: impl FnOnce() -> Result<ImageRecipe, Error>,
         executor: &Executor<'_>,
-    ) -> Option<PaintedFrame> {
+    ) -> View {
         self.paint_request(canvas, view, self.request_with(positive), executor)
     }
 
@@ -168,10 +169,10 @@ impl PhotoHandle {
         view: ImageView,
         request: Result<PhotographRequest, Error>,
         executor: &Executor<'_>,
-    ) -> Option<PaintedFrame> {
+    ) -> View {
         let source = match &request {
             Ok(request) => request.is_inspection(),
-            Err(_) => self.0.upgrade()?.shared.source.get(),
+            Err(_) => self.showing_source(),
         };
         let subject = if source {
             "Source inspection"
@@ -188,34 +189,19 @@ impl PhotoHandle {
         executor: &Executor<'_>,
         subject: &str,
         request: Result<PhotographRequest, Error>,
-    ) -> Option<PaintedFrame> {
-        let viewer = PhotoView(self.0.upgrade()?);
+    ) -> View {
+        let Some(state) = self.0.upgrade() else {
+            return View::default();
+        };
+        let viewer = PhotoView(state);
         let result = request
             .inspect_err(|_| viewer.clear())
             .and_then(|capture| viewer.image(canvas, view, capture, executor));
-        match result {
-            Ok(Some(drawable)) => drawable.paint(canvas, viewer.selection_timing()),
-            Ok(None) => {
-                if view.visible().is_positive() {
-                    canvas.ui.label(if viewer.updating(false) {
-                        "Loading preview…"
-                    } else {
-                        "Preview unavailable"
-                    });
-                }
-                None
-            }
-            Err(error) => {
-                canvas
-                    .ui
-                    .new_child(
-                        egui::UiBuilder::new()
-                            .max_rect(view.layout.canvas)
-                            .layout(egui::Layout::top_down(egui::Align::Min)),
-                    )
-                    .label(format!("{subject} unavailable: {error}"));
-                None
-            }
-        }
+        viewer
+            .0
+            .visit
+            .borrow()
+            .preview
+            .paint(canvas, view, subject, result)
     }
 }

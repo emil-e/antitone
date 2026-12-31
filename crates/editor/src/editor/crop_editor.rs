@@ -817,7 +817,7 @@ impl tool::Tool for CropTool {
             canvas.navigate_explicit(&mut self.viewport, layout)
         };
         let view = layout.uncropped_view();
-        let displayed = self.viewer.paint(canvas, view, &cx.executor());
+        let image = self.viewer.paint(canvas, view, &cx.executor());
         // The visible contour already has its final geometry while the first
         // image is being prepared. A drag must not lose its press origin.
         let interactive = view.visible().is_positive()
@@ -829,7 +829,7 @@ impl tool::Tool for CropTool {
         });
         // Geometry edits stage the next pass; this contour matches the painted image.
         self.paint(canvas.ui, layout);
-        Some(canvas::Paint { layout, displayed })
+        Some(canvas::Paint { layout, image })
     }
 
     fn action(&mut self, action: tool::Action, cx: &Context<'_>) -> tool::Outcome {

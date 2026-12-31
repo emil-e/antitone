@@ -35,7 +35,6 @@ fn produce_batch(
     let mut work = Box::pin(context.request_images(queue, evaluations.clone()));
     assert!(futures_util::FutureExt::now_or_never(work.as_mut()).is_none());
     let images = pollster::block_on(work).unwrap();
-    assert!(images.iter().all(|image| !image.has_pending_work()));
     assert_eq!(images.len(), evaluations.len());
     images
         .iter()

@@ -496,8 +496,8 @@ impl tool::Tool for AnalyzeTool {
         let selected = viewer.drawable_composition()?;
         if self.operation.phase.borrow().review().is_none() {
             let layout = viewer.navigate(canvas, selected)?;
-            let displayed = viewer.paint(canvas, layout.view(), &cx.executor());
-            return Some(canvas::Paint { layout, displayed });
+            let image = viewer.paint(canvas, layout.view(), &cx.executor());
+            return Some(canvas::Paint { layout, image });
         }
         if !self.view.visit.same_view(&viewer) {
             self.view = ReviewView {
@@ -522,11 +522,11 @@ impl tool::Tool for AnalyzeTool {
         }
         let region = self.operation.selected_region(id);
         view.show_cursor(drag, region);
-        let displayed = viewer.paint_source(canvas, layout.view(), &cx.executor());
+        let image = viewer.paint_source(canvas, layout.view(), &cx.executor());
         if let Some(region) = region {
             paint_review_area(canvas.ui, layout, region);
         }
-        Some(canvas::Paint { layout, displayed })
+        Some(canvas::Paint { layout, image })
     }
 
     fn roll_preview(&self) -> tool::RollPreview {

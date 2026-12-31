@@ -223,7 +223,7 @@ fn pending_preview_paints_current_composition_and_geometry_tools_use_metadata_no
                 assert!(editor.document.view().loaded().is_none());
                 assert!(editor.document.view().pending_proxy().is_some());
                 assert!(!editor.interaction_blocked());
-                assert!(editor.scope_input().is_err());
+                assert!(editor.scope_request().is_none());
 
                 editor.begin_crop();
                 assert!(
@@ -352,18 +352,12 @@ fn cached_selected_images_do_not_alias_filmstrip_processing() {
                 let selected = preview_image(editor, &inspection);
                 let before = image_pixels(&device, &queue, &selected);
                 assert!(before.iter().all(|pixel| pixel[3] == 1.));
-                assert!(!Arc::ptr_eq(image.texture(), &selected));
 
                 let photograph = positive_capture(editor);
                 let root = pollster::block_on(image.capture_calculation(&photograph)).unwrap();
-                let mut encoder = device.create_command_encoder(&Default::default());
-                assert!(
-                    image
-                        .prepare_calculation(&device, &mut encoder, &root)
-                        .unwrap()
-                );
-                queue.submit([encoder.finish()]);
-                let card = image_pixels(&device, &queue, image.texture());
+                let texture = pollster::block_on(image.request_calculation(&queue, root)).unwrap();
+                assert!(!Arc::ptr_eq(&texture, &selected));
+                let card = image_pixels(&device, &queue, &texture);
                 assert!(card.iter().all(|pixel| pixel[3] == 1.));
                 assert!(
                     card.iter()
@@ -708,10 +702,16 @@ fn a_working_frame_retires_the_cached_proxy_only_when_it_can_paint() {
         app.read(|editor| {
             let scope = editor.scope_request().unwrap();
             let ready = editor.document.view().loaded().unwrap();
-            assert!(scope.view().matches_camera(&ready.capture));
+            let super::super::canvas::ImageSource::Native(source) = scope.source() else {
+                panic!("native image requested");
+            };
+            assert_eq!(source.identity(), ready.capture.identity());
             let preview = editor.document.view().preview();
             let working = preview.working.displayed.as_ref().unwrap();
-            assert!(Arc::ptr_eq(scope.view(), working));
+            assert!(Arc::ptr_eq(
+                editor.displayed_frame().unwrap().view(),
+                working
+            ));
             assert!(editor.document.view().pending_proxy().is_none());
             assert!(preview.fallback.demand().is_none());
             let visit = editor.document.view();

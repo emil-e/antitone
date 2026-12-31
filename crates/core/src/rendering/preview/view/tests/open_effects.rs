@@ -242,32 +242,26 @@ fn a_supplied_effect_runs_through_native_regional_and_resident_purposes() {
             &queue,
         )
         .unwrap();
-        let resident = pollster::block_on(
-            crate::rendering::preview::CameraCalculation::new_continuous_shared(
-                renderer.evaluation().clone(),
-                renderer.looks().clone(),
-                renderer.drt(target),
-                [area.width, area.height],
-                &pixels,
-                matrix,
-                Some(
-                    SourceGeometry::new(
-                        [area.x, area.y, area.width, area.height],
-                        [area.width, area.height],
-                    )
-                    .unwrap(),
-                ),
+        let resident = crate::rendering::preview::CameraCalculation::new_continuous_shared(
+            renderer.evaluation().clone(),
+            renderer.looks().clone(),
+            renderer.drt(target),
+            [area.width, area.height],
+            &pixels,
+            matrix,
+            Some(
+                SourceGeometry::new(
+                    [area.x, area.y, area.width, area.height],
+                    [area.width, area.height],
+                )
+                .unwrap(),
             ),
         )
         .unwrap();
 
-        let mut encoder = device.create_command_encoder(&Default::default());
-        resident
-            .prepare_processing(&device, &mut encoder, &processing)
-            .unwrap();
-        queue.submit([encoder.finish()]);
-        let actual =
-            crate::rendering::preview::readback::image_pixels(&device, &queue, resident.texture());
+        let root = resident.legacy_calculation(&processing).unwrap();
+        let texture = pollster::block_on(resident.request_calculation(&queue, root)).unwrap();
+        let actual = crate::rendering::preview::readback::image_pixels(&device, &queue, &texture);
         assert!(
             max_error(&expected, &actual) < 2e-5,
             "resident supplied composition"

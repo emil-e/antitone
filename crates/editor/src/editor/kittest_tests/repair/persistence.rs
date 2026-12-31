@@ -629,9 +629,11 @@ fn authored_repair_save_new_open_restores_intent_exact_results_and_looked_view_s
             view.look_resources().first().map(|lut| lut.id()),
             Some(look.id())
         );
-        let scope_binding = h.read(|editor| editor.scope_request().unwrap());
-        let scope = scope_binding.view().clone();
-        assert!(Arc::ptr_eq(&scope, &view));
+        h.read(|editor| {
+            assert!(Arc::ptr_eq(editor.displayed_frame().unwrap().view(), &view));
+            let input = assert_native_scope(editor);
+            assert!(view.matches_photograph(input.capture()));
+        });
         let raw_path = h.read(|editor| editor.document.accepted().source_path(source).unwrap());
         let scan = CapturedSource::open(&raw_path).unwrap();
         let recipe = expected

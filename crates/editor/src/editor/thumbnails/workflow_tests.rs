@@ -173,12 +173,7 @@ fn visible_preview_order_drives_work_and_a_new_pass_reuses_ready_images() {
         let card = |pass: &mut Pass<'_>, id| {
             pass.lookup(document.project.source(id).unwrap())
                 .thumbnail
-                .map(|result| {
-                    result.map(|thumbnail| match thumbnail.pixels {
-                        ThumbnailPixels::Finished(texture) => texture,
-                        ThumbnailPixels::Camera(image) => image.texture().clone(),
-                    })
-                })
+                .map(|result| result.map(|thumbnail| thumbnail.texture))
         };
         {
             let mut view = pass();

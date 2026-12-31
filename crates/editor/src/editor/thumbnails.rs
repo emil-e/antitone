@@ -4,9 +4,8 @@ use crate::acquisition::Acquisition;
 use crate::application::Executor;
 #[cfg(test)]
 use crate::gpu::submission::Queue;
-use crate::rendering::preview::PhotographRequest;
 use crate::rendering::preview::{
-    CameraCalculation, DisplayTexture, PreparedCamera, PreviewRenderer,
+    CameraCalculation, DisplayTexture, PhotographRequest, PreviewRenderer,
 };
 #[cfg(test)]
 pub(super) use crate::source::FileKey;
@@ -72,9 +71,8 @@ fn thumbnail_renderer(
 pub(super) struct ThumbnailImages {
     pub(super) processed: Processed,
     work: work::ThumbnailWork,
-    composing: Vec<ResidentCalculation>,
-    // An upload can replace a visible camera before its first draw is ready.
-    // Retain just the old texture through that handoff, not its working storage.
+    composing: RefCell<Vec<ResidentCalculation>>,
+    // The new camera can replace the old upload before its first texture is ready.
     handoffs: Vec<(std::sync::Weak<CameraCalculation>, Arc<DisplayTexture>)>,
     #[cfg(test)]
     sources: Arc<crate::source::PixelCache>,
@@ -102,7 +100,7 @@ impl Default for ThumbnailImages {
         Self {
             processed: Processed::new(card_limit),
             work: Default::default(),
-            composing: Vec::new(),
+            composing: Default::default(),
             handoffs: Vec::new(),
             #[cfg(test)]
             sources: Arc::new(crate::source::PixelCache::new(test_source_limit)),
@@ -127,8 +125,8 @@ impl Default for ThumbnailImages {
 impl ThumbnailImages {
     #[cfg(test)]
     fn finish_visible_draws(&self) {
-        for pending in &self.composing {
-            pollster::block_on(pending.drawing.clone()).unwrap();
+        for pending in self.composing.take() {
+            pollster::block_on(pending.drawing).unwrap();
         }
     }
 
@@ -152,7 +150,7 @@ impl ThumbnailImages {
 
     pub(super) fn clear_visible(&mut self) {
         self.visible.clear();
-        self.composing.clear();
+        self.composing.get_mut().clear();
         self.handoffs.clear();
         self.embedded.request_visible(Vec::new());
         self.processed.protect_images(Vec::new());
@@ -370,8 +368,8 @@ impl ThumbnailImages {
             .count()
     }
 
-    fn painted_camera(&self, image: &Arc<CameraCalculation>) -> Option<Arc<DisplayTexture>> {
-        image.painted_texture().cloned().or_else(|| {
+    fn fallback(&self, image: &Arc<CameraCalculation>) -> Option<Arc<DisplayTexture>> {
+        image.latest_texture().or_else(|| {
             self.handoffs
                 .iter()
                 .find(|(next, _)| next.as_ptr() == Arc::as_ptr(image))
@@ -398,7 +396,7 @@ impl ThumbnailImages {
             let Product::Camera(old) = previous.as_ref() else {
                 return None;
             };
-            Some((Arc::downgrade(next), self.painted_camera(old)?))
+            Some((Arc::downgrade(next), self.fallback(old)?))
         });
         let preview = &self.preview;
         let accepted = self.processed.complete(outcome, source_current, |key| {
@@ -550,7 +548,6 @@ struct Demand {
     seen: std::collections::HashSet<SourceId>,
     visible: Vec<SourceId>,
     placeholders: Vec<ThumbnailSourceKey>,
-    composing: Vec<ResidentCalculation>,
 }
 
 /// A resident card can be drawn in more than one roll view. Only visible requests
@@ -558,9 +555,8 @@ struct Demand {
 struct ResidentCalculation {
     image: Arc<CameraCalculation>,
     request: PhotographRequest,
-    drawing: futures_util::future::Shared<
-        futures_util::future::LocalBoxFuture<'static, Result<ThumbnailPixels, Error>>,
-    >,
+    drawing: futures_util::future::LocalBoxFuture<'static, Result<Arc<DisplayTexture>, Error>>,
+    visible: bool,
 }
 
 struct Repaint(Arc<std::sync::OnceLock<egui::Context>>);
@@ -629,15 +625,9 @@ impl CameraPreviewDraw {
 }
 
 pub(super) struct ThumbnailDraw<'a> {
-    pixels: ThumbnailPixels,
+    texture: Arc<DisplayTexture>,
     composition: Composition,
     presentation: &'a Result<Presentation, Error>,
-}
-
-#[derive(Clone)]
-enum ThumbnailPixels {
-    Finished(Arc<DisplayTexture>),
-    Camera(Arc<PreparedCamera>),
 }
 
 impl ThumbnailDraw<'_> {
@@ -658,24 +648,13 @@ impl ThumbnailDraw<'_> {
         else {
             return Ok(());
         };
-        let paint = self.paint(mapping)?;
+        let presentation = self.presentation.as_ref().map_err(ToString::to_string)?;
+        let paint = ImagePaint::finished_texture(presentation, &self.texture, mapping)
+            .map_err(|error| error.to_string())?;
         ui.painter()
             .with_clip_rect(draw)
             .add(egui_wgpu::Callback::new_paint_callback(draw, paint));
         Ok(())
-    }
-
-    fn paint(self, mapping: crate::geometry::TextureMapping) -> Result<ImagePaint, String> {
-        let presentation = self.presentation.as_ref().map_err(ToString::to_string)?;
-        let paint = match self.pixels {
-            ThumbnailPixels::Finished(texture) => {
-                ImagePaint::finished_texture(presentation, &texture, mapping)
-            }
-            ThumbnailPixels::Camera(camera) => {
-                ImagePaint::camera_calculation(presentation, camera, mapping)
-            }
-        };
-        paint.map_err(|error| error.to_string())
     }
 }
 
@@ -711,60 +690,62 @@ fn clipped_mapping(
     ))
 }
 
-impl Demand {
+impl ThumbnailImages {
     fn resident(
-        &mut self,
-        thumbnails: &ThumbnailImages,
+        &self,
         image: &Arc<CameraCalculation>,
         request: PhotographRequest,
-    ) -> Result<Option<ThumbnailPixels>, String> {
-        use futures_util::{FutureExt, future::Either};
-        use std::{
-            future::Future,
-            task::{Context, Poll, Waker},
-        };
+    ) -> Result<Option<Arc<DisplayTexture>>, String> {
+        use std::task::{Context, Poll, Waker};
 
-        // Shared wakes every waiter on completion, including the paint polling it.
-        // Only share calculations that actually suspend across paints.
-        let mut drawing = thumbnails
-            .composing
+        let mut composing = self.composing.borrow_mut();
+        let pending = composing
             .iter()
-            .find(|pending| Arc::ptr_eq(&pending.image, image) && pending.request == request)
-            .map(|pending| Either::Left(pending.drawing.clone()))
-            .unwrap_or_else(|| {
-                let image = image.clone();
-                let request = request.clone();
-                Either::Right(
-                    async move {
-                        let root = image.capture_calculation(&request).await?;
-                        if image.prepared(&root) {
-                            return Ok(ThumbnailPixels::Finished(image.texture().clone()));
-                        }
-                        image
-                            .request_calculation(root)
-                            .await
-                            .map(ThumbnailPixels::Camera)
-                    }
-                    .boxed_local(),
-                )
-            });
-        let wake = Waker::from(Arc::new(Repaint(thumbnails.repaint.clone())));
-        match std::pin::Pin::new(&mut drawing).poll(&mut Context::from_waker(&wake)) {
+            .position(|pending| Arc::ptr_eq(&pending.image, image) && pending.request == request);
+        let mut drawing = if let Some(index) = pending {
+            // Lightbox and filmstrip share one poll and fallback per pass.
+            if composing[index].visible {
+                return Ok(self.fallback(image));
+            }
+            composing.swap_remove(index).drawing
+        } else {
+            let image = image.clone();
+            let request = request.clone();
+            let renderer = self.processed.gpu.as_ref().expect("resident card renderer");
+            let queue = renderer.queue().clone();
+            Box::pin(async move {
+                let root = image.capture_calculation(&request).await?;
+                if let Some(texture) = image.texture_for(&root) {
+                    return Ok(texture);
+                }
+                // A new exposure can supersede this request while the GPU is busy.
+                image.completion().wait().await;
+                image.request_calculation(&queue, root).await
+            })
+        };
+        let wake = Waker::from(Arc::new(Repaint(self.repaint.clone())));
+        match drawing.as_mut().poll(&mut Context::from_waker(&wake)) {
             Poll::Ready(result) => result.map(Some).map_err(|error| error.to_string()),
             Poll::Pending => {
-                self.composing.push(ResidentCalculation {
+                composing.push(ResidentCalculation {
                     image: image.clone(),
                     request,
-                    drawing: match drawing {
-                        Either::Left(shared) => shared,
-                        Either::Right(started) => started.shared(),
-                    },
+                    drawing,
+                    visible: true,
                 });
-                Ok(thumbnails
-                    .painted_camera(image)
-                    .map(ThumbnailPixels::Finished))
+                Ok(self.fallback(image))
             }
         }
+    }
+
+    fn finish_pass(&mut self) {
+        let composing = self.composing.get_mut();
+        composing.retain_mut(|pending| std::mem::take(&mut pending.visible));
+        self.handoffs.retain(|(next, _)| {
+            composing
+                .iter()
+                .any(|pending| next.as_ptr() == Arc::as_ptr(&pending.image))
+        });
     }
 }
 
@@ -786,8 +767,8 @@ impl Pass<'_> {
         let thumbnail = processed.and_then(|result| {
             let result = (|| {
                 let thumbnail = result?;
-                let pixels = match &*thumbnail.product {
-                    Product::Graded(frame) => ThumbnailPixels::Finished(frame.texture.clone()),
+                let texture = match &*thumbnail.product {
+                    Product::Graded(frame) => frame.texture.clone(),
                     Product::Camera(image) => {
                         let request =
                             self.roll
@@ -805,14 +786,14 @@ impl Pass<'_> {
                             None
                         };
                         let request = request.with_inspection_correction(correction);
-                        let Some(pixels) = self.demand.resident(&images, image, request)? else {
+                        let Some(texture) = images.resident(image, request)? else {
                             return Ok(None);
                         };
-                        pixels
+                        texture
                     }
                 };
                 Ok(Some(ThumbnailDraw {
-                    pixels,
+                    texture,
                     composition: composition.map_err(|error| error.to_string())?,
                     presentation: &self.presentation,
                 }))
@@ -902,13 +883,7 @@ impl Thumbnails {
 
     fn publish(self: &Rc<Self>, demand: Demand, executor: &Executor<'_>, output: &DisplayTarget) {
         let mut images = self.images.borrow_mut();
-        images.handoffs.retain(|(next, _)| {
-            demand
-                .composing
-                .iter()
-                .any(|pending| next.as_ptr() == Arc::as_ptr(&pending.image))
-        });
-        images.composing = demand.composing;
+        images.finish_pass();
         images.visible = demand.visible;
         images.embedded.request_visible(demand.placeholders);
         drop(images);

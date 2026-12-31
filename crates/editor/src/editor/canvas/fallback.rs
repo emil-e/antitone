@@ -1,6 +1,7 @@
 use crate::{
     Error,
     application::{Executor, Task},
+    evaluation::Completion,
     frame_raster::FrameRaster,
     rendering::OutputTarget,
     rendering::preview::{DisplayFrame, GpuSourceProxy, PhotographRequest, PreviewRenderer},
@@ -28,7 +29,22 @@ impl Demand {
     }
 }
 
-type Request = (Demand, Task<FrameOutcome>);
+struct Request {
+    demand: Demand,
+    task: Task<FrameOutcome>,
+    previous: Completion,
+}
+
+impl Request {
+    // Replacing a waiter withdraws that edit, not the submission it was waiting on.
+    fn outstanding(&self) -> Completion {
+        match self.task.get() {
+            Some(Ok(frame)) => frame.completion(),
+            Some(Err(_)) => Completion::default(),
+            None => self.previous.clone(),
+        }
+    }
+}
 
 #[derive(Default)]
 pub(in crate::editor) struct Preview {
@@ -110,12 +126,11 @@ impl Preview {
     pub fn pending(&self) -> bool {
         self.current
             .as_ref()
-            .is_some_and(|(_, task)| task.get().is_none())
+            .is_some_and(|request| request.task.get().is_none())
     }
 
     fn outcome(&self) -> Option<&FrameOutcome> {
-        let (_, task) = self.current.as_ref()?;
-        task.get()
+        self.current.as_ref()?.task.get()
     }
 
     pub fn rendered(&self) -> Option<&Arc<DisplayFrame>> {
@@ -128,7 +143,7 @@ impl Preview {
 
     #[cfg(test)]
     pub fn demand(&self) -> Option<&Demand> {
-        self.current.as_ref().map(|(demand, _)| demand)
+        self.current.as_ref().map(|request| &request.demand)
     }
 
     #[cfg(test)]
@@ -148,15 +163,29 @@ impl Preview {
         renderer: Option<Arc<PreviewRenderer>>,
         cx: &Executor<'_>,
     ) -> Option<Arc<DisplayFrame>> {
+        let mut previous = Completion::default();
         if !self
             .current
             .as_ref()
-            .is_some_and(|(current, _)| current.matches(&demand))
+            .is_some_and(|current| current.demand.matches(&demand))
         {
+            // Different canvases in one pass may need different images at once.
+            // Across passes, coalesce edits to an outstanding proxy instead.
+            let mut prior = self.current.iter().filter(|_| !self.multiple).chain(
+                self.concurrent
+                    .iter()
+                    .filter(|(seen, _)| Some(*seen) != self.pass)
+                    .map(|(_, request)| request),
+            );
+            if let Some(request) =
+                prior.find(|request| request.demand.proxy.same_source(&demand.proxy))
+            {
+                previous = request.outstanding();
+            }
             self.current = self
                 .concurrent
                 .iter()
-                .position(|(_, (other, _))| other.matches(&demand))
+                .position(|(_, other)| other.demand.matches(&demand))
                 .map(|index| self.concurrent.swap_remove(index).1);
         }
         if renderer.is_none() && self.pending() {
@@ -166,11 +195,16 @@ impl Preview {
             let task = Self::start(
                 &demand,
                 renderer?,
+                previous.clone(),
                 cx,
                 #[cfg(test)]
                 self.hold_delivery.take(),
             )?;
-            self.current = Some((demand, task));
+            self.current = Some(Request {
+                demand,
+                task,
+                previous,
+            });
         }
         self.rendered().cloned()
     }
@@ -178,11 +212,13 @@ impl Preview {
     fn start(
         demand: &Demand,
         renderer: Arc<PreviewRenderer>,
+        previous: Completion,
         cx: &Executor<'_>,
         #[cfg(test)] hold_delivery: Option<HeldDeliveryWait>,
     ) -> Option<Task<FrameOutcome>> {
         let demand = demand.clone();
         let prepare = async move {
+            previous.wait().await;
             let produced = renderer
                 .request_frame(&demand.proxy, demand.frame, demand.capture, demand.target)
                 .await;

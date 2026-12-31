@@ -9,28 +9,28 @@ use antitone::adjustment_layers::AdjustmentLayer;
 use antitone::adjustment_layers::AdjustmentLayerCoverage;
 use antitone::color::Balance;
 use antitone::flat_field::FlatField;
-use antitone::frame_raster::FrameRaster;
-use antitone::geometry::Composition;
 use antitone::geometry::SourcePoint;
 use antitone::geometry::SourceRegion;
+use antitone::geometry::TextureMapping;
 use antitone::grade::GradeSettings;
 use antitone::grade::GradingSnapshot;
 use antitone::photographic::stages::flat_field::GpuFlatField;
 #[path = "support/calculation.rs"]
 mod calculation;
 use crate::ocio::CpuRenderer;
-use antitone::gpu_scopes::GpuScopes;
+use antitone::gpu_scopes::trace;
 use antitone::photographic::camera::SourceGeometry;
 use antitone::photographic::parameters::ProcessingParameters;
 use antitone::processing::Calibration;
 use antitone::processing::FilmBaseline;
 use antitone::processing::Pipeline;
 use antitone::rendering::OutputTarget;
-use antitone::rendering::preview::CameraCalculation;
+use antitone::rendering::preview::{CameraCalculation, DisplayTexture};
 use antitone::scopes;
 use antitone::scopes::Plot;
 use antitone::scopes::Settings;
-use calculation::{Calculation, ImageCalculations, ScopeCalculations};
+use antitone_editor::paint::ImagePaint;
+use calculation::Calculation;
 use glam::{DMat3, DVec3};
 use std::sync::Arc;
 
@@ -164,7 +164,7 @@ fn local_reference(mut rgb: DVec3, pixel: [u32; 2]) -> DVec3 {
     reference::saturation(rgb, saturation, 0.6 * radial).unwrap()
 }
 
-async fn image(
+fn image(
     renderer: &Arc<crate::render_fixture::RenderFixture>,
     geometry: SourceGeometry,
     size: [u32; 2],
@@ -182,16 +182,15 @@ async fn image(
         DMat3::IDENTITY,
         Some(geometry),
     )
-    .await
     .unwrap()
 }
 
-async fn read_image(
+fn read_image(
     device: &wgpu::Device,
     queue: &antitone::gpu::submission::Queue,
-    image: &CameraCalculation,
+    image: &DisplayTexture,
 ) -> Vec<[f32; 4]> {
-    let texture = &image.texture().linear;
+    let texture = &image.linear;
     let row = (texture.width() * 16).div_ceil(256) * 256;
     let buffer = device.create_buffer(&wgpu::BufferDescriptor {
         label: None,
@@ -229,33 +228,8 @@ async fn read_image(
     pixels
 }
 
-fn read_buffer(
-    device: &wgpu::Device,
-    queue: &antitone::gpu::submission::Queue,
-    source: &wgpu::Buffer,
-) -> Vec<u32> {
-    let staging = device.create_buffer(&wgpu::BufferDescriptor {
-        label: None,
-        size: source.size(),
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
-    let mut encoder = device.create_command_encoder(&Default::default());
-    encoder.copy_buffer_to_buffer(source, 0, &staging, 0, source.size());
-    queue.submit([encoder.finish()]);
-    let (send, recv) = std::sync::mpsc::channel();
-    staging.map_async(wgpu::MapMode::Read, .., move |r| send.send(r).unwrap());
-    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-    recv.recv().unwrap().unwrap();
-    let mapped = staging.get_mapped_range(..).unwrap();
-    let result = bytemuck::cast_slice(&mapped).to_vec();
-    drop(mapped);
-    staging.unmap();
-    result
-}
-
 #[test]
-fn preparation_uses_grade_content_and_rejects_candidates_without_changing_the_cache() {
+fn camera_reuses_grade_content_and_rejects_candidates_without_changing_the_cache() {
     pollster::block_on(async {
         let (device, queue) = device().await;
         let renderer = crate::render_fixture::RenderFixture::new(&device, &queue)
@@ -263,25 +237,22 @@ fn preparation_uses_grade_content_and_rejects_candidates_without_changing_the_ca
             .unwrap();
         let geometry =
             SourceGeometry::new([AREA.x, AREA.y, AREA.width, AREA.height], [7, 5]).unwrap();
-        let image = Arc::new(image(&renderer, geometry, [7, 5], OutputTarget::Srgb).await);
+        let image = image(&renderer, geometry, [7, 5], OutputTarget::Srgb);
         let accepted = input(&device, calibration(), layers(), None);
         let duplicate = input(&device, calibration(), layers(), None);
         let accepted_definition = accepted(&image).unwrap();
+        let duplicate = duplicate(&image).unwrap();
         assert!(
-            accepted_definition.same_definition(&duplicate(&image).unwrap()),
+            accepted_definition.same_definition(&duplicate),
             "allocation identity is not calculation identity"
         );
-        let mut encoder = device.create_command_encoder(&Default::default());
-        assert!(
-            image
-                .prepare_authored(&device, &mut encoder, &accepted)
-                .unwrap()
-        );
-        assert!(
-            !image
-                .prepare_authored(&device, &mut encoder, &duplicate)
-                .unwrap()
-        );
+        assert!(image.latest_texture().is_none());
+        let mut current = image
+            .request_calculation(&queue, accepted_definition.clone())
+            .await
+            .unwrap();
+        let reused = image.request_calculation(&queue, duplicate).await.unwrap();
+        assert!(Arc::ptr_eq(&current, &reused));
         for changed in [
             {
                 let mut a = layers();
@@ -312,18 +283,17 @@ fn preparation_uses_grade_content_and_rejects_candidates_without_changing_the_ca
                 a
             },
         ] {
-            let proposed = input(&device, calibration(), changed, None);
-            assert!(!accepted_definition.same_definition(&proposed(&image).unwrap()));
-            assert!(
-                image
-                    .prepare_authored(&device, &mut encoder, &proposed)
-                    .unwrap()
-            );
-            assert!(
-                image
-                    .prepare_authored(&device, &mut encoder, &accepted)
-                    .unwrap()
-            );
+            let proposed = input(&device, calibration(), changed, None)(&image).unwrap();
+            assert!(!accepted_definition.same_definition(&proposed));
+            assert!(image.texture_for(&proposed).is_none());
+            let preview = image.request_calculation(&queue, proposed).await.unwrap();
+            assert!(!Arc::ptr_eq(&current, &preview));
+            assert!(image.texture_for(&accepted_definition).is_none());
+            current = image
+                .request_calculation(&queue, accepted_definition.clone())
+                .await
+                .unwrap();
+            assert!(!Arc::ptr_eq(&current, &preview));
         }
         let mut changed_calibration = calibration();
         changed_calibration.dmin.x *= 0.9;
@@ -373,19 +343,24 @@ fn preparation_uses_grade_content_and_rejects_candidates_without_changing_the_ca
             .unwrap();
             assert!(!accepted_definition.same_definition(&changed(&image).unwrap()));
         }
-        let second = self::image(&renderer, geometry, [7, 5], OutputTarget::Srgb).await;
+        let second = self::image(&renderer, geometry, [7, 5], OutputTarget::Srgb);
+        let captured = second
+            .request_calculation(&queue, accepted_definition.clone())
+            .await
+            .expect("an immutable captured source can render into another compatible target");
+        let own = second
+            .request_calculation(&queue, accepted(&second).unwrap())
+            .await
+            .unwrap();
         assert!(
-            second
-                .prepare_calculation(&device, &mut encoder, &accepted_definition)
-                .unwrap(),
-            "an immutable captured source can render into another compatible target"
+            !Arc::ptr_eq(&captured, &own),
+            "images share resources, not cache identity"
         );
-        assert!(
-            second
-                .prepare_authored(&device, &mut encoder, &accepted)
-                .unwrap(),
-            "images share resources, not preparation state"
-        );
+        assert!(Arc::ptr_eq(
+            &current,
+            &image.texture_for(&accepted_definition).unwrap()
+        ));
+
         let unlocated = CameraCalculation::new_shared(
             renderer.evaluation().clone(),
             renderer.looks().clone(),
@@ -395,13 +370,20 @@ fn preparation_uses_grade_content_and_rejects_candidates_without_changing_the_ca
             DMat3::IDENTITY,
             None,
         )
-        .await
         .unwrap();
-        assert!(
-            unlocated
-                .prepare_authored(&device, &mut encoder, &accepted)
-                .is_err()
-        );
+        assert!(accepted(&unlocated).is_err());
+
+        let incompatible =
+            SourceGeometry::new([AREA.x, AREA.y, AREA.width, AREA.height], [5, 7]).unwrap();
+        let transposed = self::image(&renderer, incompatible, [5, 7], OutputTarget::Srgb);
+        let candidate = accepted(&transposed).unwrap();
+        assert!(image.request_calculation(&queue, candidate).await.is_err());
+        assert!(Arc::ptr_eq(&current, &image.latest_texture().unwrap()));
+        assert!(Arc::ptr_eq(
+            &current,
+            &image.texture_for(&accepted_definition).unwrap()
+        ));
+
         let different_basis: Calculation = calculation::photograph(
             &device.limits(),
             antitone::processing::InputSettings::Digital {},
@@ -411,12 +393,11 @@ fn preparation_uses_grade_content_and_rejects_candidates_without_changing_the_ca
             AREA,
         )
         .unwrap();
-        assert!(
-            image
-                .prepare_authored(&device, &mut encoder, &different_basis)
-                .unwrap()
-        );
-        queue.submit([encoder.finish()]);
+        let rendered = image
+            .request_calculation(&queue, different_basis(&image).unwrap())
+            .await
+            .unwrap();
+        assert!(!Arc::ptr_eq(&current, &rendered));
         let working: Vec<_> = (0..35)
             .map(|index| {
                 let p = codes(geometry.pixel(index).unwrap());
@@ -427,7 +408,7 @@ fn preparation_uses_grade_content_and_rejects_candidates_without_changing_the_ca
             .unwrap()
             .render(&working)
             .unwrap();
-        let actual = read_image(&device, &queue, &image).await;
+        let actual = read_image(&device, &queue, &rendered);
         assert_eq!(actual.len(), expected.len());
         for (actual, expected) in actual.iter().zip(expected) {
             for channel in 0..3 {
@@ -437,30 +418,39 @@ fn preparation_uses_grade_content_and_rejects_candidates_without_changing_the_ca
                 );
             }
         }
-        let mut encoder = device.create_command_encoder(&Default::default());
-        assert!(
-            image
-                .prepare_authored(&device, &mut encoder, &accepted)
-                .unwrap()
+        let positive = image
+            .request_calculation(&queue, accepted_definition.clone())
+            .await
+            .unwrap();
+        let held = read_image(&device, &queue, &positive);
+        let bypass = calculation::inspection(ProcessingParameters::source_inspection(1.).unwrap());
+        let source = image
+            .request_calculation(&queue, bypass(&image).unwrap())
+            .await
+            .unwrap();
+        assert!(image.texture_for(&accepted_definition).is_none());
+        assert_ne!(
+            read_image(&device, &queue, &source),
+            held,
+            "inspection must bypass the grade"
         );
-        image.encode(
-            &device,
-            &mut encoder,
-            ProcessingParameters::source_inspection(1.).unwrap(),
+        assert_eq!(
+            read_image(&device, &queue, &positive),
+            held,
+            "inspection must not overwrite held pixels"
         );
-        assert!(
-            image
-                .prepare_authored(&device, &mut encoder, &accepted)
-                .unwrap(),
-            "explicit source bypass invalidates previous output identity"
-        );
-        queue.submit([encoder.finish()]);
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+
+        let restored = image
+            .request_calculation(&queue, accepted_definition)
+            .await
+            .unwrap();
+        assert!(!Arc::ptr_eq(&restored, &source));
+        assert_eq!(read_image(&device, &queue, &restored), held);
     });
 }
 
 #[test]
-fn viewer_callbacks_apply_locals_at_proxy_source_centres_with_and_without_correction() {
+fn viewer_textures_apply_locals_at_proxy_source_centres_with_and_without_correction() {
     pollster::block_on(async {
         let (device, queue) = device().await;
         let renderer = crate::render_fixture::RenderFixture::new(&device, &queue)
@@ -514,25 +504,23 @@ fn viewer_callbacks_apply_locals_at_proxy_source_centres_with_and_without_correc
                 })
                 .collect();
             for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
-                let image = Arc::new(image(&renderer, geometry, [7, 5], target).await);
-                let paint = calculation::image_paint(
+                let image = image(&renderer, geometry, [7, 5], target);
+                let root = processing(&image).unwrap();
+                let rendered = image
+                    .request_calculation(&queue, root.clone())
+                    .await
+                    .unwrap();
+                ImagePaint::finished_texture(
                     &presentation,
-                    image.clone(),
-                    processing.clone(),
+                    &rendered,
                     antitone::geometry::TextureMapping::IDENTITY,
                 )
                 .unwrap();
-                let mut encoder = device.create_command_encoder(&Default::default());
-                paint.prepare_frame(&device, &mut encoder);
-                assert!(
-                    !image
-                        .prepare_authored(&device, &mut encoder, &processing)
-                        .unwrap()
-                );
-                queue.submit([encoder.finish()]);
-                let actual = read_image(&device, &queue, &image).await;
+                assert!(Arc::ptr_eq(&rendered, &image.texture_for(&root).unwrap()));
+                let actual = read_image(&device, &queue, &rendered);
                 let cpu = CpuRenderer::new(target).unwrap();
                 let expected = cpu.render(&working).unwrap();
+                assert_eq!(actual.len(), expected.len());
                 let globals: Vec<_> = (0..35)
                     .map(|i| {
                         let point = geometry.pixel(i).unwrap();
@@ -570,11 +558,10 @@ fn viewer_callbacks_apply_locals_at_proxy_source_centres_with_and_without_correc
                     ProcessingParameters::source_inspection(1.).unwrap(),
                     corrected.then(|| gpu_field.clone()),
                 );
-                let mut encoder = device.create_command_encoder(&Default::default());
-                image
-                    .encode_authored(&device, &mut encoder, &bypass)
+                let inspection = image
+                    .request_calculation(&queue, bypass(&image).unwrap())
+                    .await
                     .unwrap();
-                queue.submit([encoder.finish()]);
                 let source: Vec<_> = (0..35)
                     .map(|i| {
                         let point = geometry.pixel(i).unwrap();
@@ -588,11 +575,9 @@ fn viewer_callbacks_apply_locals_at_proxy_source_centres_with_and_without_correc
                     })
                     .collect();
                 let expected = CpuRenderer::new(target).unwrap().render(&source).unwrap();
-                for (a, b) in read_image(&device, &queue, &image)
-                    .await
-                    .iter()
-                    .zip(expected)
-                {
+                let actual = read_image(&device, &queue, &inspection);
+                assert_eq!(actual.len(), expected.len());
+                for (a, b) in actual.iter().zip(expected) {
                     for c in 0..3 {
                         assert!((a[c] - b[c]).abs() < 2e-5, "source bypass: {a:?} vs {b:?}");
                     }
@@ -603,16 +588,15 @@ fn viewer_callbacks_apply_locals_at_proxy_source_centres_with_and_without_correc
 }
 
 #[test]
-fn scopes_share_local_preparation_and_do_not_label_held_bins_as_the_new_grade() {
+fn independent_traces_match_each_grades_local_layers_and_survive_reordering() {
     pollster::block_on(async {
         let (device, queue) = device().await;
         let renderer = crate::render_fixture::RenderFixture::new(&device, &queue)
             .await
             .unwrap();
-        let gpu = Arc::new(GpuScopes::new(&device).await.unwrap());
         let geometry =
             SourceGeometry::new([AREA.x, AREA.y, AREA.width, AREA.height], [7, 5]).unwrap();
-        let image = Arc::new(image(&renderer, geometry, [7, 5], OutputTarget::Srgb).await);
+        let image = Arc::new(image(&renderer, geometry, [7, 5], OutputTarget::Srgb));
         let mut layers = layers();
         layers[0].grade.tone.contrast = 1.6;
         layers[0].grade.exposure = 2.;
@@ -623,96 +607,52 @@ fn scopes_share_local_preparation_and_do_not_label_held_bins_as_the_new_grade() 
         let base = Calibration {
             dmin: DVec3::new(0.08, 0.07, 0.09),
         };
-        let first = input(&device, base, layers.clone(), None);
+        let first = input(&device, base, layers.clone(), None)(&image).unwrap();
         let mut reversed = layers.clone();
         reversed.reverse();
-        let latest = input(&device, base, reversed, None);
-        let frame = FrameRaster::new(
-            Composition::new(AREA, Default::default(), Default::default()).unwrap(),
-            antitone::geometry::FramePoint([0., 0.]),
-            antitone::geometry::FramePoint([23., 19.]),
-            [7, 5],
-        )
-        .unwrap();
+        let latest = input(&device, base, reversed, None)(&image).unwrap();
         let settings = Settings {
             target: OutputTarget::Srgb,
             plot: Plot::Rgb,
             amplification: 1,
         };
-        let context = egui::Context::default();
-        let paint = |input: Calculation| {
-            calculation::scope_paint(
-                gpu.clone(),
-                image.clone(),
-                input,
-                frame,
-                settings,
-                context.clone(),
+        let measure = |root| {
+            calculation::trace(
+                renderer.evaluation(),
+                &queue,
+                trace(root, [7, 5], TextureMapping::IDENTITY, settings.into()).unwrap(),
             )
-            .unwrap()
         };
-        let mut encoder = device.create_command_encoder(&Default::default());
-        paint(first.clone()).prepare_frame(&device, &mut encoder);
-        assert!(
-            !image
-                .prepare_authored(&device, &mut encoder, &first)
-                .unwrap()
-        );
-        paint(latest.clone()).prepare_frame(&device, &mut encoder);
-        assert_eq!(
-            gpu.reduction_count(),
-            1,
-            "one reduction remains outstanding"
-        );
-        assert!(
-            gpu.status_authored(&image, &latest, frame, settings)
-                .is_none()
-        );
-        queue.submit([encoder.finish()]);
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        assert!(
-            gpu.status_authored(&image, &latest, frame, settings)
-                .is_none(),
-            "old completion is not current"
-        );
-        let (expected_bins, _, _) =
-            scopes::reference([7, 5], &read_image(&device, &queue, &image).await, settings)
-                .unwrap();
-        assert!(
-            read_buffer(&device, &queue, &gpu.bins) != expected_bins,
-            "reordering must distinguish these fixtures' scope data"
-        );
-        let mut encoder = device.create_command_encoder(&Default::default());
-        paint(latest.clone()).prepare_frame(&device, &mut encoder);
-        queue.submit([encoder.finish()]);
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        assert_eq!(gpu.reduction_count(), 2);
-        let actual_bins = read_buffer(&device, &queue, &gpu.bins);
-        for (i, (actual, expected)) in actual_bins.iter().zip(&expected_bins).enumerate() {
-            assert_eq!(actual, expected, "scope bin {i}");
-        }
-        assert_eq!(actual_bins[..scopes::PLANE_LEN].iter().sum::<u32>(), 35);
-        assert_eq!(
-            gpu.status_authored(&image, &latest, frame, settings),
-            Some(Ok(()))
-        );
-        let duplicate = {
-            let mut a = layers.clone();
-            a.reverse();
-            input(&device, base, a, None)
+        let initial = measure(first.clone()).await;
+        assert!(image.latest_texture().is_none());
+        let viewer = image
+            .request_calculation(&queue, first.clone())
+            .await
+            .unwrap();
+        let updated = measure(latest.clone()).await;
+        assert!(Arc::ptr_eq(&viewer, &image.texture_for(&first).unwrap()));
+        let replacement = image.request_calculation(&queue, latest).await.unwrap();
+        let check = |trace, texture: &DisplayTexture| {
+            let pixels = calculation::trace_pixels(&device, &queue, trace);
+            let (bins, _, counts) =
+                scopes::reference([7, 5], &read_image(&device, &queue, texture), settings).unwrap();
+            assert_eq!(counts.valid, 35);
+            // At five samples per column, even one hit saturates the trace.
+            let (densities, luma) = pixels.split_at(scopes::PLANE_LEN);
+            assert_eq!(luma.len(), densities.len());
+            for (i, pixel) in densities.iter().enumerate() {
+                assert_eq!(pixel[3], luma[i][3]);
+                for (plane, density) in pixel.iter().enumerate() {
+                    let bin = plane * scopes::PLANE_LEN + i;
+                    assert_eq!(*density, f32::from(bins[bin] != 0), "scope bin {bin}");
+                }
+            }
+            pixels
         };
-        let mut encoder = device.create_command_encoder(&Default::default());
-        paint(duplicate).prepare_frame(&device, &mut encoder);
-        assert_eq!(
-            gpu.reduction_count(),
-            2,
-            "identical content reuses bins across allocations"
-        );
-        gpu.invalidate();
-        queue.submit([encoder.finish()]);
+        let held = check(&initial, &viewer);
         assert!(
-            gpu.status_authored(&image, &latest, frame, settings)
-                .is_none()
+            held != check(&updated, &replacement),
+            "reordering must change the trace"
         );
     });
 }

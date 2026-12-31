@@ -171,7 +171,7 @@ The [scope](scopes.md) checks cover selector and settings keyboard access, norma
 
 ## Investigating responsiveness
 
-Capture a [debug session](#collecting-a-session-log) to separate RAW inspection and decode, GPU image preparation, selected-preview/switch, thumbnail, acquisition and original-view events for a reported workload. Match phases and inputs; filesystem caching is uncontrolled. Backend Ready or paint-command recording is not GPU completion or physical presentation, and no minimum hardware target or general latency threshold is established. The `authored_` [worker checks](development.md#feature-specific-checks) use repository fixtures; their deadlines detect stalled tests, not unacceptable photographic latency.
+Capture a [debug session](#collecting-a-session-log) to separate RAW inspection and decode, GPU image preparation, selected-preview/switch, thumbnail, acquisition and working-view events for a reported workload. Match phases and inputs; filesystem caching is uncontrolled. Backend Ready or paint-command recording is not GPU completion or physical presentation, and no minimum hardware target or general latency threshold is established. The `authored_` [worker checks](development.md#feature-specific-checks) use repository fixtures; their deadlines detect stalled tests, not unacceptable photographic latency.
 
 ### Repair interaction latency
 
@@ -229,9 +229,9 @@ Original-sample processing shares the editor's f32 inversion for integer and con
 
 The [historical execution comparison](../crates/core/src/gpu_aces_execution_tests.rs) contains independent fragment and compute shells for the pinned ACES constants but is not registered as a Cargo test. Use the maintained [GPU colour checks](#stable-float32-view-grading) for scene and display agreement.
 
-## Physical-view editor prototype
+## Physical-view editor
 
-[Editor ownership](editor.md#a-stable-working-view-while-grading) explains the normal view and purpose-bound original comparison/tools. Composed tests exercise controls, source/positive switching, navigation with acquisition blocked, idle stability, shared viewer/scopes and zero optional retention:
+Composed [working-view](editor.md#a-stable-working-view-while-grading) tests exercise controls, source/positive switching, navigation with acquisition blocked, idle stability, viewer and scope requests, and zero optional retention:
 
 ```sh
 cargo test --locked --offline -p antitone-editor --lib physical_view_ \
@@ -250,7 +250,7 @@ Run `cargo test --locked --offline --release -p antitone --features gpu,raw,proj
 
 For a matched 1536² resident-camera comparison, run `cargo test --locked --offline --release -p antitone --features gpu,raw,project,render --lib resident_camera_execution_resources -- --ignored --nocapture` alone. It alternates separately materialized photographic/effect boundaries and whole-composition recording, checks exact AP1 output and reports per-iteration host/completion time, encoded-boundary GPU allocation, evaluation-buffer constructors and retirement. First evaluations include exercised-driver-cache compilation/setup; they are not genuine cold-compilation measurements.
 
-[Coverage tests](../crates/core/src/rendering/preview/view/tests/underlay.rs) compare signed/HDR ramps, textures, valid black and missing support against an independent target-linear bilinear oracle. [Inspection tests](../crates/core/src/rendering/preview/view/tests/inspection.rs) cover camera-to-AP1/correction, white balance after acquisition and inspection EV in both targets; ordinary inspection must not schedule idle original refinement or acquire a photographic grade.
+[Coverage tests](../crates/core/src/rendering/preview/view/tests/underlay.rs) compare signed/HDR ramps, textures, valid black and missing support against an independent target-linear bilinear oracle. [Inspection tests](../crates/core/src/rendering/preview/view/tests/inspection.rs) cover camera-to-AP1/correction, white balance after acquisition and inspection EV in both targets without applying a photographic grade.
 
 ## Stable float32 view grading
 
@@ -349,7 +349,7 @@ ANTITONE_RAW_SAMPLES=/absolute/samples \
   --lib photographic::gpu_tests::camera_raw -- --ignored --nocapture
 ```
 
-For corrected affine reconstruction against scalar coverage:
+For geometry, export orientation and [test-only original-sample reconstruction](../crates/core/src/refinement.rs) against scalar coverage:
 
 ```sh
 cargo test --locked --offline -p antitone-editor --test scopes --test viewer

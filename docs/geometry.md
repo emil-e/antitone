@@ -44,7 +44,7 @@ During the Auto-crop draft the viewed frame is the uncropped oriented source, se
 
 Nonlinear processing does not commute with averaging: averaging two negative samples and then inverting them generally gives a different result from inverting each and averaging the positives. Every export applies the selected [colour treatments](colour-and-output.md#colour-treatments-precede-output-rendering) to original samples before averaging:
 
-- Display-referred export and original-sample display reconstruction render original pixels first, then average **linear target RGB** before output encoding.
+- Display-referred export renders original pixels first, then averages **linear target RGB** before output encoding.
 - Scene-linear export averages signed/HDR **linear AP1** samples and converts to AP0 without display rendering.
 
 A destination pixel inverse-maps to a source footprint, and exact intersection areas provide its reconstruction weights. Exact turns and integer framing retain simple permutation/rectangular paths; arbitrary-angle framing uses polygon coverage. Full-resolution export computes straightened footprints from absolute output indices and packs whole source cells separately from fractional offsets. The source window limits which cells are read; moving its origin does not change the footprint weights.
@@ -63,6 +63,6 @@ Crop editing has a temporary frame and viewport. Apply accepts the proposed comp
 
 ## Working on this area
 
-[Geometry](../crates/core/src/geometry.rs) owns shared mappings; [coverage](../crates/core/src/coverage.rs) owns actual cell intersection; [viewport](../crates/editor/src/viewport.rs) owns image-to-canvas layout. [Frame rasters](../crates/core/src/frame_raster.rs), [refinement](../crates/core/src/refinement.rs) and [export](../crates/core/src/export.rs) consume those definitions rather than inventing parallel coordinate conventions.
+[Geometry](../crates/core/src/geometry.rs) owns shared mappings; [coverage](../crates/core/src/coverage.rs) owns actual cell intersection; [viewport](../crates/editor/src/viewport.rs) owns image-to-canvas layout. [Frame rasters](../crates/core/src/frame_raster.rs), [view reconstruction](../crates/core/src/reconstruction.rs) and [export](../crates/core/src/export.rs) consume those definitions rather than inventing parallel coordinate conventions.
 
 Test asymmetric images with nonzero active-area and developed-frame offsets: square, centred fixtures hide mistakes. [Affine reconstruction](../crates/core/src/reconstruction/affine_tests.rs), [geometry export](../crates/core/tests/gpu_export.rs), [viewer](../crates/editor/tests/viewer.rs) and [scope geometry](../crates/editor/tests/scopes.rs) cover the composed paths.

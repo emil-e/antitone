@@ -134,7 +134,7 @@ fn grain_gpu_encoded_field_survives_owner_retirement_before_submission() {
         let mut encoder = device.create_command_encoder(&Default::default());
         let graded = view.product.as_ref().unwrap();
         let context = graded.context();
-        let evaluation = PreparedRaster::evaluation(context, graded.definition.clone()).unwrap();
+        let evaluation = context.request_full(graded.definition.clone()).unwrap();
         let source = graded.argument.as_ref().unwrap().supplied.clone();
         let recording = context
             .record(evaluation, context.materializations(), vec![source])

@@ -148,7 +148,7 @@ fn one_manual_picture_area_survives_browsing_and_fits_the_roll_in_one_edit() {
             let mut offscreen = offscreen.borrow_mut();
             offscreen.handle_delta(&mut output.textures_delta);
             let frame = result?;
-            let painted = frame.displayed?;
+            let painted = frame.image.displayed?;
             assert!(painted.view().capture().is_inspection());
             assert!(
                 output

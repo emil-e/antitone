@@ -1,6 +1,107 @@
 use super::*;
 
 #[test]
+fn standalone_panels_measure_one_viewer_and_retire_independently() {
+    use crate::{
+        acquisition::Acquisition,
+        application::test_support::with_application,
+        canvas::Canvas,
+        editor::{
+            Document, canvas::preview::Display, editing::session::Editing,
+            kittest_tests::offscreen_renderer, tests::fixture_gpu, viewer::Browser,
+        },
+        photographic::stages::look::Looks,
+        project_fixtures::ProjectFixture,
+        rendering::preview::PreviewRenderer,
+        source::{PixelCache, SourceLoader},
+    };
+    use egui_kittest::TestRenderer;
+    use std::time::Duration;
+
+    let file = crate::raw_fixture::bayer_dng_with_as_shot_samples([1; 3], |_, _| [18000; 3]);
+    let mut document = Document::default();
+    document.import(&[file.path().to_owned()]).unwrap();
+    document.project.set_dmin(Some([48000. / 65535.; 3]));
+    let id = document.project.sources[0].id;
+    let editing = Editing::new(document).unwrap();
+    let loader = SourceLoader::new();
+    let (device, queue) = fixture_gpu();
+    let display = Display::new(PreviewRenderer::new(
+        crate::evaluation::Context::new(device, Default::default()),
+        queue.clone(),
+        Arc::new(Looks::new(device)),
+    ));
+    let mut viewer = Browser::new(
+        editing.writer(),
+        display.photo_preview(),
+        Some(Acquisition::new(
+            loader.provider(None),
+            Arc::new(PixelCache::new(0)),
+            None,
+        )),
+    );
+    let renderer = display.renderer.unwrap();
+    let vector = Scopes::new(renderer.clone());
+    let mut waveform = Scopes::new(renderer);
+    waveform.kind = ScopeKind::Waveform;
+
+    let context = egui::Context::default();
+    ui::configure_fonts(&context);
+    let surface = std::cell::RefCell::new((vector, waveform, offscreen_renderer(device, queue)));
+    with_application((), |app| {
+        let executor = app.access().executor();
+        viewer
+            .select(id, &executor, |result| {
+                result.unwrap();
+            })
+            .unwrap();
+        let wait = Duration::from_secs(30);
+        app.run_until(wait, |_| !viewer.loading() && !viewer.updating(false));
+        app.run_until(wait, |_| {
+            let (vector, waveform, renderer) = &mut *surface.borrow_mut();
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(320., 760.),
+                )),
+                ..Default::default()
+            };
+            let mut image = None;
+            let mut output = context.run_ui(input, |ui| {
+                let colour = ui.push_id("colour", |ui| vector.layout(ui, 0.)).inner;
+                let levels = ui.push_id("levels", |ui| waveform.layout(ui, 0.)).inner;
+                let (_, response) =
+                    ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
+                let mut canvas = Canvas::new(ui, &response, None, OutputTarget::Srgb);
+                let layout =
+                    viewer.navigate(&mut canvas, viewer.drawable_composition().unwrap().unwrap());
+                image = viewer
+                    .handle()
+                    .paint(&mut canvas, layout.view(), &executor)
+                    .requested;
+                vector.paint(colour, image.as_ref(), &executor);
+                waveform.paint(levels, image.as_ref(), &executor);
+            });
+            renderer.handle_delta(&mut output.textures_delta);
+            renderer.render(&context, &output).unwrap();
+            let Some(image) = image else { return false };
+            let status = |panel: &Scopes| panel.status(&image, panel.settings(image.target()));
+            for panel in [&*vector, &*waveform] {
+                match status(panel) {
+                    None => return false,
+                    Some(result) => result.unwrap(),
+                }
+            }
+            vector.paint(None, Some(&image), &executor);
+            assert_eq!(status(vector), None);
+            assert_eq!(status(waveform), Some(Ok(())));
+            true
+        });
+    });
+    loader.close();
+}
+
+#[test]
 fn vectorscope_is_the_initial_editor_plot() {
     let scopes = Scopes::default();
     let settings = scopes.settings(OutputTarget::Srgb);
@@ -64,9 +165,22 @@ fn plot_switch_and_amplification_keep_slot_height_and_processing_state() {
     for (width, height) in [(315., 600.), (270., 396.)] {
         let mut scopes = Scopes::default();
         let mut rectangles = Vec::new();
-        for plot in [Plot::Rgb, Plot::Luma, Plot::Vector] {
-            scopes.kind = if plot == Plot::Vector {
+        for plot in [
+            Plot::Rgb,
+            Plot::Luma,
+            Plot::Vector,
+            Plot::SceneVector,
+            Plot::Balance,
+        ] {
+            scopes.vector = if plot == Plot::SceneVector {
+                VectorMode::Scene
+            } else {
+                VectorMode::Display
+            };
+            scopes.kind = if plot.is_vector() {
                 ScopeKind::Vector
+            } else if plot == Plot::Balance {
+                ScopeKind::Balance
             } else {
                 ScopeKind::Waveform
             };
@@ -88,17 +202,15 @@ fn plot_switch_and_amplification_keep_slot_height_and_processing_state() {
                     },
                     |ui| {
                         egui::CentralPanel::default().show(ui, |ui| {
-                            slot = scopes.panel(ui, OutputTarget::DisplayP3, 120.);
+                            slot = scopes.panel(ui, 120.);
                         });
                     },
                 );
                 output.textures_delta.clear();
                 let slot = slot.unwrap();
-                assert_eq!(slot.settings.plot, plot);
-                assert_eq!(
-                    slot.settings.amplification,
-                    if plot == Plot::Vector { 8 } else { 1 }
-                );
+                let settings = scopes.settings(OutputTarget::DisplayP3);
+                assert_eq!(settings.plot, plot);
+                assert_eq!(settings.amplification, if plot.is_vector() { 8 } else { 1 });
                 assert!(slot.painter.clip_rect().contains_rect(slot.plot));
                 rectangles.push(slot.plot);
             }
@@ -124,7 +236,7 @@ fn panel_frame(
         },
         |ui| {
             egui::CentralPanel::default().show(ui, |ui| {
-                slot = scopes.panel(ui, OutputTarget::DisplayP3, 120.);
+                slot = scopes.panel(ui, 120.);
             });
         },
     );
@@ -265,15 +377,17 @@ fn viewing_and_scope_preferences_do_not_dirty_the_project() {
 }
 
 #[test]
-fn no_displayed_image_leaves_the_scope_plot_blank() {
+fn no_photograph_requested_leaves_the_scope_plot_blank() {
     let context = egui::Context::default();
     ui::configure_fonts(&context);
-    let mut editor = super::super::tests::fixture();
+    let mut scopes = Scopes::default();
     let mut well = egui::Rect::NOTHING;
     let mut output = context.run_ui(egui::RawInput::default(), |ui| {
-        let slot = editor.scope_panel(ui).expect("expanded scope");
+        let slot = scopes.layout(ui, 180.).expect("expanded scope");
         well = slot.trace_well;
-        editor.paint_scope(Some(slot));
+        crate::application::test_support::with_application((), |app| {
+            scopes.paint(Some(slot), None, &app.access().executor());
+        });
     });
     output.textures_delta.clear();
     assert!(well.is_positive());
@@ -302,7 +416,8 @@ fn amplified_vector_graticule_is_clipped_to_the_square_trace_raster() {
             ..Default::default()
         },
         |ui| {
-            egui::CentralPanel::default().show(ui, |ui| graticule(ui.painter(), trace, settings));
+            egui::CentralPanel::default()
+                .show(ui, |ui| vector_graticule(ui.painter(), trace, settings));
         },
     );
     output.textures_delta.clear();
@@ -318,6 +433,47 @@ fn amplified_vector_graticule_is_clipped_to_the_square_trace_raster() {
 }
 
 #[test]
+fn scene_guides_follow_the_white_balance_wheel_at_every_zoom() {
+    let context = egui::Context::default();
+    ui::configure_fonts(&context);
+    let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::splat(92.));
+    for amplification in [1, 2, 4, 8] {
+        let settings = Settings {
+            plot: Plot::SceneVector,
+            amplification,
+            ..Default::default()
+        };
+        let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+            vector_graticule(ui.painter(), rect, settings);
+        });
+        output.textures_delta.clear();
+        let mut labels = Vec::new();
+        for shape in output.shapes {
+            match shape.shape {
+                egui::Shape::Text(text) => {
+                    let bounds = text.visual_bounding_rect();
+                    assert!(rect.contains_rect(bounds));
+                    let label = text.galley.job.text.as_str();
+                    let balance = crate::color::Balance {
+                        warmth: if label == "+W" { 1. } else { 0. },
+                        tint: if label == "+T" { 1. } else { 0. },
+                    };
+                    let wheel = ui::ColorControl::WhiteBalance.position(balance);
+                    let axis = egui::vec2(wheel.x as f32, -wheel.y as f32).normalized();
+                    let drawn = bounds.center() - rect.center();
+                    assert!(drawn.dot(axis) > 0. && drawn.dot(axis.rot90()).abs() < 1.);
+                    labels.push(label.to_owned());
+                }
+                egui::Shape::Rect(_) => panic!("display reference on scene plot"),
+                _ => {}
+            }
+        }
+        labels.sort();
+        assert_eq!(labels, ["+T", "+W"]);
+    }
+}
+
+#[test]
 fn vector_reference_markers_are_coloured_separately_from_the_graticule() {
     let context = egui::Context::default();
     let settings = Settings {
@@ -325,7 +481,7 @@ fn vector_reference_markers_are_coloured_separately_from_the_graticule() {
         ..Default::default()
     };
     let mut output = context.run_ui(egui::RawInput::default(), |ui| {
-        graticule(
+        vector_graticule(
             ui.painter(),
             egui::Rect::from_min_size(egui::pos2(10., 10.), egui::vec2(200., 200.)),
             settings,
@@ -371,7 +527,7 @@ fn skin_guide_and_reference_boxes_follow_plot_geometry_at_every_gain() {
                         ..Default::default()
                     },
                     |ui| {
-                        graticule(
+                        vector_graticule(
                             ui.painter(),
                             trace,
                             Settings {
@@ -436,15 +592,12 @@ fn skin_guide_and_reference_boxes_follow_plot_geometry_at_every_gain() {
 #[test]
 fn waveform_has_no_skin_or_colour_direction_overlay() {
     let context = egui::Context::default();
-    for plot in [Plot::Rgb, Plot::Luma] {
+    for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
         let mut output = context.run_ui(egui::RawInput::default(), |ui| {
-            graticule(
+            waveform_graticule(
                 ui.painter(),
                 egui::Rect::from_min_size(egui::pos2(30., 30.), egui::vec2(200., 200.)),
-                Settings {
-                    plot,
-                    ..Default::default()
-                },
+                target,
             );
         });
         output.textures_delta.clear();

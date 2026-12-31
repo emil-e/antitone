@@ -127,8 +127,8 @@ impl tool::Tool for MaskTool {
         let composition = viewer.drawable_composition()?;
         if !current {
             let layout = viewer.navigate(canvas, composition)?;
-            let displayed = viewer.paint(canvas, layout.view(), &cx.executor());
-            return Some(canvas::Paint { layout, displayed });
+            let image = viewer.paint(canvas, layout.view(), &cx.executor());
+            return Some(canvas::Paint { layout, image });
         }
         let (pressed, released, down, space, origin, point) = canvas.ui.input(|input| {
             (
@@ -195,7 +195,7 @@ impl tool::Tool for MaskTool {
                 );
             }
         }
-        let displayed =
+        let image =
             viewer.paint_with_positive(canvas, layout.view(), || self.photograph(), &cx.executor());
         self.edit.borrow().paint(
             canvas.ui,
@@ -206,7 +206,7 @@ impl tool::Tool for MaskTool {
         if interested && !panning && !space && canvas.response.hovered() {
             canvas.ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
         }
-        Some(canvas::Paint { layout, displayed })
+        Some(canvas::Paint { layout, image })
     }
 
     fn action(&mut self, action: tool::Action, cx: &context::Context<'_>) -> tool::Outcome {

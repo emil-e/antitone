@@ -1,5 +1,6 @@
 use super::*;
-use crate::editor::ui::test_support::pointer;
+use crate::{color::opponent_coordinates, editor::ui::test_support::pointer};
+use glam::DVec3;
 
 #[test]
 fn wheel_adapters_roundtrip_full_coordinate_square_and_do_not_change_processing() {

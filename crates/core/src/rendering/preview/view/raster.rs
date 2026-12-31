@@ -1,4 +1,4 @@
-//! A requested image, its physical result and any commands still awaiting submission.
+//! Explicit recordings for authored image fixtures.
 
 use super::*;
 use crate::evaluation::{self as e, RecordedImage, Value};
@@ -28,23 +28,6 @@ pub(crate) struct PreparedRaster {
 }
 
 impl PreparedRaster {
-    pub(crate) fn evaluation(context: &e::Context, root: Value) -> Result<e::Evaluation, Error> {
-        let domain = root.domain();
-        let bounds = domain.finite()?;
-        context
-            .request(
-                root,
-                e::Region {
-                    bounds,
-                    grid: domain.grid,
-                },
-                e::Tiling {
-                    tile: [bounds.width, bounds.height],
-                },
-            )
-            .map_err(Into::into)
-    }
-
     pub(crate) fn from_recorded(
         spec: SourceRequest,
         definition: Value,
@@ -97,13 +80,7 @@ impl PreparedRaster {
         self.image.context()
     }
 
-    #[cfg(test)]
     pub(crate) fn pixels(&self) -> &wgpu::Buffer {
         self.image.buffer()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn has_pending_work(&self) -> bool {
-        self.image.has_pending_work()
     }
 }

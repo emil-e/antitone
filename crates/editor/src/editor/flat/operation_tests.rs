@@ -49,7 +49,7 @@ fn flat_reuses_the_capture_without_initializing_a_registered_photo() {
             app.read(|e| {
                 let edit = e.document.flat_edit().expect("drawable reference");
                 let edit = edit.borrow();
-                edit.view.ready.as_ref().unwrap().source.clone()
+                edit.reference.as_ref().unwrap().source.clone()
             })
         };
         let bare = open(app);
@@ -110,7 +110,7 @@ fn flat_resolves_the_chosen_locator_on_demand_and_keeps_its_name_when_reusing_a_
         app.read(|e| {
             let edit = e.document.flat_edit().unwrap();
             let edit = edit.borrow();
-            let reference = edit.view.ready.as_ref().unwrap();
+            let reference = edit.reference.as_ref().unwrap();
             assert!(Arc::ptr_eq(&photo, &reference.source));
             assert_eq!(reference.path, alias);
         });
@@ -243,15 +243,7 @@ fn reference_proposal_and_correction_finish_without_backend_or_paint_and_keep_wo
         app.read(|e| {
             assert_eq!(e.document.accepted().project, before);
             assert!(e.test_pick_region().is_some());
-            assert!(
-                e.document
-                    .flat_edit()
-                    .unwrap()
-                    .borrow()
-                    .view
-                    .ready
-                    .is_some()
-            );
+            assert!(e.document.flat_edit().unwrap().borrow().reference.is_some());
             assert!(visit.is_live());
         });
         apply(app);
@@ -537,30 +529,12 @@ fn departed_reference_waiter_cannot_publish_into_a_new_setup_for_the_same_source
         assert_eq!(current.key, retired.key);
         assert_eq!(current.priority, Priority::Foreground);
         assert!(!retired.resume(), "retired preparation cannot publish");
-        app.read(|e| {
-            assert!(
-                e.document
-                    .flat_edit()
-                    .unwrap()
-                    .borrow()
-                    .view
-                    .ready
-                    .is_none()
-            )
-        });
+        app.read(|e| assert!(e.document.flat_edit().unwrap().borrow().reference.is_none()));
         assert!(current.resume());
 
         wait(app);
         app.read(|e| {
-            assert!(
-                e.document
-                    .flat_edit()
-                    .unwrap()
-                    .borrow()
-                    .view
-                    .ready
-                    .is_some()
-            );
+            assert!(e.document.flat_edit().unwrap().borrow().reference.is_some());
             assert!(e.document.view().loaded().is_none());
             assert!(e.document.accepted().project.input.flat_field().is_none());
         });
@@ -575,15 +549,7 @@ fn reference_session_keeps_its_prepared_input_when_the_display_visit_retires() {
         app.update(|e| {
             e.replace_photo_scope(e.document.view().id());
             assert!(e.document.view().loaded().is_none());
-            assert!(
-                e.document
-                    .flat_edit()
-                    .unwrap()
-                    .borrow()
-                    .view
-                    .ready
-                    .is_some()
-            );
+            assert!(e.document.flat_edit().unwrap().borrow().reference.is_some());
         });
         apply(app);
         assert!(app.read(|e| e.document.flat.applying()));
@@ -622,17 +588,7 @@ fn history_interpretation_change_retires_the_old_stage_reference_scope() {
         assert!(app.read(|e| e.document.accepted().project.input.is_negative()));
         begin(app, "bare-light.dng");
         wait(app);
-        app.read(|e| {
-            assert!(
-                e.document
-                    .flat_edit()
-                    .unwrap()
-                    .borrow()
-                    .view
-                    .ready
-                    .is_some()
-            )
-        });
+        app.read(|e| assert!(e.document.flat_edit().unwrap().borrow().reference.is_some()));
         app.enter(|e, cx| e.restore_history(history::Direction::Redo, cx));
         wait(app);
         let restored = app.read(|e| {
@@ -665,7 +621,7 @@ fn history_keeps_the_prepared_reference_and_apply_uses_the_restored_document() {
             let state = e.document.flat_edit().unwrap();
             let state = state.borrow();
             (
-                state.view.ready.as_ref().unwrap().source.clone(),
+                state.reference.as_ref().unwrap().source.clone(),
                 state.region,
             )
         });
@@ -676,7 +632,7 @@ fn history_keeps_the_prepared_reference_and_apply_uses_the_restored_document() {
             let state = state.borrow();
             assert!(Arc::ptr_eq(
                 &reference,
-                &state.view.ready.as_ref().unwrap().source
+                &state.reference.as_ref().unwrap().source
             ));
             assert_eq!(state.region, region);
         });
@@ -839,8 +795,7 @@ fn invalid_measured_support_fails_without_accepting_reference_records_or_history
                 .flat_edit()
                 .unwrap()
                 .borrow()
-                .view
-                .ready
+                .reference
                 .as_ref()
                 .unwrap()
                 .source
@@ -897,8 +852,7 @@ fn failed_replacement_preserves_the_previous_correction_and_adds_no_history_entr
                 .flat_edit()
                 .unwrap()
                 .borrow()
-                .view
-                .ready
+                .reference
                 .as_ref()
                 .unwrap()
                 .source
@@ -1006,15 +960,7 @@ fn ending_setup_while_waiting_for_support_leaves_the_working_view_and_allows_a_n
         begin(app, "bare-light.dng");
         wait(app);
         app.update(|e| {
-            assert!(
-                e.document
-                    .flat_edit()
-                    .unwrap()
-                    .borrow()
-                    .view
-                    .ready
-                    .is_some()
-            );
+            assert!(e.document.flat_edit().unwrap().borrow().reference.is_some());
             assert!(!e.interaction_blocked());
             e.finish_flat_edit();
         });
@@ -1079,7 +1025,7 @@ fn retired_setup_cleanup_does_not_end_a_new_reference_interaction() {
                 .document
                 .flat_edit()
                 .expect("replacement setup remains active");
-            assert!(edit.borrow().view.ready.is_some());
+            assert!(edit.borrow().reference.is_some());
             assert!(!e.interaction_blocked());
             assert!(e.test_pick_region().is_some());
             assert_eq!(e.document.accepted().project, before);
@@ -1232,8 +1178,7 @@ fn apply_captures_support_before_the_correction_task_runs() {
                 .flat_edit()
                 .unwrap()
                 .borrow()
-                .view
-                .ready
+                .reference
                 .as_ref()
                 .unwrap()
                 .source

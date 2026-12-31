@@ -508,7 +508,7 @@ fn selecting_and_zooming_a_calibrated_photo_paints_proxy_while_acquisition_is_pe
 }
 
 #[test]
-fn grain_navigation_uses_rendered_proxy_scopes_while_acquisition_is_pending() {
+fn grain_navigation_requests_native_scopes_while_painting_the_proxy() {
     selecting_and_zooming_with_blocked_acquisition(true);
 }
 
@@ -612,14 +612,17 @@ fn selecting_and_zooming_with_blocked_acquisition(film: bool) {
             let preview = editor.document.view().preview();
             assert_eq!(editor.document.view().viewport().zoom, Some(1.));
             assert!(!preview.working.support_ready() && preview.working.displayed.is_none());
-            let scope_binding = editor.scope_request().unwrap();
-            let scope = scope_binding.view().clone();
             let fallback = &preview.fallback;
             let rendered = fallback.rendered().expect("available proxy preview");
-            assert!(
-                Arc::ptr_eq(&scope, rendered),
-                "scopes follow the painted fallback even while acquisition is parked"
-            );
+            let paint = editor.displayed_frame().unwrap();
+            assert!(Arc::ptr_eq(paint.view(), rendered));
+            let input = assert_native_scope(editor);
+            assert_eq!(input.visible(), paint.size());
+            if film {
+                assert_ne!(input.frame(), rendered.frame());
+                let recipe = editor.document.view().photograph().unwrap();
+                assert_eq!(input.capture().recipe().unwrap().as_ref(), &recipe);
+            }
             assert!(
                 fallback
                     .demand()
@@ -647,13 +650,11 @@ fn selecting_and_zooming_with_blocked_acquisition(film: bool) {
             let preview = editor.document.view().preview();
             assert!(preview.fallback.demand().is_none());
             let displayed = preview.working.displayed.as_ref().unwrap();
-            let scope_binding = editor.scope_request().unwrap();
-            let view = scope_binding.view().clone();
-            assert!(Arc::ptr_eq(&view, displayed));
-            if film {
-                let recipe = editor.document.view().photograph().unwrap();
-                assert_eq!(view.capture().recipe().unwrap().as_ref(), &recipe);
-            }
+            let paint = editor.displayed_frame().unwrap();
+            assert!(Arc::ptr_eq(paint.view(), displayed));
+            let input = assert_native_scope(editor);
+            assert!(displayed.matches_photograph(input.capture()));
+            assert_eq!(input.frame(), displayed.frame());
         });
     });
 }
@@ -816,27 +817,15 @@ fn uncalibrated_source_keeps_coherent_detail_and_inspection_through_zero_retenti
                 assert!(current.matches_camera(&editor.document.view().loaded().unwrap().capture));
             });
             harness.read(|editor| {
-                assert!(
-                    editor
-                        .document
-                        .view()
-                        .preview()
-                        .working
-                        .displayed
-                        .as_ref()
-                        .unwrap()
-                        .capture()
-                        .is_inspection()
-                )
-            });
-            harness.read(|editor| {
-                let scope_binding = editor.scope_request().unwrap();
-                let scope = scope_binding.view().clone();
-                assert!(scope.capture().is_inspection());
+                let working = &editor.document.view().preview().working;
+                let paint = editor.displayed_frame().unwrap();
                 assert!(Arc::ptr_eq(
-                    &scope,
-                    editor.displayed_frame().unwrap().view()
+                    paint.view(),
+                    working.displayed.as_ref().unwrap()
                 ));
+                let input = assert_native_scope(editor);
+                assert!(input.capture().is_inspection());
+                assert!(paint.view().matches_photograph(input.capture()));
             });
 
             harness.read(|editor| {

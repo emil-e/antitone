@@ -64,15 +64,14 @@ fn compare_thumbnail_delivery(corrected: bool) -> Vec<[f32; 4]> {
                 corrections: &Arc::new(
                     crate::photographic::stages::flat_field::resources::Cache::new(&device),
                 ),
-                looks: renderer.looks(),
-                target: renderer.drt(OutputTarget::Srgb),
+                display: Some((renderer.looks(), renderer.drt(OutputTarget::Srgb))),
             }
             .thumbnail(&recipe, &camera.source, &spec),
         )
         .unwrap();
         let capture = PhotographRequest::Recipe(recipe.clone());
         let context = renderer.evaluation();
-        let evaluation = PreparedRaster::evaluation(context, definition.clone()).unwrap();
+        let evaluation = context.request_full(definition.clone()).unwrap();
         let (recorded, measurement) = crate::evaluation::diagnostics::record(|| {
             if produce {
                 let pixels =
@@ -85,13 +84,8 @@ fn compare_thumbnail_delivery(corrected: bool) -> Vec<[f32; 4]> {
                 );
                 context.import_buffer(pixels).unwrap()
             } else {
-                let mut images =
-                    pollster::block_on(context.request_images(&queue, vec![evaluation])).unwrap();
-                assert!(
-                    images[0].has_pending_work(),
-                    "control: exercise deferred recording"
-                );
-                images.remove(0)
+                // Exercise explicit recording independently of worker production.
+                context.record_image(evaluation, Vec::new()).unwrap()
             }
         });
         let dependencies = recorded.pending_image_inputs();

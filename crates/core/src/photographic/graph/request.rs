@@ -13,6 +13,16 @@ use crate::photographic::test_inputs::AuthoredPhotograph;
 #[cfg(test)]
 use crate::scan::CapturedSource;
 
+/// Which image to return on the requested view grid.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum PreviewEndpoint {
+    /// Scene-linear AP1 after grading, before film effects and colour treatments.
+    /// Source inspection returns its corrected, white-balanced and exposed AP1.
+    Graded,
+    /// Target-linear RGB after display rendering.
+    Display(crate::color::OutputTarget),
+}
+
 #[derive(Clone, PartialEq)]
 pub enum PhotographRequest {
     Recipe(Arc<ImageRecipe>),
@@ -256,17 +266,6 @@ impl PhotographRequest {
             developed.info().transforms.unity,
         )?;
         reconstruct_view_input(neutral, spec.working_frame())
-    }
-
-    #[cfg(test)]
-    pub(crate) fn processing(&self, limits: &wgpu::Limits) -> Result<AuthoredPhotograph, Error> {
-        let input = match self {
-            Self::Recipe(recipe) => AuthoredPhotograph::from_recipe(limits, recipe)?,
-            Self::Inspection(view, _) => AuthoredPhotograph::from(view.parameters()?),
-            #[cfg(test)]
-            Self::Fixture(input) => input.clone(),
-        };
-        Ok(input)
     }
 
     #[cfg(test)]

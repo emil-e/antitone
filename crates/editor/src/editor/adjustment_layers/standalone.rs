@@ -218,6 +218,7 @@ fn the_layer_list_hosts_a_gradient_and_refinement_preserves_an_intervening_grade
         let paint = h.state().paint.as_ref().unwrap();
         assert!(
             paint
+                .image
                 .displayed
                 .as_ref()
                 .unwrap()
@@ -256,7 +257,7 @@ fn the_layer_list_hosts_a_gradient_and_refinement_preserves_an_intervening_grade
         h.step();
         h.render().unwrap();
         let paint = h.state().paint.as_ref().unwrap();
-        let painted = paint.displayed.as_ref().unwrap().view();
+        let painted = paint.image.displayed.as_ref().unwrap().view();
         assert_eq!(
             painted.capture().recipe().unwrap().grade.layers().last(),
             Some(&expected)

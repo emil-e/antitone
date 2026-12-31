@@ -16,7 +16,7 @@ This is scan correction, not film-base calibration, dust removal or a colour gra
 
 Use **Choose reference…** in Conversion’s **Flat-field correction** section to select a reference and adjust the illuminated area, then Apply or Cancel. Once accepted, the section shows the reference filename and **Bypass in preview**. Reset removes the map from the project.
 
-Setup can reuse a filmstrip photo’s capture without initializing that photo’s settings. It evaluates [unbalanced camera light](processing.md#start-with-the-cameras-measurements) after embedded corrections but before any measured flat field. Viewing WB, exposure and preview resolution do not affect the measurement.
+Setup can reuse a filmstrip photo’s capture without initializing that photo’s settings. Both the area suggestion and the gain estimate use [unbalanced camera light](processing.md#start-with-the-cameras-measurements) from the original capture after embedded corrections, before any measured flat field. Viewing WB, exposure and preview resolution affect neither measurement.
 
 [Reference measurement](../crates/core/src/flat_field/reference.rs) proposes a rectangle from luminance in the unity camera-to-AP1 basis. Exclude the holder and other unsuitable content while keeping the developed frame’s centre inside the rectangle.
 
@@ -24,7 +24,7 @@ The estimator divides the selection into equal-area cells. Each camera channel�
 
 Match the scans’ lighting, aperture, focus and positioning. Avoid clipping: saturation erases illumination differences. Values above one after embedded shading can be valid headroom.
 
-The workspace supplies the chosen path. [Flat-field](../crates/editor/src/editor/flat.rs) installs a reference tool with its own acquisition, viewport and area selection. The tool reads viewing white balance and exposure through a Viewer handle, but uses the reference’s own camera metadata and [works on an empty roll](../crates/editor/src/editor/flat/standalone.rs). Browsing leaves the reference in place; Cancel or replacement discards it.
+The workspace supplies the chosen path. [Flat-field](../crates/editor/src/editor/flat.rs) installs a reference tool with its own acquisition, viewport and area selection. Its [working view](editor.md#a-stable-working-view-while-grading) combines Viewer’s white balance and exposure with the reference’s own camera metadata and [works on an empty roll](../crates/editor/src/editor/flat/standalone.rs). Browsing leaves the reference in place; Cancel or replacement discards it.
 
 Apply takes the reference capture and an integer source rectangle, then closes the tool immediately. The document’s Flat-field component holds a [project edit](../crates/editor/src/editor/editing/session.rs) while it estimates the map and prepares its GPU copy. Only then does it commit the correction and record history. Reset uses the same edit path. Failure preserves the previous correction and working photo, with [acknowledged feedback](editor.md#dialogs-return-answers-to-their-workflows).
 

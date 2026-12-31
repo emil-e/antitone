@@ -229,7 +229,7 @@ impl tool::Tool for PickTool {
         self.viewer.set_viewport(viewport);
         let layout = view.layout;
         let change = view.select(&mut self.drag, self.region, Selection::ImageSample);
-        let displayed = self.viewer.paint(canvas, layout.view(), &cx.executor());
+        let image = self.viewer.paint(canvas, layout.view(), &cx.executor());
         if let Some(AreaChange::Patch(patch)) = change {
             self.submit(patch);
             canvas.ui.ctx().request_repaint();
@@ -242,7 +242,7 @@ impl tool::Tool for PickTool {
                 paint_selection(canvas.ui, layout, region);
             }
         }
-        Some(canvas::Paint { layout, displayed })
+        Some(canvas::Paint { layout, image })
     }
 
     fn action(&mut self, action: tool::Action, cx: &Context<'_>) -> tool::Outcome {

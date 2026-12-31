@@ -148,11 +148,12 @@ fn mapping(app: &TestApplication<'_, Editor>) -> Option<(TextureMapping, FrameRa
                     None,
                     editor.display.destination(editor.document.target()),
                 );
-                let Some(paint) = editor.document.view().handle().paint(
+                let image = editor.document.view().handle().paint(
                     &mut canvas,
                     geometry.view(),
                     &cx.executor(),
-                ) else {
+                );
+                let Some(paint) = image.displayed else {
                     return;
                 };
                 result = Some((
@@ -269,7 +270,7 @@ fn source_inspection_uses_acquired_pixels_while_the_cached_proxy_is_still_select
 
                     let response = ui.allocate_rect(canvas, egui::Sense::hover());
                     let viewer = editor.document.view().handle();
-                    let displayed = viewer.paint_source(
+                    let image = viewer.paint_source(
                         &mut Canvas::new(
                             ui,
                             &response,
@@ -279,7 +280,7 @@ fn source_inspection_uses_acquired_pixels_while_the_cached_proxy_is_still_select
                         layout.view(),
                         &cx.executor(),
                     );
-                    editor.document.viewer.visit.canvas_frame.displayed = displayed;
+                    editor.document.viewer.visit.canvas_frame.image = image;
                 });
             });
             output.textures_delta.clear();
@@ -301,6 +302,17 @@ fn source_inspection_uses_acquired_pixels_while_the_cached_proxy_is_still_select
         paint_sample();
         app.read(|editor| {
             assert!(editor.document.view().pending_proxy().is_some());
+            let request = editor
+                .document
+                .viewer
+                .visit
+                .canvas_frame
+                .image
+                .requested
+                .as_ref()
+                .unwrap();
+            assert!(request.capture() == &expected);
+            assert!(!request.is_proxy());
             let working = &editor.document.view().preview().working;
             assert!(Arc::ptr_eq(working.requested_source().unwrap(), &source));
             assert!(working.capture().unwrap() == &expected);
@@ -605,6 +617,91 @@ fn replaced_proxy_cannot_publish_into_a_new_request_for_the_same_capture() {
             assert!(frame.capture().is_inspection());
             assert_eq!(frame.target(), OutputTarget::Srgb);
         });
+    });
+}
+
+#[test]
+fn rapid_proxy_edits_wait_for_one_submission_then_render_the_latest() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    // Only this test advances the submission callbacks on the proxy's device.
+    let (device, queue) = pollster::block_on(async {
+        let adapter = crate::gpu::instance()
+            .request_adapter(&Default::default())
+            .await
+            .unwrap();
+        crate::gpu::submission::request_device(&adapter, &Default::default())
+            .await
+            .unwrap()
+    });
+    let renderer = Editor::new(&device, &queue)
+        .display
+        .renderer
+        .clone()
+        .unwrap();
+    let editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
+    let photo = editor.document.view().loaded().unwrap();
+    let proxy = crate::editor::tests::fixture_proxy(
+        &renderer,
+        Arc::new(crate::editor::tests::camera_proxy(&photo.capture)),
+        &photo.key,
+    );
+    let composition =
+        crate::geometry::Composition::new(photo.area(), Default::default(), Default::default())
+            .unwrap();
+    let frame = preview_frame(composition, proxy.size()).unwrap();
+    let demand = |ev| fallback::Demand {
+        proxy: proxy.clone(),
+        frame,
+        capture: PhotographRequest::Inspection(
+            InspectionView::new(glam::DMat3::IDENTITY, ev).unwrap(),
+            None,
+        ),
+        target: OutputTarget::Srgb,
+    };
+    with_application(fallback::Preview::default(), |app| {
+        let request =
+            |preview: &mut fallback::Preview, cx: &UiContext<'_, fallback::Preview>, pass, ev| {
+                preview.begin_canvas(pass);
+                preview.request_frame(demand(ev), Some(renderer.clone()), &cx.executor())
+            };
+        app.enter(|preview, cx| request(preview, cx, 1, 0.));
+        app.run_until(Duration::from_secs(15), |preview| {
+            preview.rendered().is_some()
+        });
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+
+        let count = Arc::new(AtomicUsize::new(0));
+        let submissions = count.clone();
+        let _watch = queue.observe_submissions(move || {
+            submissions.fetch_add(1, Ordering::Relaxed);
+        });
+        let first = app
+            .enter(|preview, cx| request(preview, cx, 2, 0.25))
+            .unwrap();
+        assert!(first.in_flight());
+        let one_edit = count.swap(0, Ordering::Relaxed);
+        assert!(one_edit > 0);
+        for i in 1..=16 {
+            app.enter(|preview, cx| {
+                assert!(request(preview, cx, 2 + i, i as f64 / 16. + 0.25).is_none());
+            });
+            app.pump();
+            assert_eq!(count.load(Ordering::Relaxed), 0);
+        }
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        app.run_until(Duration::from_secs(15), |preview| {
+            preview.rendered().is_some()
+        });
+        app.read(|preview| {
+            assert!(
+                preview
+                    .rendered()
+                    .unwrap()
+                    .matches_photograph(&demand(1.25).capture)
+            )
+        });
+        assert_eq!(count.load(Ordering::Relaxed), one_edit);
     });
 }
 

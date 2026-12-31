@@ -1,11 +1,16 @@
-use super::*;
-#[cfg(test)]
-use crate::{frame_raster::FrameRaster, rendering::preview::PhotographRequest};
+//! Scope controls and GPU traces for one instrument panel.
+use super::{canvas::ImageRequest, ui};
 use crate::{
-    gpu_scopes::GpuScopes,
-    paint::ScopePaint,
+    application::Executor,
+    rendering::{OutputTarget, preview::PreviewRenderer},
     scopes::{Basis, Plot, Settings, references},
 };
+use std::sync::Arc;
+
+mod paint;
+mod reduction;
+use paint::{TraceChannel, TracePaint};
+use reduction::Reduction;
 
 /// Share of the column width given to the scope plot; the rest stays with the stage controls.
 pub(super) const DEFAULT_HEIGHT_RATIO: f32 = 0.6;
@@ -15,7 +20,14 @@ const MAX_ZOOM_STEP: usize = 3;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ScopeKind {
     Vector,
+    Balance,
     Waveform,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum VectorMode {
+    Display,
+    Scene,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -27,12 +39,15 @@ enum Waveform {
 pub(super) struct Scopes {
     pub(super) visible: bool,
     kind: ScopeKind,
+    vector: VectorMode,
+    vector_monochrome: bool,
+    balance_monochrome: bool,
     waveform: Waveform,
+    luma_monochrome: bool,
     zoom_step: usize,
     wheel_remainder: f32,
     pub(super) height_ratio: f32,
-    pub(super) gpu: Option<Arc<GpuScopes>>,
-    error: Option<String>,
+    reduction: Result<Reduction, String>,
 }
 
 impl Default for Scopes {
@@ -40,12 +55,15 @@ impl Default for Scopes {
         Self {
             visible: true,
             kind: ScopeKind::Vector,
+            vector: VectorMode::Display,
+            vector_monochrome: false,
+            balance_monochrome: false,
             waveform: Waveform::Rgb,
+            luma_monochrome: false,
             zoom_step: 0,
             wheel_remainder: 0.,
             height_ratio: DEFAULT_HEIGHT_RATIO,
-            gpu: None,
-            error: None,
+            reduction: Err("No GPU device".into()),
         }
     }
 }
@@ -55,29 +73,51 @@ pub(super) struct Slot {
     plot: egui::Rect,
     trace_well: egui::Rect,
     response: egui::Response,
-    settings: Settings,
 }
 
 impl Scopes {
-    pub(super) fn new(device: &wgpu::Device) -> Self {
-        let mut state = Self::default();
-        match pollster::block_on(GpuScopes::new(device)) {
-            Ok(gpu) => state.gpu = Some(Arc::new(gpu)),
-            Err(error) => state.error = Some(error.to_string()),
+    pub(super) fn new(renderer: Arc<PreviewRenderer>) -> Self {
+        Self {
+            reduction: Reduction::new(renderer),
+            ..Self::default()
         }
-        state
+    }
+
+    #[cfg(test)]
+    pub(super) fn status(
+        &self,
+        input: &ImageRequest,
+        settings: Settings,
+    ) -> Option<Result<(), String>> {
+        self.reduction.as_ref().unwrap().status(input, settings)
+    }
+
+    #[cfg(test)]
+    pub(super) fn reduction_count(&self) -> u64 {
+        self.reduction.as_ref().unwrap().reductions
+    }
+
+    #[cfg(test)]
+    pub(super) fn trace(&self) -> Option<&wgpu::Buffer> {
+        self.reduction.as_ref().unwrap().trace()
     }
 
     pub(super) fn settings(&self, target: OutputTarget) -> Settings {
-        let plot = match (self.kind, self.waveform) {
-            (ScopeKind::Vector, _) => Plot::Vector,
-            (ScopeKind::Waveform, Waveform::Rgb) => Plot::Rgb,
-            (ScopeKind::Waveform, Waveform::Luma) => Plot::Luma,
+        let plot = match self.kind {
+            ScopeKind::Vector => match self.vector {
+                VectorMode::Display => Plot::Vector,
+                VectorMode::Scene => Plot::SceneVector,
+            },
+            ScopeKind::Balance => Plot::Balance,
+            ScopeKind::Waveform => match self.waveform {
+                Waveform::Rgb => Plot::Rgb,
+                Waveform::Luma => Plot::Luma,
+            },
         };
         Settings {
             target,
             plot,
-            amplification: if plot == Plot::Vector { self.gain() } else { 1 },
+            amplification: if plot.is_vector() { self.gain() } else { 1 },
         }
     }
 
@@ -92,6 +132,7 @@ impl Scopes {
         let selector = Segments {
             choices: &[
                 (ScopeKind::Vector, icons::Icon::Vectorscope, "Vectorscope"),
+                (ScopeKind::Balance, icons::Icon::BalanceScope, "Balance"),
                 (ScopeKind::Waveform, icons::Icon::Waveform, "Waveform"),
             ],
             height: row_height,
@@ -114,33 +155,73 @@ impl Scopes {
                 return;
             }
 
-            if self.kind == ScopeKind::Waveform {
-                let button = icons::button_at(
-                    ui,
-                    icons::Icon::Inspection,
-                    true,
-                    "Waveform settings",
-                    "Choose RGB or luma.",
-                    row_height,
-                );
-                ui::control_popover(&button, |ui| {
-                    for (mode, label) in [(Waveform::Rgb, "RGB"), (Waveform::Luma, "Luma")] {
-                        if ui
-                            .selectable_value(&mut self.waveform, mode, label)
-                            .clicked()
-                        {
-                            ui.close();
-                        }
-                    }
-                });
-            } else {
-                // The selector stays put when the waveform-only action appears.
-                ui.allocate_space(egui::Vec2::splat(row_height));
-            }
-
+            self.options(ui);
             ui.add_space(gap);
             selector.show(ui, &mut self.kind);
         });
+    }
+
+    fn options(&mut self, ui: &mut egui::Ui) {
+        let name = match self.kind {
+            ScopeKind::Vector => "Vectorscope settings",
+            ScopeKind::Balance => "Balance settings",
+            ScopeKind::Waveform => "Waveform settings",
+        };
+        let button = ui::icons::button_at(
+            ui,
+            ui::icons::Icon::Inspection,
+            true,
+            name,
+            name,
+            ui::INSPECTOR_ROW_HEIGHT,
+        );
+        ui::control_popover(&button, |ui| {
+            egui::Frame::new()
+                .inner_margin(4)
+                .show(ui, |ui| self.option_rows(ui));
+        });
+    }
+
+    fn option_rows(&mut self, ui: &mut egui::Ui) {
+        use ui::{Icon, SegmentLayout, Segments};
+
+        ui.spacing_mut().item_spacing.y = 8.;
+        let monochrome = match self.kind {
+            ScopeKind::Vector => {
+                ui.set_width(192.);
+                Segments {
+                    choices: &[
+                        (VectorMode::Display, Icon::Rendering, "Display"),
+                        (VectorMode::Scene, Icon::Photo, "Scene"),
+                    ],
+                    height: ui::INSPECTOR_ROW_HEIGHT,
+                    layout: SegmentLayout::Fill,
+                }
+                .show(ui, &mut self.vector)
+                .on_hover_text(
+                    "Display measures the preview target. Scene measures log colour before film effects and rendering.",
+                );
+                &mut self.vector_monochrome
+            }
+            ScopeKind::Balance => &mut self.balance_monochrome,
+            ScopeKind::Waveform => {
+                ui.set_width(192.);
+                Segments {
+                    choices: &[
+                        (Waveform::Rgb, Icon::Colour, "RGB"),
+                        (Waveform::Luma, Icon::Monochrome, "Luma"),
+                    ],
+                    height: ui::INSPECTOR_ROW_HEIGHT,
+                    layout: SegmentLayout::Fill,
+                }
+                .show(ui, &mut self.waveform);
+                if self.waveform == Waveform::Rgb {
+                    return;
+                }
+                &mut self.luma_monochrome
+            }
+        };
+        ui.checkbox(monochrome, "Monochrome");
     }
 
     fn zoom_by(&mut self, steps: isize) {
@@ -239,12 +320,15 @@ impl Scopes {
         egui::Rect::from_min_max(plot.min, egui::pos2(rail.left() - inset, plot.bottom()))
     }
 
-    fn panel(
-        &mut self,
-        ui: &mut egui::Ui,
-        target: OutputTarget,
-        reserved_height: f32,
-    ) -> Option<Slot> {
+    pub(super) fn layout(&mut self, ui: &mut egui::Ui, reserved_height: f32) -> Option<Slot> {
+        egui::Frame::new()
+            .fill(ui.visuals().faint_bg_color)
+            .inner_margin(4)
+            .show(ui, |ui| self.panel(ui, reserved_height))
+            .inner
+    }
+
+    fn panel(&mut self, ui: &mut egui::Ui, reserved_height: f32) -> Option<Slot> {
         self.header(ui);
         if !self.visible {
             self.wheel_remainder = 0.;
@@ -301,113 +385,79 @@ impl Scopes {
             plot,
             trace_well,
             response: plot_response,
-            settings: self.settings(target),
         })
     }
-}
 
-pub(super) use crate::gpu_scopes::ScopeImage as ScopeInput;
-
-impl Editor {
-    pub(super) fn scope_request(&self) -> Option<ScopeInput> {
-        self.document
-            .viewer
-            .visit
-            .canvas_frame
-            .displayed
-            .as_ref()
-            .map(ScopeInput::from_paint)
-    }
-
-    pub(super) fn scope_panel(&mut self, ui: &mut egui::Ui) -> Option<Slot> {
-        let target = self.preview_target();
-        egui::Frame::new()
-            .fill(ui.visuals().faint_bg_color)
-            .inner_margin(4)
-            .show(ui, |ui| self.scopes.panel(ui, target, 180.))
-            .inner
-    }
-
-    #[cfg(test)]
-    pub(super) fn scope_input(
-        &self,
-    ) -> Result<
-        (
-            Arc<crate::rendering::preview::DisplayTexture>,
-            PhotographRequest,
-            FrameRaster,
-        ),
-        &'static str,
-    > {
-        let scope_binding = self.scope_request().ok_or("No displayed image")?;
-        let view = scope_binding.view().clone();
-        let frame = scope_binding.frame();
-        Ok((view.texture().clone(), view.capture().clone(), frame))
-    }
-
-    pub(super) fn paint_scope(&self, slot: Option<Slot>) {
-        let Some(mut slot) = slot else {
-            if let Some(gpu) = &self.scopes.gpu {
-                gpu.invalidate();
+    /// Layout precedes the viewer; evaluation follows the requested photograph,
+    /// even if the viewer is still showing an earlier frame.
+    pub(super) fn paint(
+        &mut self,
+        slot: Option<Slot>,
+        input: Option<&ImageRequest>,
+        executor: &Executor<'_>,
+    ) {
+        let Some((slot, input)) = slot.zip(input) else {
+            if let Ok(reduction) = &mut self.reduction {
+                reduction.clear();
             }
             return;
         };
-        let Some(input) = self.scope_request() else {
-            if let Some(gpu) = &self.scopes.gpu {
-                gpu.invalidate();
+        let settings = self.settings(input.target());
+        let reduction = match &mut self.reduction {
+            Ok(reduction) => reduction,
+            Err(error) => {
+                scope_notice(
+                    &slot.painter,
+                    slot.trace_well,
+                    "Scopes unavailable".into(),
+                    egui::Color32::LIGHT_RED,
+                    egui::Align2::CENTER_CENTER,
+                );
+                slot.response.on_hover_text(error.as_str());
+                return;
             }
-            return;
         };
-        let Some(gpu) = &self.scopes.gpu else {
-            scope_notice(
-                &slot.painter,
-                slot.trace_well,
-                "Scopes unavailable".into(),
-                egui::Color32::LIGHT_RED,
-                egui::Align2::CENTER_CENTER,
-            );
-            if let Some(error) = &self.scopes.error {
-                slot.response.on_hover_text(error);
-            }
-            return;
-        };
-        // The plotted codes belong to the painted image, even while a new target is pending.
-        slot.settings.target = input.target();
+        let result = reduction.show(input, settings, executor);
+        let painter = slot.painter.with_clip_rect(slot.plot);
+        let paint = result.as_ref().ok().and_then(Option::as_ref);
         let mut trace = slot.trace_well.shrink(2.);
-        if slot.settings.plot == Plot::Vector {
-            let side = trace.height().min(trace.width());
-            let center_x = slot.plot.center().x.min(trace.right() - side * 0.5);
-            trace = egui::Rect::from_center_size(
-                egui::pos2(center_x, trace.center().y),
-                egui::Vec2::splat(side),
-            );
-        } else {
-            trace.min.x += if slot.settings.target.is_hdr() {
-                44.
-            } else {
-                24.
-            };
-            // Endpoint labels need vertical breathing room; the vectorscope has no text gutter.
-            trace.min.y += 4.;
-            trace.max.y -= 4.;
+        match settings.plot {
+            Plot::Balance => balance(&painter, trace, paint, self.balance_monochrome),
+            Plot::Vector | Plot::SceneVector => {
+                let side = trace.height().min(trace.width());
+                let center_x = slot.plot.center().x.min(trace.right() - side * 0.5);
+                trace = egui::Rect::from_center_size(
+                    egui::pos2(center_x, trace.center().y),
+                    egui::Vec2::splat(side),
+                );
+                draw_trace(
+                    &painter,
+                    trace,
+                    paint,
+                    if settings.plot == Plot::SceneVector {
+                        TraceChannel::SceneVector
+                    } else {
+                        TraceChannel::DisplayVector
+                    },
+                    self.vector_monochrome,
+                );
+                vector_graticule(&painter, trace, settings);
+            }
+            Plot::Rgb | Plot::Luma => {
+                trace.min.x += if settings.target.is_hdr() { 44. } else { 24. };
+                // Leave room for the endpoint labels.
+                trace.min.y += 4.;
+                trace.max.y -= 4.;
+                let (channel, monochrome) = if settings.plot == Plot::Luma {
+                    (TraceChannel::Luma, self.luma_monochrome)
+                } else {
+                    (TraceChannel::Rgb, false)
+                };
+                draw_trace(&painter, trace, paint, channel, monochrome);
+                waveform_graticule(&painter, trace, settings.target);
+            }
         }
-        let Some(renderer) = &self.display.renderer else {
-            return;
-        };
-        let paint = ScopePaint::for_request(
-            gpu.clone(),
-            input.request(slot.settings, renderer.queue().clone()),
-            slot.painter.ctx().clone(),
-        );
-        slot.painter
-            .with_clip_rect(slot.plot)
-            .add(egui_wgpu::Callback::new_paint_callback(trace, paint));
-        graticule(
-            &slot.painter.with_clip_rect(slot.plot),
-            trace,
-            slot.settings,
-        );
-        if let Some(Err(error)) = input.status(gpu, slot.settings)
+        if let Err(error) = result
             && scope_notice(
                 &slot.painter,
                 slot.trace_well,
@@ -418,6 +468,97 @@ impl Editor {
         {
             slot.response.on_hover_text(error);
         }
+    }
+}
+
+fn draw_trace(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    paint: Option<&TracePaint>,
+    channel: TraceChannel,
+    monochrome: bool,
+) {
+    if let Some(paint) = paint {
+        painter.add(egui_wgpu::Callback::new_paint_callback(
+            rect,
+            paint.channel(channel, monochrome),
+        ));
+    }
+}
+
+fn balance(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    paint: Option<&TracePaint>,
+    monochrome: bool,
+) {
+    use crate::scopes::{BALANCE_EV, BALANCE_TINT, BALANCE_WARMTH};
+    use egui::{Align2, Color32, Stroke, pos2};
+
+    let left = rect.left() + 14.;
+    let right = rect.right() - 10.;
+    let tick = |index: i32| egui::lerp(left..=right, (index + 2) as f32 / 4.);
+    // A neutral photograph can occupy just the row beneath the zero line.
+    let grid = Stroke::new(1., Color32::from_rgba_unmultiplied(90, 82, 116, 128));
+    let zero = Stroke::new(1., Color32::from_rgba_unmultiplied(152, 138, 202, 144));
+    let ink = Color32::from_gray(174);
+    let row_height = (rect.height() - 14.) * 0.5;
+    for (row, (label, extent, channel)) in [
+        ("Warmth", BALANCE_WARMTH, TraceChannel::Warmth),
+        ("Tint", BALANCE_TINT, TraceChannel::Tint),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let y = rect.top() + row as f32 * row_height;
+        let area = egui::Rect::from_min_max(pos2(left, y + 14.), pos2(right, y + row_height - 2.));
+        painter.text(
+            pos2(left, y + 6.),
+            Align2::LEFT_CENTER,
+            label,
+            ui::instrument_font(10.),
+            Color32::LIGHT_GRAY,
+        );
+        painter.text(
+            pos2(right, y + 6.),
+            Align2::RIGHT_CENTER,
+            format!("±{extent:.1}"),
+            ui::instrument_font(10.),
+            ink,
+        );
+        draw_trace(painter, area, paint, channel, monochrome);
+        for i in -2..=2 {
+            let x = tick(i);
+            painter.line_segment(
+                [pos2(x, area.top()), pos2(x, area.bottom())],
+                if i == 0 { zero } else { grid },
+            );
+        }
+        painter.line_segment([area.left_center(), area.right_center()], zero);
+        for (text, y) in [("+", area.top() + 5.), ("−", area.bottom() - 5.)] {
+            painter.text(
+                pos2(left - 8., y),
+                Align2::CENTER_CENTER,
+                text,
+                ui::instrument_font(10.),
+                ink,
+            );
+        }
+    }
+    for i in -2..=2 {
+        let ev = f64::from(i) * BALANCE_EV / 2.;
+        let label = if i == 0 {
+            "0 EV".to_owned()
+        } else {
+            format!("{ev:+.0}").replace('-', "−")
+        };
+        painter.text(
+            pos2(tick(i), rect.bottom() - 6.),
+            Align2::CENTER_CENTER,
+            label,
+            ui::instrument_font(10.),
+            ink,
+        );
     }
 }
 
@@ -446,41 +587,62 @@ fn scope_notice(
     truncated
 }
 
-fn graticule(painter: &egui::Painter, rect: egui::Rect, settings: Settings) {
+fn waveform_graticule(painter: &egui::Painter, rect: egui::Rect, target: OutputTarget) {
     let stroke = egui::Stroke::new(1., egui::Color32::from_rgb(82, 72, 110));
-    if settings.plot != Plot::Vector {
-        let maximum = settings.target.peak_nits() as f32;
-        for level in [0., 0.25, 0.5, 0.75, 1.] {
-            let y = egui::lerp(rect.bottom()..=rect.top(), level);
-            let value = (level * maximum) as u32;
-            let label = if settings.target.is_hdr() && level == 1. {
-                format!("{value} nit")
-            } else {
-                value.to_string()
-            };
-            painter.line_segment(
-                [egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)],
-                stroke,
-            );
-            painter.text(
-                egui::pos2(rect.left() - 3., y),
-                egui::Align2::RIGHT_CENTER,
-                label,
-                egui::FontId::proportional(9.),
-                egui::Color32::GRAY,
-            );
-        }
-        return;
+    let maximum = target.peak_nits() as f32;
+    for level in [0., 0.25, 0.5, 0.75, 1.] {
+        let y = egui::lerp(rect.bottom()..=rect.top(), level);
+        let value = (level * maximum) as u32;
+        let label = if target.is_hdr() && level == 1. {
+            format!("{value} nit")
+        } else {
+            value.to_string()
+        };
+        painter.line_segment(
+            [egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)],
+            stroke,
+        );
+        painter.text(
+            egui::pos2(rect.left() - 3., y),
+            egui::Align2::RIGHT_CENTER,
+            label,
+            egui::FontId::proportional(9.),
+            egui::Color32::GRAY,
+        );
     }
+}
+
+fn vector_graticule(painter: &egui::Painter, rect: egui::Rect, settings: Settings) {
+    let stroke = egui::Stroke::new(1., egui::Color32::from_rgb(82, 72, 110));
     let painter = painter.with_clip_rect(rect);
-    let basis = Basis::new(settings.target);
-    let scale = rect.width() as f64 / (2. * basis.extent / settings.amplification as f64);
+    let scale = rect.width() as f64 / (2. * settings.half_extent());
     let center = rect.center();
     painter.line_segment([rect.left_center(), rect.right_center()], stroke);
     painter.line_segment([rect.center_top(), rect.center_bottom()], stroke);
     for radius in [0.25, 0.5] {
         painter.circle_stroke(center, (radius * scale) as f32, stroke);
     }
+    if settings.plot == Plot::SceneVector {
+        let axes = crate::color::white_balance_axes();
+        for (direction, label) in [(axes.x_axis, "+W"), (axes.y_axis, "+T")] {
+            painter.line_segment(
+                [
+                    direction_on_rim(rect, -direction, 4.),
+                    direction_on_rim(rect, direction, 20.),
+                ],
+                egui::Stroke::new(1., egui::Color32::from_rgb(112, 90, 60)),
+            );
+            painter.text(
+                direction_on_rim(rect, direction, 10.),
+                egui::Align2::CENTER_CENTER,
+                label,
+                ui::instrument_font(10.),
+                egui::Color32::from_rgb(232, 183, 109),
+            );
+        }
+        return;
+    }
+    let basis = Basis::new(settings.target);
     if !settings.target.is_hdr() {
         let skin_end = direction_on_rim(rect, basis.skin_reference_direction(), 8.);
         painter.extend(egui::Shape::dashed_line(

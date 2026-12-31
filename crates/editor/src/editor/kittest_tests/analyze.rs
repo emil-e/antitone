@@ -103,8 +103,8 @@ fn wait_for_recovery(harness: &mut Harness<'_, Editor>) {
             && working.displayed.as_ref().is_some_and(|view| {
                 view.is_inspection()
                     && editor
-                        .scope_request()
-                        .is_some_and(|input| Arc::ptr_eq(input.view(), view))
+                        .displayed_frame()
+                        .is_some_and(|paint| Arc::ptr_eq(paint.view(), view))
             })
     });
     harness.read(|editor| {
@@ -131,10 +131,9 @@ fn wait_for_recovery(harness: &mut Harness<'_, Editor>) {
             .unwrap(),
             "recovery uses the photo's orientation but not its crop"
         );
-        let scope_binding = editor.scope_request().unwrap();
-        let view = scope_binding.view().clone();
-        assert!(view.capture().is_inspection());
-        assert!(Arc::ptr_eq(&view, editor.displayed_frame().unwrap().view()));
+        let input = assert_native_scope(editor);
+        assert!(input.capture() == &expected);
+        assert_eq!(input.frame(), shown.frame());
     });
     assert!(
         harness
@@ -965,9 +964,7 @@ fn recovery_shares_one_editable_outline_across_layouts_and_photo_visits() {
             })
         });
         harness.read(|editor| {
-            let scope_binding = editor.scope_request().unwrap();
-            let view = scope_binding.view().clone();
-            assert!(view.capture().is_inspection());
+            assert!(assert_native_scope(editor).capture().is_inspection());
         });
         harness.read(|editor| assert_eq!(editor.test_pick_region(), Some(edited)));
         harness.read(|editor| assert_eq!(editor.document.accepted().project, before));

@@ -1,20 +1,16 @@
-use super::{DisplayFrame, FrameRaster, OutputTarget, PhotographRequest, rendering};
-use crate::photographic::camera;
+use super::{FrameRaster, OutputTarget, PhotographRequest, rendering};
+use crate::photographic::{camera, parameters::ProcessingParameters};
 use crate::processing::InputSettings;
 use crate::project::{Project, Source, SourceId};
 use crate::rendering::preview::{GpuSourceProxy, PreviewRenderer, readback::image_pixels};
 use crate::scan::{CapturedSource, SourceProxy};
-use std::sync::{Arc, atomic::Ordering, mpsc};
+use futures_util::FutureExt;
+use std::sync::Arc;
 use std::time::Duration;
 
 #[test]
 fn preview_paths_reject_a_different_file_with_the_same_camera_facts() {
-    use crate::{
-        Error,
-        evaluation::Context,
-        photographic::{parameters::ProcessingParameters, stages::look::Looks},
-        source::FileKey,
-    };
+    use crate::{Error, evaluation::Context, photographic::stages::look::Looks, source::FileKey};
 
     let original = crate::raw::fixture::bayer_dng_with_rgb([2949, 11796, 5898]);
     let other = crate::raw::fixture::bayer_dng_with_rgb([4000, 10000, 20000]);
@@ -146,31 +142,24 @@ fn captured_preview_submits_completes_and_reads_back_without_a_painter() {
                     corrections: &Arc::new(
                         crate::photographic::stages::flat_field::resources::Cache::new(&device),
                     ),
-                    looks: &looks,
-                    target: targets.get(target),
+                    display: Some((&looks, targets.get(target))),
                 },
                 &capture,
+                target,
                 frame,
                 frame.output,
             ))
             .unwrap();
-            let detail = pollster::block_on(request.images(&queue))
+            let display = pollster::block_on(request.images(&queue))
                 .unwrap()
                 .into_iter()
                 .next()
                 .expect("a raw-source request must produce detail");
-            let display = DisplayFrame::from_image(&device, detail, capture, target).unwrap();
+            assert!(display.matches_photograph(&capture));
             assert_eq!(display.spec.frame(), frame);
             assert_eq!(display.image.target(), target);
 
-            let (sent, received) = mpsc::channel();
-            let complete = display.complete.clone();
-            let wake = move || {
-                let _ = sent.send(complete.load(Ordering::Acquire));
-            };
-            assert!(!display.complete.load(Ordering::Acquire));
-            display.ensure_submitted(&device, &queue, &wake);
-            display.ensure_submitted(&device, &queue, &wake);
+            let done = display.completion().wait();
             device
                 .poll(wgpu::PollType::Wait {
                     submission_index: None,
@@ -178,11 +167,9 @@ fn captured_preview_submits_completes_and_reads_back_without_a_painter() {
                 })
                 .unwrap();
             assert!(
-                received
-                    .try_recv()
-                    .expect("completion must notify after polling")
+                done.now_or_never().is_some(),
+                "completion is observable without drawing the frame"
             );
-            assert_eq!(received.try_recv(), Err(mpsc::TryRecvError::Empty));
             assert!(!display.in_flight());
 
             let pixels = image_pixels(&device, &queue, &display.image);
@@ -231,17 +218,41 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
 
     let target = OutputTarget::Srgb;
     let proxy = upload();
-    let resident = renderer.resident_proxy(proxy.clone(), target).unwrap();
-    let mut encoder = device.create_command_encoder(&Default::default());
-    resident.encode(
-        &device,
-        &mut encoder,
-        crate::photographic::parameters::ProcessingParameters::source(),
-    );
-    queue.submit([encoder.finish()]);
-    let camera = image_pixels(&device, &queue, resident.texture());
-    let centre = camera.len() / 2;
-    assert!(camera[centre][1] > 0. && camera[centre][3] == 1.);
+    let centre = {
+        let resident = renderer.resident_proxy(proxy.clone(), target).unwrap();
+        let inspection = |parameters| {
+            let prefix = resident.inspection(parameters, None).unwrap();
+            resident.output(prefix, &Default::default()).unwrap()
+        };
+        let source = inspection(ProcessingParameters::source());
+        let original =
+            pollster::block_on(resident.request_calculation(&queue, source.clone())).unwrap();
+        let camera = image_pixels(&device, &queue, &original);
+        let centre = camera.len() / 2;
+        assert!(camera[centre][1] > 0. && camera[centre][3] == 1.);
+
+        let darker = inspection(ProcessingParameters::source_inspection(-1.).unwrap());
+        assert!(resident.texture_for(&darker).is_none());
+        let changed =
+            pollster::block_on(resident.request_calculation(&queue, darker.clone())).unwrap();
+        assert!(Arc::ptr_eq(
+            &resident.texture_for(&darker).unwrap(),
+            &changed
+        ));
+        assert!(Arc::ptr_eq(&resident.latest_texture().unwrap(), &changed));
+        assert!(resident.texture_for(&source).is_none());
+        let dimmed = image_pixels(&device, &queue, &changed)[centre];
+        assert!(dimmed[1] > 0. && dimmed[1] < camera[centre][1] && dimmed[3] == 1.);
+        assert_eq!(
+            image_pixels(&device, &queue, &original),
+            camera,
+            "an earlier consumer must still see its original pixels"
+        );
+        let previous = Arc::downgrade(&original);
+        drop(original);
+        assert!(previous.upgrade().is_none());
+        centre
+    };
 
     let exposure = Some(crate::photo_acquisition::digital_reference(
         &raw,

@@ -4,7 +4,7 @@ use antitone::Error;
 use antitone::geometry::TextureMapping;
 use antitone::gpu::submission::Queue;
 use antitone::rendering::preview::{DisplayFrame, FrameDraw, PaintedFrame};
-use antitone::rendering::preview::{DisplayTexture, Draw, PreparedCamera, Presentation};
+use antitone::rendering::preview::{DisplayTexture, Draw, Presentation};
 use std::sync::Arc;
 
 pub struct ImagePaint(Image);
@@ -17,10 +17,6 @@ enum Image {
         on_paint: Option<Box<dyn Fn() + Send + Sync>>,
         queue: Queue,
         context: egui::Context,
-    },
-    Calculation {
-        draw: Draw,
-        camera: Arc<PreparedCamera>,
     },
 }
 
@@ -50,17 +46,6 @@ impl ImagePaint {
         }))
     }
 
-    pub fn camera_calculation(
-        presentation: &Presentation,
-        camera: Arc<PreparedCamera>,
-        mapping: impl Into<TextureMapping>,
-    ) -> Result<Self, Error> {
-        Ok(Self(Image::Calculation {
-            draw: camera.texture().draw(presentation, mapping.into())?,
-            camera,
-        }))
-    }
-
     /// Observe the GPU paint callback, not just submission to egui.
     pub(crate) fn on_paint(mut self, callback: impl Fn() + Send + Sync + 'static) -> Self {
         if let Image::Frame { on_paint, .. } = &mut self.0 {
@@ -75,28 +60,6 @@ impl ImagePaint {
             _ => None,
         }
     }
-
-    #[doc(hidden)]
-    pub fn prepare_frame(&self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder) {
-        match &self.0 {
-            Image::Finished(_) => {}
-
-            Image::Frame {
-                binding,
-                queue,
-                context,
-                ..
-            } => {
-                let context = context.clone();
-                binding.prepare(device, queue, &move || context.request_repaint());
-            }
-            Image::Calculation { camera, .. } => {
-                camera
-                    .encode(device, encoder)
-                    .expect("validated rendering resources");
-            }
-        }
-    }
 }
 
 impl egui_wgpu::CallbackTrait for ImagePaint {
@@ -105,10 +68,19 @@ impl egui_wgpu::CallbackTrait for ImagePaint {
         device: &wgpu::Device,
         _queue: &wgpu::Queue,
         _screen: &egui_wgpu::ScreenDescriptor,
-        encoder: &mut wgpu::CommandEncoder,
+        _encoder: &mut wgpu::CommandEncoder,
         _resources: &mut egui_wgpu::CallbackResources,
     ) -> Vec<wgpu::CommandBuffer> {
-        self.prepare_frame(device, encoder);
+        if let Image::Frame {
+            binding,
+            queue,
+            context,
+            ..
+        } = &self.0
+        {
+            let context = context.clone();
+            binding.prepare(device, queue, &move || context.request_repaint());
+        }
         Vec::new()
     }
 
@@ -119,7 +91,7 @@ impl egui_wgpu::CallbackTrait for ImagePaint {
         _resources: &egui_wgpu::CallbackResources,
     ) {
         match &self.0 {
-            Image::Finished(draw) | Image::Calculation { draw, .. } => draw.paint(pass),
+            Image::Finished(draw) => draw.paint(pass),
 
             Image::Frame {
                 binding, on_paint, ..

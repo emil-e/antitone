@@ -2,7 +2,7 @@
 //! navigation; a PhotoHandle expires on departure, even on a same-photo restart.
 use super::{
     Document, NativePhoto, Source, SourceId,
-    canvas::preview::{Drawable, PaintStage, PhotoPreview, Pixels},
+    canvas::preview::{PaintStage, PhotoPreview, Pixels, Preview},
     editing::session::{PhotoTarget, Reader, Writer},
     photo_scope::PhotoScope,
     source,
@@ -60,12 +60,10 @@ pub(super) struct Handle(Weak<RefCell<PhotoHandle>>);
 
 impl Handle {
     /// A reference tool starts with an empty surface on the viewer's display.
-    pub(super) fn reference_view(
-        &self,
-    ) -> Option<(Option<Acquisition>, super::canvas::SourceView)> {
+    pub(super) fn reference_view(&self) -> Option<(Option<Acquisition>, PhotoPreview)> {
         let state = self.current().0.upgrade()?;
         let sources = state.shared.acquisition.borrow().clone();
-        let view = super::canvas::SourceView::from_preview(&state.visit.borrow().preview);
+        let view = state.visit.borrow().preview.for_visit();
         Some((sources, view))
     }
 
@@ -96,7 +94,6 @@ struct Visit {
     id: Option<Rc<SourceId>>,
     source: source::State,
     camera: camera::Camera,
-    timing: Option<Arc<super::SelectionTiming>>,
     viewport: Viewport,
     preview: PhotoPreview,
 }
@@ -392,7 +389,7 @@ impl PhotoView {
         view: ImageView,
         capture: PhotographRequest,
         executor: &Executor<'_>,
-    ) -> Result<Option<Drawable>, Error> {
+    ) -> Result<Preview, Error> {
         let mut visit = self.0.visit.borrow_mut();
         let id = visit.id();
         let Visit {
@@ -405,14 +402,15 @@ impl PhotoView {
             native: source.loaded().map(|photo| &photo.capture),
             cached: camera.current(&self.0.shared.reader, id).map(|p| &p.proxy),
         };
-        let drawable = preview.image(canvas, view, pixels, capture, executor)?;
-        if drawable
+        let image = preview.image(canvas, view, pixels, capture, executor)?;
+        if image
+            .drawable
             .as_ref()
             .is_some_and(|image| image.stage == PaintStage::Ready)
         {
             camera.release_upload();
         }
-        Ok(drawable)
+        Ok(image)
     }
 
     pub(super) fn set_preview(&self, preview: PhotoPreview) {

@@ -160,38 +160,29 @@ fn parameterized_definitions_reach_native_regional_resident_and_physical_consume
             ) < 2e-5,
             "regional composition"
         );
-        let resident = pollster::block_on(
-            crate::rendering::preview::CameraCalculation::new_continuous_shared(
-                renderer.evaluation().clone(),
-                renderer.looks().clone(),
-                renderer.drt(target),
-                [area.width, area.height],
-                &camera,
-                matrix,
-                Some(
-                    SourceGeometry::new(
-                        [area.x, area.y, area.width, area.height],
-                        [area.width, area.height],
-                    )
-                    .unwrap(),
-                ),
+        let resident = crate::rendering::preview::CameraCalculation::new_continuous_shared(
+            renderer.evaluation().clone(),
+            renderer.looks().clone(),
+            renderer.drt(target),
+            [area.width, area.height],
+            &camera,
+            matrix,
+            Some(
+                SourceGeometry::new(
+                    [area.x, area.y, area.width, area.height],
+                    [area.width, area.height],
+                )
+                .unwrap(),
             ),
         )
         .unwrap();
 
-        let mut encoder = device.create_command_encoder(&Default::default());
-        resident
-            .prepare_processing(&device, &mut encoder, &processing)
-            .unwrap();
-        queue.submit([encoder.finish()]);
+        let root = resident.legacy_calculation(&processing).unwrap();
+        let texture = pollster::block_on(resident.request_calculation(&queue, root)).unwrap();
         assert!(
             max_error(
                 &expected,
-                &crate::rendering::preview::readback::image_pixels(
-                    &device,
-                    &queue,
-                    resident.texture()
-                )
+                &crate::rendering::preview::readback::image_pixels(&device, &queue, &texture)
             ) < 2e-5,
             "resident composition"
         );
