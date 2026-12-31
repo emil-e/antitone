@@ -1,0 +1,154 @@
+{
+  "formation": "919b73798473208b039be2913ce8fb904f0f851b",
+  "spektrafilm": "3bb2c2d2801ff68b92019cf1dbcbb133d60832bc",
+  "projection_mismatches": [],
+  "stocks": {
+    "D55": [
+      "fujifilm_c200",
+      "fujifilm_pro_400h",
+      "fujifilm_xtra_400",
+      "kodak_ektar_100",
+      "kodak_exr_50d_5245",
+      "kodak_gold_200",
+      "kodak_portra_160",
+      "kodak_portra_400",
+      "kodak_portra_800",
+      "kodak_ultramax_400",
+      "kodak_verita_200d",
+      "kodak_vision3_250d",
+      "kodak_vision3_50d"
+    ],
+    "T": [
+      "kodak_vision3_200t",
+      "kodak_vision3_500t"
+    ]
+  },
+  "charts": {
+    "HR-1": {
+      "patches": 868,
+      "stops": {
+        "D55": {
+          "catalogue": {
+            "rms": 0.34691,
+            "p95_abs": 0.80124,
+            "rgb_rms": [
+              0.32522,
+              0.30334,
+              0.40406
+            ]
+          },
+          "bare": {
+            "rms": 0.38337,
+            "p95_abs": 0.87827,
+            "rgb_rms": [
+              0.36439,
+              0.36271,
+              0.42022
+            ]
+          },
+          "formation": {
+            "rms": 0.22381,
+            "p95_abs": 0.51227,
+            "rgb_rms": [
+              0.31909,
+              0.20227,
+              0.08688
+            ]
+          }
+        },
+        "T": {
+          "catalogue": {
+            "rms": 0.38186,
+            "p95_abs": 0.84758,
+            "rgb_rms": [
+              0.32694,
+              0.31067,
+              0.48379
+            ]
+          },
+          "bare": {
+            "rms": 0.48468,
+            "p95_abs": 1.20462,
+            "rgb_rms": [
+              0.48648,
+              0.31878,
+              0.60536
+            ]
+          },
+          "formation": {
+            "rms": 0.25771,
+            "p95_abs": 0.5996,
+            "rgb_rms": [
+              0.37989,
+              0.2032,
+              0.1168
+            ]
+          }
+        }
+      }
+    },
+    "SG": {
+      "patches": 81,
+      "stops": {
+        "D55": {
+          "catalogue": {
+            "rms": 0.21982,
+            "p95_abs": 0.49699,
+            "rgb_rms": [
+              0.22267,
+              0.14764,
+              0.27127
+            ]
+          },
+          "bare": {
+            "rms": 0.30637,
+            "p95_abs": 0.69755,
+            "rgb_rms": [
+              0.36629,
+              0.18981,
+              0.33374
+            ]
+          },
+          "formation": {
+            "rms": 0.1077,
+            "p95_abs": 0.228,
+            "rgb_rms": [
+              0.15651,
+              0.05724,
+              0.08381
+            ]
+          }
+        },
+        "T": {
+          "catalogue": {
+            "rms": 0.28602,
+            "p95_abs": 0.6512,
+            "rgb_rms": [
+              0.21941,
+              0.19077,
+              0.40112
+            ]
+          },
+          "bare": {
+            "rms": 0.39874,
+            "p95_abs": 0.96821,
+            "rgb_rms": [
+              0.40081,
+              0.19728,
+              0.52671
+            ]
+          },
+          "formation": {
+            "rms": 0.11011,
+            "p95_abs": 0.22452,
+            "rgb_rms": [
+              0.12564,
+              0.06903,
+              0.12578
+            ]
+          }
+        }
+      }
+    }
+  }
+}

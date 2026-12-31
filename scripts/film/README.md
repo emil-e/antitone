@@ -4,7 +4,7 @@ The [scanner characterization](../../assets/scan/README.md) estimates densities 
 
 ## Refit from supplied inputs
 
-Run from the checkout root with Python 3.12 and the [pinned numerical packages](requirements.txt). The tools write candidates to fresh directories. The original measurements and training aggregates are external: they include observations derived from private scans and third-party data. Keep inputs outside version control. The [Academy notice](../../assets/spektrafilm/NOTICE-Academy-APD.txt) identifies the APD/ADX reference. Spektrafilm adaptations retain the [upstream terms](../../assets/spektrafilm/README.md).
+Run from the checkout root with Python 3.12 and the [pinned numerical packages](requirements.txt). The tools write candidates to fresh directories. The [photographic studies](../../studies/) explain how to [prepare the scanner bank](../../studies/scanner-characterization/), [reproduce the chart stage](../../studies/film-basis/) and compare alternatives. The earlier mixed-model moments are unavailable; start with the recovered joint fits for the chart replay. Keep private and externally supplied observations outside version control. The [Academy notice](../../assets/spektrafilm/NOTICE-Academy-APD.txt) identifies the APD/ADX reference. Spektrafilm adaptations retain the [upstream terms](../../assets/spektrafilm/README.md).
 
 ```sh
 python -m scripts.film.calibrate --apd apd.csv --bank bank.npz --optics optics.npz \

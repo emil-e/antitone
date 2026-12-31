@@ -9,6 +9,7 @@ Before changing application code, read [architecture](architecture.md) and [deve
 | If you are wondering… | Read… |
 | --- | --- |
 | How does a negative become a positive? | [Processing](processing.md) |
+| What evidence supports the photographic models? | [Studies and reproducible comparisons](../studies/) |
 | How does Analyze choose its starting grade? | [Roll analysis](roll-analysis.md) |
 | What does the bare-light reference correct? | [Flat-field correction](flat-field.md) |
 | Where do image MTF and grain enter the picture? | [Film texture](processing.md#film-texture) |

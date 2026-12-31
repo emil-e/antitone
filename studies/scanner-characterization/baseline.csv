@@ -1,0 +1,8 @@
+capture,model,rms_od,p95_absolute_od
+V1,matched,0.0127609,0.0262426
+V1,6500K,0.0430088,0.0846398
+V2,matched,0.0111217,0.0213719
+V2,6500K,0.0216743,0.0421540
+D65,matched,0.0107878,0.0216984
+separated,separated,0.0548326,0.1510846
+simultaneous,separated,0.0756199,0.1372136
