@@ -20,9 +20,9 @@ pub use measurement::{proxy, read_grid as read};
 /// Construct the common camera-light calculation without executing it.
 #[cfg(feature = "raw")]
 pub fn camera_source(
-    source: &crate::scan::CapturedSource,
+    source: &crate::scan::LoadedCapture,
 ) -> Result<crate::evaluation::Value, Error> {
-    Ok(develop(source.file().clone(), source.capture().clone())?)
+    Ok(develop(source.file().clone(), source.raw().clone())?)
 }
 
 /// Validated source mapping: a nearest-centre raster or two concatenated original rectangles.
@@ -157,7 +157,7 @@ impl ProcessingSource {
         if !pixels.iter().all(|pixel| {
             pixel[..3]
                 .iter()
-                .all(|value| value.abs() <= crate::source::MAX_SOURCE_GAIN as f32)
+                .all(|value| value.abs() <= crate::capture::MAX_SOURCE_GAIN as f32)
         }) {
             return Err(Error::Gpu(
                 "continuous camera sample outside the supported range".into(),

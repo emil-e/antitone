@@ -97,8 +97,8 @@ fn mixed_camera_mappings_supply_each_photos_colour_vote_and_exposure_with_correc
     ];
     // A legal continuous source can exceed its development ceiling after residual correction.
     let base = DVec3::new(0.8, 0.4, 0.2) * 512.;
-    assert!(base.max_element() > crate::source::MAX_SOURCE_GAIN);
-    assert!((base * 0.5).max_element() <= crate::source::MAX_SOURCE_GAIN);
+    assert!(base.max_element() > crate::capture::MAX_SOURCE_GAIN);
+    assert!((base * 0.5).max_element() <= crate::capture::MAX_SOURCE_GAIN);
     let frames: Vec<_> = [(301, 0.05, 0.8), (401, 0.07, 0.7)]
         .into_iter()
         .zip(matrices)

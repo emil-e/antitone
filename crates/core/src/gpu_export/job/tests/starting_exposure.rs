@@ -7,15 +7,15 @@ use crate::exposure_fixture;
 fn cold_digital_view_export_and_thumbnail_share_metering_and_the_captured_project_grade() {
     use crate::{
         frame_raster::FrameRaster,
-        rendering::preview::{GpuSourceProxy, PhotographRequest, readback::image_pixels},
+        rendering::preview::{GpuCaptureProxy, PhotographRequest, readback::image_pixels},
     };
 
     let file = exposure_fixture::neutral_dng(1.3);
-    let source = CapturedSource::open(file.path()).unwrap();
+    let source = LoadedCapture::open(file.path()).unwrap();
     let (mut project, id) = fixture(&source);
     project.input = InputSettings::Digital {};
 
-    project.source_mut(id).unwrap().crop = None;
+    project.photo_mut(id).unwrap().crop = None;
     project.rendering.grain.enabled = false;
     project.rendering.halation.enabled = false;
     project.grade.exposure = -1.;
@@ -71,14 +71,14 @@ fn cold_digital_view_export_and_thumbnail_share_metering_and_the_captured_projec
 
     // Later edits must not change the already-bound photograph.
     project.grade.exposure = 1.;
-    project.source_mut(id).unwrap().adjustment_layers = Some(
+    project.photo_mut(id).unwrap().adjustment_layers = Some(
         crate::project::AdjustmentLayers::with_global(crate::grade::GradeSettings {
             exposure: 3.,
             ..Default::default()
         })
         .unwrap(),
     );
-    let proxy = GpuSourceProxy::fixture(&device, &queue, &samples, source.info().area).unwrap();
+    let proxy = GpuCaptureProxy::fixture(&device, &queue, &samples, source.info().area).unwrap();
     let thumbnail = renderer
         .render_thumbnail(
             pollster::block_on(renderer.thumbnail(proxy, recipe.clone(), target)).unwrap(),
@@ -112,7 +112,7 @@ fn cold_digital_view_export_and_thumbnail_share_metering_and_the_captured_projec
         assert!((f64::from(data[32 * 64 + 32]) - scene).abs() < 5e-6);
     }
     assert!(
-        project.source(id).unwrap().starting_ev.is_none(),
+        project.photo(id).unwrap().starting_ev.is_none(),
         "metering does not rewrite accepted settings"
     );
 }
@@ -159,14 +159,14 @@ fn prepared_tiff_and_exr_use_resolved_starting_exposure_without_changing_manual_
             Format::Tiff(OutputTarget::Srgb),
             Format::Exr(crate::export::ExrPrecision::Full),
         ] {
-            let scan = CapturedSource::open(path.path()).unwrap();
+            let scan = LoadedCapture::open(path.path()).unwrap();
             let (mut project, id) = fixture(&scan);
             project.input = InputSettings::Digital {};
 
-            project.source_mut(id).unwrap().crop = None;
+            project.photo_mut(id).unwrap().crop = None;
             if repaired {
                 project
-                    .source_mut(id)
+                    .photo_mut(id)
                     .unwrap()
                     .repairs
                     .insert(
@@ -220,7 +220,7 @@ fn prepared_tiff_and_exr_use_resolved_starting_exposure_without_changing_manual_
             assert_eq!(project.input.film_baseline().exposure, 0.);
             assert!(
                 project
-                    .source(id)
+                    .photo(id)
                     .unwrap()
                     .grade_snapshot()
                     .layers()

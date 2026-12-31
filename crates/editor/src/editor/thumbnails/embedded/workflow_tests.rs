@@ -25,7 +25,7 @@ fn document(count: usize) -> (Document, tempfile::TempDir) {
 fn wanted(document: &Document) -> Vec<ThumbnailSourceKey> {
     document
         .project
-        .source_ids()
+        .photo_ids()
         .map(|id| key(document, id).source)
         .collect()
 }
@@ -39,7 +39,7 @@ fn editor(document: Document, controlled_load: Option<mpsc::Sender<Work>>) -> Ed
     editor.apply_cache_budgets();
     editor
         .thumbnail_images_mut()
-        .set_backend(crate::source::SourceLoader::new().provider(None));
+        .set_backend(crate::capture::CaptureLoader::new().provider(None));
     editor
 }
 
@@ -84,7 +84,7 @@ fn visible_authored_previews_advance_and_install_without_another_paint() {
         embedded: EmbeddedPreviews::new(),
         ..Default::default()
     };
-    let loader = crate::source::SourceLoader::new();
+    let loader = crate::capture::CaptureLoader::new();
     images.set_backend(loader.provider(None));
     let thumbnails = Thumbnails::new(editing.reader(), images);
     let context = egui::Context::default();
@@ -106,7 +106,7 @@ fn visible_authored_previews_advance_and_install_without_another_paint() {
         };
         {
             let mut view = pass();
-            for photo in &document.project.sources {
+            for photo in &document.project.photos {
                 assert!(view.lookup(photo).camera_preview.is_none());
             }
         }
@@ -114,7 +114,7 @@ fn visible_authored_previews_advance_and_install_without_another_paint() {
             !thumbnails.images.borrow().embedded.pending()
         });
         let mut view = pass();
-        for photo in &document.project.sources {
+        for photo in &document.project.photos {
             let placeholder = view.lookup(photo).camera_preview.unwrap();
             assert_eq!(placeholder.texture.size(), [8, 16]);
         }
@@ -126,9 +126,9 @@ fn visible_authored_previews_advance_and_install_without_another_paint() {
 fn authored_preview_installs_on_source_axes_before_project_orientation_is_known() {
     let mut document = Document::default();
     let path = authored_preview_path();
-    let id = document.register(Source::new(path.clone())).unwrap();
+    let id = document.register(Photo::new(path.clone())).unwrap();
     let header = crate::raw::capture::inspect(&path).unwrap();
-    document.record_info(id, crate::source::SourceInfo::from(&header));
+    document.record_info(id, crate::capture::CaptureInfo::from(&header));
     let editor = editor(document, None);
     let context = egui::Context::default();
 
@@ -136,7 +136,7 @@ fn authored_preview_installs_on_source_axes_before_project_orientation_is_known(
         let without_orientation = |editor: &Editor| {
             let document = editor.document.accepted();
             assert!(document.known_info(id).is_ok());
-            let source = document.project.source(id).unwrap();
+            let source = document.project.photo(id).unwrap();
             assert!(source.orientation.is_none());
             assert!(document.photo_facts(source).initial_orientation().is_none());
         };
@@ -172,7 +172,7 @@ fn authored_preview_installs_on_source_axes_before_project_orientation_is_known(
 #[test]
 fn cached_camera_previews_follow_roll_turn_and_per_photo_flip_in_both_roll_views() {
     let (document, _directory) = document(2);
-    let [first, second] = document.project.source_ids().collect::<Vec<_>>()[..] else {
+    let [first, second] = document.project.photo_ids().collect::<Vec<_>>()[..] else {
         unreachable!("two preview fixtures")
     };
     let editor = editor(document, None);
@@ -185,7 +185,7 @@ fn cached_camera_previews_follow_roll_turn_and_per_photo_flip_in_both_roll_views
         let textures = app.read(|editor| {
             [first, second].map(|id| {
                 let document = editor.document.accepted();
-                let source = document.project.source(id).unwrap();
+                let source = document.project.photo(id).unwrap();
                 assert!(source.orientation.unwrap_or_default().is_identity());
                 let images = editor.thumbnail_images();
                 let texture = images
@@ -262,7 +262,7 @@ fn cached_camera_previews_follow_roll_turn_and_per_photo_flip_in_both_roll_views
                     .unwrap()
                     .turn_clockwise();
                 let area: Rect = editor.document.accepted().fixture_area(second).into();
-                let source = project.source_mut(second).unwrap();
+                let source = project.photo_mut(second).unwrap();
                 source.orientation.get_or_insert_default().flip_horizontal = true;
                 source.crop = Some(Crop::from_region(Rect {
                     width: area.width / 2,
@@ -384,7 +384,7 @@ fn composed_modal_keeps_camera_demand_and_textures_at_normal_and_narrow_sizes() 
 #[test]
 fn modal_input_preserves_current_camera_preview_and_advances_visible_demand() {
     let (document, _directory) = document(2);
-    let ids = document.project.source_ids().collect::<Vec<_>>();
+    let ids = document.project.photo_ids().collect::<Vec<_>>();
     let (commands, requests) = controlled();
     let editor = editor(document, Some(commands));
     let context = egui::Context::default();
@@ -493,8 +493,8 @@ fn document_camera_previews_finish_in_fullscreen_and_rewarm_when_resources_retur
         let (document, _directory) = document(2);
         let paths = document
             .project
-            .source_ids()
-            .map(|id| document.source_path(id).unwrap())
+            .photo_ids()
+            .map(|id| document.capture_path(id).unwrap())
             .collect();
         let editor = crate::editor::tests::authored_fixture(&[]);
         let mut editor = crate::editor::tests::complete_document_operation(
@@ -508,7 +508,7 @@ fn document_camera_previews_finish_in_fullscreen_and_rewarm_when_resources_retur
         editor.thumbnail_images_mut().embedded.controlled_load = Some(commands);
         editor
             .thumbnail_images_mut()
-            .set_backend(crate::source::SourceLoader::new().provider(None));
+            .set_backend(crate::capture::CaptureLoader::new().provider(None));
         editor.set_cache_limits(cache_limits::CacheLimits {
             cpu_bytes: 0,
             gpu_bytes: 0,

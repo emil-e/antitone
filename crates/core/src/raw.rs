@@ -1,7 +1,7 @@
 //! Application adapters for native source facts.
-pub use antitone_source::raw::*;
+pub use antitone_capture::raw::*;
 #[cfg(feature = "project")]
-pub use antitone_source::{SourcePreview, SourceWhiteBalance};
+pub use antitone_capture::{SourcePreview, SourceWhiteBalance};
 
 use crate::Error;
 

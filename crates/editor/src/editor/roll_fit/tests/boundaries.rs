@@ -5,12 +5,12 @@ use std::sync::atomic::Ordering;
 fn sampled() -> (
     Fit,
     tempfile::TempDir,
-    crate::editor::analysis::preparation_tests::ObservedSources,
+    crate::editor::analysis::preparation_tests::ObservedCaptures,
 ) {
     let (request, directory, device, queue) = request();
     let (loader, _) = observed();
     let resources = Resources {
-        sources: loader.provider(),
+        captures: loader.provider(),
         sampling_inputs: Default::default(),
         device: device.clone(),
         queue,
@@ -56,7 +56,7 @@ fn reviewed_picture_must_intersect_its_source() {
     let before = request.document.project.clone();
     let (loader, _) = observed();
     let resources = Resources {
-        sources: loader.provider(),
+        captures: loader.provider(),
         sampling_inputs: Default::default(),
         device: device.clone(),
         queue,
@@ -131,19 +131,19 @@ fn proposed_domain_checks_use_the_captured_matrix_instead_of_the_registered_conv
     // This independent matrix has a zero row sum in its inverse. It
     // cannot provide a neutral axis for the colour characterization.
     let matrix = glam::DMat3::from_cols(DVec3::X, DVec3::X + DVec3::Y, DVec3::Z);
-    crate::source::validate_camera_matrix(matrix).unwrap();
+    crate::capture::validate_camera_matrix(matrix).unwrap();
     fit.capture.frames[1].camera_to_ap1 = matrix;
     let mut proposed = proposal(&fit);
     proposed.baseline.exposure = 16.;
     proposed.photos.last_mut().unwrap().exposure = 16.;
     let candidate = proposed_document(&fit.capture.request.document, proposed.clone()).unwrap();
     serde_json::to_value(&candidate.project).unwrap();
-    let last = candidate.project.source_ids().next_back().unwrap();
+    let last = candidate.project.photo_ids().next_back().unwrap();
     crate::editor::processing::source_stages_with_matrix(
         Some(fit.capture.evaluation.device()),
         candidate.project.input.clone(),
         candidate.project.input.film_baseline(),
-        candidate.project.source(last).unwrap(),
+        candidate.project.photo(last).unwrap(),
         candidate.fixture_area(last),
         glam::DMat3::IDENTITY,
     )
@@ -165,8 +165,8 @@ fn actual_fit_and_acceptance_ignore_unrelated_look_capacity_and_replace_old_grad
     let paths: Vec<_> = request
         .document
         .project
-        .source_ids()
-        .map(|id| request.document.source_path(id).unwrap())
+        .photo_ids()
+        .map(|id| request.document.capture_path(id).unwrap())
         .collect();
     let mut document = Document::default();
     document.project.input = InputSettings::Digital {};
@@ -202,7 +202,7 @@ fn actual_fit_and_acceptance_ignore_unrelated_look_capacity_and_replace_old_grad
             .is_err()
     );
     document.project.rendering.lut = Some(look.clone());
-    for source in document.project.sources.iter_mut() {
+    for source in document.project.photos.iter_mut() {
         let mut layers = crate::project::AdjustmentLayers::default();
         for _ in 0..10 {
             layers
@@ -227,9 +227,9 @@ fn actual_fit_and_acceptance_ignore_unrelated_look_capacity_and_replace_old_grad
         editor
             .document
             .viewer
-            .reset(Some(editor.document.accepted().project.sources[0].id));
+            .reset(Some(editor.document.accepted().project.photos[0].id));
 
-        editor.set_source_backend(Some(loader.provider()), None);
+        editor.set_capture_backend(Some(loader.provider()), None);
         editor.document.view().preview_mut().working =
             crate::editor::working_view::WorkingView::new(editor.display.renderer.clone().unwrap());
         if warm {
@@ -237,7 +237,7 @@ fn actual_fit_and_acceptance_ignore_unrelated_look_capacity_and_replace_old_grad
                 .document
                 .accepted()
                 .project
-                .source_ids()
+                .photo_ids()
                 .collect::<Vec<_>>()
             {
                 assert!(
@@ -257,7 +257,7 @@ fn actual_fit_and_acceptance_ignore_unrelated_look_capacity_and_replace_old_grad
         let mut captured = request.clone();
         captured.document = editor.document.capture();
         if !warm {
-            for id in captured.document.project.source_ids() {
+            for id in captured.document.project.photo_ids() {
                 captured.document.inspect_fixture(id, loader.provider());
             }
         }
@@ -294,7 +294,7 @@ fn actual_fit_and_acceptance_ignore_unrelated_look_capacity_and_replace_old_grad
                         .all(|v| (v - 3000. / 4031.).abs() <= 2. / 65535.)
                 );
                 assert!(
-                    editor.document.accepted().project.sources.iter().all(|s| s
+                    editor.document.accepted().project.photos.iter().all(|s| s
                         .adjustment_layers
                         .as_ref()
                         .unwrap()

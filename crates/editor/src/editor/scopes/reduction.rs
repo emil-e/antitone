@@ -234,7 +234,7 @@ mod tests {
         let mut panel = Reduction::new(renderer).unwrap();
         let source = captured_fixture();
         let other = captured_fixture();
-        let request = |source: &Arc<crate::scan::CapturedSource>, ev, target| {
+        let request = |source: &Arc<crate::scan::LoadedCapture>, ev, target| {
             let frame = FrameRaster::full(
                 Composition::new(source.area(), Default::default(), Default::default()).unwrap(),
             )

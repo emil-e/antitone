@@ -49,13 +49,13 @@ pub(super) fn calibrated_workflow<R>(
     imported_roll(|mut harness, capture, directory| {
         let photo = directory.path().join("working-photo.dng");
         harness.enter(|editor, cx| {
-            let id = editor.document.accepted().find_source(&photo).unwrap();
+            let id = editor.document.accepted().find_photo(&photo).unwrap();
             let mut edit = editor.edit_project("Fixture grade").unwrap();
             edit.update(|project| {
                 project.set_dmin(Some([3000. / 4031.; 3]));
                 project.set_gamma(0.75);
                 let layers = project
-                    .source_mut(id)
+                    .photo_mut(id)
                     .unwrap()
                     .adjustment_layers
                     .as_mut()
@@ -167,7 +167,7 @@ fn reopened_source_uses_daylight_in_both_targets_without_idle_refinement() {
         harness.read(|editor| assert_eq!(editor.document.accepted().project, project));
         harness.read(|editor| assert!(editor.document.view().showing_source()));
         harness.read(|editor| assert!(editor.calibration().is_none()));
-        let scan = CapturedSource::open(&fixture("patches.dng")).unwrap();
+        let scan = LoadedCapture::open(&fixture("patches.dng")).unwrap();
         let camera = CameraReference::new(&scan, fixture_evaluation(), &fixture_gpu().1).unwrap();
         let daylight = scan.info().transforms.daylight.unwrap();
         stage(&mut harness, "Rendering");
@@ -388,7 +388,7 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
             .click();
         harness.step();
         let header = crate::raw::capture::inspect(&fixture("roll-0.dng")).unwrap();
-        let info = crate::source::SourceInfo::from(&header);
+        let info = crate::capture::CaptureInfo::from(&header);
         let working = info.transforms.daylight.unwrap() * DVec3::splat(8. * 3000. / 4031.);
         for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
             select_target(&mut harness, target);
@@ -534,7 +534,7 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
             let reference = editor
                 .document
                 .accepted()
-                .find_source(&fixture("patches.dng"));
+                .find_photo(&fixture("patches.dng"));
             assert_eq!(editor.document.view().id(), reference);
             assert_eq!(
                 editor.document.view().loaded().unwrap().key.path(),
@@ -591,7 +591,7 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
                 .clone()
                 .unwrap()
         });
-        let source_id = harness.read(|editor| editor.document.view().id().unwrap());
+        let photo_id = harness.read(|editor| editor.document.view().id().unwrap());
         let original_pixels =
             harness.read(|editor| editor.document.view().loaded().unwrap().capture);
         let area = harness.read(|editor| editor.document.view().loaded().unwrap().area());
@@ -637,7 +637,7 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
                     .document
                     .fixture()
                     .project
-                    .source_mut(source_id)
+                    .photo_mut(photo_id)
                     .unwrap()
                     .adjustment_layers = Some(layers.clone());
                 serde_json::to_value(&editor.document.accepted().project).unwrap();

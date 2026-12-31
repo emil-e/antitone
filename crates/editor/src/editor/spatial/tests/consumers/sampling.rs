@@ -71,7 +71,7 @@ fn nominal_crop_applies_across_missing_film_and_analyze_keeps_that_framing() {
     let roll = metadata.roll.as_mut().unwrap();
     let peer = &mut roll.sources[1];
     // The clipped photo still supplies geometry; a supporting peer supplies the roll's Dmin.
-    peer.sampling = rebate.source(peer.input.source).unwrap().sampling.clone();
+    peer.sampling = rebate.source(peer.input.photo).unwrap().sampling.clone();
     let source = &mut roll.sources[0];
     source.observation.as_mut().unwrap().boundaries[0] = Boundary::Unknown;
     source.picture.as_mut().unwrap().boundaries[0] = Boundary::Inferred {
@@ -93,12 +93,12 @@ fn nominal_crop_applies_across_missing_film_and_analyze_keeps_that_framing() {
     publish(&mut editor, &metadata);
 
     let before = editor.document.accepted().project.clone();
-    let target = before.sources[0].id;
+    let target = before.photos[0].id;
     with_application(editor, |app| {
         app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.accepted().project.source_ids().collect(),
+                editor.document.accepted().project.photo_ids().collect(),
                 cx,
             )
         });
@@ -112,7 +112,7 @@ fn nominal_crop_applies_across_missing_film_and_analyze_keeps_that_framing() {
             let document = editor.document.accepted();
             let crop = document
                 .project
-                .source(target)
+                .photo(target)
                 .unwrap()
                 .crop
                 .expect("nominal crop applied despite missing film");
@@ -148,8 +148,8 @@ fn nominal_crop_applies_across_missing_film_and_analyze_keeps_that_framing() {
             let document = editor.document.accepted();
             assert!(document.project.dmin().is_some());
             assert_eq!(
-                document.project.source(target).unwrap().crop,
-                accepted.source(target).unwrap().crop,
+                document.project.photo(target).unwrap().crop,
+                accepted.photo(target).unwrap().crop,
                 "analysis material support cannot trim the photographic crop"
             );
             assert_eq!(*editor.document.spatial.ready(), metadata);

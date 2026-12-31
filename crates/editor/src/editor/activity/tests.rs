@@ -203,7 +203,7 @@ fn retired_analysis_progress_and_cancel_actions_cannot_touch_the_new_task() {
                     .document
                     .accepted()
                     .project
-                    .source_ids()
+                    .photo_ids()
                     .collect::<Vec<_>>(),
                 cx,
             );

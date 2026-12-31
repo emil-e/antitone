@@ -3,7 +3,7 @@ use crate::{
     application::test_support::{TestApplication, with_application},
     crop::Crop,
     editor::{
-        source_loading,
+        capture_loading,
         tests::{PickerCase, authored_fixture},
     },
     platform::menu::Action,
@@ -34,9 +34,9 @@ fn metadata_import_needs_no_services_and_display_failure_stays_with_the_accepted
         wait(app);
         app.run_until(Duration::from_secs(15), |e| !e.document.view().loading());
         app.read(|e| {
-            let id = e.document.accepted().project.sources[0].id;
-            assert_eq!(e.document.accepted().project.sources.len(), 1);
-            assert_eq!(e.document.accepted().source_path(id).unwrap(), photo);
+            let id = e.document.accepted().project.photos[0].id;
+            assert_eq!(e.document.accepted().project.photos.len(), 1);
+            assert_eq!(e.document.accepted().capture_path(id).unwrap(), photo);
             assert_eq!(e.document.view().id(), Some(id));
             assert!(e.document.view().loaded().is_none());
             assert!(e.document.dirty());
@@ -65,15 +65,15 @@ fn metadata_import_needs_no_services_and_display_failure_stays_with_the_accepted
 
 #[test]
 fn failed_batch_import_reports_that_no_photos_were_added() {
-    use crate::project::{Project, Save, Source, SourceId};
+    use crate::project::{Photo, PhotoId, Project, Save};
 
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("roll.antitone");
     let mut project = Project::default();
     project
-        .add_source_with_id(
-            SourceId(u64::MAX - 1),
-            Source::new(directory.path().join("existing.dng")),
+        .add_photo_with_id(
+            PhotoId(u64::MAX - 1),
+            Photo::new(directory.path().join("existing.dng")),
         )
         .unwrap();
     project.save(&path, Save::New).unwrap();
@@ -146,7 +146,7 @@ fn duplicate_paths_are_no_ops_even_when_the_original_file_is_now_missing() {
         app.run_until(Duration::from_secs(15), |e| !e.interaction_blocked());
         app.read(|e| {
             assert!(
-                e.document.accepted().project.sources.is_empty(),
+                e.document.accepted().project.photos.is_empty(),
                 "duplicate import added an undo entry"
             )
         });
@@ -181,14 +181,14 @@ fn mixed_addition_keeps_unreadable_rows_and_initializes_photos_on_demand() {
         wait(app);
         let id = app.read(|e| {
             let document = e.document.accepted();
-            assert_eq!(document.project.sources.len(), 3);
+            assert_eq!(document.project.photos.len(), 3);
             assert!(view.is_live());
             assert_eq!(e.document.view().id(), selected);
             assert_eq!(e.document.view().viewport(), viewport);
-            let id = document.project.sources[1].id;
-            let source = document.project.source(id).unwrap();
+            let id = document.project.photos[1].id;
+            let source = document.project.photo(id).unwrap();
             assert!(source.orientation.is_none());
-            assert!(document.source_key(id).is_err());
+            assert!(document.capture_key(id).is_err());
             let path = directory.path().join("before.antitone");
             e.document
                 .capture()
@@ -196,10 +196,10 @@ fn mixed_addition_keeps_unreadable_rows_and_initializes_photos_on_demand() {
                 .unwrap();
             let opened = Document::open(&path).unwrap();
             assert_eq!(
-                opened.project.source_ids().collect::<Vec<_>>(),
-                document.project.source_ids().collect::<Vec<_>>()
+                opened.project.photo_ids().collect::<Vec<_>>(),
+                document.project.photo_ids().collect::<Vec<_>>()
             );
-            assert_eq!(opened.project.source(id).unwrap(), source);
+            assert_eq!(opened.project.photo(id).unwrap(), source);
             id
         });
         app.enter(|e, cx| e.browse_photo(id, cx));
@@ -216,16 +216,16 @@ fn mixed_addition_keeps_unreadable_rows_and_initializes_photos_on_demand() {
         });
 
         app.enter(|e, cx| e.restore_history(history::Direction::Undo, cx));
-        app.read(|e| assert_eq!(e.document.accepted().project.sources.len(), 1));
+        app.read(|e| assert_eq!(e.document.accepted().project.photos.len(), 1));
         app.enter(|e, cx| e.restore_history(history::Direction::Redo, cx));
         app.read(|e| {
             let document = e.document.accepted();
-            assert_eq!(document.project.sources.len(), 3);
+            assert_eq!(document.project.photos.len(), 3);
             assert_eq!(
-                document.photo_orientation_for(document.project.source(id).unwrap()),
+                document.photo_orientation_for(document.project.photo(id).unwrap()),
                 initial
             );
-            assert!(document.source_key(id).is_ok());
+            assert!(document.capture_key(id).is_ok());
         });
 
         app.enter(|e, cx| e.browse_photo(id, cx));
@@ -242,17 +242,17 @@ fn mixed_addition_keeps_unreadable_rows_and_initializes_photos_on_demand() {
                 .save(&path, crate::project::Save::New)
                 .unwrap();
             let opened = Document::open(&path).unwrap();
-            let saved = opened.project.source(id).unwrap();
+            let saved = opened.project.photo(id).unwrap();
             assert_eq!(saved.orientation, Some(Default::default()));
-            assert!(opened.project.sources[2].orientation.is_none());
+            assert!(opened.project.photos[2].orientation.is_none());
         });
 
-        app.enter(|e, cx| e.browse_photo(e.document.accepted().project.sources[2].id, cx));
+        app.enter(|e, cx| e.browse_photo(e.document.accepted().project.photos[2].id, cx));
         app.run_until(Duration::from_secs(15), |e| !e.document.view().loading());
         app.read(|e| {
             assert!(e.document.view().loaded().is_none());
             assert!(e.status.get().contains("bad.dng"), "{}", e.status);
-            assert_eq!(e.document.accepted().project.sources.len(), 3);
+            assert_eq!(e.document.accepted().project.photos.len(), 3);
         });
     });
 }
@@ -264,7 +264,7 @@ fn an_unavailable_existing_photo_does_not_veto_a_valid_addition() {
     let second = copy_photo(directory.path(), "second.dng");
     let mut document = Document::default();
     document.import(std::slice::from_ref(&first)).unwrap();
-    let id = document.project.sources[0].id;
+    let id = document.project.photos[0].id;
     std::fs::remove_file(first).unwrap();
     let mut e = Editor::state();
     e.document = document.into();
@@ -274,7 +274,7 @@ fn an_unavailable_existing_photo_does_not_veto_a_valid_addition() {
         app.enter(|e, cx| e.add_raws(vec![second], cx));
         wait(app);
         app.read(|e| {
-            assert_eq!(e.document.accepted().project.sources.len(), 2);
+            assert_eq!(e.document.accepted().project.photos.len(), 2);
             assert_eq!(e.document.view().id(), Some(id));
             assert!(view.is_live());
             assert!(!e.document.view().loading());
@@ -291,15 +291,15 @@ fn adding_photos_does_not_retire_a_selected_source_request() {
     let mut e = authored_fixture(&[]);
     let target = first.clone();
     let (provider, held) =
-        ProviderFixture::holding(e.source_backend.clone().unwrap(), move |key, priority| {
-            key.path() == target && priority == source_loading::Priority::Foreground
+        ProviderFixture::holding(e.capture_backend.clone().unwrap(), move |key, priority| {
+            key.path() == target && priority == capture_loading::Priority::Foreground
         });
-    e.set_source_backend(Some(provider), None);
+    e.set_capture_backend(Some(provider), None);
     e.document
         .fixture()
         .import(std::slice::from_ref(&first))
         .unwrap();
-    let id = e.document.accepted().project.sources[0].id;
+    let id = e.document.accepted().project.photos[0].id;
     with_application(e, |app| {
         app.enter(|e, cx| e.browse_photo(id, cx));
         let request = held.wait_in(app, Duration::from_secs(10));
@@ -308,7 +308,7 @@ fn adding_photos_does_not_retire_a_selected_source_request() {
         app.enter(|e, cx| e.add_raws(vec![second], cx));
         wait(app);
         app.read(|e| {
-            assert_eq!(e.document.accepted().project.sources.len(), 2);
+            assert_eq!(e.document.accepted().project.photos.len(), 2);
             assert!(view.is_live());
             assert_eq!(e.document.view().id(), selected);
             assert!(e.document.view().loading());
@@ -338,7 +338,7 @@ fn document_retirement_and_closed_execution_drop_the_import_owner() {
             app.enter(|e, cx| e.add_raws(vec![photo], cx));
             app.read(|e| {
                 assert!(e.editing() && e.interaction_blocked());
-                assert!(e.document.accepted().project.sources.is_empty());
+                assert!(e.document.accepted().project.photos.is_empty());
             });
             if poll_first {
                 app.pump();
@@ -351,7 +351,7 @@ fn document_retirement_and_closed_execution_drop_the_import_owner() {
             });
             drop(hold);
             app.pump();
-            app.read(|e| assert!(e.document.accepted().project.sources.is_empty()));
+            app.read(|e| assert!(e.document.accepted().project.photos.is_empty()));
         });
     }
     let directory = tempfile::tempdir().unwrap();
@@ -362,7 +362,7 @@ fn document_retirement_and_closed_execution_drop_the_import_owner() {
         app.read(|e| {
             assert!(e.document.importing.is_none());
             assert!(!e.editing() && e.activities.view().is_none());
-            assert!(e.document.accepted().project.sources.is_empty());
+            assert!(e.document.accepted().project.photos.is_empty());
             assert!(e.dialogs.message().is_none());
         });
     });
@@ -399,7 +399,7 @@ fn loading_completion_before_import_publication_keeps_matching_viewing_metadata(
     e.document.view().set_source_white_balance(white);
     assert_eq!(
         e.document
-            .source_preview(e.document.accepted().project.source(id).unwrap())
+            .source_preview(e.document.accepted().project.photo(id).unwrap())
             .transform(white),
         glam::DMat3::IDENTITY
     );
@@ -413,7 +413,7 @@ fn loading_completion_before_import_publication_keeps_matching_viewing_metadata(
         app.read(|e| {
             assert_eq!(
                 e.document
-                    .source_preview(e.document.accepted().project.source(id).unwrap())
+                    .source_preview(e.document.accepted().project.photo(id).unwrap())
                     .transform(white),
                 expected
             );
@@ -422,16 +422,16 @@ fn loading_completion_before_import_publication_keeps_matching_viewing_metadata(
         drop(hold);
         wait(app);
         app.read(|e| {
-            assert_eq!(e.document.accepted().project.sources.len(), 2);
+            assert_eq!(e.document.accepted().project.photos.len(), 2);
             assert_eq!(
                 e.document
-                    .source_preview(e.document.accepted().project.source(id).unwrap())
+                    .source_preview(e.document.accepted().project.photo(id).unwrap())
                     .transform(white),
                 expected
             );
             let canvas = e.source_parameters(0.).unwrap();
             let card = e
-                .source_parameters_for(e.document.accepted().project.source(id).unwrap(), 0.)
+                .source_parameters_for(e.document.accepted().project.photo(id).unwrap(), 0.)
                 .unwrap();
             assert_eq!(bytemuck::bytes_of(&canvas), bytemuck::bytes_of(&card));
         });
@@ -442,7 +442,7 @@ fn loading_completion_before_import_publication_keeps_matching_viewing_metadata(
             e.document.install(changed);
             assert_eq!(
                 e.document
-                    .source_preview(e.document.accepted().project.source(id).unwrap())
+                    .source_preview(e.document.accepted().project.photo(id).unwrap())
                     .transform(white),
                 expected,
                 "switching interpretation preserves inspection transforms"
@@ -450,7 +450,7 @@ fn loading_completion_before_import_publication_keeps_matching_viewing_metadata(
             e.document.install(original);
             assert_eq!(
                 e.document
-                    .source_preview(e.document.accepted().project.source(id).unwrap())
+                    .source_preview(e.document.accepted().project.photo(id).unwrap())
                     .transform(white),
                 expected,
                 "runtime viewing facts survive metadata publications independently of snapshots"
@@ -458,7 +458,7 @@ fn loading_completion_before_import_publication_keeps_matching_viewing_metadata(
             e.document = e.replacement(Document::open(saved.path.as_deref().unwrap()).unwrap());
             assert_eq!(
                 e.document
-                    .source_preview(e.document.accepted().project.source(id).unwrap())
+                    .source_preview(e.document.accepted().project.photo(id).unwrap())
                     .transform(white),
                 glam::DMat3::IDENTITY,
                 "a new document owns its own runtime viewing facts"
@@ -478,7 +478,7 @@ fn import_acquisition_does_not_displace_another_edit_and_holds_authority_until_p
         app.enter(|e, cx| e.add_raws(vec![photo.clone()], cx));
         app.read(|e| {
             assert!(e.document.importing.is_none());
-            assert!(e.document.accepted().project.sources.is_empty());
+            assert!(e.document.accepted().project.photos.is_empty());
         });
         drop(edit);
         app.enter(|e, cx| {
@@ -487,10 +487,10 @@ fn import_acquisition_does_not_displace_another_edit_and_holds_authority_until_p
             assert!(e.edit_document("Competing document").is_err());
         });
         app.pump();
-        app.read(|e| assert!(e.document.accepted().project.sources.is_empty()));
+        app.read(|e| assert!(e.document.accepted().project.photos.is_empty()));
         drop(hold);
         wait(app);
-        app.read(|e| assert_eq!(e.document.accepted().project.sources.len(), 1));
+        app.read(|e| assert_eq!(e.document.accepted().project.photos.len(), 1));
     });
 }
 
@@ -559,19 +559,19 @@ fn import_and_duplicates_preserve_the_active_visit_and_private_tool_or_mask() {
                 let history = app
                     .read(|editor| editor.history_label(crate::editor::history::Direction::Undo));
                 let previous_count =
-                    app.read(|editor| editor.document.accepted().project.sources.len());
+                    app.read(|editor| editor.document.accepted().project.photos.len());
                 app.enter(|editor, cx| {
                     assert!(editor.application_menu_state().enabled(Action::AddScans));
                     editor.add_raws(paths, cx);
                 });
                 wait(app);
                 app.read(|editor| {
-                    assert_eq!(editor.document.accepted().project.sources.len(), count);
+                    assert_eq!(editor.document.accepted().project.photos.len(), count);
                     assert!(view.is_live());
                     assert_eq!(editor.document.view().id(), Some(source));
                     assert_eq!(
-                        editor.document.accepted().project.source(source).unwrap(),
-                        accepted.source(source).unwrap()
+                        editor.document.accepted().project.photo(source).unwrap(),
+                        accepted.photo(source).unwrap()
                     );
                     assert!(!editor.editing());
                     match kind {
@@ -625,7 +625,7 @@ fn mixed_camera_import_preserves_the_input_stage_visit_and_crop_draft() {
         app.enter(|editor, cx| editor.add_raws(vec![second], cx));
         wait(app);
         app.read(|editor| {
-            assert_eq!(editor.document.accepted().project.sources.len(), 2);
+            assert_eq!(editor.document.accepted().project.photos.len(), 2);
             assert_eq!(editor.document.accepted().project.input, input);
             assert_eq!(editor.document.view().id(), selected);
             assert!(view.is_live());

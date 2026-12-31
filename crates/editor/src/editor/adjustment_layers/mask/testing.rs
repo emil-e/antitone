@@ -56,10 +56,10 @@ impl Editor {
         }
     }
 
-    pub(in crate::editor) fn mask_preview_source(&self) -> Option<Source> {
+    pub(in crate::editor) fn mask_preview_source(&self) -> Option<Photo> {
         let project = self.document.project_snapshot();
-        let source = project.source(self.document.view().id()?).ok()?;
-        self.mask_edit()?.borrow().preview_source(source)
+        let source = project.photo(self.document.view().id()?).ok()?;
+        self.mask_edit()?.borrow().preview_photo(source)
     }
 
     pub(in crate::editor) fn test_mask_preview(&mut self, mask: AdjustmentLayerCoverage) {

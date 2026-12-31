@@ -178,7 +178,7 @@ fn white_balance_queries_include_black_camera_samples_in_a_usable_patch() {
         };
         let gpu = measurement::query_gpu(editor.gpu.as_ref()).unwrap();
         let context = editor.source_context().unwrap();
-        let scan = context.source;
+        let scan = context.capture;
         let available = context.reference.as_ref();
         let coverage = Coverage::rectangle(scan.area());
         let sampled = crate::scan::ImageSource::new(
@@ -264,7 +264,7 @@ fn white_balance_queries_keep_signed_working_light_and_recorded_hdr_exposure() {
     });
 
     for ev in [0., 8.] {
-        let scan = editor.source_context().unwrap().source;
+        let scan = editor.source_context().unwrap().capture;
         let scan_reference = Some(crate::exposure_reference::ReferenceExposure::Matched(
             crate::exposure_reference::StartingExposure {
                 ev,

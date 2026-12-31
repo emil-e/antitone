@@ -84,7 +84,7 @@ fn native_save_and_export_capture_accepted_crop_without_closing_or_applying_the_
                         .document
                         .accepted()
                         .project
-                        .source(source)
+                        .photo(source)
                         .unwrap()
                         .crop,
                     Some(draft)
@@ -145,7 +145,7 @@ fn save_and_cancelled_export_leave_armed_mask_creation_ready_for_an_ordinary_dra
                         .document
                         .accepted()
                         .project
-                        .source(source)
+                        .photo(source)
                         .unwrap()
                         .adjustment_layers
                         .as_ref()

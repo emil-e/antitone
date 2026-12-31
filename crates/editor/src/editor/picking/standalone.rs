@@ -2,6 +2,7 @@ use super::{Display, Picker};
 use crate::{
     application::test_support::with_application,
     canvas::Canvas,
+    capture::CaptureLoader,
     editor::{
         Activities, Document, canvas,
         context::Context,
@@ -20,7 +21,6 @@ use crate::{
         OutputTarget,
         preview::{PhotographRequest, PreviewRenderer},
     },
-    source::SourceLoader,
 };
 use egui_kittest::TestRenderer;
 use std::{sync::Arc, time::Duration};
@@ -37,9 +37,9 @@ fn the_measurement_picker_samples_an_independent_egui_surface() {
     let mut document = Document::default();
     document.import(&[file.path().to_owned()]).unwrap();
     document.project.set_dmin(Some([48000. / 65535.; 3]));
-    let id = document.project.sources[0].id;
+    let id = document.project.photos[0].id;
     let editing = Editing::new(document).unwrap();
-    let loader = SourceLoader::new();
+    let loader = CaptureLoader::new();
     let (device, queue) = fixture_gpu();
     let display = canvas::preview::Display::new(PreviewRenderer::new(
         crate::evaluation::Context::new(device, Default::default()),
@@ -51,7 +51,7 @@ fn the_measurement_picker_samples_an_independent_egui_surface() {
         display.photo_preview(),
         Some(crate::acquisition::Acquisition::new(
             loader.provider(None),
-            Arc::new(crate::source::PixelCache::new(0)),
+            Arc::new(crate::capture::PixelCache::new(0)),
             None,
         )),
     );

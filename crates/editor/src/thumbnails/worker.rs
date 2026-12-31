@@ -1,8 +1,9 @@
 //! Decode and render work with visible-before-eager GPU submission.
 use super::{ImageKey, Product, Version};
-use crate::rendering::preview::GpuSourceProxy;
+use crate::rendering::preview::GpuCaptureProxy;
 use crate::{
-    Error, acquisition::Acquisition, rendering::preview::PreviewRenderer, source as source_loading,
+    Error, acquisition::Acquisition, capture as capture_loading,
+    rendering::preview::PreviewRenderer,
 };
 use std::{path::PathBuf, sync::Arc};
 
@@ -12,7 +13,7 @@ pub(crate) struct Job {
     pub(crate) key: ImageKey,
     pub(crate) locator: PathBuf,
     pub(crate) render: bool,
-    pub(crate) priority: source_loading::Priority,
+    pub(crate) priority: capture_loading::Priority,
 }
 
 pub(crate) struct Outcome {
@@ -24,7 +25,7 @@ pub(crate) struct Outcome {
 
 #[derive(Default, Debug)]
 pub(crate) struct ThumbnailMetrics {
-    source_hit: bool,
+    capture_hit: bool,
     pub(crate) disk_hit: bool,
     pub(crate) camera_reused: bool,
     pub(crate) calculation_seconds: f64,
@@ -70,7 +71,7 @@ impl Services {
 }
 
 enum Input {
-    Proxy(Arc<GpuSourceProxy>),
+    Proxy(Arc<GpuCaptureProxy>),
     Graded(Result<Box<crate::rendering::preview::ThumbnailCalculation>, Error>),
     SamplesOnly,
     Retired,
@@ -86,7 +87,7 @@ struct Work {
 pub(crate) struct Worker {
     ready: std::sync::Mutex<ReadyWork>,
     #[cfg(test)]
-    pub(crate) observe: Option<Arc<dyn Fn(crate::project::SourceId, bool) + Send + Sync>>,
+    pub(crate) observe: Option<Arc<dyn Fn(crate::project::PhotoId, bool) + Send + Sync>>,
     gpu: Arc<PreviewRenderer>,
 }
 
@@ -137,7 +138,7 @@ impl Worker {
             (Input::SamplesOnly, Some(lookup))
         };
         if let Some(lookup) = lookup {
-            metrics.source_hit = lookup.source_hit;
+            metrics.capture_hit = lookup.capture_hit;
             metrics.disk_hit = lookup.disk_hit;
             metrics.disk_seconds = lookup.disk_seconds;
         }
@@ -200,9 +201,9 @@ impl Worker {
         })()
         .map_err(|error: Error| error.to_string());
         log::debug!(
-            source_id = job.key.source.id.0,
+            photo_id = job.key.source.id.0,
             target:? = job.key.target,
-            source_cache_hit = work.metrics.source_hit,
+            capture_cache_hit = work.metrics.capture_hit,
             disk_cache_hit = work.metrics.disk_hit,
             proper,
             render = job.render,

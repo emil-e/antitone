@@ -19,7 +19,7 @@ Before changing application code, read [architecture](architecture.md) and [deve
 | How can features share film and picture locations? | [Spatial metadata](spatial-metadata.md) |
 | How do tools, workers and previews stay coherent? | [Editor](editor.md) |
 | How does the editor run slow work without freezing the UI? | [Architecture](architecture.md) |
-| What is saved, and what makes a source compatible? | [Projects](projects.md) |
+| What is saved, and what makes a capture compatible? | [Projects](projects.md#store-photos-in-filmstrip-order) |
 | What do the vectorscope, Balance and waveform measure? | [Scopes](scopes.md) |
 
 Each guide explains the idea, the important boundaries and where to find its implementation. Types, comments and tests show the current mechanics; the guides are not parallel API specifications or a reason to freeze implementation choices.
@@ -31,12 +31,12 @@ Where each area's implementation lives — navigation, not specification. Follow
 | Area | Start here | Responsibility |
 | --- | --- | --- |
 | Processing | [processing](../crates/core/src/processing.rs), [photographic calculations](../crates/core/src/photographic/graph.rs), [camera adapter](../crates/core/src/photographic/camera.rs), [colour](../crates/core/src/color.rs) | Camera inputs to evaluation, response, grading and stage composition |
-| Adjustment layers | [controls and masks](../crates/core/src/adjustment_layers.rs), [Grading stage](../crates/core/src/photographic/stages/grading.rs), [editor routing](../crates/editor/src/editor/processing.rs) | Immutable snapshots, analytic masks, source-owned layers and consumer-local numerical admission |
-| RAW source | [capture decoder](../crates/raw/src/lib.rs), [source acquisition](../crates/source/src/lib.rs), [photographic preparation](../crates/core/src/photo_acquisition/mod.rs) | Native sensor measurements and calibration, source identity and consumer leases |
+| Adjustment layers | [controls and masks](../crates/core/src/adjustment_layers.rs), [Grading stage](../crates/core/src/photographic/stages/grading.rs), [editor routing](../crates/editor/src/editor/processing.rs) | Immutable snapshots, analytic masks, per-photo layers and consumer-local numerical admission |
+| RAW capture | [capture decoder](../crates/raw/src/lib.rs), [capture acquisition](../crates/capture/src/lib.rs), [photographic preparation](../crates/core/src/photo_acquisition/mod.rs) | Native sensor measurements and calibration, capture identity and consumer leases |
 | DNG backend | [adapter](../crates/dng-sdk/src/lib.rs), [native owner](../crates/dng-sdk/native/dng_bridge.cpp) | SDK Stage 1 decode, profile and correction metadata, header inspection |
 | Scan correction | [flat-field model](../crates/core/src/flat_field.rs), [correction stage](../crates/core/src/photographic/stages/flat_field.rs) | Source-coordinate illumination gains |
 | Image recipe and repairs | [captured recipe](../crates/core/src/image_recipe.rs), [repair model](../crates/core/src/repair.rs), [Repair](../crates/editor/src/editor/repair.rs), [Find dust](../crates/editor/src/editor/find_dust.rs), [healing stage](../crates/core/src/photographic/stages/healing.rs) | Captured intent, donor search, fixed-donor healing |
-| Roll analysis | [spatial support](../crates/core/src/scan_regions.rs), [Film fit and baseline](../crates/core/src/roll_analysis/gpu/fit.rs), [photo heads](../crates/core/src/photo_inference.rs) | Source-owned sampling hypotheses, sample-derived starting settings |
+| Roll analysis | [spatial support](../crates/core/src/scan_regions.rs), [Film fit and baseline](../crates/core/src/roll_analysis/gpu/fit.rs), [photo heads](../crates/core/src/photo_inference.rs) | Per-photo sampling hypotheses, sample-derived starting settings |
 | GPU | [runtime](../crates/gpu/src/lib.rs), [submission](../crates/gpu/src/submission.rs), [photographic limits](../crates/core/src/gpu.rs) | Native device setup, guarded queue and consumer-selected device limits |
 | Image evaluation | [framework](../crates/evaluation/src/evaluation.rs), [operations and values](../crates/evaluation/src/evaluation/value.rs) | Graph planning, bounded execution and reuse |
 | Rendering/output | [display rendering](../crates/core/src/photographic/stages/display_rendering.rs), [preview rendering](../crates/core/src/rendering/preview.rs), [export](../crates/core/src/export.rs), [OCIO reference](../crates/ocio-reference/native/rendering_transform.h) | ACES, file encoding and output safety |

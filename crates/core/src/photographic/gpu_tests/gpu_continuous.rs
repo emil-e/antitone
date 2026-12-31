@@ -205,7 +205,7 @@ fn camera_gain_headroom_is_checked_before_a_compensating_matrix() {
                 )
                 .unwrap(),
             );
-            let result = field.validate_matrix(matrix, crate::source::MAX_SOURCE_GAIN);
+            let result = field.validate_matrix(matrix, crate::capture::MAX_SOURCE_GAIN);
             if exponent == 126 {
                 // The final red value fits, but applying the gain before the matrix overflows.
                 assert!(result.is_err());

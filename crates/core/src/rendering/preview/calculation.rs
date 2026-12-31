@@ -1,6 +1,6 @@
 //! An uploaded camera raster and its most recently delivered, immutable card.
 
-use super::{DisplayTexture, GpuSourceProxy, view::rendering::display_evaluation};
+use super::{DisplayTexture, GpuCaptureProxy, view::rendering::display_evaluation};
 use crate::Error;
 use crate::colour_treatments::LutChain;
 use crate::evaluation::{self, Completion, Value};
@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex};
 
 enum Input {
     Samples(ProcessingSource),
-    Proxy(Arc<GpuSourceProxy>),
+    Proxy(Arc<GpuCaptureProxy>),
 }
 
 impl std::ops::Deref for Input {
@@ -143,7 +143,7 @@ impl CameraCalculation {
         looks: Arc<Looks>,
         transform: &drt::Target,
         corrections: Arc<Cache>,
-        proxy: Arc<GpuSourceProxy>,
+        proxy: Arc<GpuCaptureProxy>,
     ) -> Self {
         Self {
             evaluation,
@@ -172,7 +172,7 @@ impl CameraCalculation {
                 asset.lut(),
             )?;
         }
-        input.require_source(&self.source)?;
+        input.require_capture(&self.source)?;
         if self.source.geometry().is_none() && !input.definition().is_empty() {
             return Err(Error::Gpu(
                 "pixel processing requires declared raster geometry".into(),
@@ -209,7 +209,7 @@ impl CameraCalculation {
         resident::inspection(self.camera()?, &self.source, field, view)
     }
 
-    pub fn source_proxy(&self) -> Option<&Arc<GpuSourceProxy>> {
+    pub fn capture_proxy(&self) -> Option<&Arc<GpuCaptureProxy>> {
         match &self.source {
             Input::Proxy(proxy) => Some(proxy),
             Input::Samples(_) => None,
@@ -229,7 +229,7 @@ impl CameraCalculation {
             capture,
             &self.source,
             self.size,
-            self.source_proxy().map(|proxy| &proxy.identity),
+            self.capture_proxy().map(|proxy| &proxy.identity),
         )
         .await
     }

@@ -86,7 +86,7 @@ fn navigation_reuses_retained_camera_arguments_for_native_and_downstream_edits()
     let renderers = Arc::new(crate::editor::display::DisplayFixture::for_device(&device));
     let native_reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let observed = native_reads.clone();
-    let loader = source_loading::SourceLoader::new();
+    let loader = capture_loading::CaptureLoader::new();
     let backend = loader.provider(None);
     let provider = crate::editor::source::provider_fixture::ProviderFixture::observing(
         backend,
@@ -97,7 +97,7 @@ fn navigation_reuses_retained_camera_arguments_for_native_and_downstream_edits()
     let mut thumbnails =
         ThumbnailImages::with_provider(&device, &queue, &renderers, None, provider);
     let mut document = tests::fixture();
-    let id = document.project.sources[0].id;
+    let id = document.project.photos[0].id;
     let as_shot = DMat3::from_cols(
         DVec3::new(1.25, 0.25, 0.),
         DVec3::new(0.375, 1., 0.),
@@ -116,7 +116,7 @@ fn navigation_reuses_retained_camera_arguments_for_native_and_downstream_edits()
         .unwrap();
     let layers = document
         .project
-        .source_mut(id)
+        .photo_mut(id)
         .unwrap()
         .adjustment_layers
         .as_mut()
@@ -139,7 +139,7 @@ fn navigation_reuses_retained_camera_arguments_for_native_and_downstream_edits()
         .unwrap();
     let mut layers = document
         .project
-        .source(id)
+        .photo(id)
         .unwrap()
         .adjustment_layers
         .clone()
@@ -165,7 +165,7 @@ fn navigation_reuses_retained_camera_arguments_for_native_and_downstream_edits()
     assert_eq!(layers.records().len(), 2);
     assert_eq!(layers.records()[0].adjustment.grade.exposure, 0.4);
     assert_eq!(layers.records()[1].adjustment.grade.exposure, -0.7);
-    document.project.source_mut(id).unwrap().adjustment_layers = Some(layers);
+    document.project.photo_mut(id).unwrap().adjustment_layers = Some(layers);
     let size = [8, 6];
     // Exactly representable in a binary16 proxy. The off-diagonal capture
     // transform makes clipping the signed red sample visible even after display.
@@ -186,8 +186,8 @@ fn navigation_reuses_retained_camera_arguments_for_native_and_downstream_edits()
         })
         .collect::<Vec<_>>();
     thumbnails.seed(
-        document.source_key(id).unwrap().info(),
-        FileKey::new(&document.source_path(id).unwrap()),
+        document.capture_key(id).unwrap().info(),
+        FileKey::new(&document.capture_path(id).unwrap()),
         Arc::new(Proxy::from_cached([size[0], size[1]], pixels.clone(), DMat3::IDENTITY).unwrap()),
     );
     let look = Arc::new(LutAsset::new(
@@ -260,7 +260,7 @@ fn navigation_reuses_retained_camera_arguments_for_native_and_downstream_edits()
                 let expected = CpuRenderer::new(target).unwrap().render(&expected).unwrap();
                 let mut key = tests::key(&document, id);
                 key.target = target;
-                let source_key = key.source.store_key().unwrap();
+                let capture_key = key.source.store_key().unwrap();
                 let image = complete(&mut thumbnails, &document, key).unwrap();
                 thumbnails.release_seed();
                 thumbnails.set_limits(cache_limits::CacheLimits {
@@ -268,7 +268,7 @@ fn navigation_reuses_retained_camera_arguments_for_native_and_downstream_edits()
                     ..thumbnails.default_limits()
                 });
                 assert!(
-                    thumbnails.sources.get_proxy(&source_key).is_none(),
+                    thumbnails.captures.get_proxy(&capture_key).is_none(),
                     "subsequent calculations must use retained GPU arguments, not a CPU proxy"
                 );
                 let actual = linear_pixels(&device, &queue, &image.positive().unwrap().texture);

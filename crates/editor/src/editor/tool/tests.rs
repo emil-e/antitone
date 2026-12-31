@@ -400,7 +400,7 @@ fn photo_geometry_edit_rejects_before_mutation_and_records_valid_acceptance() {
             .document
             .accepted()
             .project
-            .source(editor.document.view().id().unwrap())
+            .photo(editor.document.view().id().unwrap())
             .unwrap()
             .crop,
         Some(valid)
@@ -764,7 +764,7 @@ fn ordinary_photo_orientation_and_crop_acceptance_share_geometry_history() {
             .document
             .accepted()
             .project
-            .source(id)
+            .photo(id)
             .unwrap()
             .orientation,
         Some(editor.photo_orientation())
@@ -777,7 +777,7 @@ fn ordinary_photo_orientation_and_crop_acceptance_share_geometry_history() {
     editor.accept_crop(crop).unwrap();
     assert_eq!(editor.history_label(history::Direction::Undo), Some("Crop"));
     assert_eq!(
-        editor.document.accepted().project.source(id).unwrap().crop,
+        editor.document.accepted().project.photo(id).unwrap().crop,
         Some(crop)
     );
     assert_eq!(editor.photo_crop(), Some(crop));

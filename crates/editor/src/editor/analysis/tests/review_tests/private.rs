@@ -45,7 +45,7 @@ fn complete_private_roll_analyzes_without_review_and_round_trips() {
 
         let before = editor.document.accepted().project.clone();
         let first = editor.document.view().id();
-        let count = before.sources.len();
+        let count = before.photos.len();
         assert_eq!(count, paths.len());
         editor = crate::editor::tests::complete_analysis_preparation(
             editor,
@@ -71,7 +71,7 @@ fn complete_private_roll_analyzes_without_review_and_round_trips() {
         assert_eq!(inputs.len(), count);
         for (entry, input) in approved.iter().zip(&inputs) {
             let active: Rect = input.area.into();
-            assert_eq!(entry.source, input.source);
+            assert_eq!(entry.photo, input.photo);
             assert_eq!(entry.active, active);
             entry.areas.validate(active).unwrap();
             // The holder can move. Both windows must cover this photo's own raster.
@@ -80,7 +80,7 @@ fn complete_private_roll_analyzes_without_review_and_round_trips() {
                 assert!(
                     coverage.intersection_area(active) > 0.,
                     "{name}: sampling outside source {:?}",
-                    entry.source
+                    entry.photo
                 );
             }
         }
@@ -88,8 +88,8 @@ fn complete_private_roll_analyzes_without_review_and_round_trips() {
         // Save materializes acquired orientations even for photos we never visited.
         let accepted = crate::editor::tests::project_for_save(&editor.document.capture());
         assert_eq!(
-            accepted.source_ids().collect::<Vec<_>>(),
-            before.source_ids().collect::<Vec<_>>()
+            accepted.photo_ids().collect::<Vec<_>>(),
+            before.photo_ids().collect::<Vec<_>>()
         );
         assert!(editor.document.analysis_review().is_none());
         assert_eq!(
@@ -133,9 +133,9 @@ fn complete_private_roll_analyzes_without_review_and_round_trips() {
                 .approved
                 .entries
                 .iter()
-                .map(|entry| entry.source)
+                .map(|entry| entry.photo)
                 .collect::<Vec<_>>(),
-            accepted.source_ids().collect::<Vec<_>>(),
+            accepted.photo_ids().collect::<Vec<_>>(),
         );
         editor.finish_pick(&crate::application::UiContext::render_only());
         assert_eq!(editor.document.accepted().project, accepted);

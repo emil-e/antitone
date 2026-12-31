@@ -40,7 +40,7 @@ fn gradient_layers_then_global_finish_survive_save_open_source_return_and_gpu_ex
                 .document
                 .accepted()
                 .project
-                .source(selected)
+                .photo(selected)
                 .unwrap()
                 .grade_snapshot()
         });
@@ -89,7 +89,7 @@ fn gradient_layers_then_global_finish_survive_save_open_source_return_and_gpu_ex
                     .document
                     .accepted()
                     .project
-                    .source(selected)
+                    .photo(selected)
                     .unwrap()
                     .grade_snapshot(),
                 snapshot
@@ -168,7 +168,7 @@ fn gradient_layers_then_global_finish_survive_save_open_source_return_and_gpu_ex
                         .document
                         .accepted()
                         .project
-                        .source(selected)
+                        .photo(selected)
                         .unwrap()
                         .grade_snapshot(),
                     snapshot

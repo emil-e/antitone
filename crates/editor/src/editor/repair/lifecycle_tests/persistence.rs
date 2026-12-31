@@ -86,7 +86,7 @@ fn released_edits_dirty_the_document_but_selection_drafts_and_noops_do_not() {
             assert!(e.document.accepted().repairs(source).is_none());
             assert_ne!(e.document.accepted().project, changed.project);
             let document = e.document.accepted();
-            let set = &document.project.source(source).unwrap().repairs;
+            let set = &document.project.photo(source).unwrap().repairs;
             assert_eq!(serde_json::to_value(set).unwrap(), serde_json::json!([]));
         });
     });
@@ -170,13 +170,8 @@ fn saves_preserve_instructions_while_failed_repairs_fall_back_silently() {
             assert!(e.interaction_blocked() && e.document.write.pending());
             assert!(!e.document.view().preview().working.idle());
             assert_eq!(
-                e.document
-                    .accepted()
-                    .project
-                    .source(source)
-                    .unwrap()
-                    .repairs,
-                captured.project.source(source).unwrap().repairs
+                e.document.accepted().project.photo(source).unwrap().repairs,
+                captured.project.photo(source).unwrap().repairs
             );
         });
         app.pump();
@@ -209,7 +204,7 @@ fn saves_preserve_instructions_while_failed_repairs_fall_back_silently() {
             assert_eq!(
                 reopened
                     .project
-                    .source(source)
+                    .photo(source)
                     .unwrap()
                     .repairs
                     .repairs()

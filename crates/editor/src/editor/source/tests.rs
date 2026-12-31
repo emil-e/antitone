@@ -31,7 +31,7 @@ fn gpu() -> (wgpu::Device, crate::gpu::submission::Queue) {
     })
 }
 
-fn camera_cells(scan: &CapturedSource) -> Vec<[f32; 4]> {
+fn camera_cells(scan: &LoadedCapture) -> Vec<[f32; 4]> {
     let area = scan.area();
     crate::photographic::camera::read(
         crate::editor::tests::fixture_evaluation(),
@@ -44,12 +44,12 @@ fn camera_cells(scan: &CapturedSource) -> Vec<[f32; 4]> {
     .unwrap()
 }
 
-fn fixture_document(name: &str) -> (DocumentScope, crate::project::SourceId) {
+fn fixture_document(name: &str) -> (DocumentScope, crate::project::PhotoId) {
     let path = fixture(name);
     let mut document = Document::default();
     document.import(std::slice::from_ref(&path)).unwrap();
     let document: DocumentScope = document.into();
-    let id = document.accepted().project.sources[0].id;
+    let id = document.accepted().project.photos[0].id;
     (document, id)
 }
 
@@ -126,7 +126,7 @@ fn source_scope_cancellation_retires_the_continuation_before_publication() {
 #[test]
 fn acquisition_preserves_source_identity_and_authored_samples_outside_the_editor() {
     let (document, id) = fixture_document("patches.dng");
-    let scheduler = source_loading::SourceLoader::new();
+    let scheduler = capture_loading::CaptureLoader::new();
     let load = acquire(
         &document.accepted(),
         id,
@@ -135,16 +135,16 @@ fn acquisition_preserves_source_identity_and_authored_samples_outside_the_editor
     .unwrap();
     let photo = pollster::block_on(load).unwrap();
     assert_eq!(document.cache.charges().retained, 0);
-    assert_eq!(photo.key, document.accepted().source_key(id).unwrap());
+    assert_eq!(photo.key, document.accepted().capture_key(id).unwrap());
     assert_eq!(
         photo.key.path(),
-        document.accepted().source_path(id).unwrap()
+        document.accepted().capture_path(id).unwrap()
     );
     let scan = photo.capture;
-    let shared = pollster::block_on(source_loading::SourceProvider::load_source(
+    let shared = pollster::block_on(capture_loading::CaptureProvider::load_capture(
         &scheduler,
         photo.key,
-        source_loading::Priority::Foreground,
+        capture_loading::Priority::Foreground,
     ))
     .unwrap();
     assert!(
@@ -181,9 +181,9 @@ fn acquisition_preserves_source_identity_and_authored_samples_outside_the_editor
 fn incompatible_requests_reject_without_rewriting_document_authority() {
     let (document, id) = fixture_document("patches.dng");
     let accepted = document.accepted().project.clone();
-    let other = CapturedSource::open(&fixture("roll-0.dng")).unwrap();
+    let other = LoadedCapture::open(&fixture("roll-0.dng")).unwrap();
 
-    let loader = source_loading::SourceLoader::new();
+    let loader = capture_loading::CaptureLoader::new();
 
     let (provider, control) = ProviderFixture::holding(loader.provider(None), |_, _| true);
     let load = acquire(&document.accepted(), id, provider).unwrap();
@@ -205,7 +205,7 @@ fn dropping_the_operation_owner_retires_held_source_and_releases_document_retent
     for retire_document in [false, true] {
         let (document, id) = fixture_document("patches.dng");
         let cache = Arc::downgrade(&document.cache);
-        let scheduler = source_loading::SourceLoader::new();
+        let scheduler = capture_loading::CaptureLoader::new();
         let (provider, control) = ProviderFixture::holding(scheduler.provider(None), |_, _| true);
         let mut load =
             Box::pin(acquire(&document.accepted(), id, document.cache.provider(provider)).unwrap());
@@ -225,7 +225,7 @@ fn dropping_the_operation_owner_retires_held_source_and_releases_document_retent
 fn cacheless_acquisition_is_lazy_and_drops_its_waiter_with_the_future() {
     for poll in [false, true] {
         let (document, id) = fixture_document("patches.dng");
-        let scheduler = source_loading::SourceLoader::new();
+        let scheduler = capture_loading::CaptureLoader::new();
         let (provider, control) = ProviderFixture::holding(scheduler.provider(None), |_, _| true);
         let mut load = Box::pin(acquire(&document.accepted(), id, provider.clone()).unwrap());
         let cache = Arc::downgrade(&document.cache);

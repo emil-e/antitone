@@ -111,7 +111,7 @@ mod tests {
     #[test]
     fn target_edit_neither_requires_a_camera_nor_checks_texture() {
         let mut editor = crate::editor::tests::fixture();
-        assert!(editor.document.accepted().project.sources.is_empty());
+        assert!(editor.document.accepted().project.photos.is_empty());
         // Inject invalid settings so a texture check would reject the target edit.
         {
             let rendering = &mut editor.document.fixture().project.rendering;

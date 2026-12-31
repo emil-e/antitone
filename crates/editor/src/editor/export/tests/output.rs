@@ -54,7 +54,7 @@ fn supplied_m9_editor_import_save_open_and_bounded_exports() {
         );
         let visit = editor.document.view().loaded().unwrap();
         assert!(matches!(
-            visit.capture.capture().header().colour,
+            visit.capture.raw().header().colour,
             crate::raw::capture::Colour::Profile(_)
         ));
         editor.set_dmin(Some(DVec3::splat(0.75)));
@@ -214,7 +214,7 @@ fn authored_gpu_export_worker_preserves_snapshots_files_and_operation_identity_w
         let captured = directory.path().join("captured.tif");
         let mut edited = editor.document.accepted().project.clone();
         let layers = edited
-            .source_mut(editor.document.view().id().unwrap())
+            .photo_mut(editor.document.view().id().unwrap())
             .unwrap()
             .adjustment_layers
             .as_mut()
@@ -315,7 +315,7 @@ fn authored_production_worker_keeps_captured_repairs_look_and_destination_safe_o
             .document
             .fixture()
             .project
-            .source_mut(id)
+            .photo_mut(id)
             .unwrap()
             .repairs
             .insert(

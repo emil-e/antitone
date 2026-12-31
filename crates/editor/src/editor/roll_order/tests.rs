@@ -7,8 +7,8 @@ use crate::editor::{
 
 fn editor_with_source_provider() -> Editor {
     let mut editor = crate::editor::tests::fixture();
-    editor.set_source_backend(
-        Some(crate::source::SourceLoader::new().provider(None)),
+    editor.set_capture_backend(
+        Some(crate::capture::CaptureLoader::new().provider(None)),
         None,
     );
     editor
@@ -34,7 +34,7 @@ fn fixture(names: &[&str]) -> (Editor, tempfile::TempDir) {
 fn property_sorts_are_stable_and_keep_undated_photos_last_in_both_directions() {
     let (editor, _directory) = fixture(&["frame10.dng", "Frame2.dng", "frame3.dng", "frame1.dng"]);
     let project = &editor.document.accepted().project;
-    let [a, b, c, d] = project.source_ids().collect::<Vec<_>>()[..] else {
+    let [a, b, c, d] = project.photo_ids().collect::<Vec<_>>()[..] else {
         panic!("four photos")
     };
 
@@ -56,7 +56,7 @@ fn property_sorts_are_stable_and_keep_undated_photos_last_in_both_directions() {
     };
     assert_eq!(by_date(dates(), false), [d, b, a, c]);
     assert_eq!(by_date(dates(), true), [b, d, a, c]);
-    assert_eq!(project.source_ids().collect::<Vec<_>>(), [a, b, c, d]);
+    assert_eq!(project.photo_ids().collect::<Vec<_>>(), [a, b, c, d]);
 }
 
 #[test]
@@ -70,7 +70,7 @@ fn capture_sort_includes_a_cold_date_without_an_as_shot_white_for_digital() {
     }
     .write();
     let header = crate::raw::capture::inspect(newer.path()).unwrap();
-    let info = crate::source::SourceInfo::from(&header);
+    let info = crate::capture::CaptureInfo::from(&header);
     assert!(info.transforms.as_shot.is_none());
 
     let undated = crate::raw_fixture::bayer_dng();
@@ -95,10 +95,10 @@ fn capture_sort_includes_a_cold_date_without_an_as_shot_white_for_digital() {
     document
         .import_with_progress(&paths, &Default::default(), |_, _| {})
         .unwrap();
-    let [old, missing, new, undated] = document.project.source_ids().collect::<Vec<_>>()[..] else {
+    let [old, missing, new, undated] = document.project.photo_ids().collect::<Vec<_>>()[..] else {
         panic!("four photos");
     };
-    document.project.source_mut(new).unwrap().orientation = Some(Default::default());
+    document.project.photo_mut(new).unwrap().orientation = Some(Default::default());
     let before = directory.path().join("before.antitone");
     document.save(&before, crate::project::Save::New).unwrap();
     let mut editor = editor_with_source_provider();
@@ -110,7 +110,7 @@ fn capture_sort_includes_a_cold_date_without_an_as_shot_white_for_digital() {
         let visit = app.enter(|e, cx| {
             e.select_roll_photo(1, egui::Modifiers::COMMAND, cx);
             let visit = e.visit_lifetime();
-            assert!(e.document.accepted().source_key(new).is_err());
+            assert!(e.document.accepted().capture_key(new).is_err());
             e.document
                 .roll_order
                 .sort(Sort::CaptureNewest, &e.context(cx));
@@ -129,7 +129,7 @@ fn capture_sort_includes_a_cold_date_without_an_as_shot_white_for_digital() {
             let document = e.document.accepted();
             assert!(
                 document
-                    .photo_facts(document.project.source(old).unwrap())
+                    .photo_facts(document.project.photo(old).unwrap())
                     .initial_orientation()
                     .is_none()
             );
@@ -170,7 +170,7 @@ fn capture_sort_includes_a_cold_date_without_an_as_shot_white_for_digital() {
     }
     let reopened = Document::open(&saved).unwrap();
     assert_eq!(
-        reopened.project.source_ids().collect::<Vec<_>>(),
+        reopened.project.photo_ids().collect::<Vec<_>>(),
         [new, old, missing, undated]
     );
     let mut editor = editor_with_source_provider();
@@ -195,7 +195,7 @@ fn capture_sort_includes_a_cold_date_without_an_as_shot_white_for_digital() {
 
 #[test]
 fn file_dates_from_inspection_are_reused_across_input_modes_without_orientation() {
-    use crate::source::InspectionRequest;
+    use crate::capture::InspectionRequest;
     let directory = tempfile::tempdir().unwrap();
     let older = crate::raw_fixture::bayer_dng_with_exif_date(36867, b"2025:01:01 09:00:00\0");
     let newer = crate::raw_fixture::bayer_dng_with_exif_date(36867, b"2025:01:02 09:00:00\0");
@@ -206,13 +206,13 @@ fn file_dates_from_inspection_are_reused_across_input_modes_without_orientation(
         let id = editor
             .document
             .fixture()
-            .register(crate::project::Source::new(path.clone()))
+            .register(crate::project::Photo::new(path.clone()))
             .unwrap();
         let document = editor.document.accepted();
-        let source = document.project.source(id).unwrap();
+        let source = document.project.photo(id).unwrap();
         let file = document.file_key(&path);
         let request = InspectionRequest::new(path.clone(), file);
-        let provider = editor.source_provider().unwrap();
+        let provider = editor.capture_provider().unwrap();
         pollster::block_on(provider.inspect(request)).unwrap();
         assert!(document.photo_facts(source).initial_orientation().is_none());
         std::fs::remove_file(path).unwrap();
@@ -246,27 +246,27 @@ fn file_dates_from_inspection_are_reused_across_input_modes_without_orientation(
 #[test]
 fn header_completion_does_not_change_order_without_a_sort_command() {
     let (mut editor, directory) = fixture(&["frame10.dng", "frame2.dng"]);
-    let first = editor.document.accepted().project.sources[0].id;
+    let first = editor.document.accepted().project.photos[0].id;
     let other = crate::raw_fixture::bayer_dng_with_exif_date(36867, b"2025:01:01 09:00:00\0");
     let path = directory.path().join("uninspected.dng");
     std::fs::copy(other.path(), &path).unwrap();
     let last = editor
         .document
         .fixture()
-        .register(crate::project::Source::new(path.clone()))
+        .register(crate::project::Photo::new(path.clone()))
         .unwrap();
     let cache = editor.document.cache.clone();
     let captured = editor.document.capture();
     let file = captured.file_key(&path);
     let sorted = by_name(&captured.project, false);
-    let sources = editor.source_provider().unwrap();
+    let captures = editor.capture_provider().unwrap();
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|e, cx| {
             e.document
                 .roll_order
                 .sort(Sort::NameAscending, &e.context(cx))
         });
-        captured.inspect_fixture(last, sources.clone());
+        captured.inspect_fixture(last, captures.clone());
         std::fs::remove_file(path).unwrap();
         assert_eq!(
             pollster::block_on(cache.capture_time(file)).unwrap(),
@@ -410,7 +410,7 @@ fn dropping_a_selected_block_and_sort_each_make_one_history_entry() {
         .document
         .accepted()
         .project
-        .source_ids()
+        .photo_ids()
         .collect::<Vec<_>>()[..]
     else {
         panic!("four photos")
@@ -441,7 +441,7 @@ fn dropping_a_selected_block_and_sort_each_make_one_history_entry() {
                     .document
                     .accepted()
                     .project
-                    .source_ids()
+                    .photo_ids()
                     .collect::<Vec<_>>(),
                 [b, d, a, c]
             );
@@ -465,7 +465,7 @@ fn dropping_a_selected_block_and_sort_each_make_one_history_entry() {
                     .document
                     .accepted()
                     .project
-                    .source_ids()
+                    .photo_ids()
                     .collect::<Vec<_>>(),
                 [d, b, c, a]
             );
@@ -480,7 +480,7 @@ fn dropping_a_selected_block_and_sort_each_make_one_history_entry() {
                     .document
                     .accepted()
                     .project
-                    .source_ids()
+                    .photo_ids()
                     .collect::<Vec<_>>(),
                 [b, d, a, c]
             );
@@ -495,7 +495,7 @@ fn unchanged_and_stale_moves_are_not_edits() {
         .document
         .accepted()
         .project
-        .source_ids()
+        .photo_ids()
         .collect::<Vec<_>>()[..]
     else {
         panic!("three photos")

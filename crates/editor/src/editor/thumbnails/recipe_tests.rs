@@ -31,7 +31,7 @@ fn no_native_thumbnails(
     device: &wgpu::Device,
     queue: &crate::gpu::submission::Queue,
 ) -> ThumbnailImages {
-    let backend = source_loading::SourceLoader::new().provider(None);
+    let backend = capture_loading::CaptureLoader::new().provider(None);
     let provider =
         crate::editor::source::provider_fixture::ProviderFixture::observing(backend, |key, _| {
             panic!(
@@ -72,7 +72,7 @@ fn complete(
 ) -> Result<Arc<Product>, String> {
     let id = key.source.id;
     thumbnails.processed.protect_images(vec![key.clone()]);
-    let job = tests::service_job(key.clone(), document.source_path(id).unwrap(), true);
+    let job = tests::service_job(key.clone(), document.capture_path(id).unwrap(), true);
     tests::complete_service_request(thumbnails, document, job);
     thumbnails
         .processed
@@ -87,12 +87,12 @@ fn authored_positive_cards_keep_grade_reuse_and_freshness() {
     let (device, queue) = gpu();
     let mut thumbnails = no_native_thumbnails(&device, &queue);
     let mut document = document();
-    let id = document.project.sources[0].id;
-    let scan = CapturedSource::open(&document.source_path(id).unwrap()).unwrap();
+    let id = document.project.photos[0].id;
+    let scan = LoadedCapture::open(&document.capture_path(id).unwrap()).unwrap();
     let proxy = Arc::new(crate::editor::tests::camera_proxy(&scan));
     thumbnails.seed(
-        document.source_key(id).unwrap().info(),
-        FileKey::new(&document.source_path(id).unwrap()),
+        document.capture_key(id).unwrap().info(),
+        FileKey::new(&document.capture_path(id).unwrap()),
         proxy,
     );
     drop(scan);
@@ -115,8 +115,8 @@ fn authored_positive_cards_keep_grade_reuse_and_freshness() {
     });
     thumbnails.processed.set_budget(0);
     thumbnails.release_seed();
-    let source_key = plain_key.source.store_key().unwrap();
-    assert!(thumbnails.sources.get_proxy(&source_key).is_none());
+    let capture_key = plain_key.source.store_key().unwrap();
+    assert!(thumbnails.captures.get_proxy(&capture_key).is_none());
     let mut layers = crate::project::AdjustmentLayers::default();
     layers
         .add(
@@ -136,7 +136,7 @@ fn authored_positive_cards_keep_grade_reuse_and_freshness() {
             },
         )
         .unwrap();
-    document.project.source_mut(id).unwrap().adjustment_layers = Some(layers);
+    document.project.photo_mut(id).unwrap().adjustment_layers = Some(layers);
     let mut graded_key = tests::key(&document, id);
     graded_key.target = OutputTarget::Srgb;
     let graded = complete(&mut thumbnails, &document, graded_key.clone()).unwrap();
@@ -160,7 +160,7 @@ fn authored_positive_cards_keep_grade_reuse_and_freshness() {
     );
     let layers = document
         .project
-        .source_mut(id)
+        .photo_mut(id)
         .unwrap()
         .adjustment_layers
         .as_mut()
@@ -183,7 +183,7 @@ fn authored_positive_cards_keep_grade_reuse_and_freshness() {
     );
     let layers = document
         .project
-        .source_mut(id)
+        .photo_mut(id)
         .unwrap()
         .adjustment_layers
         .as_mut()
@@ -209,10 +209,10 @@ fn cached_proxy_finishes_repair_bearing_navigation_cards_without_a_developable_r
     // camera proxy is the only available image source.
     let mut document = tests::fixture();
     document.project.set_dmin(Some([0.8; 3]));
-    let id = document.project.sources[0].id;
+    let id = document.project.photos[0].id;
     thumbnails.seed(
-        document.source_key(id).unwrap().info(),
-        FileKey::new(&document.source_path(id).unwrap()),
+        document.capture_key(id).unwrap().info(),
+        FileKey::new(&document.capture_path(id).unwrap()),
         Arc::new(
             Proxy::from_cached(
                 [8, 6],
@@ -226,7 +226,7 @@ fn cached_proxy_finishes_repair_bearing_navigation_cards_without_a_developable_r
     assert!(plain.positive().is_some());
     let layers = document
         .project
-        .source_mut(id)
+        .photo_mut(id)
         .unwrap()
         .adjustment_layers
         .as_mut()
@@ -239,7 +239,7 @@ fn cached_proxy_finishes_repair_bearing_navigation_cards_without_a_developable_r
     assert_changed_pixels(&device, &queue, &plain, &graded);
     document
         .project
-        .source_mut(id)
+        .photo_mut(id)
         .unwrap()
         .repairs
         .insert(
@@ -267,10 +267,10 @@ fn thumbnail_looks_apply_to_proxy_pixels_even_when_the_document_has_repairs() {
         None,
     );
     let mut document = document();
-    let id = document.project.sources[0].id;
+    let id = document.project.photos[0].id;
     document
         .project
-        .source_mut(id)
+        .photo_mut(id)
         .unwrap()
         .repairs
         .insert(
@@ -319,7 +319,7 @@ fn a_cold_target_keeps_the_previous_texture_until_the_replacement_is_submitted()
     );
     let mut document = document();
     document.project.set_dmin(None);
-    let id = document.project.sources[0].id;
+    let id = document.project.photos[0].id;
     thumbnails.visible = vec![id];
     let mut key = tests::key(&document, id);
     let camera = |thumbnails: &mut ThumbnailImages, key| {
@@ -414,8 +414,8 @@ fn resident_and_worker_cards_share_the_display_calculation_resources_across_pain
         None,
     );
     let mut document = document();
-    let id = document.project.sources[0].id;
-    let photo = prepare_source(&document, id, &source_loading::SourceLoader::new(), None);
+    let id = document.project.photos[0].id;
+    let photo = prepare_photo(&document, id, &capture_loading::CaptureLoader::new(), None);
     let renderer = thumbnails.processed.gpu.as_ref().unwrap();
     let proxy = crate::editor::tests::fixture_proxy(
         renderer,
@@ -452,9 +452,9 @@ fn resident_and_worker_cards_share_the_display_calculation_resources_across_pain
     assert!(worker.positive().is_some());
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("second.dng");
-    std::fs::copy(document.source_path(id).unwrap(), &path).unwrap();
+    std::fs::copy(document.capture_path(id).unwrap(), &path).unwrap();
     document.import(&[path]).unwrap();
-    let second = tests::key(&document, document.project.sources[1].id);
+    let second = tests::key(&document, document.project.photos[1].id);
     let extra = second.estimated_product_bytes();
     let budget = thumbnails.processed.cache.measured_bytes() + extra;
     thumbnails.processed.set_budget(budget - 1);
@@ -524,7 +524,7 @@ fn grading_keeps_the_previous_card_visible_and_replacement_does_not_accumulate_v
         None,
     );
     let document = document();
-    let id = document.project.sources[0].id;
+    let id = document.project.photos[0].id;
     let initial_key = tests::key(&document, id);
     complete(&mut thumbnails, &document, initial_key).unwrap();
     let Some(Services::Production(worker)) = thumbnails.processed.services.clone() else {
@@ -535,7 +535,7 @@ fn grading_keeps_the_previous_card_visible_and_replacement_does_not_accumulate_v
     let mut editor = Editor::state();
     editor.display.presentation = Ok(presentation);
     editor.document = document.into();
-    *editor.thumbnail_images_mut() = thumbnails.with_sources(editor.document.cache.clone());
+    *editor.thumbnail_images_mut() = thumbnails.with_captures(editor.document.cache.clone());
     editor.load_input(editor.document.accepted().project.input.clone());
     editor.document.viewer.reset(Some(id));
     let context = egui::Context::default();
@@ -576,7 +576,7 @@ fn grading_keeps_the_previous_card_visible_and_replacement_does_not_accumulate_v
                     let mut document = editor.document.fixture();
                     let layers = document
                         .project
-                        .source_mut(id)
+                        .photo_mut(id)
                         .unwrap()
                         .adjustment_layers
                         .as_mut()
@@ -683,7 +683,7 @@ fn grading_keeps_the_previous_card_visible_and_replacement_does_not_accumulate_v
                 let mut document = editor.document.fixture();
                 let layers = document
                     .project
-                    .source_mut(id)
+                    .photo_mut(id)
                     .unwrap()
                     .adjustment_layers
                     .as_mut()
@@ -732,15 +732,15 @@ fn replacing_a_grade_preserves_other_photos_in_the_roll_cache() {
                 .join("tests/fixtures/raw/preview.dng")],
         )
         .unwrap();
-    let first = document.project.sources[0].id;
-    let other = document.project.sources[1].id;
+    let first = document.project.photos[0].id;
+    let other = document.project.photos[1].id;
     let first_key = tests::key(&document, first);
     let other_key = tests::key(&document, other);
     complete(&mut thumbnails, &document, first_key.clone()).unwrap();
     let other_product = complete(&mut thumbnails, &document, other_key.clone()).unwrap();
     let layers = document
         .project
-        .source_mut(first)
+        .photo_mut(first)
         .unwrap()
         .adjustment_layers
         .as_mut()
@@ -770,7 +770,7 @@ fn replacing_a_grade_preserves_other_photos_in_the_roll_cache() {
 #[test]
 fn previous_thumbnail_pixels_require_the_same_photo_and_compatible_source_geometry() {
     let document = document();
-    let id = document.project.sources[0].id;
+    let id = document.project.photos[0].id;
     let graded = tests::key(&document, id);
     let mut inspection = graded.clone();
     inspection.version = Version::Camera;
@@ -802,7 +802,7 @@ fn previous_thumbnail_pixels_require_the_same_photo_and_compatible_source_geomet
         FileKey::new(std::path::Path::new("changed-source.ARW"));
     assert!(!other.can_show_previous(&graded));
     other = graded.clone();
-    other.source.id = SourceId(id.0 + 1);
+    other.source.id = PhotoId(id.0 + 1);
     assert!(!other.can_show_previous(&graded));
 }
 
@@ -810,7 +810,7 @@ fn previous_thumbnail_pixels_require_the_same_photo_and_compatible_source_geomet
 fn admission_depends_on_card_pixels_not_photographic_resources() {
     use crate::colour_treatments::{Lut3D, LutAsset, monochrome, reproduction::Selection};
     let mut document = document();
-    let id = document.project.sources[0].id;
+    let id = document.project.photos[0].id;
     let plain = tests::key(&document, id);
     let bytes = plain.estimated_product_bytes();
     document.project.rendering.lut = Some(Arc::new(LutAsset::new(
@@ -855,10 +855,10 @@ fn assert_document_cards_finish(show_selected: bool) {
     let mut document = Document::default();
     document.import(&paths).unwrap();
     document.project.set_dmin(Some([0.8; 3]));
-    let selected = document.project.sources[0].id;
+    let selected = document.project.photos[0].id;
     let mut editor = Editor::state();
     editor.document = editor.replacement(document);
-    *editor.thumbnail_images_mut() = thumbnails.with_sources(editor.document.cache.clone());
+    *editor.thumbnail_images_mut() = thumbnails.with_captures(editor.document.cache.clone());
     editor.set_cache_limits(cache_limits::CacheLimits {
         cpu_bytes: 0,
         gpu_bytes: 64 << 20,
@@ -872,7 +872,7 @@ fn assert_document_cards_finish(show_selected: bool) {
             .preview()
             .composition(
                 &editor.thumbnail_roll(),
-                editor.document.accepted().project.source(selected).unwrap(),
+                editor.document.accepted().project.photo(selected).unwrap(),
                 editor.document.source_area(selected).unwrap(),
             )
             .unwrap(),
@@ -970,7 +970,7 @@ fn authored_36_positive_cards_with_a_shared_full_size_look_survive_reverse_brows
             .unwrap(),
         ),
     )));
-    for id in document.project.source_ids() {
+    for id in document.project.photo_ids() {
         let product = complete(&mut thumbnails, &document, tests::key(&document, id)).unwrap();
         assert!(product.positive().is_some());
     }
@@ -981,7 +981,7 @@ fn authored_36_positive_cards_with_a_shared_full_size_look_survive_reverse_brows
         thumbnails.processed.cache.measured_bytes()
     );
     thumbnails.processed.set_budget(128 << 20);
-    let mut next_target = tests::key(&document, document.project.sources[0].id);
+    let mut next_target = tests::key(&document, document.project.photos[0].id);
     next_target.target = OutputTarget::Srgb;
     assert!(
         thumbnails.processed.can_retain(&next_target),
@@ -989,9 +989,9 @@ fn authored_36_positive_cards_with_a_shared_full_size_look_survive_reverse_brows
     );
     for id in document
         .project
-        .source_ids()
+        .photo_ids()
         .rev()
-        .chain(document.project.source_ids())
+        .chain(document.project.photo_ids())
     {
         let key = tests::key(&document, id);
         thumbnails.processed.protect_images(vec![key.clone()]);
@@ -1024,14 +1024,14 @@ fn repair_instructions_do_not_block_graded_navigation_cards() {
         None,
     );
     let mut document = document();
-    let id = document.project.sources[0].id;
+    let id = document.project.photos[0].id;
     let area: crate::geometry::SourceRegion = document.fixture_area(id).into();
     let clean_key = tests::key(&document, id);
     let support = RepairMask::new([area.x + 20, area.y + 20], [8, 8], vec![true; 64]).unwrap();
     let offset = nearest_offset(&support, area).unwrap();
     document
         .project
-        .source_mut(id)
+        .photo_mut(id)
         .unwrap()
         .repairs
         .insert(support, RepairOrigin::Manual, offset)

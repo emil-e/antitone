@@ -22,7 +22,7 @@ fn photo_framing_errors_are_visible_only_until_the_tool_supplies_its_own_layout(
         .document
         .fixture()
         .project
-        .source_mut(id)
+        .photo_mut(id)
         .unwrap()
         .crop = Some(crop);
     let error = editor
@@ -103,7 +103,7 @@ pub(super) fn set_fixture_correction(
 
 pub(super) fn pending_correction(
     editor: &mut Editor,
-    pixels: &Arc<CapturedSource>,
+    pixels: &Arc<LoadedCapture>,
 ) -> correction::Resources {
     let area = pixels.area();
     let map = Arc::new(
@@ -293,7 +293,7 @@ fn source_inspection_uses_acquired_pixels_while_the_cached_proxy_is_still_select
                     .view()
                     .preview()
                     .working
-                    .requested_source()
+                    .requested_capture()
                     .is_none()
             )
         });
@@ -314,7 +314,7 @@ fn source_inspection_uses_acquired_pixels_while_the_cached_proxy_is_still_select
             assert!(request.capture() == &expected);
             assert!(!request.is_proxy());
             let working = &editor.document.view().preview().working;
-            assert!(Arc::ptr_eq(working.requested_source().unwrap(), &source));
+            assert!(Arc::ptr_eq(working.requested_capture().unwrap(), &source));
             assert!(working.capture().unwrap() == &expected);
             assert!(!editor.document.view().showing_source());
         });
@@ -453,13 +453,13 @@ fn proxy_and_working_image_keep_the_same_crop_after_apply_and_source_revisit() {
         let metadata = auto_crop::declared_picture_regions(&document, &geometry);
         let (reply, receive) = futures_channel::oneshot::channel();
         editor.document.spatial.set_reply(receive);
-        let first = document.project.sources[0].id;
-        let second = document.project.sources[1].id;
+        let first = document.project.photos[0].id;
+        let second = document.project.photos[1].id;
         with_application(editor, |app| {
             app.enter(|editor, cx| {
                 auto_crop::start_review(
                     editor,
-                    document.project.source_ids().collect::<Vec<_>>(),
+                    document.project.photo_ids().collect::<Vec<_>>(),
                     cx,
                 )
             });
@@ -786,7 +786,7 @@ fn same_proxy_inspection_reuses_unchanged_correction_but_refreshes_changed_proje
 
         let id = editor.document.view().id().unwrap();
         let document = editor.document.accepted();
-        let source = document.project.source(id).unwrap();
+        let source = document.project.photo(id).unwrap();
         let map = Arc::new(
             crate::flat_field::FlatField::from_nodes(
                 document.fixture_area(source.id),

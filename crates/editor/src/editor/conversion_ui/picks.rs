@@ -105,7 +105,7 @@ fn reference(
     region: Coverage,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<(DVec3, DMat3), Error> {
-    let source = &context.source;
+    let source = &context.capture;
     let sample = query::reference(gpu, source, context.correction.gpu()?, region, cancelled)?;
     Ok((sample, source.info().transforms.unity))
 }

@@ -5,7 +5,7 @@ use super::{OutputBlock, Request, SampleEncoding};
 use crate::rendering::OutputTarget;
 use crate::rendering::display_pack::{self, Depth, Packer};
 #[cfg(all(test, target_os = "macos"))]
-use crate::scan::CapturedSource;
+use crate::scan::LoadedCapture;
 use crate::{Error, evaluation};
 
 #[cfg(feature = "export")]

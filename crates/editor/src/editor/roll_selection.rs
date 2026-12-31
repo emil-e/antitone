@@ -130,7 +130,7 @@ impl Editor {
         let document = self.document.accepted();
         let ids: Vec<_> = document
             .project
-            .source_ids()
+            .photo_ids()
             .filter(|id| self.document.selection().contains(*id))
             .collect();
         if ids.is_empty() {
@@ -153,9 +153,9 @@ impl Editor {
         });
     }
 
-    fn remove_selected_photos(&mut self, ids: Vec<SourceId>, cx: &UiContext<'_, Self>) {
+    fn remove_selected_photos(&mut self, ids: Vec<PhotoId>, cx: &UiContext<'_, Self>) {
         let document = self.document.accepted();
-        if ids.iter().any(|id| !document.project.contains_source(*id)) {
+        if ids.iter().any(|id| !document.project.contains_photo(*id)) {
             self.status
                 .set("Photo selection changed; removal cancelled");
             return;

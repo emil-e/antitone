@@ -23,7 +23,7 @@ fn corrected_affine_refinement_matches_scalar_coverage() {
         let (device, queue) = crate::gpu::submission::request_device(&adapter, &Default::default())
             .await
             .unwrap();
-        let scan = CapturedSource::open(&PathBuf::from(concat!(
+        let scan = LoadedCapture::open(&PathBuf::from(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../samples/DSC04416.ARW"
         )))

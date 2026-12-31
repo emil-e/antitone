@@ -1,11 +1,13 @@
 //! Camera samples and photographic recipes for consumers that can reuse a raster.
 use super::{PhotoFacts, Photos};
 #[cfg(feature = "render")]
-use crate::rendering::preview::{GpuSourceProxies, GpuSourceProxy, PreviewRenderer};
+use crate::rendering::preview::{GpuCaptureProxies, GpuCaptureProxy, PreviewRenderer};
 use crate::{
     Error,
+    capture::{
+        CaptureKey, CaptureProxies, CaptureProxy, Priority, ProxyLoad, capture_proxies::Lookup,
+    },
     image_recipe::ImageRecipe,
-    source::{Priority, ProxyLoad, SourceKey, SourceProxies, SourceProxy, source_proxies::Lookup},
 };
 use std::{path::Path, sync::Arc};
 
@@ -13,7 +15,7 @@ use std::{path::Path, sync::Arc};
 pub struct ProxyRequest<'a> {
     photos: &'a Photos,
     facts: Arc<PhotoFacts>,
-    key: SourceKey,
+    key: CaptureKey,
     priority: Priority,
 }
 
@@ -24,7 +26,7 @@ impl Photos {
         facts: Arc<PhotoFacts>,
         priority: Priority,
     ) -> Result<ProxyRequest<'_>, Error> {
-        let key = self.source_key(locator, &facts).await?;
+        let key = self.capture_key(locator, &facts).await?;
         Ok(ProxyRequest {
             photos: self,
             facts,
@@ -37,11 +39,11 @@ impl Photos {
 impl ProxyRequest<'_> {
     pub async fn acquire(
         &self,
-        proxies: &SourceProxies,
+        proxies: &CaptureProxies,
         recipe: Option<&mut Arc<ImageRecipe>>,
         context: &crate::evaluation::Context,
         queue: &crate::gpu::submission::Queue,
-    ) -> Result<(Arc<SourceProxy>, Lookup), Error> {
+    ) -> Result<(Arc<CaptureProxy>, Lookup), Error> {
         if let Some(recipe) = &recipe {
             self.check_binding(recipe)?;
         }
@@ -68,12 +70,12 @@ impl ProxyRequest<'_> {
     #[cfg(feature = "render")]
     pub async fn prepare_gpu(
         &self,
-        proxies: &GpuSourceProxies,
+        proxies: &GpuCaptureProxies,
         renderer: &PreviewRenderer,
         recipe: Option<&mut Arc<ImageRecipe>>,
     ) -> Result<
         (
-            impl Future<Output = Result<Arc<GpuSourceProxy>, Error>> + use<>,
+            impl Future<Output = Result<Arc<GpuCaptureProxy>, Error>> + use<>,
             Option<Lookup>,
         ),
         Error,
@@ -105,7 +107,7 @@ impl ProxyRequest<'_> {
     async fn finish(
         &self,
         recipe: Option<&mut Arc<ImageRecipe>>,
-        capture: Option<Arc<crate::scan::CapturedSource>>,
+        capture: Option<Arc<crate::scan::LoadedCapture>>,
         context: &crate::evaluation::Context,
         queue: &crate::gpu::submission::Queue,
     ) -> Result<(), Error> {
@@ -134,9 +136,9 @@ pub(crate) fn sample_proxy(
     context: &crate::evaluation::Context,
     queue: &crate::gpu::submission::Queue,
 ) -> impl FnOnce(
-    Arc<crate::scan::CapturedSource>,
+    Arc<crate::scan::LoadedCapture>,
     &dyn Fn() -> bool,
-) -> Result<SourceProxy, crate::source::Error>
+) -> Result<CaptureProxy, crate::capture::Error>
 + use<> {
     let context = context.clone();
     let queue = queue.clone();
@@ -144,6 +146,6 @@ pub(crate) fn sample_proxy(
         crate::photographic::camera::measurement::proxy_with_cancel(
             &context, &queue, &source, cancelled,
         )
-        .map_err(|error| crate::source::Error::Acquisition(error.to_string()))
+        .map_err(|error| crate::capture::Error::Acquisition(error.to_string()))
     }
 }

@@ -3,14 +3,14 @@ use super::{canvas::preview::DisplayTarget, editing::session::Reader};
 use crate::acquisition::Acquisition;
 use crate::application::Executor;
 #[cfg(test)]
+pub(super) use crate::capture::FileKey;
+#[cfg(test)]
+use crate::capture::{CaptureKey as NativeKey, capture_proxies::disk};
+#[cfg(test)]
 use crate::gpu::submission::Queue;
 use crate::rendering::preview::{
     CameraCalculation, DisplayTexture, PhotographRequest, PreviewRenderer,
 };
-#[cfg(test)]
-pub(super) use crate::source::FileKey;
-#[cfg(test)]
-use crate::source::{SourceKey as NativeKey, source_proxies::disk};
 use crate::thumbnails::{
     ImageKey, Outcome, Processed, Product, Services, ThumbnailSourceKey, Version, Worker,
 };
@@ -27,7 +27,7 @@ mod worker_tests;
 #[cfg(test)]
 mod workflow_tests;
 #[cfg(test)]
-pub(super) use crate::scan::SourceProxy as Proxy;
+pub(super) use crate::scan::CaptureProxy as Proxy;
 
 impl ImageKey {
     fn current_recipe(&self, document: &Document) -> bool {
@@ -46,13 +46,13 @@ impl ImageKey {
 /// Tool overrides shared by all cards in a workspace pass.
 #[derive(Default)]
 pub(super) struct Preview {
-    pub photograph: Option<(SourceId, Arc<crate::image_recipe::ImageRecipe>)>,
-    pub compositions: Vec<(SourceId, Composition)>,
-    pub sources: Vec<SourceId>,
+    pub photograph: Option<(PhotoId, Arc<crate::image_recipe::ImageRecipe>)>,
+    pub compositions: Vec<(PhotoId, Composition)>,
+    pub show_source: Vec<PhotoId>,
 }
 
 impl Preview {
-    fn photograph_for(&self, id: SourceId) -> Option<&Arc<crate::image_recipe::ImageRecipe>> {
+    fn photograph_for(&self, id: PhotoId) -> Option<&Arc<crate::image_recipe::ImageRecipe>> {
         let (target, recipe) = self.photograph.as_ref()?;
         (*target == id).then_some(recipe)
     }
@@ -75,20 +75,20 @@ pub(super) struct ThumbnailImages {
     // The new camera can replace the old upload before its first texture is ready.
     handoffs: Vec<(std::sync::Weak<CameraCalculation>, Arc<DisplayTexture>)>,
     #[cfg(test)]
-    sources: Arc<crate::source::PixelCache>,
+    captures: Arc<crate::capture::PixelCache>,
     #[cfg(test)]
     seed: Option<Arc<Proxy>>,
     card_limit: usize,
     pressure: memory::Pressure,
     #[cfg(test)]
-    test_source_limit: u64,
+    test_capture_limit: u64,
     refresh: Option<(ImageKey, std::time::Instant)>,
     repaint: Arc<std::sync::OnceLock<egui::Context>>,
     embedded: embedded::EmbeddedPreviews,
     acquisition: Option<Acquisition>,
     #[cfg(test)]
-    test_backend: Option<Arc<dyn source_loading::SourceProvider>>,
-    visible: Vec<SourceId>,
+    test_backend: Option<Arc<dyn capture_loading::CaptureProvider>>,
+    visible: Vec<PhotoId>,
     preview: Preview,
 }
 
@@ -96,20 +96,20 @@ impl Default for ThumbnailImages {
     fn default() -> Self {
         let card_limit = 128 << 20;
         #[cfg(test)]
-        let test_source_limit = cache_limits::Hardware::current(None).defaults().cpu_bytes;
+        let test_capture_limit = cache_limits::Hardware::current(None).defaults().cpu_bytes;
         Self {
             processed: Processed::new(card_limit),
             work: Default::default(),
             composing: Default::default(),
             handoffs: Vec::new(),
             #[cfg(test)]
-            sources: Arc::new(crate::source::PixelCache::new(test_source_limit)),
+            captures: Arc::new(crate::capture::PixelCache::new(test_capture_limit)),
             #[cfg(test)]
             seed: None,
             card_limit,
             pressure: memory::Pressure::Normal,
             #[cfg(test)]
-            test_source_limit,
+            test_capture_limit,
             refresh: None,
             repaint: Arc::default(),
             embedded: Default::default(),
@@ -131,15 +131,15 @@ impl ThumbnailImages {
     }
 
     #[cfg(test)]
-    pub fn seed(&mut self, info: &crate::source::SourceInfo, file: FileKey, proxy: Arc<Proxy>) {
+    pub fn seed(&mut self, info: &crate::capture::CaptureInfo, file: FileKey, proxy: Arc<Proxy>) {
         let path = file.path().to_path_buf();
-        let key = crate::source::SourceKey::for_load(&path, file, info);
+        let key = crate::capture::CaptureKey::for_load(&path, file, info);
         self.seed_proxy(key, proxy);
     }
 
     #[cfg(test)]
     fn seed_proxy(&mut self, key: NativeKey, proxy: Arc<Proxy>) {
-        self.sources.publish_proxy(key, proxy.clone()).unwrap();
+        self.captures.publish_proxy(key, proxy.clone()).unwrap();
         self.seed = Some(proxy);
     }
 
@@ -157,23 +157,23 @@ impl ThumbnailImages {
     }
 
     #[cfg(test)]
-    pub(super) fn for_sources(sources: Arc<crate::source::PixelCache>) -> Self {
+    pub(super) fn for_captures(captures: Arc<crate::capture::PixelCache>) -> Self {
         Self {
-            sources,
+            captures,
             ..Self::default()
         }
     }
 
     #[cfg(test)]
-    pub(super) fn with_sources(mut self, sources: Arc<crate::source::PixelCache>) -> Self {
-        sources.set_budget(self.test_source_limit);
-        self.set_sources(sources);
+    pub(super) fn with_captures(mut self, captures: Arc<crate::capture::PixelCache>) -> Self {
+        captures.set_budget(self.test_capture_limit);
+        self.set_captures(captures);
         self
     }
 
     #[cfg(test)]
-    pub(super) fn set_sources(&mut self, sources: Arc<crate::source::PixelCache>) {
-        self.sources = sources;
+    pub(super) fn set_captures(&mut self, captures: Arc<crate::capture::PixelCache>) {
+        self.captures = captures;
         if let Some(backend) = self.test_backend.clone() {
             self.set_backend(backend);
         }
@@ -181,7 +181,7 @@ impl ThumbnailImages {
 
     pub(super) fn for_document(
         &self,
-        #[cfg(test)] sources: Arc<crate::source::PixelCache>,
+        #[cfg(test)] captures: Arc<crate::capture::PixelCache>,
         acquisition: Option<Acquisition>,
     ) -> Self {
         #[cfg(test)]
@@ -192,7 +192,7 @@ impl ThumbnailImages {
                     .as_ref()
                     .and_then(|a| a.proxies.samples().disk())
                     .cloned();
-                Some(Acquisition::new(backend, sources.clone(), disk))
+                Some(Acquisition::new(backend, captures.clone(), disk))
             }
             None => acquisition,
         };
@@ -201,11 +201,11 @@ impl ThumbnailImages {
             #[cfg(test)]
             test_backend: self.test_backend.clone(),
             #[cfg(test)]
-            sources,
+            captures,
             card_limit: self.card_limit,
             pressure: self.pressure,
             #[cfg(test)]
-            test_source_limit: self.test_source_limit,
+            test_capture_limit: self.test_capture_limit,
             processed: self
                 .processed
                 .for_document(memory::allowance(self.card_limit, self.pressure)),
@@ -216,14 +216,14 @@ impl ThumbnailImages {
     }
 
     #[cfg(test)]
-    fn set_backend(&mut self, backend: Arc<dyn source_loading::SourceProvider>) {
+    fn set_backend(&mut self, backend: Arc<dyn capture_loading::CaptureProvider>) {
         self.test_backend = Some(backend.clone());
         let disk = self
             .acquisition
             .as_ref()
             .and_then(|a| a.proxies.samples().disk())
             .cloned();
-        self.acquisition = Some(Acquisition::new(backend, self.sources.clone(), disk));
+        self.acquisition = Some(Acquisition::new(backend, self.captures.clone(), disk));
     }
 
     #[cfg(test)]
@@ -244,14 +244,14 @@ impl ThumbnailImages {
 
     #[cfg(test)]
     fn apply_test_budgets(&mut self, budgets: memory::CacheBudgets) {
-        self.test_source_limit = budgets.sources as u64;
-        let sources = self.sources.clone();
+        self.test_capture_limit = budgets.captures as u64;
+        let captures = self.captures.clone();
         let evaluation = self
             .processed
             .gpu
             .as_ref()
             .map(|renderer| renderer.evaluation().clone());
-        memory::apply_budgets(budgets, &sources, evaluation.as_ref());
+        memory::apply_budgets(budgets, &captures, evaluation.as_ref());
         self.apply_pressure(budgets.pressure);
     }
 
@@ -278,7 +278,7 @@ impl ThumbnailImages {
         Self {
             card_limit,
             #[cfg(test)]
-            sources: acquisition.cache.clone(),
+            captures: acquisition.cache.clone(),
             acquisition: Some(acquisition),
             processed,
             embedded: embedded::EmbeddedPreviews::new(),
@@ -298,7 +298,7 @@ impl ThumbnailImages {
             queue,
             renderers,
             disk,
-            source_loading::SourceLoader::new(),
+            capture_loading::CaptureLoader::new(),
         )
     }
 
@@ -308,7 +308,7 @@ impl ThumbnailImages {
         queue: Queue,
         renderers: Arc<crate::editor::display::DisplayFixture>,
         disk: Option<disk::DiskCache>,
-        loader: source_loading::SourceLoader,
+        loader: capture_loading::CaptureLoader,
     ) -> Self {
         Self::with_provider(&device, &queue, &renderers, disk, loader.provider(None))
     }
@@ -319,7 +319,7 @@ impl ThumbnailImages {
         queue: &Queue,
         display: &super::display::DisplayFixture,
         disk: Option<disk::DiskCache>,
-        provider: Arc<dyn source_loading::SourceProvider>,
+        provider: Arc<dyn capture_loading::CaptureProvider>,
     ) -> Self {
         let mut state = Self::with_gpu(
             thumbnail_renderer(device, queue, display),
@@ -335,10 +335,10 @@ impl ThumbnailImages {
     fn with_gpu(
         gpu: Arc<PreviewRenderer>,
         disk: Option<disk::DiskCache>,
-        backend: Arc<dyn source_loading::SourceProvider>,
+        backend: Arc<dyn capture_loading::CaptureProvider>,
         card_limit: usize,
     ) -> Self {
-        let cache = Arc::new(crate::source::PixelCache::new(0));
+        let cache = Arc::new(crate::capture::PixelCache::new(0));
         let acquisition = Acquisition::new(backend.clone(), cache.clone(), disk);
         let mut state = Self::new(gpu, acquisition, card_limit);
         state.test_backend = Some(backend);
@@ -359,10 +359,10 @@ impl ThumbnailImages {
                     && (key.version.recipe().is_some() == document.project.input.ready())
                     && document
                         .project
-                        .source(key.source.id)
+                        .photo(key.source.id)
                         .ok()
-                        .is_some_and(|source| {
-                            ThumbnailSourceKey::for_document(source, document) == key.source
+                        .is_some_and(|photo| {
+                            ThumbnailSourceKey::for_document(photo, document) == key.source
                         })
             })
             .count()
@@ -380,10 +380,10 @@ impl ThumbnailImages {
     fn complete(&mut self, outcome: Outcome, document: &Document, target: OutputTarget) -> bool {
         let source_current = document
             .project
-            .source(outcome.key.source.id)
+            .photo(outcome.key.source.id)
             .ok()
-            .is_some_and(|source| {
-                ThumbnailSourceKey::for_document(source, document) == outcome.key.source
+            .is_some_and(|photo| {
+                ThumbnailSourceKey::for_document(photo, document) == outcome.key.source
             });
         let handoff = outcome.image.as_ref().ok().and_then(|image| {
             let Product::Camera(next) = image.as_deref()? else {
@@ -434,13 +434,13 @@ impl Roll {
         })
     }
 
-    fn key(&self, source: &Source, preview: &Preview) -> ImageKey {
-        let key = ThumbnailSourceKey::for_document(source, &self.document);
+    fn key(&self, photo: &Photo, preview: &Preview) -> ImageKey {
+        let key = ThumbnailSourceKey::for_document(photo, &self.document);
         let version = if key.facts.info().is_err() {
             // Acquire the camera proxy before binding edits to a raster.
             Version::Camera
         } else {
-            match self.recipe(source.id, preview) {
+            match self.recipe(photo.id, preview) {
                 Ok(None) => Version::Camera,
                 Ok(Some(recipe)) => Version::Graded(recipe),
                 Err(reason) => Version::Unavailable(reason),
@@ -455,10 +455,10 @@ impl Roll {
 
     fn recipe(
         &self,
-        id: SourceId,
+        id: PhotoId,
         preview: &Preview,
     ) -> Result<Option<Arc<crate::image_recipe::ImageRecipe>>, String> {
-        if !self.project.input.ready() || preview.sources.contains(&id) {
+        if !self.project.input.ready() || preview.show_source.contains(&id) {
             return Ok(None);
         }
         if let Some(recipe) = preview.photograph_for(id) {
@@ -500,13 +500,17 @@ impl Preview {
     fn composition(
         &self,
         roll: &Roll,
-        source: &Source,
+        registered: &Photo,
         area: crate::geometry::SourceRegion,
     ) -> Result<Composition, Error> {
-        if let Some((_, composition)) = self.compositions.iter().find(|(id, _)| *id == source.id) {
+        if let Some((_, composition)) = self
+            .compositions
+            .iter()
+            .find(|(id, _)| *id == registered.id)
+        {
             return Ok(*composition);
         }
-        let photo = roll.project.source(source.id)?;
+        let photo = roll.project.photo(registered.id)?;
         Composition::with_crop(
             area,
             roll.project.input.scan_orientation(),
@@ -526,7 +530,7 @@ pub(super) struct Thumbnails {
 
 /// Transient choices for inspecting and navigating this roll.
 pub(super) struct View {
-    pub active: Option<SourceId>,
+    pub active: Option<PhotoId>,
     pub viewing: viewer::SourceViewing,
     pub correction: correction::Handle,
 }
@@ -545,8 +549,8 @@ pub(super) struct Pass<'s> {
 
 #[derive(Default)]
 struct Demand {
-    seen: std::collections::HashSet<SourceId>,
-    visible: Vec<SourceId>,
+    seen: std::collections::HashSet<PhotoId>,
+    visible: Vec<PhotoId>,
     placeholders: Vec<ThumbnailSourceKey>,
 }
 
@@ -750,13 +754,13 @@ impl ThumbnailImages {
 }
 
 impl Pass<'_> {
-    pub(super) fn lookup(&mut self, source: &Source) -> CardImage<'_> {
+    pub(super) fn lookup(&mut self, photo: &Photo) -> CardImage<'_> {
         let images = self.owner.images.borrow();
-        let key = self.roll.key(source, &images.preview);
+        let key = self.roll.key(photo, &images.preview);
         let composition = key.source.facts.info().and_then(|info| {
             images
                 .preview
-                .composition(&self.roll, source, info.area.into())
+                .composition(&self.roll, photo, info.area.into())
         });
         let camera_preview = images
             .embedded
@@ -800,11 +804,11 @@ impl Pass<'_> {
             })();
             result.transpose()
         });
-        if self.demand.seen.insert(source.id) {
-            if self.view.active == Some(source.id) {
-                self.demand.visible.insert(0, source.id);
+        if self.demand.seen.insert(photo.id) {
+            if self.view.active == Some(photo.id) {
+                self.demand.visible.insert(0, photo.id);
             } else {
-                self.demand.visible.push(source.id);
+                self.demand.visible.push(photo.id);
             }
             if thumbnail.is_none() {
                 self.demand.placeholders.push(key.source);
@@ -838,14 +842,14 @@ impl Thumbnails {
     pub(super) fn for_document(
         &self,
         reader: Reader,
-        #[cfg(test)] sources: Arc<crate::source::PixelCache>,
+        #[cfg(test)] captures: Arc<crate::capture::PixelCache>,
         acquisition: Option<Acquisition>,
     ) -> Rc<Self> {
         Self::new(
             reader,
             self.images.borrow().for_document(
                 #[cfg(test)]
-                sources,
+                captures,
                 acquisition,
             ),
         )
@@ -911,16 +915,16 @@ impl Thumbnails {
             images.embedded.cancel();
             return;
         }
-        let sources = images
+        let captures = images
             .acquisition
             .as_ref()
-            .map(|p| p.photos.sources.clone());
+            .map(|p| p.photos.captures.clone());
         let next = executor.clone();
         let presentation = context.clone();
         let owner = Rc::downgrade(self);
         images
             .embedded
-            .start(&document, sources, context, executor, move |finished| {
+            .start(&document, captures, context, executor, move |finished| {
                 let Some(owner) = owner.upgrade() else { return };
                 let Ok(current) = owner.reader.accepted() else {
                     return;
@@ -942,7 +946,7 @@ impl Thumbnails {
         self: &Rc<Self>,
         key: ImageKey,
         render: bool,
-        priority: source_loading::Priority,
+        priority: capture_loading::Priority,
         executor: &Executor<'_>,
         output: &DisplayTarget,
     ) {
@@ -950,7 +954,7 @@ impl Thumbnails {
             return;
         };
         let locator = document
-            .source_path(key.source.id)
+            .capture_path(key.source.id)
             .expect("thumbnail locator");
         let mut images = self.images.borrow_mut();
         let acquisition = images.acquisition.clone();
@@ -1023,13 +1027,13 @@ impl ThumbnailImages {
         roll: &Roll,
         now: Instant,
         continuing: bool,
-    ) -> Option<(ImageKey, bool, source_loading::Priority)> {
+    ) -> Option<(ImageKey, bool, capture_loading::Priority)> {
         let document = &roll.document;
         let protected: Vec<_> = self
             .visible
             .iter()
-            .filter_map(|id| document.project.source(*id).ok())
-            .map(|source| roll.key(source, &self.preview))
+            .filter_map(|id| document.project.photo(*id).ok())
+            .map(|photo| roll.key(photo, &self.preview))
             .collect();
         self.processed.touch_visible(&protected);
         let visible = &self.visible;
@@ -1042,9 +1046,9 @@ impl ThumbnailImages {
             } else {
                 document
                     .project
-                    .source(key.source.id)
+                    .photo(key.source.id)
                     .ok()
-                    .map(|source| roll.key(source, &self.preview))
+                    .map(|photo| roll.key(photo, &self.preview))
                     .as_ref()
                     == Some(key)
             };
@@ -1060,23 +1064,23 @@ impl ThumbnailImages {
         }
         let eager_keys = document
             .project
-            .sources
+            .photos
             .iter()
-            .filter(|source| eager && !visible.contains(&source.id))
-            .map(|source| {
+            .filter(|photo| eager && !visible.contains(&photo.id))
+            .map(|photo| {
                 (
-                    roll.key(source, &self.preview),
-                    source_loading::Priority::Eager,
+                    roll.key(photo, &self.preview),
+                    capture_loading::Priority::Eager,
                 )
             });
         let candidates = protected
             .into_iter()
-            .map(|key| (key, source_loading::Priority::Visible))
+            .map(|key| (key, capture_loading::Priority::Visible))
             .chain(eager_keys);
         for (key, priority) in candidates {
             let render = match self
                 .processed
-                .demand(&key, priority == source_loading::Priority::Visible)
+                .demand(&key, priority == capture_loading::Priority::Visible)
             {
                 crate::thumbnails::Demand::Skip => continue,
                 crate::thumbnails::Demand::Request { render } => render,
@@ -1125,6 +1129,8 @@ mod clipping_tests;
 #[cfg(all(test, target_os = "macos"))]
 use crate::cache_observation as observation;
 #[cfg(test)]
+mod capture_cache_tests;
+#[cfg(test)]
 mod recipe_tests;
 #[cfg(test)]
 mod renderer_tests;
@@ -1132,8 +1138,6 @@ mod renderer_tests;
 mod selected_tests;
 #[cfg(test)]
 mod selection_tests;
-#[cfg(test)]
-mod source_cache_tests;
 #[cfg(test)]
 mod style_tests;
 #[cfg(all(test, target_os = "macos"))]

@@ -72,7 +72,7 @@ fn collapsing_an_existing_gradient_preserves_the_mask_and_history() {
                 .document
                 .accepted()
                 .project
-                .source(source)
+                .photo(source)
                 .unwrap()
                 .adjustment_layers
                 .as_ref()
@@ -130,7 +130,7 @@ fn linear_paint_reverses_effective_endpoints_and_arrow_with_invert_and_coverage_
             .document
             .accepted()
             .project
-            .source(editor.document.view().id().unwrap())
+            .photo(editor.document.view().id().unwrap())
             .unwrap()
             .adjustment_layers
             .as_ref()
@@ -218,7 +218,7 @@ fn cancelling_mask_gesture_discards_preview_without_resetting_the_selected_layer
             .document
             .accepted()
             .project
-            .source(editor.document.view().id().unwrap())
+            .photo(editor.document.view().id().unwrap())
             .unwrap()
             .adjustment_layers
             .as_ref()
@@ -317,7 +317,7 @@ fn accepted_mask_edit_retains_ids_numeric_controls_and_immutable_snapshots() {
         let (mut editor, _, _) = processing::tests::fixture().await;
         let source = editor.document.view().id().unwrap();
         let original = editor.document.accepted();
-        let photo = original.project.source(source).unwrap();
+        let photo = original.project.photo(source).unwrap();
         let records = photo.adjustment_layers.as_ref().unwrap();
         let id = records.records()[0].id;
         let next_id = original.ids.next_layer(photo);
@@ -333,7 +333,7 @@ fn accepted_mask_edit_retains_ids_numeric_controls_and_immutable_snapshots() {
         editor.finish_mask(true);
         assert!(editor.mask_preview_geometry().is_none());
         let document = editor.document.accepted();
-        let photo = document.project.source(source).unwrap();
+        let photo = document.project.photo(source).unwrap();
         let accepted = photo.adjustment_layers.as_ref().unwrap();
         assert_eq!(document.ids.next_layer(photo), next_id);
         assert_eq!(accepted.records()[0].id, id);
@@ -377,7 +377,7 @@ fn accepted_mask_edit_retains_ids_numeric_controls_and_immutable_snapshots() {
             .exposure += 0.1;
         let mut expected = editor.document.accepted().project.clone();
         let layers = expected
-            .source_mut(source)
+            .photo_mut(source)
             .unwrap()
             .adjustment_layers
             .as_mut()

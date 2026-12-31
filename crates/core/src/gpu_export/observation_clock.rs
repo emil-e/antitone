@@ -41,7 +41,7 @@ mod tests {
         processing::{Calibration, FilmBaseline},
         render_fixture::RenderFixture,
         rendering::OutputTarget,
-        scan::CapturedSource,
+        scan::LoadedCapture,
     };
     use glam::DVec3;
     use std::path::Path;
@@ -63,7 +63,7 @@ mod tests {
             let renderer = RenderFixture::new(&device, &queue).await.unwrap();
             (device, queue, renderer)
         });
-        let scan = CapturedSource::open(
+        let scan = LoadedCapture::open(
             &Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
                 .join("tests/fixtures/raw/patches.dng"),
         )

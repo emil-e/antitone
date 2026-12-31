@@ -20,7 +20,7 @@ Each session retains up to three 8 MiB files. Startup keeps five sessions where 
 
 During normal capture, stderr has its own bounded queue and is best effort under backpressure: a full console queue drops console-only lines, and each console flush waits at most 250 ms. A stalled reader therefore cannot hold session-file capture or native Quit.
 
-Both outputs use the same filter: the default app level is `info`, and dependencies are capped at `warn`. For detailed source, thumbnail, native and preview timings, launch with `debug` and optionally a separate capture directory:
+Both outputs use the same filter: the default app level is `info`, and dependencies are capped at `warn`. For detailed RAW acquisition, thumbnail, native and preview timings, launch with `debug` and optionally a separate capture directory:
 
 ```sh
 ANTITONE_LOG=debug ANTITONE_LOG_DIR="$PWD/.cache/logs" cargo app
@@ -116,7 +116,7 @@ Crop quality is a consumer question: report wanted content lost, unwanted border
 }]}
 ```
 
-`observation` is `visible_frame`, `censored` or `ambiguous`; optional `dense_wanted` marks have their own loss score. Marks are convex quadrilaterals wholly inside the active source. Scores use exact polygon/crop intersection; error areas sum supplied regions, so overlapping marks count repeatedly. Empty categories have a null error, not a successful zero; sparse marked areas must not be presented as whole-picture error percentages. Freeze independent marks before inspecting predictions.
+`source` is the project’s photo ID. `observation` is `visible_frame`, `censored` or `ambiguous`; optional `dense_wanted` marks have their own loss score. Marks are convex quadrilaterals wholly inside the active source. Scores use exact polygon/crop intersection; error areas sum supplied regions, so overlapping marks count repeatedly. Empty categories have a null error, not a successful zero; sparse marked areas must not be presented as whole-picture error percentages. Freeze independent marks before inspecting predictions.
 
 ```sh
 mkdir -p .cache
@@ -126,7 +126,7 @@ ANTITONE_CROP_OUTPUT="$PWD/.cache/crop-quality-FRESH" \
   report_marked_crop_quality -- --ignored --nocapture
 ```
 
-For prediction-free [original windows](../crates/core/src/auto_crop/diagnostics/inspection.rs) on macOS, use the same manifest and fresh output, add `ANTITONE_RAW_ROOT=/absolute/read-only-samples`, select `--features gpu,raw,project,render` and replace the test name with `capture_original_crop_windows`. Choose up to three sources with one to twelve independent windows each, at most 256×256 pixels per window.
+For prediction-free [original windows](../crates/core/src/auto_crop/diagnostics/inspection.rs) on macOS, use the same manifest and fresh output, add `ANTITONE_RAW_ROOT=/absolute/read-only-samples`, select `--features gpu,raw,project,render` and replace the test name with `capture_original_crop_windows`. Choose up to three photos with one to twelve independent windows each, at most 256×256 pixels per window.
 
 Each `.rgb32f` file stores GPU-developed camera light in row-major, interleaved little-endian RGB f32, starting at the window’s source origin. The values are unbalanced, before residual flat-field correction, with nominal white 1. Only the 4× nearest-neighbour PNG clips to [0,1] and applies the sRGB transfer; use the float data to inspect negative values and headroom.
 
@@ -246,7 +246,7 @@ The [view diagnostic](../crates/core/src/rendering/preview/view/tests/performanc
 
 The authored [acquisition/grade/regional exercise](../crates/core/src/rendering/preview/view/tests/resource_observation.rs) (`acquisition_execution_resources`) accepts `ANTITONE_GENERATED_CACHE_BYTES` to set optional payload retention at context creation; use `0` to measure regeneration. `ANTITONE_RESOURCE_OUTPUT` saves f32 physical/regional captures for pixel comparisons. Compare resource snapshots as well as repeated phase timings; the cache budget excludes required working storage and output images.
 
-Run `cargo test --locked --offline --release -p antitone --features gpu,raw,project,render --lib neutral_image_retention_resources -- --ignored --nocapture` alone to compare completed neutral-image retention against regeneration under the same controls. It releases caller-owned source leases between requests, verifies exact pixels, and reports lookup/reacquisition time, retained payload, actual GPU allocation and buffer creation. Clearing the cache must return optional ownership while independently held pixels remain valid; lookup timing excludes downstream grading and presentation.
+Run `cargo test --locked --offline --release -p antitone --features gpu,raw,project,render --lib neutral_image_retention_resources -- --ignored --nocapture` alone to compare completed neutral-image retention against regeneration under the same controls. It releases caller-owned neutral image leases between requests, verifies exact pixels, and reports lookup/reacquisition time, retained payload, actual GPU allocation and buffer creation. Clearing the cache must return optional ownership while independently held pixels remain valid; lookup timing excludes downstream grading and presentation.
 
 For a matched 1536² resident-camera comparison, run `cargo test --locked --offline --release -p antitone --features gpu,raw,project,render --lib resident_camera_execution_resources -- --ignored --nocapture` alone. It alternates separately materialized photographic/effect boundaries and whole-composition recording, checks exact AP1 output and reports per-iteration host/completion time, encoded-boundary GPU allocation, evaluation-buffer constructors and retirement. First evaluations include exercised-driver-cache compilation/setup; they are not genuine cold-compilation measurements.
 
@@ -274,7 +274,7 @@ ANTITONE_EXPOSURE_OUTPUT="$PWD/.cache/digital-start-FRESH" \
   --lib photo_acquisition::starting_exposure::photographic:: -- --ignored --nocapture
 ```
 
-The source list uses the platform path separator (`:` on macOS, `;` on Windows). Reports separate inspection, embedded preview and sensor decode from GPU metering and repeated lookups of the saved result. Optional small PNG panels show camera reference, normalized zero EV and initialized output through the CPU ACES reference. Inspect framing, brightness and retained colour differences together; the estimator matches a scalar, not the camera's rendering style. Check `outcome` for an unavailable reference even on successful exit.
+The RAW file list uses the platform path separator (`:` on macOS, `;` on Windows). Reports separate inspection, embedded preview and sensor decode from GPU metering and repeated lookups of the saved result. Optional small PNG panels show camera reference, normalized zero EV and initialized output through the CPU ACES reference. Inspect framing, brightness and retained colour differences together; the estimator matches a scalar, not the camera's rendering style. Check `outcome` for an unavailable reference even on successful exit.
 
 ## Photographic arithmetic
 
@@ -418,7 +418,7 @@ The [shared engine](../crates/core/src/gpu_export/area.rs) processes conservativ
 
 [Independent stage checks](../crates/core/src/gpu_export/area/stage_oracle_tests.rs) combine canonical repairs, source-point grades, a scene look, scalar f64 footprint weights and CPU/OCIO target rendering. [Scene-processing comparisons](../crates/core/src/rendering/execution/photographic_tests.rs) use the current working allowance `2e-5 + 2e-4 × |reference|` at linear AP1 readback, before file conversion or quantization. [Writer checks](../crates/core/tests/gpu_export.rs) instead require exact serialization of supplied signed/HDR samples after AP0 conversion and Half/Full rounding. [Continuous-source worker checks](../crates/core/src/gpu_export/job/tests/corrected_source.rs) exercise authored Sony fractions/headroom plus residual correction; [lifetime checks](../crates/core/src/gpu_export/area/look_lifetime_tests.rs) count cold/warm LUT allocations through changing scratch dimensions and owner release.
 
-For TIFF pixel-endpoint measurements, the test-only [ready-to-encode sink](../crates/core/src/export_timing/pixels.rs) receives complete RGB16 frame codes through production block callbacks without opening a destination or invoking a codec. File-writing/reopening comparisons must use the identical captured recipe and match those codes; report source acquisition, renderer/kernel preparation and codec/I/O separately (prewarm is startup work, not free computation).
+For TIFF pixel-endpoint measurements, the test-only [ready-to-encode sink](../crates/core/src/export_timing/pixels.rs) receives complete RGB16 frame codes through production block callbacks without opening a destination or invoking a codec. File-writing/reopening comparisons must use the identical captured recipe and match those codes; report capture acquisition, renderer/kernel preparation and codec/I/O separately (prewarm is startup work, not free computation).
 
 ### TIFF encoding cost
 

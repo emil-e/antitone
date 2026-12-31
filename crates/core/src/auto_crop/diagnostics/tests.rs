@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     geometry::SourcePoint,
-    project::{Save, Source},
+    project::{Photo, Save},
     scan_regions::{Areas, PictureGeometry},
 };
 
@@ -10,10 +10,10 @@ fn fixture(directory: &Path) -> PathBuf {
         ..Default::default()
     };
     let id = project
-        .add_source(Source {
+        .add_photo(Photo {
             starting_ev: None,
 
-            id: SourceId(0),
+            id: PhotoId(0),
             path: "unavailable.ARW".into(),
 
             repairs: Default::default(),
@@ -121,7 +121,7 @@ fn retained_evidence_does_not_make_a_removed_photo_a_proposal() {
     assert!(proposal(&cases[0]).is_ok());
     cases[0].project.remove_from_filmstrip(id).unwrap();
     serde_json::to_value(&cases[0].project).unwrap();
-    assert!(cases[0].project.source(id).is_err());
+    assert!(cases[0].project.photo(id).is_err());
     assert!(proposal(&cases[0]).is_err());
     assert!(
         report(&cases, &margins).is_err(),

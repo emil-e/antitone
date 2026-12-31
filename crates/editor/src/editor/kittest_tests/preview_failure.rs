@@ -10,7 +10,7 @@ const UNAVAILABLE: &str = "Preview unavailable: not enough graphics memory";
 fn unusable_saved_film_base_leaves_source_view_available_and_can_be_replaced() {
     use crate::{
         processing::Calibration,
-        project::{Project, Save, Source},
+        project::{Photo, Project, Save},
     };
 
     let directory = tempfile::tempdir().unwrap();
@@ -23,7 +23,7 @@ fn unusable_saved_film_base_leaves_source_view_available_and_can_be_replaced() {
         ..Default::default()
     };
     project
-        .add_source(Source::new(fixture("roll-0.dng")))
+        .add_photo(Photo::new(fixture("roll-0.dng")))
         .unwrap();
     project.save(&path, Save::New).unwrap();
 

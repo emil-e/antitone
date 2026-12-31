@@ -26,18 +26,18 @@ fn switching_input_stage_preserves_corrected_rw2_geometry() {
     let corrected_area = Rect::from([23, 7, 82, 82]);
     let mut document = Document::default();
     document.import(&[path.to_owned()]).unwrap();
-    let id = document.project.sources[0].id;
+    let id = document.project.photos[0].id;
     assert_eq!(Rect::from(document.fixture_area(id)), corrected_area);
     let dir = tempfile::tempdir().unwrap();
     let project = dir.path().join("corrected.antitone");
     document.save(&project, Save::New).unwrap();
 
     let mut opened = Document::open(&project).unwrap();
-    let loader = source_loading::SourceLoader::new();
+    let loader = capture_loading::CaptureLoader::new();
     let mut previous = None;
     for input in [InputSettings::default(), InputSettings::Digital {}] {
         opened.project.input = input;
-        let source = crate::editor::prepare_source(&opened, id, &loader, None).capture;
+        let source = crate::editor::prepare_photo(&opened, id, &loader, None).capture;
         assert_eq!(source.area(), corrected_area);
         let samples = camera_cells(&source);
         assert_eq!(samples.len(), 82 * 82);

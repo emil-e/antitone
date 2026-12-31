@@ -371,7 +371,7 @@ fn digital_original_and_navigation_positive_share_as_shot_exposure_and_headroom(
             ([2949, 11796, 5898], -14.),
         ] {
             let file = crate::raw::fixture::bayer_dng_with_as_shot(rgb, [4, 1, 2]);
-            let scan = CapturedSource::open(file.path()).unwrap();
+            let scan = LoadedCapture::open(file.path()).unwrap();
             let scan_reference = (ev != 0.).then_some({
                 crate::exposure_reference::ReferenceExposure::Matched(
                     crate::exposure_reference::StartingExposure {
@@ -417,7 +417,7 @@ fn digital_original_and_navigation_positive_share_as_shot_exposure_and_headroom(
                 .unwrap();
             let proxy =
                 crate::photographic::camera::proxy(renderer.evaluation(), &queue, &scan).unwrap();
-            let camera = crate::rendering::preview::GpuSourceProxy::fixture(
+            let camera = crate::rendering::preview::GpuCaptureProxy::fixture(
                 &device,
                 &queue,
                 &proxy,

@@ -5,7 +5,7 @@ use crate::photographic::graph::{request::PhotographRequest, view_source::Source
 use crate::photographic::stages::{
     display_rendering as drt, flat_field::resources::Cache, look::Looks,
 };
-use crate::scan::CapturedSource;
+use crate::scan::LoadedCapture;
 
 pub(crate) struct Preview<'a> {
     pub limits: &'a wgpu::Limits,
@@ -93,7 +93,7 @@ impl Preview<'_> {
     pub(crate) async fn working(
         &self,
         capture: &PhotographRequest,
-        source: &Arc<CapturedSource>,
+        source: &Arc<LoadedCapture>,
         spec: &SourceRequest,
     ) -> Result<Value, Error> {
         let field = self.field(capture).await?;

@@ -1,5 +1,5 @@
 use super::*;
-use antitone::project::{Project, Save, Source, SourceId};
+use antitone::project::{Photo, PhotoId, Project, Save};
 
 use antitone_editor::editor::Editor;
 use std::path::{Path, PathBuf};
@@ -14,8 +14,8 @@ pub(super) fn fixture_project(directory: &Path) -> host::Result<PathBuf> {
         }),
         ..Default::default()
     };
-    project.add_source(Source {
-        id: SourceId(0),
+    project.add_photo(Photo {
+        id: PhotoId(0),
 
         starting_ev: None,
 

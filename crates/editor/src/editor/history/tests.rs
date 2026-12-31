@@ -152,7 +152,7 @@ fn authored_history_restores_import_crop_repair_local_and_analysis_before_consum
     let mut editor = owner.into_inner().unwrap();
     let repaired = editor.document.accepted().project.clone();
     let id = editor.document.view().id().unwrap();
-    assert_eq!(repaired.source(id).unwrap().repairs.repairs().len(), 1);
+    assert_eq!(repaired.photo(id).unwrap().repairs.repairs().len(), 1);
     editor = round_trip(editor, &cropped, &repaired);
     assert!(
         editor.repairing(),
@@ -160,7 +160,7 @@ fn authored_history_restores_import_crop_repair_local_and_analysis_before_consum
     );
     editor.delete_selected_repair();
     let deleted = editor.document.accepted().project.clone();
-    assert!(deleted.source(id).unwrap().repairs.repairs().is_empty());
+    assert!(deleted.photo(id).unwrap().repairs.repairs().is_empty());
     editor = round_trip(editor, &repaired, &deleted);
     editor.finish_repair();
 
@@ -189,7 +189,7 @@ fn authored_history_restores_import_crop_repair_local_and_analysis_before_consum
             .document
             .accepted()
             .project
-            .source(id)
+            .photo(id)
             .unwrap()
             .adjustment_layers
             .as_ref()
@@ -411,7 +411,7 @@ fn accepted_history_restores_exact_settings_and_activates_the_edited_photo_witho
         .document
         .accepted()
         .project
-        .source_ids()
+        .photo_ids()
         .collect::<Vec<_>>();
     let before = editor.history_snapshot();
     editor.set_test_photo_settings(|photo| photo.exposure = 7.123456789012345);
@@ -449,14 +449,14 @@ fn save_as_keeps_removed_source_identity_available_to_the_undo_snapshot() {
     imported
         .import(&[old.join("one.dng"), old.join("two.dng")])
         .unwrap();
-    for source in &mut imported.project.sources {
+    for source in &mut imported.project.photos {
         source.path = source.path.file_name().unwrap().into();
     }
     let original_path = old.join("original.antitone");
     imported.project.save(&original_path, Save::New).unwrap();
     let mut document = Document::open(&original_path).unwrap();
-    let removed = document.project.sources[0].id;
-    let identity = document.file_key(&document.source_path(removed).unwrap());
+    let removed = document.project.photos[0].id;
+    let identity = document.file_key(&document.capture_path(removed).unwrap());
     let before = document.project.clone();
     document.project.remove_from_filmstrip(removed).unwrap();
     let mut history = History::default();
@@ -468,10 +468,10 @@ fn save_as_keeps_removed_source_identity_available_to_the_undo_snapshot() {
     history
         .restore(&mut document.project, Direction::Undo)
         .unwrap();
-    let restored = document.file_key(&document.source_path(removed).unwrap());
+    let restored = document.file_key(&document.capture_path(removed).unwrap());
     assert_eq!(restored, identity);
-    let loader = crate::source::SourceLoader::new();
-    let acquired = crate::editor::prepare_source(&document, removed, &loader, None);
+    let loader = crate::capture::CaptureLoader::new();
+    let acquired = crate::editor::prepare_photo(&document, removed, &loader, None);
     assert_eq!(acquired.key.info().area, document.fixture_area(removed));
     loader.close();
 }
@@ -484,18 +484,18 @@ fn save_as_rebases_both_sides_of_history_and_preserves_the_written_dirty_baselin
     let mut editor = controller();
     let scans = old.parent().unwrap().join("scans");
     std::fs::create_dir_all(&scans).unwrap();
-    for source in &mut editor.document.fixture().project.sources {
+    for source in &mut editor.document.fixture().project.photos {
         let name = source.path.file_name().unwrap().to_owned();
         std::fs::copy(&source.path, scans.join(&name)).unwrap();
         source.path = PathBuf::from("scans").join(name);
     }
     editor.document.fixture().path = Some(old.clone());
-    editor.document.fixture().capture_source_files().unwrap();
+    editor.document.fixture().register_capture_files().unwrap();
     let source = editor.document.view().id().unwrap();
     let expected_locator = editor
         .document
         .accepted()
-        .source_path(source)
+        .capture_path(source)
         .unwrap()
         .canonicalize()
         .unwrap();
@@ -527,7 +527,7 @@ fn save_as_rebases_both_sides_of_history_and_preserves_the_written_dirty_baselin
         editor
             .document
             .accepted()
-            .source_path(source)
+            .capture_path(source)
             .unwrap()
             .canonicalize()
             .unwrap(),
@@ -540,7 +540,7 @@ fn save_as_rebases_both_sides_of_history_and_preserves_the_written_dirty_baselin
         editor
             .document
             .accepted()
-            .source_path(source)
+            .capture_path(source)
             .unwrap()
             .canonicalize()
             .unwrap(),
@@ -551,7 +551,7 @@ fn save_as_rebases_both_sides_of_history_and_preserves_the_written_dirty_baselin
         editor
             .document
             .accepted()
-            .source_path(source)
+            .capture_path(source)
             .unwrap()
             .canonicalize()
             .unwrap(),
@@ -730,7 +730,7 @@ fn a_layer_action_replaces_an_unfinished_grade_and_records_only_its_own_change()
     previous
         .update(|project| {
             let layers = project
-                .source_mut(source)
+                .photo_mut(source)
                 .unwrap()
                 .adjustment_layers
                 .as_mut()
@@ -762,7 +762,7 @@ fn photo_control_previews_until_release_then_records_one_exact_history_entry() {
     let original = editor.history_snapshot();
     let source = editor.document.view().id().unwrap();
     let record = &original
-        .source(source)
+        .photo(source)
         .unwrap()
         .adjustment_layers
         .as_ref()
@@ -798,7 +798,7 @@ fn photo_control_previews_until_release_then_records_one_exact_history_entry() {
     assert_eq!(
         history.undo[0]
             .after
-            .source(source)
+            .photo(source)
             .unwrap()
             .adjustment_layers
             .as_ref()
@@ -910,14 +910,14 @@ fn restoration_is_immediate_without_services_and_does_not_change_when_facts_reso
             .import_with_progress(&[raw.path().into()], &Default::default(), |_, _| {})
             .unwrap();
         state.project.input = InputSettings::Digital {};
-        let id = state.project.sources[0].id;
+        let id = state.project.photos[0].id;
         let mut editor = crate::editor::tests::fixture();
         editor.document = state.into();
         editor.document.viewer.reset(Some(id));
-        assert!(editor.source_backend.is_none() && editor.source_loader.is_none());
+        assert!(editor.capture_backend.is_none() && editor.capture_loader.is_none());
         assert!(editor.document.accepted().known_info(id).is_err());
         if resolved {
-            let loader = crate::source::SourceLoader::new();
+            let loader = crate::capture::CaptureLoader::new();
             editor
                 .document
                 .accepted()
@@ -962,9 +962,9 @@ fn restoration_is_immediate_without_services_and_does_not_change_when_facts_reso
     }
 }
 
-fn set_photo_exposure(editor: &mut Editor, id: SourceId, exposure: f64) {
+fn set_photo_exposure(editor: &mut Editor, id: PhotoId, exposure: f64) {
     let mut document = editor.document.fixture();
-    let source = document.project.source_mut(id).unwrap();
+    let source = document.project.photo_mut(id).unwrap();
     let layers = source.adjustment_layers.as_mut().unwrap();
     layers
         .edit(layers.records()[0].id, |layer| {
@@ -975,19 +975,19 @@ fn set_photo_exposure(editor: &mut Editor, id: SourceId, exposure: f64) {
 
 #[test]
 fn grading_history_retains_lazy_camera_rasters_without_snapshotting_initialization() {
-    use crate::{processing::InputSettings, source::SourceLoader};
+    use crate::{capture::CaptureLoader, processing::InputSettings};
     let raw = crate::raw_fixture::bayer_dng_with_as_shot([1800, 2200, 2800], [2, 1, 3]);
     let mut state = Document::default();
     state
         .import_with_progress(&[raw.path().into()], &Default::default(), |_, _| {})
         .unwrap();
     state.project.input = InputSettings::Digital {};
-    let id = state.project.sources[0].id;
+    let id = state.project.photos[0].id;
     let mut editor = crate::editor::tests::fixture();
     editor.document = state.into();
     let registered = editor.document.accepted().project.clone();
     assert!(editor.document.accepted().known_info(id).is_err());
-    let loader = SourceLoader::new();
+    let loader = CaptureLoader::new();
     editor
         .document
         .sampling_inputs
@@ -1007,7 +1007,7 @@ fn grading_history_retains_lazy_camera_rasters_without_snapshotting_initializati
     let key = samples.key;
     let grid = samples.grid;
     assert_eq!(editor.document.accepted().project, registered);
-    assert_eq!(editor.document.accepted().source_key(id).unwrap(), key);
+    assert_eq!(editor.document.accepted().capture_key(id).unwrap(), key);
     let before = editor.history_snapshot();
     set_photo_exposure(&mut editor, id, 0.75);
     editor.record_edit(before, "Exposure", None);
@@ -1020,7 +1020,7 @@ fn grading_history_retains_lazy_camera_rasters_without_snapshotting_initializati
                     .document
                     .accepted()
                     .project
-                    .source(id)
+                    .photo(id)
                     .unwrap()
                     .grade_snapshot()
                     .layers()[0]
@@ -1033,7 +1033,7 @@ fn grading_history_retains_lazy_camera_rasters_without_snapshotting_initializati
                 &editor.document.sampling_inputs.get(id, &key).unwrap()
             ));
             assert_eq!(editor.document.accepted().project, registered);
-            assert_eq!(editor.document.accepted().source_key(id).unwrap(), key);
+            assert_eq!(editor.document.accepted().capture_key(id).unwrap(), key);
         });
     });
 }
@@ -1047,7 +1047,7 @@ fn correction_resource_failure_does_not_reverse_restoration_or_advance_history_a
                 .join("tests/fixtures/raw/patches.dng")],
         )
         .unwrap();
-    let source = &state.project.sources[0];
+    let source = &state.project.photos[0];
     let map = Arc::new(
         crate::flat_field::FlatField::from_nodes(
             state.fixture_area(source.id),

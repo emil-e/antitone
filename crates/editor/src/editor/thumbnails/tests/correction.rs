@@ -29,12 +29,12 @@ fn filmstrip_frame(
 fn failed_map_preserves_source_thumbnail_paint_but_still_fails_precision_acquisition() {
     let mut editor = crate::editor::tests::authored_fixture(&["roll-0.dng"]);
     editor.set_dmin(None);
-    let id = editor.document.accepted().project.sources[0].id;
+    let id = editor.document.accepted().project.photos[0].id;
     let source = editor
         .document
         .accepted()
         .project
-        .source(id)
+        .photo(id)
         .unwrap()
         .clone();
     let map = Arc::new(
@@ -70,10 +70,10 @@ fn failed_map_preserves_source_thumbnail_paint_but_still_fails_precision_acquisi
     );
     editor.memory_pressure = budgets.pressure;
     editor.set_cache_limits(cache_limits::CacheLimits {
-        cpu_bytes: budgets.sources as u64,
+        cpu_bytes: budgets.captures as u64,
         gpu_bytes: budgets.images as u64,
     });
-    let path = editor.document.accepted().source_path(id).unwrap();
+    let path = editor.document.accepted().capture_path(id).unwrap();
     let key = editor.thumbnail_key(&source);
     assert!(matches!(key.version, Version::Camera));
     let job = service_job(key, path, true);
@@ -116,12 +116,12 @@ fn failed_map_preserves_source_thumbnail_paint_but_still_fails_precision_acquisi
 fn camera_thumbnail_paint_requests_its_map_without_waiting_or_using_an_absent_correction() {
     let mut editor = crate::editor::tests::authored_fixture(&["roll-0.dng"]);
     editor.set_dmin(None);
-    let id = editor.document.accepted().project.sources[0].id;
+    let id = editor.document.accepted().project.photos[0].id;
     let source = editor
         .document
         .accepted()
         .project
-        .source(id)
+        .photo(id)
         .unwrap()
         .clone();
     let map = Arc::new(
@@ -152,12 +152,12 @@ fn camera_thumbnail_paint_requests_its_map_without_waiting_or_using_an_absent_co
     );
     editor.memory_pressure = budgets.pressure;
     editor.set_cache_limits(cache_limits::CacheLimits {
-        cpu_bytes: budgets.sources as u64,
+        cpu_bytes: budgets.captures as u64,
         gpu_bytes: budgets.images as u64,
     });
     let correction = editor.correction();
     assert!(correction.pending());
-    let path = editor.document.accepted().source_path(id).unwrap();
+    let path = editor.document.accepted().capture_path(id).unwrap();
     let key = editor.thumbnail_key(&source);
     assert!(matches!(key.version, Version::Camera));
     let job = service_job(key.clone(), path, true);
@@ -207,12 +207,12 @@ fn camera_thumbnail_paint_requests_its_map_without_waiting_or_using_an_absent_co
 fn retiring_one_positive_thumbnail_keeps_the_captured_map_for_the_other() {
     let mut editor = crate::editor::tests::authored_fixture(&["roll-0.dng"]);
     editor.set_dmin(Some(glam::DVec3::splat(0.8)));
-    let id = editor.document.accepted().project.sources[0].id;
+    let id = editor.document.accepted().project.photos[0].id;
     let source = editor
         .document
         .accepted()
         .project
-        .source(id)
+        .photo(id)
         .unwrap()
         .clone();
     let map = Arc::new(
@@ -236,12 +236,12 @@ fn retiring_one_positive_thumbnail_keeps_the_captured_map_for_the_other() {
     let thumbnails = editor.thumbnails_without_disk();
     let correction = editor.correction();
     assert!(correction.pending());
-    let path = editor.document.accepted().source_path(id).unwrap();
+    let path = editor.document.accepted().capture_path(id).unwrap();
     let key = editor.thumbnail_key(&source);
     assert_eq!(key.field(), Some(&map));
     assert!(matches!(key.version, Version::Graded(_)));
     let worker = thumbnails.processed.services.clone().unwrap();
-    let sources = thumbnails.acquisition.clone();
+    let captures = thumbnails.acquisition.clone();
     let cancelled = crate::cancellation::Cancellation::default();
     let corrected = with_application(Vec::<Result<Outcome, Stopped>>::new(), |app| {
         let pause = crate::background::testing::pause();
@@ -253,11 +253,11 @@ fn retiring_one_positive_thumbnail_keeps_the_captured_map_for_the_other() {
             let mut job = service_job(key.clone(), path.clone(), true);
             job.cancelled = stop;
             let worker = worker.clone();
-            let sources = sources.clone();
+            let captures = captures.clone();
             tasks.push(
                 app.access()
                     .spawn(move |cx| async move {
-                        let outcome = worker.process(job, sources).await;
+                        let outcome = worker.process(job, captures).await;
                         cx.update(move |results| results.push(outcome));
                     })
                     .unwrap(),

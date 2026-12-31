@@ -1,5 +1,5 @@
 //! Export native training measurements or ranked suggestions in original source coordinates.
-use antitone::{evaluation::Context, gpu, scan::CapturedSource};
+use antitone::{evaluation::Context, gpu, scan::LoadedCapture};
 use antitone_dust_detection::{candidates, rank};
 use serde_json::json;
 use std::{
@@ -14,7 +14,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("usage: dust-measure features|rank RAW CORNERS_JSON".into());
     };
     let corners: [[f64; 2]; 4] = serde_json::from_slice(std::fs::read(crop)?.as_slice())?;
-    let src = CapturedSource::open(Path::new(raw))?;
+    let src = LoadedCapture::open(Path::new(raw))?;
     let adapter = pollster::block_on(gpu::instance().request_adapter(&Default::default()))?;
     let (device, queue) = pollster::block_on(gpu::submission::request_device(
         &adapter,

@@ -8,16 +8,16 @@ use crate::{
     geometry::TextureMapping,
     rendering::{
         OutputTarget,
-        preview::{GpuSourceProxy, PhotographRequest, PreviewEndpoint, PreviewRenderer},
+        preview::{GpuCaptureProxy, PhotographRequest, PreviewEndpoint, PreviewRenderer},
     },
-    scan::CapturedSource,
+    scan::LoadedCapture,
 };
 use std::sync::Arc;
 
 #[derive(Clone)]
 pub(in crate::editor) enum ImageSource {
-    Native(Arc<CapturedSource>),
-    Proxy(Arc<GpuSourceProxy>),
+    Native(Arc<LoadedCapture>),
+    Proxy(Arc<GpuCaptureProxy>),
 }
 
 impl ImageSource {

@@ -78,7 +78,7 @@ fn graded_native_and_proxy_views_return_ap1_without_display_targets() {
     use crate::{
         flat_field::FlatField,
         geometry::FramePoint,
-        rendering::preview::{GpuSourceProxy, PreviewEndpoint, PreviewRenderer},
+        rendering::preview::{GpuCaptureProxy, PreviewEndpoint, PreviewRenderer},
     };
 
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
@@ -92,10 +92,10 @@ fn graded_native_and_proxy_views_return_ap1_without_display_targets() {
 
     let rgb = [2949, 11796, 5898];
     let file = crate::raw::fixture::bayer_dng_with_as_shot(rgb, [4, 1, 2]);
-    let raw = crate::scan::CapturedSource::open(file.path()).unwrap();
+    let raw = crate::scan::LoadedCapture::open(file.path()).unwrap();
     let transforms = raw.info().transforms;
     let (mut project, id) = project(InputSettings::Digital {});
-    let photo = project.source_mut(id).unwrap();
+    let photo = project.photo_mut(id).unwrap();
     photo.path = file.path().into();
     photo.starting_ev = Some(0.);
     photo.adjustment_layers = Some(
@@ -116,13 +116,13 @@ fn graded_native_and_proxy_views_return_ap1_without_display_targets() {
     .unwrap();
 
     // Deliberately different, exactly representable proxy samples exercise signed AP1.
-    let samples = crate::scan::SourceProxy::from_cached(
+    let samples = crate::scan::CaptureProxy::from_cached(
         [8, 8],
         vec![[-0.25, 0.125, 0.125, 0.]; 64],
         transforms.unity,
     )
     .unwrap();
-    let proxy = GpuSourceProxy::fixture(&device, &queue, &samples, raw.info().area).unwrap();
+    let proxy = GpuCaptureProxy::fixture(&device, &queue, &samples, raw.info().area).unwrap();
     let light = [
         DVec3::from_array(rgb.map(f64::from)) / 65535.,
         DVec3::new(-0.25, 0.125, 0.125),
@@ -173,7 +173,7 @@ fn graded_native_and_proxy_views_return_ap1_without_display_targets() {
 fn an_effect_reaches_every_photograph_before_the_lut_without_changing_measurements() {
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let file = crate::raw::fixture::bayer_dng_with_rgb([2949, 11796, 5898]);
-    let scan = crate::scan::CapturedSource::open(file.path()).unwrap();
+    let scan = crate::scan::LoadedCapture::open(file.path()).unwrap();
     let mut project = Project {
         input: crate::processing::InputSettings::Digital {},
         ..Default::default()
@@ -191,8 +191,8 @@ fn an_effect_reaches_every_photograph_before_the_lut_without_changing_measuremen
     ));
     project.rendering.lut = Some(lut.clone());
     let id = project
-        .add_source(Source {
-            id: SourceId(0),
+        .add_photo(Photo {
+            id: PhotoId(0),
             path: file.path().into(),
             starting_ev: Some(0.),
             orientation: Some(Default::default()),
@@ -201,7 +201,7 @@ fn an_effect_reaches_every_photograph_before_the_lut_without_changing_measuremen
             adjustment_layers: None,
         })
         .unwrap();
-    project.source_mut(id).unwrap().adjustment_layers = Some(
+    project.photo_mut(id).unwrap().adjustment_layers = Some(
         crate::project::AdjustmentLayers::with_global(crate::grade::GradeSettings {
             exposure: 1.,
             ..Default::default()
@@ -209,13 +209,13 @@ fn an_effect_reaches_every_photograph_before_the_lut_without_changing_measuremen
         .unwrap(),
     );
     let recipe = project.image_recipe_for_capture(id, &scan, None).unwrap();
-    recipe.neutral.require_source(&scan).unwrap();
+    recipe.neutral.require_capture(&scan).unwrap();
     let recipe = Arc::new(recipe);
     let capture = PhotographRequest::Recipe(recipe.clone());
     let light = crate::photographic::camera::camera_source(&scan).unwrap();
     let limits = device.limits();
     let proxy = crate::photographic::camera::proxy(renderer.evaluation(), &queue, &scan).unwrap();
-    let camera = crate::rendering::preview::GpuSourceProxy::fixture(
+    let camera = crate::rendering::preview::GpuCaptureProxy::fixture(
         &device,
         &queue,
         &proxy,
@@ -557,7 +557,7 @@ fn reduced_negative_detail_denoises_after_reconstruction_and_export_before_it() 
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let limits = device.limits();
     let (mut project, id) = project(InputSettings::Digital {});
-    let record = project.source_mut(id).unwrap();
+    let record = project.photo_mut(id).unwrap();
     let area = [0, 0, 96, 32];
     record
         .repairs
@@ -571,7 +571,7 @@ fn reduced_negative_detail_denoises_after_reconstruction_and_export_before_it() 
     let recipe = |project: &Project| {
         let mut recipe = project.fixture_recipe(id, area.into()).unwrap();
         recipe.neutral.binding =
-            crate::source::SourceInfo::synthetic(area, DMat3::IDENTITY.to_cols_array_2d()).into();
+            crate::capture::CaptureInfo::synthetic(area, DMat3::IDENTITY.to_cols_array_2d()).into();
         recipe
     };
     for input in [

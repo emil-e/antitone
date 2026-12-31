@@ -8,7 +8,7 @@ pub(super) fn inspection(ev: f64) -> PhotographRequest {
 }
 
 pub(super) fn recipe(
-    pixels: &Arc<CapturedSource>,
+    pixels: &Arc<LoadedCapture>,
     composition: Composition,
     input: impl Into<InputSettings>,
     roll: FilmBaseline,
@@ -36,7 +36,7 @@ pub(super) fn recipe(
 
 pub(super) fn demand(
     frame: FrameRaster,
-    pixels: Arc<CapturedSource>,
+    pixels: Arc<LoadedCapture>,
     capture: PhotographRequest,
 ) -> Demand {
     Demand::new(pixels, frame, frame.output, capture, OutputTarget::Srgb)
@@ -95,7 +95,7 @@ fn completed_frames_keep_their_own_processing_until_scope_retirement() {
             renderer.looks().clone(),
         );
 
-        let scan = CapturedSource::open(
+        let scan = LoadedCapture::open(
             &std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
                 .join("tests/fixtures/raw/patches.dng"),
         )

@@ -237,13 +237,13 @@ fn opening_same_source_with_different_normalization_replaces_navigation_pixels_a
     let mut document = Document::default();
     document.project.input = crate::processing::InputSettings::Digital {};
     document.import(&[file.path().to_owned()]).unwrap();
-    let id = document.project.sources[0].id;
+    let id = document.project.photos[0].id;
     let document: crate::editor::document_scope::DocumentScope = document.into();
-    let loader = crate::source::SourceLoader::new();
-    crate::editor::prepare_source(&document.accepted(), id, &loader, None);
+    let loader = crate::capture::CaptureLoader::new();
+    crate::editor::prepare_photo(&document.accepted(), id, &loader, None);
     document.capture().save(&first, Save::New).unwrap();
     let mut saved = Project::load(&first).unwrap();
-    let source = saved.source_mut(id).unwrap();
+    let source = saved.photo_mut(id).unwrap();
     assert!((source.starting_ev.unwrap() - 1.3).abs() < 0.03);
     source.starting_ev = Some(0.);
     saved.save(&second, Save::New).unwrap();
@@ -321,7 +321,7 @@ fn opening_same_source_with_different_normalization_replaces_navigation_pixels_a
 fn unusable_recorded_digital_ev_leaves_source_view_and_other_photos_available() {
     use crate::{
         exposure_reference::ReferenceExposure,
-        project::{Project, Save, Source},
+        project::{Photo, Project, Save},
     };
 
     let directory = tempfile::tempdir().unwrap();
@@ -331,13 +331,13 @@ fn unusable_recorded_digital_ev_leaves_source_view_and_other_photos_available() 
         ..Default::default()
     };
     let bad = project
-        .add_source(Source::new(fixture("roll-0.dng")))
+        .add_photo(Photo::new(fixture("roll-0.dng")))
         .unwrap();
     let good = project
-        .add_source(Source::new(fixture("roll-1.dng")))
+        .add_photo(Photo::new(fixture("roll-1.dng")))
         .unwrap();
-    project.source_mut(bad).unwrap().starting_ev = Some(1000.);
-    project.source_mut(good).unwrap().starting_ev = Some(0.);
+    project.photo_mut(bad).unwrap().starting_ev = Some(1000.);
+    project.photo_mut(good).unwrap().starting_ev = Some(0.);
     project.save(&path, Save::New).unwrap();
 
     editor_harness(|mut h, _| {
@@ -382,7 +382,7 @@ fn unusable_recorded_digital_ev_leaves_source_view_and_other_photos_available() 
             assert!(!painted.view().capture().is_inspection());
             assert!(!editor.document.dirty());
             let saved = crate::editor::tests::project_for_save(&editor.document.capture());
-            assert_eq!(saved.source(bad).unwrap().starting_ev, Some(1000.));
+            assert_eq!(saved.photo(bad).unwrap().starting_ev, Some(1000.));
         });
     });
 }
@@ -406,8 +406,8 @@ fn cold_open_preserves_metadata_and_valid_extreme_normalized_layers_render() {
     let mut document = Document::default();
     document.project.input = crate::processing::InputSettings::Digital {};
     document.import(&[first, second]).unwrap();
-    let id = document.project.sources[0].id;
-    let other_id = document.project.sources[1].id;
+    let id = document.project.photos[0].id;
+    let other_id = document.project.photos[1].id;
     let mut layers = AdjustmentLayers::default();
     for exposure in [16., 16., 16., 16., 16., 16., 16., 5.5] {
         layers
@@ -420,12 +420,12 @@ fn cold_open_preserves_metadata_and_valid_extreme_normalized_layers_render() {
             )
             .unwrap();
     }
-    document.project.source_mut(id).unwrap().adjustment_layers = Some(layers);
+    document.project.photo_mut(id).unwrap().adjustment_layers = Some(layers);
     super::super::processing::source_stages(
         None,
         document.project.input.clone(),
         document.project.input.film_baseline(),
-        document.project.source(id).unwrap(),
+        document.project.photo(id).unwrap(),
         document.fixture_area(id),
     )
     .expect("the authored controls are valid before source preparation");
@@ -433,7 +433,7 @@ fn cold_open_preserves_metadata_and_valid_extreme_normalized_layers_render() {
     assert!(
         crate::project::Project::load(&path)
             .unwrap()
-            .source(id)
+            .photo(id)
             .unwrap()
             .starting_ev
             .is_none()
@@ -503,7 +503,7 @@ fn cold_open_preserves_metadata_and_valid_extreme_normalized_layers_render() {
             let mut fixture = editor.document.fixture();
             let layers = fixture
                 .project
-                .source_mut(id)
+                .photo_mut(id)
                 .unwrap()
                 .adjustment_layers
                 .as_mut()

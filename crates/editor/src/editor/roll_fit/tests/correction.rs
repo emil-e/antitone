@@ -1,11 +1,11 @@
 use super::*;
 use crate::{
     application::test_support::with_application,
+    capture::{CaptureLoader, Priority},
     editor::{
         correction::{Resources as CorrectionResources, testing::Hold},
         source::provider_fixture::ProviderFixture,
     },
-    source::{Priority, SourceLoader},
 };
 use std::{
     sync::atomic::{AtomicUsize, Ordering},
@@ -13,7 +13,7 @@ use std::{
 };
 
 fn pending_map(request: &mut Request, device: &wgpu::Device) -> CorrectionResources {
-    let source = &request.document.project.sources[0];
+    let source = &request.document.project.photos[0];
     let settings = crate::flat_field::FlatFieldSettings::new(
         "reference.dng",
         Arc::new(
@@ -36,7 +36,7 @@ fn pending_map(request: &mut Request, device: &wgpu::Device) -> CorrectionResour
 fn fits_prepare_their_shared_map_before_sources_and_cancel_one_consumer_only() {
     let (mut request, _directory, device, queue) = request();
     let correction = pending_map(&mut request, &device);
-    let scheduler = SourceLoader::new();
+    let scheduler = CaptureLoader::new();
     let captured = correction.clone();
     let (provider, control) = ProviderFixture::holding(scheduler.provider(None), move |_, _| {
         assert!(
@@ -58,7 +58,7 @@ fn fits_prepare_their_shared_map_before_sources_and_cancel_one_consumer_only() {
             let resources = super::super::Resources {
                 correction: correction.clone(),
                 hold_correction: None,
-                sources: provider.clone(),
+                captures: provider.clone(),
                 sampling_inputs: Default::default(),
             };
             tasks.push(
@@ -105,7 +105,7 @@ fn cancelling_fit_at_correction_await_leaves_the_other_fit_waiting() {
     let (mut request, _directory, device, queue) = request();
     let correction = pending_map(&mut request, &device);
     let hold = Hold::default();
-    let scheduler = SourceLoader::new();
+    let scheduler = CaptureLoader::new();
     let loads = Arc::new(AtomicUsize::new(0));
     let observed = loads.clone();
     let provider = ProviderFixture::observing(scheduler.provider(None), move |_, _| {
@@ -124,7 +124,7 @@ fn cancelling_fit_at_correction_await_leaves_the_other_fit_waiting() {
             let resources = super::super::Resources {
                 correction: correction.clone(),
                 hold_correction: Some(hold.clone()),
-                sources: provider.clone(),
+                captures: provider.clone(),
                 sampling_inputs: Default::default(),
             };
             app.access()

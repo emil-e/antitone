@@ -270,7 +270,7 @@ fn opening_a_saved_project_rejects_requested_sources_outside_its_roll() {
     let project = directory.path().join("roll.antitone");
     let mut editor = crate::editor::tests::fixture();
     crate::editor::tests::with_registered_photo(&mut editor);
-    let mut source = editor.document.accepted().project.sources[0].clone();
+    let mut source = editor.document.accepted().project.photos[0].clone();
     let mut document = Document::default();
     for name in ["a.ARW", "b.ARW", "c.ARW"] {
         source.path = directory.path().join(name);
@@ -318,7 +318,7 @@ fn locating_a_moved_project_preserves_relative_originals_and_saved_grading() {
     let originals = [old_folder.join("a.ARW"), old_folder.join("b.ARW")];
     let mut editor = crate::editor::tests::fixture();
     crate::editor::tests::with_registered_photo(&mut editor);
-    let mut source = editor.document.accepted().project.sources[0].clone();
+    let mut source = editor.document.accepted().project.photos[0].clone();
     let mut document = Document::default();
     document.path = Some(old.clone());
     for (index, path) in originals.iter().enumerate() {
@@ -329,7 +329,7 @@ fn locating_a_moved_project_preserves_relative_originals_and_saved_grading() {
     document.project.input.film_baseline_mut().unwrap().exposure = 0.75;
     document.save(&old, crate::project::Save::New).unwrap();
     assert!(
-        crate::project::Project::load(&old).unwrap().sources[0]
+        crate::project::Project::load(&old).unwrap().photos[0]
             .path
             .is_relative()
     );
@@ -348,12 +348,12 @@ fn locating_a_moved_project_preserves_relative_originals_and_saved_grading() {
         .prepare(&Default::default(), &mut |_, _| {})
         .unwrap();
     assert_eq!(opened.document.project.input.film_baseline().exposure, 0.75);
-    assert_eq!(opened.document.project.sources.len(), 2);
-    for (id, path) in opened.document.project.source_ids().zip(&originals) {
+    assert_eq!(opened.document.project.photos.len(), 2);
+    for (id, path) in opened.document.project.photo_ids().zip(&originals) {
         assert_eq!(
             opened
                 .document
-                .source_path(id)
+                .capture_path(id)
                 .unwrap()
                 .canonicalize()
                 .unwrap(),
@@ -375,7 +375,7 @@ fn locating_a_moved_project_preserves_relative_originals_and_saved_grading() {
         saved.project.input.film_baseline()
     );
     assert!(
-        reopened.find_source(&originals[1]).is_some(),
+        reopened.find_photo(&originals[1]).is_some(),
         "unrequested roll members also retain their locators"
     );
 }
@@ -495,14 +495,14 @@ fn send_receipts_are_independent_and_project_receipt_preserves_lossless_source_i
     let directory = tempfile::tempdir().unwrap();
     let mut editor = crate::editor::tests::fixture();
     crate::editor::tests::with_registered_photo(&mut editor);
-    let mut source = editor.document.accepted().project.sources[0].clone();
+    let mut source = editor.document.accepted().project.photos[0].clone();
     let mut document = Document::default();
     source.path = directory.path().join("a.ARW");
     let a = document.register(source.clone()).unwrap();
     source.path = directory.path().join("b.ARW");
     let b = document.register(source).unwrap();
-    let large = crate::project::SourceId(u64::MAX);
-    document.project.source_mut(b).unwrap().id = large;
+    let large = crate::project::PhotoId(u64::MAX);
+    document.project.photo_mut(b).unwrap().id = large;
     let b = large;
     document.path = Some(directory.path().join("roll.antitone"));
     let destination = Destination::new(request(
@@ -514,7 +514,7 @@ fn send_receipts_are_independent_and_project_receipt_preserves_lossless_source_i
     let mut unsaved = document.clone();
     unsaved.path = None;
     let rendered = external_edit::Rendered {
-        source: b,
+        photo: b,
         path: directory.path().join("positive.tif"),
     };
     destination
@@ -535,7 +535,7 @@ fn send_receipts_are_independent_and_project_receipt_preserves_lossless_source_i
     assert!(destination.publish(&unsaved, &[]).is_err());
     assert!(!next.exists());
     let second = external_edit::Rendered {
-        source: b,
+        photo: b,
         path: directory.path().join("different.tif"),
     };
     destination.publish(&unsaved, &[second]).unwrap();

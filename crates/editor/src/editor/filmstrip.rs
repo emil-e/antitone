@@ -1,5 +1,5 @@
 use super::{
-    SourceId,
+    PhotoId,
     context::Context,
     roll_order::RollOrder,
     roll_selection::{CardResponse, PhotoCardAction, select_active_shortcut, take_navigation_step},
@@ -17,7 +17,7 @@ use drag::Drag;
 #[derive(Default)]
 pub(super) struct Filmstrip {
     reveal: Reveal,
-    focus_photo: Option<SourceId>,
+    focus_photo: Option<PhotoId>,
     drag: Option<Drag>,
 }
 
@@ -89,7 +89,7 @@ impl Filmstrip {
             || self
                 .drag
                 .as_ref()
-                .is_some_and(|drag| !drag.current(project.source_ids()))
+                .is_some_and(|drag| !drag.current(project.photo_ids()))
         {
             self.cancel_drag();
         }
@@ -107,13 +107,13 @@ impl Filmstrip {
         visible_cards(
             ui,
             layout,
-            project.sources.len(),
+            project.photos.len(),
             &mut self.reveal,
             target,
             |ui, content, indices| {
                 let pitch = layout.pitch();
                 for index in indices {
-                    let source = &project.sources[index];
+                    let source = &project.photos[index];
                     let id = source.id;
                     let active = viewer.selection().active() == Some(id);
                     let selected = viewer.selection().contains(id);
@@ -134,7 +134,7 @@ impl Filmstrip {
 
                     let starts_drag =
                         can_drag && card.response.drag_started_by(egui::PointerButton::Primary);
-                    let path = document.source_path(id).expect("filmstrip locator");
+                    let path = document.capture_path(id).expect("filmstrip locator");
                     let contents = thumbnails::card::Card {
                         image: thumbnails.lookup(source),
                         warning: preview
@@ -161,7 +161,7 @@ impl Filmstrip {
                     let drag = &mut self.drag;
                     if starts_drag {
                         *drag = Some(Drag::new(
-                            project.source_ids().collect(),
+                            project.photo_ids().collect(),
                             id,
                             viewer.selection(),
                             name.into_owned(),
@@ -195,7 +195,7 @@ impl Filmstrip {
                         } else if select.is_none()
                             && let Some(step) = take_navigation_step(ui.ctx())
                             && let Some(index) = index.checked_add_signed(step)
-                            && let Some(target) = project.sources.get(index)
+                            && let Some(target) = project.photos.get(index)
                         {
                             select = Some((index, PhotoCardAction::Select(egui::Modifiers::NONE)));
                             self.focus_photo = Some(target.id);
@@ -231,7 +231,7 @@ fn visible_cards(
     layout: ContactSheetLayout,
     count: usize,
     reveal: &mut Reveal,
-    target: Option<(SourceId, f32, f32)>,
+    target: Option<(PhotoId, f32, f32)>,
     body: impl FnOnce(&mut egui::Ui, egui::Rect, Range<usize>),
 ) {
     let mut scroll = egui::ScrollArea::horizontal().animated(false);

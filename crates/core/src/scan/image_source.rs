@@ -1,4 +1,4 @@
-use super::{CameraIdentity, CapturedSource};
+use super::{CameraIdentity, LoadedCapture};
 use crate::{
     Error,
     evaluation::{Context, Value},
@@ -28,7 +28,7 @@ pub struct CameraReference<'a> {
 }
 
 impl<'a> CameraReference<'a> {
-    pub fn new(source: &CapturedSource, context: &'a Context, queue: &'a Queue) -> Result<Self> {
+    pub fn new(source: &LoadedCapture, context: &'a Context, queue: &'a Queue) -> Result<Self> {
         Ok(Self {
             area: source.area(),
             light: camera::camera_source(source)?,
@@ -112,7 +112,7 @@ impl PartialEq for ImageIdentity {
 
 impl<'a> ImageSource<'a> {
     pub fn new(
-        source: &CapturedSource,
+        source: &LoadedCapture,
         input: impl Into<InputInterpretation>,
         reference_ev: Option<f64>,
         correction: Option<Arc<FlatField>>,
@@ -126,12 +126,12 @@ impl<'a> ImageSource<'a> {
 
     #[cfg(feature = "project")]
     pub fn from_recipe(
-        source: &CapturedSource,
+        source: &LoadedCapture,
         recipe: &crate::image_recipe::SourceRecipe,
         context: &'a Context,
         queue: &'a Queue,
     ) -> Result<Self> {
-        recipe.require_source(source)?;
+        recipe.require_capture(source)?;
         let (input, matrix) = recipe.processing_transform()?;
         Self::with_transform(
             source,
@@ -144,7 +144,7 @@ impl<'a> ImageSource<'a> {
     }
 
     fn with_transform(
-        source: &CapturedSource,
+        source: &LoadedCapture,
         input: InputInterpretation,
         matrix: DMat3,
         correction: Option<Arc<FlatField>>,
@@ -198,7 +198,7 @@ mod tests {
         let (device, queue) = crate::gpu::test_device();
         let context = Context::new(&device, Default::default());
         let file = crate::raw::fixture::bayer_dng();
-        let native = CapturedSource::open(file.path()).unwrap();
+        let native = LoadedCapture::open(file.path()).unwrap();
         let first = ImageSource::new(
             &native,
             InputInterpretation::Digital,
@@ -224,7 +224,7 @@ mod tests {
         assert!(first.identity() != second.identity());
         assert!(first.identity() == &identity);
         assert_eq!(first.sample([32, 32]).unwrap(), before);
-        let reloaded = CapturedSource::open(file.path()).unwrap();
+        let reloaded = LoadedCapture::open(file.path()).unwrap();
         let image = ImageSource::new(
             &reloaded,
             InputInterpretation::Digital,
@@ -245,8 +245,8 @@ mod tests {
         let (device, queue) = crate::gpu::test_device();
         let context = Context::new(&device, Default::default());
         let file = crate::raw::fixture::bayer_dng();
-        let first = CapturedSource::open(file.path()).unwrap();
-        let second = CapturedSource::open(file.path()).unwrap();
+        let first = LoadedCapture::open(file.path()).unwrap();
+        let second = LoadedCapture::open(file.path()).unwrap();
         let image = ImageSource::new(
             &first,
             InputInterpretation::Digital,
@@ -278,7 +278,7 @@ mod tests {
         let context = Context::new(&device, Default::default());
         let file = crate::raw::fixture::bayer_dng();
         let (identity, native) = {
-            let scan = CapturedSource::open(file.path()).unwrap();
+            let scan = LoadedCapture::open(file.path()).unwrap();
             let image = ImageSource::new(
                 &scan,
                 InputInterpretation::Digital,

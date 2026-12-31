@@ -57,7 +57,7 @@ impl Negative {
                 self.writer
                     .reader()
                     .accepted()
-                    .is_ok_and(|doc| doc.project.contains_source(id))
+                    .is_ok_and(|doc| doc.project.contains_photo(id))
             })
     }
 

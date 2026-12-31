@@ -7,13 +7,13 @@ use antitone::{
     geometry::SourceRegion,
     gpu::submission::Queue,
     photographic::camera,
-    scan::CapturedSource,
+    scan::LoadedCapture,
 };
 
 /// Measure spots using the same uncorrected transmission and camera frame as Find dust.
 /// Crop corners are in original source coordinates; returned points are active-relative.
 pub fn candidates(
-    source: &CapturedSource,
+    source: &LoadedCapture,
     context: &Context,
     queue: &Queue,
     corners: [[f64; 2]; 4],
@@ -25,7 +25,7 @@ pub fn candidates(
 }
 
 pub(super) struct Photo<'a> {
-    source: &'a CapturedSource,
+    source: &'a LoadedCapture,
     light: Value,
     context: &'a Context,
     queue: &'a Queue,
@@ -34,7 +34,7 @@ pub(super) struct Photo<'a> {
 
 impl<'a> Photo<'a> {
     pub fn new(
-        source: &'a CapturedSource,
+        source: &'a LoadedCapture,
         context: &'a Context,
         queue: &'a Queue,
         cancelled: &'a (dyn Fn() -> bool + Sync),

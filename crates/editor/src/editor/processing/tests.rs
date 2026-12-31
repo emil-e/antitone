@@ -1,11 +1,11 @@
 use super::*;
 use crate::{
     adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage},
+    capture::CaptureInfo,
     geometry::SourcePoint,
     image_recipe::ImageRecipe,
     project::AdjustmentLayers,
     rendering::preview::PhotographRequest,
-    source::SourceInfo,
 };
 
 pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::submission::Queue) {
@@ -16,11 +16,11 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
         .unwrap();
     let mut editor = super::super::tests::fixture();
 
-    let info = SourceInfo::synthetic([120, 73, 23, 19], glam::DMat3::IDENTITY.to_cols_array_2d());
-    let registration = Source {
+    let info = CaptureInfo::synthetic([120, 73, 23, 19], glam::DMat3::IDENTITY.to_cols_array_2d());
+    let registration = Photo {
         starting_ev: None,
 
-        id: SourceId(0),
+        id: PhotoId(0),
         path: "local-fixture.ARW".into(),
 
         adjustment_layers: Some(
@@ -35,12 +35,12 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
         .fixture()
         .register_resolved(registration, info)
         .unwrap();
-    let key = editor.document.accepted().source_key(id).unwrap();
+    let key = editor.document.accepted().capture_key(id).unwrap();
     editor.document.viewer.reset(Some(id));
     crate::editor::source::testing::capture_selected_demand(&mut editor);
     let display = crate::editor::display::DisplayFixture::for_device(&device);
     let pixels = Arc::new(
-        crate::scan::SourceProxy::from_cached(
+        crate::scan::CaptureProxy::from_cached(
             [7, 5],
             vec![[1100. / 65535., 900. / 65535., 750. / 65535., 0.]; 35],
             glam::DMat3::IDENTITY,
@@ -93,7 +93,7 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
         .document
         .fixture()
         .project
-        .source_mut(id)
+        .photo_mut(id)
         .unwrap()
         .adjustment_layers = Some(layers);
     editor.document.accepted().seed_fixture_ids(id);
@@ -127,13 +127,9 @@ fn local(exposure: f64) -> AdjustmentLayer {
     }
 }
 
-fn edit_fixture_layers(
-    editor: &mut Editor,
-    id: SourceId,
-    edit: impl FnOnce(&mut AdjustmentLayers),
-) {
+fn edit_fixture_layers(editor: &mut Editor, id: PhotoId, edit: impl FnOnce(&mut AdjustmentLayers)) {
     let mut fixture = editor.document.fixture();
-    let source = fixture.project.source_mut(id).unwrap();
+    let source = fixture.project.photo_mut(id).unwrap();
     edit(source.adjustment_layers.as_mut().unwrap());
 }
 
@@ -199,7 +195,7 @@ fn captured_grades_follow_processing_not_names_allocator_or_view_state() {
             .document
             .accepted()
             .project
-            .source(id)
+            .photo(id)
             .unwrap()
             .adjustment_layers
             .as_ref()
@@ -246,10 +242,10 @@ fn measured_film_base_is_captured_by_editor_and_document_recipes() {
             .document
             .accepted()
             .project
-            .source(first)
+            .photo(first)
             .unwrap()
             .clone();
-        source.id = SourceId(0);
+        source.id = PhotoId(0);
         source.path = "coarser-source.ARW".into();
         source.adjustment_layers = None;
         let info = editor.document.view().loaded().unwrap().key.info().clone();
@@ -265,7 +261,7 @@ fn measured_film_base_is_captured_by_editor_and_document_recipes() {
         crate::editor::tests::photograph(&editor.document.capture(), second, &device.limits())
             .unwrap();
         let document = editor.document.accepted();
-        let source = document.project.source(second).unwrap();
+        let source = document.project.photo(second).unwrap();
         let actual = editor.document.photograph_for(second).unwrap();
         let document_recipe = editor.document.capture().image_recipe(second).unwrap();
         assert_eq!(actual.neutral, document_recipe.neutral);
@@ -305,7 +301,7 @@ fn correction_leaves_inversion_parameters_and_captured_layer_stacks_unchanged() 
         let first = positive(&editor);
         let id = editor.document.view().id().unwrap();
         let document = editor.document.accepted();
-        let source = document.project.source(id).unwrap();
+        let source = document.project.photo(id).unwrap();
         let field = Arc::new(
             crate::flat_field::FlatField::from_nodes(
                 document.fixture_area(source.id),
@@ -378,7 +374,7 @@ fn offscreen_extreme_mask_does_not_veto_reference_edits() {
             .document
             .accepted()
             .project
-            .source(id)
+            .photo(id)
             .unwrap()
             .clone();
         other.path = "offscreen.ARW".into();
@@ -395,7 +391,7 @@ fn offscreen_extreme_mask_does_not_veto_reference_edits() {
             .add("Unrepresentable mask".into(), adjustment)
             .unwrap();
         other.adjustment_layers = Some(layers);
-        editor.document.fixture().project.add_source(other).unwrap();
+        editor.document.fixture().project.add_photo(other).unwrap();
         let mut expected = editor.document.accepted().project.clone();
         let dmin = editor.dmin().unwrap() * 1.1;
         if let InputSettings::Film {
@@ -434,7 +430,7 @@ fn canvas_requests_and_scopes_capture_the_same_immutable_stack() {
         .document
         .fixture()
         .project
-        .source_mut(id)
+        .photo_mut(id)
         .unwrap()
         .adjustment_layers = Some(layers);
     let selected = editor.selected_adjustment_layer_settings().unwrap();
@@ -577,9 +573,9 @@ fn capturing_other_photos_does_not_retain_unreferenced_recipes() {
         let document = editor.document.accepted();
         let record = document
             .project
-            .source(editor.document.view().id().unwrap())
+            .photo(editor.document.view().id().unwrap())
             .unwrap();
-        let info = document.source_key(record.id).unwrap().info().clone();
+        let info = document.capture_key(record.id).unwrap().info().clone();
         let mut tracked = Vec::new();
         let mut held = None;
         for i in 0..36 {

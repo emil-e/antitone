@@ -52,13 +52,13 @@ fn different_shading_curves_remain_distinct_at_equal_geometry() {
             false,
             false,
         );
-        CapturedSource::open(file.path()).unwrap()
+        LoadedCapture::open(file.path()).unwrap()
     };
     let a = capture(0);
     let b = capture(8192);
     assert_eq!(a.area(), b.area());
-    let attenuation = |scan: &CapturedSource| {
-        radial(scan.capture().header())
+    let attenuation = |scan: &LoadedCapture| {
+        radial(scan.raw().header())
             .unwrap()
             .attenuation_knots()
             .to_vec()
@@ -76,10 +76,10 @@ fn original_sites_are_shaded_before_channel_specific_reconstruction() {
     let mut tags = profile_tags(order);
     tags.push(vignette(order, &[3, 0, 8192, 16384]));
     let file = source(order, tags, false, false);
-    let scan = CapturedSource::open(file.path()).unwrap();
-    let geometry = radial(scan.capture().header()).unwrap();
+    let scan = LoadedCapture::open(file.path()).unwrap();
+    let geometry = radial(scan.raw().header()).unwrap();
     let plain = source(order, vec![], false, false);
-    let native = reference(&CapturedSource::open(plain.path()).unwrap());
+    let native = reference(&LoadedCapture::open(plain.path()).unwrap());
     let image = reference(&scan);
     let gain = |x: f64, y: f64| {
         // Original 64x64 pixel centres and half-step knot positions.
@@ -132,7 +132,7 @@ fn original_sites_are_shaded_before_channel_specific_reconstruction() {
 fn headroom_measurements_compose_with_residual_flat_field() {
     use antitone::{
         flat_field::{FlatField, FlatFieldSettings},
-        project::{Project, Save, Source, SourceId},
+        project::{Photo, PhotoId, Project, Save},
     };
     use std::sync::Arc;
     let file = source(
@@ -141,7 +141,7 @@ fn headroom_measurements_compose_with_residual_flat_field() {
         false,
         false,
     );
-    let scan = CapturedSource::open(file.path()).unwrap();
+    let scan = LoadedCapture::open(file.path()).unwrap();
     let (context, queue) = gpu();
     let base = Calibration {
         dmin: DVec3::splat(0.7),
@@ -178,8 +178,8 @@ fn headroom_measurements_compose_with_residual_flat_field() {
         ..Default::default()
     };
     let id = project
-        .add_source(Source {
-            id: SourceId(0),
+        .add_photo(Photo {
+            id: PhotoId(0),
 
             starting_ev: None,
 
@@ -204,7 +204,7 @@ fn headroom_measurements_compose_with_residual_flat_field() {
     let field =
         Arc::new(FlatField::from_nodes([0, 0, 64, 64], [2, 2], vec![DVec3::splat(3.); 4]).unwrap());
     *project.input.flat_field_mut().unwrap() = Some(FlatFieldSettings::new(
-        project.source(id).unwrap().path.clone(),
+        project.photo(id).unwrap().path.clone(),
         field.clone(),
     ));
     let recipe = project.image_recipe_for_capture(id, &scan, None).unwrap();
@@ -212,7 +212,7 @@ fn headroom_measurements_compose_with_residual_flat_field() {
         (base).validate().unwrap(),
         recipe.neutral.input().calibration().unwrap()
     );
-    recipe.neutral.require_source(&scan).unwrap();
+    recipe.neutral.require_capture(&scan).unwrap();
     assert_eq!(recipe.neutral.correction(), Some(&field));
     let directory = tempfile::tempdir().unwrap();
     let saved = directory.path().join("shaded.antitone");

@@ -3,10 +3,9 @@ use super::*;
 use crate::{
     application::test_support::{TestApplication, with_application},
     editor::{
-        Document,
+        Document, capture_loading,
         history::Direction,
-        source::provider_fixture::{HeldSources, ProviderFixture},
-        source_loading,
+        source::provider_fixture::{HeldCaptures, ProviderFixture},
     },
 };
 use std::sync::mpsc;
@@ -26,11 +25,11 @@ fn confirm(app: &TestApplication<'_, Editor>) {
     });
 }
 
-fn gated() -> (Arc<ProviderFixture>, Arc<AtomicBool>, HeldSources) {
+fn gated() -> (Arc<ProviderFixture>, Arc<AtomicBool>, HeldCaptures) {
     let enabled = Arc::new(AtomicBool::new(false));
     let gate = enabled.clone();
     let (provider, control) = ProviderFixture::holding_after_acquisition(
-        source_loading::SourceLoader::new().provider(None),
+        capture_loading::CaptureLoader::new().provider(None),
         move |_, _| gate.swap(false, Ordering::Relaxed),
     );
     (provider, enabled, control)
@@ -50,8 +49,8 @@ fn reviewed_fit_with_browsing(hold_source: bool) {
     let (provider, enabled, control) = gated();
     let mut editor = fixture_with_provider(provider);
     let first = editor.document.view().id().unwrap();
-    let other = editor.document.accepted().project.sources[1].id;
-    let next_path = editor.document.accepted().source_path(other).unwrap();
+    let other = editor.document.accepted().project.photos[1].id;
+    let next_path = editor.document.accepted().capture_path(other).unwrap();
     editor.select_roll_photo(
         1,
         egui::Modifiers::COMMAND,
@@ -71,7 +70,7 @@ fn reviewed_fit_with_browsing(hold_source: bool) {
         let held = hold_source.then(|| {
             let held = control.wait_in(app, LIMIT);
             assert_eq!(held.key.path(), next_path);
-            assert_eq!(held.priority, source_loading::Priority::Foreground);
+            assert_eq!(held.priority, capture_loading::Priority::Foreground);
             held
         });
         app.run_until(LIMIT, |e| !e.interaction_blocked());
@@ -107,7 +106,7 @@ fn reviewed_fit_with_browsing(hold_source: bool) {
                 .view()
                 .loaded()
                 .unwrap_or_else(|| panic!("{}", e.status));
-            assert_eq!(ready.key, e.document.accepted().source_key(other).unwrap());
+            assert_eq!(ready.key, e.document.accepted().capture_key(other).unwrap());
             assert!(view.is_live());
             assert!(e.document.analysis_review().is_none());
             assert_eq!(e.inspector_tab, crate::editor::ui::InspectorTab::Rendering);
@@ -136,15 +135,15 @@ fn cancelling_review_keeps_the_browsed_photo_and_its_layer_selection() {
     use crate::{
         adjustment_layers::AdjustmentLayer, editor::adjustment_layers::Target, grade::GradeSettings,
     };
-    let scheduler = source_loading::SourceLoader::new();
+    let scheduler = capture_loading::CaptureLoader::new();
     let mut editor = fixture(scheduler.clone());
     let first = editor.document.view().id().unwrap();
-    let other = editor.document.accepted().project.sources[1].id;
+    let other = editor.document.accepted().project.photos[1].id;
     let old_layer = editor
         .document
         .fixture()
         .project
-        .source_mut(first)
+        .photo_mut(first)
         .unwrap()
         .adjustment_layers
         .as_mut()
@@ -180,7 +179,7 @@ fn cancelling_review_keeps_the_browsed_photo_and_its_layer_selection() {
 
 #[test]
 fn fresh_negative_analysis_measures_film_base_and_undo_restores_the_uncalibrated_roll() {
-    let scheduler = source_loading::SourceLoader::new();
+    let scheduler = capture_loading::CaptureLoader::new();
     let mut editor = fixture(scheduler.clone());
     {
         let crate::processing::InputSettings::Film {
@@ -237,7 +236,7 @@ fn black_and_white_fit_commits_calibration_and_exposure_without_overwriting_inac
         processing::{Illumination, Material},
     };
 
-    let scheduler = source_loading::SourceLoader::new();
+    let scheduler = capture_loading::CaptureLoader::new();
     let mut editor = fixture(scheduler.clone());
     let saved = Balance {
         warmth: 0.27,
@@ -353,7 +352,7 @@ fn fallback_acquisition_document_and_application_retirement_reject_late_delivery
 
 #[test]
 fn cancelling_before_a_cached_fit_is_delivered_keeps_feedback_and_preserves_accepted_data() {
-    let scheduler = source_loading::SourceLoader::new();
+    let scheduler = capture_loading::CaptureLoader::new();
     let editor = fixture(scheduler.clone());
     let before = editor.document.accepted().project.clone();
     with_application(editor, |app| {
@@ -370,7 +369,7 @@ fn cancelling_before_a_cached_fit_is_delivered_keeps_feedback_and_preserves_acce
             let resources = super::fit::Resources {
                 correction: e.correction(),
                 hold_correction: None,
-                sources: e.source_provider().unwrap(),
+                captures: e.capture_provider().unwrap(),
                 sampling_inputs: e.document.sampling_inputs.access(),
             };
             *e.document._analysis.workers.fit.borrow_mut() =
@@ -444,7 +443,7 @@ fn cancelling_before_a_cached_fit_is_delivered_keeps_feedback_and_preserves_acce
 
 #[test]
 fn new_document_supersedes_a_queued_fit_without_consuming_its_areas_or_history() {
-    let scheduler = source_loading::SourceLoader::new();
+    let scheduler = capture_loading::CaptureLoader::new();
     let editor = fixture(scheduler.clone());
     with_application(editor, |app| {
         review(app);
@@ -458,12 +457,12 @@ fn new_document_supersedes_a_queued_fit_without_consuming_its_areas_or_history()
         app.read(|e| {
             assert!(!e.analysis_fitting() && e.document.analysis_review().is_none());
 
-            assert!(e.document.accepted().project.sources.is_empty());
+            assert!(e.document.accepted().project.photos.is_empty());
         });
         drop(admission);
         app.run_until(LIMIT, |e| !e.interaction_blocked());
         app.read(|e| {
-            assert!(e.document.accepted().project.sources.is_empty());
+            assert!(e.document.accepted().project.photos.is_empty());
             assert!(e.history_label(Direction::Undo).is_none());
         });
     });

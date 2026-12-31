@@ -133,10 +133,10 @@ fn a_captured_save_excludes_later_regions_and_completion_preserves_the_live_resu
 #[test]
 fn accepted_crop_survives_without_automatic_evidence() {
     let mut scope = authored();
-    let id = scope.accepted().project.sources[0].id;
+    let id = scope.accepted().project.photos[0].id;
     let [x, y, width, height] = scope.accepted().fixture_area(id);
     let area = [x + 1, y + 1, width - 2, height - 2];
-    scope.fixture().project.source_mut(id).unwrap().crop =
+    scope.fixture().project.photo_mut(id).unwrap().crop =
         Some(crate::crop::Crop::from_region(area.into()));
     let regions = metadata(&scope.capture(), 8.);
     publish(&mut scope, regions);
@@ -168,8 +168,8 @@ fn save_as_rebases_paths_without_rebinding_region_identity_or_replacing_publicat
     let mut document = document
         .save(&old.join("original.antitone"), Save::New)
         .unwrap();
-    document.project.sources[0].path = "input.dng".into();
-    document.capture_source_files().unwrap();
+    document.project.photos[0].path = "input.dng".into();
+    document.register_capture_files().unwrap();
     let mut scope: DocumentScope = document.into();
     let regions = metadata(&scope.capture(), 8.);
     publish(&mut scope, regions.clone());
@@ -177,14 +177,14 @@ fn save_as_rebases_paths_without_rebinding_region_identity_or_replacing_publicat
     let pending = scope.spatial.store().begin().unwrap();
     scope.accept_save(scope.capture().save(&path, Save::New).unwrap());
     let document = scope.accepted();
-    assert!(document.project.sources[0].path.is_relative());
+    assert!(document.project.photos[0].path.is_relative());
     assert_ne!(
-        document.project.sources[0].path,
+        document.project.photos[0].path,
         std::path::Path::new("input.dng")
     );
     assert!(crate::editor::document::same_path(
         &document
-            .source_path(document.project.sources[0].id)
+            .capture_path(document.project.photos[0].id)
             .unwrap(),
         &raw
     ));

@@ -63,7 +63,7 @@ fn measured_reference(editor: &Editor, region: crate::coverage::Coverage) -> DVe
     let context = editor.source_context().unwrap();
     let gpu = measurement::query_gpu(editor.gpu.as_ref()).unwrap();
     let reference = crate::sampling::camera::reference_coverage(
-        &context.source,
+        &context.capture,
         context.correction.map().map(std::sync::Arc::as_ref),
         region,
         &gpu.evaluation,
@@ -213,7 +213,7 @@ fn gamma_picker_uses_film_base_at_submit_and_edits_only_gamma_balance() {
     let matrix = editor
         .source_context()
         .unwrap()
-        .source
+        .capture
         .info()
         .transforms
         .unity;
@@ -301,7 +301,7 @@ fn another_edit_supersedes_submitted_calibration_before_resume_or_after_measurem
                 let matrix = editor
                     .source_context()
                     .unwrap()
-                    .source
+                    .capture
                     .info()
                     .transforms
                     .unity;

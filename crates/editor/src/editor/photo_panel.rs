@@ -55,6 +55,7 @@ mod tests {
     use super::*;
     use crate::{
         application::{Application, test_support::with_application},
+        capture::CaptureLoader,
         coverage::Coverage,
         editor::{
             Activities, Document, DocumentScope, GpuHandles,
@@ -72,9 +73,8 @@ mod tests {
             viewer::Browser,
             workspace_input::WorkspaceInput,
         },
-        project::Source,
+        project::Photo,
         project_fixtures::ProjectFixture,
-        source::SourceLoader,
     };
     use egui::accesskit::Role;
     use egui_kittest::{Harness, kittest::Queryable};
@@ -88,13 +88,13 @@ mod tests {
         document.project.set_dmin(Some([0.25; 3]));
         document.project.input.scan_mut().unwrap().illumination =
             crate::processing::Illumination::NarrowbandRgb {};
-        let photo = document.project.sources[0].id;
+        let photo = document.project.photos[0].id;
         let mut scope = DocumentScope::from(document);
         scope.viewer.reset(Some(photo));
         let before = scope.accepted();
         let selected = scope.viewer.visit.panel.layers.selected().unwrap();
 
-        let loader = SourceLoader::new();
+        let loader = CaptureLoader::new();
         let (device, queue) = fixture_gpu();
         scope.set_services(
             Some(crate::acquisition::Acquisition::new(
@@ -155,7 +155,7 @@ mod tests {
     #[test]
     fn standalone_panel_routes_layer_and_grade_gestures_and_holds_the_pick_target() {
         let mut document = Document::default();
-        let photo = document.register(Source::new("photo.dng".into())).unwrap();
+        let photo = document.register(Photo::new("photo.dng".into())).unwrap();
         let editing = Editing::new(document).unwrap();
         let mut viewer = Browser::new(editing.writer(), Default::default(), None);
         viewer.reset(Some(photo));
@@ -205,7 +205,7 @@ mod tests {
         let added = editing.accepted();
         let stack = added
             .project
-            .source(photo)
+            .photo(photo)
             .unwrap()
             .adjustment_layers
             .as_ref()
@@ -282,7 +282,7 @@ mod tests {
         let graded = editing.accepted();
         let stack = graded
             .project
-            .source(photo)
+            .photo(photo)
             .unwrap()
             .adjustment_layers
             .as_ref()

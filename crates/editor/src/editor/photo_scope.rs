@@ -101,13 +101,13 @@ impl Editor {
     }
 
     #[cfg(test)]
-    pub(super) fn replace_photo_scope(&mut self, source: Option<super::SourceId>) {
+    pub(super) fn replace_photo_scope(&mut self, photo: Option<super::PhotoId>) {
         let visit = &self.document.viewer.visit;
         let viewport = self.document.view().viewport();
         // Temporary reference views retire gestures, not the selected layer's identity.
-        let selection = (self.document.view().id() == source).then(|| visit.panel.layers.target());
+        let selection = (self.document.view().id() == photo).then(|| visit.panel.layers.target());
 
-        self.begin_visit(source);
+        self.begin_visit(photo);
         self.document.view().set_viewport(viewport);
         if let Some(target) = selection {
             self.select_adjustment_layer(target);
@@ -115,7 +115,7 @@ impl Editor {
     }
 
     #[cfg(test)]
-    pub(super) fn begin_visit(&mut self, source: Option<super::SourceId>) {
-        self.document.viewer.reset(source);
+    pub(super) fn begin_visit(&mut self, photo: Option<super::PhotoId>) {
+        self.document.viewer.reset(photo);
     }
 }

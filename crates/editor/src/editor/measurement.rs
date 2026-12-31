@@ -20,7 +20,7 @@ pub(super) struct Services(std::rc::Rc<std::cell::RefCell<Resources>>);
 #[derive(Clone)]
 pub(super) struct Resources {
     pub correction: correction::Handle,
-    pub sources: Option<Arc<dyn crate::source::SourceProvider>>,
+    pub captures: Option<Arc<dyn crate::capture::CaptureProvider>>,
     pub gpu: Option<GpuHandles>,
 }
 
@@ -31,12 +31,12 @@ impl Services {
 
     pub(super) fn new(
         correction: correction::Handle,
-        sources: Option<Arc<dyn crate::source::SourceProvider>>,
+        captures: Option<Arc<dyn crate::capture::CaptureProvider>>,
         gpu: Option<GpuHandles>,
     ) -> Self {
         Self(std::rc::Rc::new(std::cell::RefCell::new(Resources {
             correction,
-            sources,
+            captures,
             gpu,
         })))
     }
@@ -44,12 +44,12 @@ impl Services {
     pub(super) fn install(
         &self,
         correction: correction::Handle,
-        sources: Option<Arc<dyn crate::source::SourceProvider>>,
+        captures: Option<Arc<dyn crate::capture::CaptureProvider>>,
         gpu: Option<GpuHandles>,
     ) {
         self.0.replace(Resources {
             correction,
-            sources,
+            captures,
             gpu,
         });
     }
@@ -58,13 +58,13 @@ impl Services {
         &self,
         photo: viewer::PhotoHandle,
         reader: editing::session::Reader,
-    ) -> (source::Capture, Option<GpuHandles>) {
+    ) -> (source::Access, Option<GpuHandles>) {
         let resources = self.0.borrow();
         (
-            source::Capture::new(
+            source::Access::new(
                 photo,
                 reader,
-                resources.sources.clone(),
+                resources.captures.clone(),
                 resources.correction.clone(),
             ),
             resources.gpu.clone(),

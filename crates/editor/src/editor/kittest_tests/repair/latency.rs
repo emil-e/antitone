@@ -86,7 +86,7 @@ fn profile_repair_pointer_to_gpu_display() {
             let area = e.document.view().area().unwrap();
             let height = (f64::from(area.width.min(area.height)) * 0.96) as u32 / 2 * 2;
             let id = e.document.view().id().unwrap();
-            e.document.fixture().project.source_mut(id).unwrap().crop = Some(crate::crop::Crop {
+            e.document.fixture().project.photo_mut(id).unwrap().crop = Some(crate::crop::Crop {
                 center: [
                     f64::from(area.x) + f64::from(area.width) / 2.,
                     f64::from(area.y) + f64::from(area.height) / 2.,

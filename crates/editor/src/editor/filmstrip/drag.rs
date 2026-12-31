@@ -1,17 +1,17 @@
-use crate::editor::{SourceId, thumbnails, viewer};
+use crate::editor::{PhotoId, thumbnails, viewer};
 use std::collections::HashSet;
 
 pub(super) struct Drag {
-    pub(super) order: Vec<SourceId>,
-    pub(super) moved: HashSet<SourceId>,
+    pub(super) order: Vec<PhotoId>,
+    pub(super) moved: HashSet<PhotoId>,
     name: String,
     camera_preview: Option<thumbnails::CameraPreviewDraw>,
 }
 
 impl Drag {
     pub(super) fn new(
-        order: Vec<SourceId>,
-        lead: SourceId,
+        order: Vec<PhotoId>,
+        lead: PhotoId,
         selection: &viewer::Selection,
         name: String,
         camera_preview: Option<thumbnails::CameraPreviewDraw>,
@@ -33,11 +33,11 @@ impl Drag {
         }
     }
 
-    pub(super) fn contains(&self, id: SourceId) -> bool {
+    pub(super) fn contains(&self, id: PhotoId) -> bool {
         self.moved.contains(&id)
     }
 
-    pub(super) fn current(&self, order: impl IntoIterator<Item = SourceId>) -> bool {
+    pub(super) fn current(&self, order: impl IntoIterator<Item = PhotoId>) -> bool {
         self.order.iter().copied().eq(order)
     }
 

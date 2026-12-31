@@ -62,9 +62,9 @@ fn project_save_directory(document: &Document) -> Option<PathBuf> {
     if let Some(path) = &document.path {
         return path.parent().map(PathBuf::from);
     }
-    let first = document.project.source_ids().next()?;
+    let first = document.project.photo_ids().next()?;
     document
-        .source_path(first)
+        .capture_path(first)
         .ok()?
         .parent()
         .map(PathBuf::from)
@@ -217,7 +217,7 @@ impl Editor {
                 editor.welcome = false;
                 editor.status.set("Photos added");
                 let load = if editor.document.selection().active().is_none() {
-                    editor.document.accepted().project.source_ids().next()
+                    editor.document.accepted().project.photo_ids().next()
                 } else {
                     None
                 };

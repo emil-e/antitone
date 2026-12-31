@@ -13,7 +13,7 @@ pub struct AdjustmentLayerRecord {
     pub adjustment: AdjustmentLayer,
 }
 
-/// Source-owned processing order with unique, nonzero identities and usable adjustments.
+/// Photo-owned processing order with unique, nonzero identities and usable adjustments.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(transparent)]
 pub struct AdjustmentLayers {
@@ -189,7 +189,7 @@ impl AdjustmentLayers {
     }
 }
 
-impl Source {
+impl Photo {
     pub fn grade_snapshot(&self) -> GradingSnapshot {
         let layers = self
             .adjustment_layers

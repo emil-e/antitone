@@ -689,7 +689,7 @@ fn flat_fixture(editor: &mut Editor) {
     let reference = NativePhoto {
         reference: None,
         capture: ready.capture.clone(),
-        key: crate::source::SourceKey::new(std::path::Path::new("light.ARW"), ready.key.info()),
+        key: crate::capture::CaptureKey::new(std::path::Path::new("light.ARW"), ready.key.info()),
     };
     crate::editor::tests::paused_reference_fixture(editor, reference, None);
 }
@@ -1028,7 +1028,7 @@ fn measurement_button_and_enter_register_and_finish_without_the_post_draw_launch
             width: 24,
             height: 24,
         });
-        let source = editor.source_context().unwrap().source;
+        let source = editor.source_context().unwrap().capture;
         let expected = crate::sampling::camera::reference_coverage(
             &source,
             None,

@@ -1,13 +1,13 @@
 //! Digital starting exposure from the embedded preview and matching camera samples.
 use crate::{
     Error,
+    capture::PreviewResult,
     embedded_preview::Preview,
     evaluation::Context,
     exposure_reference::{self, ReferenceExposure, UnavailableReference as Unavailable},
     gpu::submission::Queue,
     processing::exposure_multiplier,
-    scan::CapturedSource,
-    source::PreviewResult,
+    scan::LoadedCapture,
 };
 use std::sync::{Arc, OnceLock};
 
@@ -17,23 +17,23 @@ impl super::Photos {
     /// measurement with an embedded reference.
     pub(super) async fn starting_exposure(
         &self,
-        key: &crate::source::SourceKey,
+        key: &crate::capture::CaptureKey,
         facts: Arc<super::PhotoFacts>,
-        mut capture: Option<Arc<CapturedSource>>,
-        priority: crate::source::Priority,
+        mut capture: Option<Arc<LoadedCapture>>,
+        priority: crate::capture::Priority,
         context: &Context,
         queue: &Queue,
     ) -> Result<ReferenceExposure, Error> {
         if let Some(value) = facts.reference.get() {
             return Ok(value.clone());
         }
-        let preview = self.sources.load_preview(key.clone()).await;
+        let preview = self.captures.load_preview(key.clone()).await;
         if let Some(value) = facts.reference.get() {
             return Ok(value.clone());
         }
         if matches!(preview, Ok(Some(_))) {
             if capture.is_none() {
-                capture = Some(self.sources.load_source(key.clone(), priority).await?);
+                capture = Some(self.captures.load_capture(key.clone(), priority).await?);
             }
             if capture.as_ref().is_some_and(|source| !key.matches(source)) {
                 return Err(Error::Project(
@@ -80,7 +80,7 @@ fn meter(
 
 #[cfg(all(test, feature = "render"))]
 pub(crate) fn digital_reference(
-    source: &CapturedSource,
+    source: &LoadedCapture,
     context: &Context,
     queue: &Queue,
 ) -> ReferenceExposure {
@@ -92,7 +92,7 @@ pub(crate) fn digital_reference(
 }
 
 #[cfg(test)]
-mod source_retention_tests;
+mod capture_retention_tests;
 #[cfg(test)]
 mod tests;
 
@@ -100,7 +100,7 @@ mod tests;
 mod photographic;
 
 fn measure(
-    source: &CapturedSource,
+    source: &LoadedCapture,
     preview: &Preview,
     context: &Context,
     queue: &Queue,
@@ -136,7 +136,7 @@ pub fn measure_digital(
 ) -> Result<ReferenceExposure, Error> {
     use crate::photographic::camera::measurement;
 
-    crate::source::validate_camera_matrix(as_shot_to_ap1)?;
+    crate::capture::validate_camera_matrix(as_shot_to_ap1)?;
     let area = crate::geometry::source_region(light.domain().finite()?)?;
     let size = measurement::size(area);
     estimate_grid(size, as_shot_to_ap1, preview, || {

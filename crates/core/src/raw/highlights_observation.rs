@@ -9,7 +9,7 @@ use crate::{
     grade::GradingSnapshot,
     processing::{FilmBaseline, InputSettings},
     render_fixture::RenderFixture,
-    scan::CapturedSource,
+    scan::LoadedCapture,
 };
 use std::{
     path::{Path, PathBuf},
@@ -113,14 +113,14 @@ fn supplied_early_highlights_source_observation() {
         let mut retained = None;
         for _ in 0..3 {
             let start = Instant::now();
-            let scan = CapturedSource::open(&root.join(relative)).unwrap();
+            let scan = LoadedCapture::open(&root.join(relative)).unwrap();
             timings.push(start.elapsed().as_secs_f64() * 1000.);
             retained = Some(scan);
         }
         let scan = retained.unwrap();
         if name == "zv1" {
             assert!(
-                scan.capture()
+                scan.raw()
                     .header()
                     .corrections
                     .reconstructed

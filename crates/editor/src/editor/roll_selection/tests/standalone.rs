@@ -1,5 +1,6 @@
 use crate::{
     application::Application,
+    capture::PixelCache,
     editor::{
         Activities, Document,
         canvas::preview::Display,
@@ -19,8 +20,7 @@ use crate::{
         viewer::Viewer,
         workspace_input::WorkspaceInput,
     },
-    project::Source,
-    source::PixelCache,
+    project::Photo,
 };
 use egui_kittest::{Harness, kittest::Queryable};
 use std::sync::Arc;
@@ -28,8 +28,8 @@ use std::sync::Arc;
 #[test]
 fn filmstrip_and_lightbox_browse_the_same_reordered_roll_without_a_workspace() {
     let mut document = Document::default();
-    let [a, b, c] = ["c.dng", "b.dng", "a.dng"]
-        .map(|name| document.register(Source::new(name.into())).unwrap());
+    let [a, b, c] =
+        ["c.dng", "b.dng", "a.dng"].map(|name| document.register(Photo::new(name.into())).unwrap());
     let editing = Editing::new(document).unwrap();
     let correction = correction::State::default();
     let mut viewer = Viewer::new(
@@ -122,7 +122,7 @@ fn filmstrip_and_lightbox_browse_the_same_reordered_roll_without_a_workspace() {
     h.key_press(egui::Key::Delete);
     h.run_steps(2);
     assert!(remove.get());
-    assert_eq!(editing.accepted().project.sources.len(), 3);
+    assert_eq!(editing.accepted().project.photos.len(), 3);
 
     show_toolbar.set(true);
     h.run_steps(3);
@@ -131,7 +131,7 @@ fn filmstrip_and_lightbox_browse_the_same_reordered_roll_without_a_workspace() {
     h.get_by_label("A to Z").click();
     h.run_steps(3);
     assert_eq!(
-        editing.accepted().project.source_ids().collect::<Vec<_>>(),
+        editing.accepted().project.photo_ids().collect::<Vec<_>>(),
         [c, b, a]
     );
     assert!(first.is_live());

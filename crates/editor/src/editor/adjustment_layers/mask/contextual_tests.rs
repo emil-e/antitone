@@ -6,7 +6,7 @@ fn start(editor: &mut Editor) -> AdjustmentLayerId {
         .document
         .accepted()
         .project
-        .source(source)
+        .photo(source)
         .unwrap()
         .adjustment_layers
         .as_ref()
@@ -39,7 +39,7 @@ fn rejected_mask_activation_and_late_cancellation_preserve_the_current_tool() {
         assert!(first.begin(stack, &tools, Kind::Linear, None, &status));
         let original = first.active().unwrap();
         let document = editor.document.accepted();
-        let source = document.project.source(stack.id().unwrap()).unwrap();
+        let source = document.project.photo(stack.id().unwrap()).unwrap();
         let layers = source.adjustment_layers.as_ref().unwrap();
         let linear = layers.records()[0].id;
         assert!(!next.begin(stack, &tools, Kind::Radial, Some(linear), &status));
@@ -73,7 +73,7 @@ fn gradient_refinement_does_not_require_an_executable_image() {
                 let mut document = editor.document.fixture();
                 let layers = document
                     .project
-                    .source_mut(source)
+                    .photo_mut(source)
                     .unwrap()
                     .adjustment_layers
                     .as_mut()
@@ -95,7 +95,7 @@ fn gradient_refinement_does_not_require_an_executable_image() {
             editor.finish_mask(true);
             let mut expected = before.clone();
             expected
-                .source_mut(source)
+                .photo_mut(source)
                 .unwrap()
                 .adjustment_layers
                 .as_mut()
@@ -145,7 +145,7 @@ fn refinement_changes_only_geometry_and_preserves_later_accepted_controls() {
         let source = editor.document.view().id().unwrap();
         assert_eq!(
             graded
-                .source(source)
+                .photo(source)
                 .unwrap()
                 .adjustment_layers
                 .as_ref()
@@ -161,7 +161,7 @@ fn refinement_changes_only_geometry_and_preserves_later_accepted_controls() {
         );
         let mut expected = graded.clone();
         expected
-            .source_mut(source)
+            .photo_mut(source)
             .unwrap()
             .adjustment_layers
             .as_mut()
@@ -194,7 +194,7 @@ fn document_admission_retires_the_gesture_before_preparation_is_polled() {
                     "replacement retires the unfinished refinement"
                 );
                 assert_ne!(editor.document.accepted().project, before);
-                assert!(editor.document.accepted().project.sources.is_empty());
+                assert!(editor.document.accepted().project.photos.is_empty());
             });
         });
     });
@@ -210,7 +210,7 @@ fn history_retains_refinement_and_release_applies_only_mask_geometry_to_restored
             edit.update(|project| {
                 if changed_source {
                     let layers = project
-                        .source_mut(source)
+                        .photo_mut(source)
                         .unwrap()
                         .adjustment_layers
                         .as_mut()
@@ -230,7 +230,7 @@ fn history_retains_refinement_and_release_applies_only_mask_geometry_to_restored
             let restored = editor.document.accepted().project.clone();
             let mut expected = restored.clone();
             expected
-                .source_mut(source)
+                .photo_mut(source)
                 .unwrap()
                 .adjustment_layers
                 .as_mut()
@@ -320,7 +320,7 @@ fn cancelled_new_keeps_refinement_and_actual_new_retires_it_without_applying() {
             app.update(|editor| editor.finish_mask(true));
             app.read(|editor| {
                 assert!(!editor.masking());
-                assert!(editor.document.accepted().project.sources.is_empty());
+                assert!(editor.document.accepted().project.photos.is_empty());
                 assert_eq!(editor.history_label(history::Direction::Undo), None);
             });
         });

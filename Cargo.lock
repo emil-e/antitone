@@ -237,12 +237,12 @@ name = "antitone"
 version = "0.2.0"
 dependencies = [
  "antitone",
+ "antitone-capture",
  "antitone-dinov2",
  "antitone-evaluation",
  "antitone-gpu",
  "antitone-ocio-reference",
  "antitone-raw",
- "antitone-source",
  "ash",
  "base64 0.22.1",
  "blake3",
@@ -273,6 +273,29 @@ dependencies = [
  "tempfile",
  "tiff",
  "wgpu",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
+name = "antitone-capture"
+version = "0.2.0"
+dependencies = [
+ "antitone-raw",
+ "blake3",
+ "blocking",
+ "bytemuck",
+ "event-listener",
+ "futures-channel",
+ "futures-lite",
+ "futures-util",
+ "glam",
+ "half",
+ "image",
+ "lcms2",
+ "log",
+ "serde",
+ "serde_json",
+ "tempfile",
  "windows-sys 0.59.0",
 ]
 
@@ -424,29 +447,6 @@ dependencies = [
  "image",
  "log",
  "tempfile",
-]
-
-[[package]]
-name = "antitone-source"
-version = "0.2.0"
-dependencies = [
- "antitone-raw",
- "blake3",
- "blocking",
- "bytemuck",
- "event-listener",
- "futures-channel",
- "futures-lite",
- "futures-util",
- "glam",
- "half",
- "image",
- "lcms2",
- "log",
- "serde",
- "serde_json",
- "tempfile",
- "windows-sys 0.59.0",
 ]
 
 [[package]]

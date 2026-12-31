@@ -75,10 +75,10 @@ fn publish_regions(editor: &mut Editor, metadata: crate::spatial_metadata::Metad
     );
 }
 
-fn unavailable_regions(editor: &mut Editor, ids: &[SourceId]) {
+fn unavailable_regions(editor: &mut Editor, ids: &[PhotoId]) {
     let mut metadata = (*editor.document.spatial.ready()).clone();
     for row in &mut metadata.roll.as_mut().unwrap().sources {
-        if ids.contains(&row.input.source) {
+        if ids.contains(&row.input.photo) {
             row.picture = None;
         }
     }
@@ -186,7 +186,7 @@ fn unavailable_outlines_have_compact_tool_and_thumbnail_cues_at_both_layouts() {
                     .document
                     .accepted()
                     .project
-                    .source_ids()
+                    .photo_ids()
                     .collect::<Vec<_>>()
             });
             h.update(|e| {
@@ -297,7 +297,7 @@ fn unavailable_outlines_have_compact_tool_and_thumbnail_cues_at_both_layouts() {
                     .document
                     .accepted()
                     .project
-                    .source_ids()
+                    .photo_ids()
                     .collect::<Vec<_>>();
                 unavailable_regions(editor, &ids);
             });
@@ -419,7 +419,7 @@ fn photo_auto_crop_initializes_the_normal_crop_draft_at_both_layouts() {
             stage(&mut h, "Photo");
             let old = prior_crop(&mut h);
             let before = h.read(|editor| editor.document.accepted().project.clone());
-            let source = h.read(|editor| editor.document.view().id().unwrap());
+            let photo = h.read(|editor| editor.document.view().id().unwrap());
             assert!(
                 h.query_by_role_and_label(egui::accesskit::Role::Button, "Auto-crop")
                     .is_none()
@@ -445,7 +445,7 @@ fn photo_auto_crop_initializes_the_normal_crop_draft_at_both_layouts() {
             }
             workflow::enter_numeric(&mut h, "Angle", "2.3");
             click_action(&mut h, "Auto-crop");
-            let proposed = margin::expected_crop(&h, source, 0.5);
+            let proposed = margin::expected_crop(&h, photo, 0.5);
             h.read(|editor| assert_eq!(editor.document.crop_edit().unwrap().draft, proposed));
             h.read(|editor| assert!(!editor.document.auto_crop.reviewing()));
             h.read(|editor| assert_eq!(editor.document.accepted().project, before));
@@ -466,7 +466,7 @@ fn photo_auto_crop_initializes_the_normal_crop_draft_at_both_layouts() {
             click_action(&mut h, "Auto-crop");
             click_action(&mut h, "Apply");
             let mut expected = before;
-            expected.source_mut(source).unwrap().crop = Some(proposed);
+            expected.photo_mut(photo).unwrap().crop = Some(proposed);
             h.read(|editor| assert_eq!(editor.document.accepted().project, expected));
             h.read(|editor| assert_eq!(editor.photo_crop(), Some(proposed)));
             wait_crop(&mut h, proposed);
@@ -668,7 +668,7 @@ fn photo_auto_crop_drawer_updates_only_its_draft_and_repair_can_switch_directly_
             h.read(|editor| {
                 assert_eq!(editor.photo_crop(), Some(expected));
                 assert_eq!(
-                    editor.document.accepted().project.source(id).unwrap().crop,
+                    editor.document.accepted().project.photo(id).unwrap().crop,
                     Some(expected)
                 );
                 assert_eq!(
@@ -787,12 +787,7 @@ fn missing_film_does_not_remove_roll_proposals_or_trim_their_applied_nominal_fra
                 let expected: Vec<_> = roll
                     .sources
                     .iter()
-                    .map(|r| {
-                        (
-                            r.input.source,
-                            crate::auto_crop::propose_spatial(r).unwrap(),
-                        )
-                    })
+                    .map(|r| (r.input.photo, crate::auto_crop::propose_spatial(r).unwrap()))
                     .collect();
                 let row = &mut roll.sources[0];
                 row.observation.as_mut().unwrap().boundaries[0] =
@@ -840,7 +835,7 @@ fn missing_film_does_not_remove_roll_proposals_or_trim_their_applied_nominal_fra
             h.read(|editor| {
                 for (id, crop) in &expected {
                     assert_eq!(
-                        editor.document.accepted().project.source(*id).unwrap().crop,
+                        editor.document.accepted().project.photo(*id).unwrap().crop,
                         Some(*crop),
                         "availability cannot trim the nominal photographic crop"
                     );
@@ -858,7 +853,7 @@ fn whole_roll_entry_ignores_selection_and_keeps_abstentions_unchanged() {
                 .document
                 .accepted()
                 .project
-                .source_ids()
+                .photo_ids()
                 .collect::<Vec<_>>()
         });
         h.update(|e| {
@@ -896,7 +891,7 @@ fn whole_roll_entry_ignores_selection_and_keeps_abstentions_unchanged() {
         });
         let mut expected = before;
         for id in [ids[0], ids[2]] {
-            expected.source_mut(id).unwrap().crop = Some(margin::expected_crop(&h, id, 0.5));
+            expected.photo_mut(id).unwrap().crop = Some(margin::expected_crop(&h, id, 0.5));
         }
         click_action(&mut h, "Apply");
         h.read(|editor| assert_eq!(editor.document.accepted().project, expected));
@@ -925,7 +920,7 @@ fn selected_look_cards_show_draft_framing_without_changing_the_accepted_recipe()
         h.step();
         save_existing_project(&mut h);
         let before = h.read(|editor| editor.document.accepted().project.clone());
-        let source = h.read(|editor| editor.document.view().id().unwrap());
+        let photo = h.read(|editor| editor.document.view().id().unwrap());
         let cards_ready = |editor: &Editor| {
             editor
                 .document
@@ -937,17 +932,17 @@ fn selected_look_cards_show_draft_framing_without_changing_the_accepted_recipe()
         stage(&mut h, "Conversion");
         click_action(&mut h, "Auto-crop roll");
         overlay::wait_context(&mut h);
-        let record = before.source(source).unwrap();
+        let record = before.photo(photo).unwrap();
         let projection = h.read(|editor| {
             Composition::with_crop(
                 editor.document.accepted().fixture_area(record.id).into(),
                 before.input.scan_orientation(),
                 record.orientation.unwrap_or_default(),
-                editor.auto_crop_preview(source).unwrap(),
+                editor.auto_crop_preview(photo).unwrap(),
             )
             .unwrap()
         });
-        let area = h.read(|editor| editor.document.accepted().fixture_area(source));
+        let area = h.read(|editor| editor.document.accepted().fixture_area(photo));
         assert_ne!(
             projection,
             Composition::with_crop(
@@ -964,7 +959,7 @@ fn selected_look_cards_show_draft_framing_without_changing_the_accepted_recipe()
                 .thumbnails
                 .preview()
                 .compositions
-                .contains(&(source, projection))
+                .contains(&(photo, projection))
         });
         h.read(|editor| assert!(cards_ready(editor)));
         h.read(|editor| assert_eq!(editor.document.accepted().project, before));
@@ -992,10 +987,10 @@ fn enter_applies_auto_crop_from_fullscreen_without_exiting_presentation() {
         stage(&mut h, "Conversion");
         click_action(&mut h, "Auto-crop roll");
         overlay::wait_context(&mut h);
-        let source = h.read(|editor| editor.document.view().id().unwrap());
+        let photo = h.read(|editor| editor.document.view().id().unwrap());
         let expected = h.read(|editor| {
             editor
-                .auto_crop_preview(source)
+                .auto_crop_preview(photo)
                 .flatten()
                 .expect("fixture has a crop proposal")
         });
@@ -1012,7 +1007,7 @@ fn enter_applies_auto_crop_from_fullscreen_without_exiting_presentation() {
                     .document
                     .accepted()
                     .project
-                    .source(source)
+                    .photo(photo)
                     .unwrap()
                     .crop,
                 Some(expected)

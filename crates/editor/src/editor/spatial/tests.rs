@@ -2,13 +2,12 @@ use super::*;
 use crate::editor::{Document, Editor, auto_crop, crop_editor::tests::request_auto_crop};
 use crate::{
     application::test_support::{TestApplication, with_application},
+    capture::CaptureProvider,
     editor::{
-        analysis, history,
-        source::provider_fixture::{HeldSources, ProviderFixture},
-        source_loading,
+        analysis, capture_loading, history,
+        source::provider_fixture::{HeldCaptures, ProviderFixture},
         tests::authored_fixture,
     },
-    source::SourceProvider,
 };
 use std::sync::Mutex;
 use std::{
@@ -33,36 +32,36 @@ fn programmed(editor: &mut Editor) -> oneshot::Sender<Result<Option<Metadata>, S
 }
 
 #[derive(Clone)]
-struct ObservedSources {
-    loader: source_loading::SourceLoader,
-    backend: Arc<dyn SourceProvider>,
+struct ObservedCaptures {
+    loader: capture_loading::CaptureLoader,
+    backend: Arc<dyn CaptureProvider>,
 }
 
-impl ObservedSources {
+impl ObservedCaptures {
     fn close(&self) {
         self.loader.close();
     }
 }
 
-fn fixture(sources: ObservedSources) -> Editor {
+fn fixture(sources: ObservedCaptures) -> Editor {
     fixture_with_provider(sources.backend)
 }
 
-fn fixture_with_provider(provider: Arc<dyn SourceProvider>) -> Editor {
+fn fixture_with_provider(provider: Arc<dyn CaptureProvider>) -> Editor {
     let mut editor = authored_fixture(&["roll-0.dng", "roll-1.dng"]);
-    editor.set_source_backend(Some(provider), None);
+    editor.set_capture_backend(Some(provider), None);
     editor.document.cache.set_budget(0);
     editor
 }
 
-type SourceStarts = Arc<Mutex<std::collections::BTreeMap<std::path::PathBuf, usize>>>;
+type CaptureStarts = Arc<Mutex<std::collections::BTreeMap<std::path::PathBuf, usize>>>;
 
-fn observed_by_source() -> (ObservedSources, Arc<AtomicUsize>, SourceStarts) {
+fn observed_by_source() -> (ObservedCaptures, Arc<AtomicUsize>, CaptureStarts) {
     let count = Arc::new(AtomicUsize::new(0));
     let starts = count.clone();
-    let sources = SourceStarts::default();
+    let sources = CaptureStarts::default();
     let observed = sources.clone();
-    let loader = source_loading::SourceLoader::new();
+    let loader = capture_loading::CaptureLoader::new();
     let backend = ProviderFixture::observing(loader.provider(None), move |key, _| {
         starts.fetch_add(1, Ordering::SeqCst);
         *observed
@@ -71,7 +70,7 @@ fn observed_by_source() -> (ObservedSources, Arc<AtomicUsize>, SourceStarts) {
             .entry(key.path().to_owned())
             .or_default() += 1;
     });
-    (ObservedSources { loader, backend }, count, sources)
+    (ObservedCaptures { loader, backend }, count, sources)
 }
 
 fn confirm_with_cached_camera_evidence(
@@ -206,12 +205,12 @@ fn missing_cached_camera_evidence_and_an_unavailable_worker_preserve_the_entire_
     });
 }
 
-fn observed() -> (ObservedSources, Arc<AtomicUsize>) {
+fn observed() -> (ObservedCaptures, Arc<AtomicUsize>) {
     let (scheduler, count, _) = observed_by_source();
     (scheduler, count)
 }
 
-fn assert_once_per_source(counts: &SourceStarts, document: &Document) {
+fn assert_once_per_source(counts: &CaptureStarts, document: &Document) {
     let counts = counts.lock().unwrap();
     assert!(
         !counts.is_empty(),
@@ -221,8 +220,8 @@ fn assert_once_per_source(counts: &SourceStarts, document: &Document) {
         assert!(
             document
                 .project
-                .source_ids()
-                .any(|id| document.source_path(id).is_ok_and(|p| p == *path)),
+                .photo_ids()
+                .any(|id| document.capture_path(id).is_ok_and(|p| p == *path)),
             "unexpected source {}",
             path.display()
         );
@@ -242,7 +241,7 @@ fn retained_camera_rasters_prepare_geometry_without_reacquiring_sources() {
         app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.accepted().project.source_ids().collect(),
+                editor.document.accepted().project.photo_ids().collect(),
                 cx,
             );
         });
@@ -253,9 +252,9 @@ fn retained_camera_rasters_prepare_geometry_without_reacquiring_sources() {
             let document = editor.document.accepted();
             document
                 .project
-                .source_ids()
+                .photo_ids()
                 .map(|id| {
-                    let key = document.source_key(id).unwrap();
+                    let key = document.capture_key(id).unwrap();
                     (id, editor.document.sampling_inputs.get(id, &key).unwrap())
                 })
                 .collect()
@@ -269,7 +268,7 @@ fn retained_camera_rasters_prepare_geometry_without_reacquiring_sources() {
             *editor.document.spatial.store() = crate::spatial_metadata::Store::default();
             auto_crop::start_review(
                 editor,
-                editor.document.accepted().project.source_ids().collect(),
+                editor.document.accepted().project.photo_ids().collect(),
                 cx,
             );
         });
@@ -288,7 +287,7 @@ fn retained_camera_rasters_prepare_geometry_without_reacquiring_sources() {
             assert_eq!(editor.document.spatial.ready().sources().len(), 2);
             let document = editor.document.accepted();
             for (id, raster) in &rasters {
-                let key = document.source_key(*id).unwrap();
+                let key = document.capture_key(*id).unwrap();
                 let reused = editor.document.sampling_inputs.get(*id, &key).unwrap();
                 assert!(Arc::ptr_eq(raster, &reused));
             }
@@ -309,7 +308,7 @@ fn reopening_discards_session_support_and_regenerates_framing_on_demand() {
             .document
             .accepted()
             .project
-            .source_ids()
+            .photo_ids()
             .map(|id| (editor.auto_crop_preview(id), editor.auto_crop_problem(id)))
             .collect::<Vec<_>>()
     };
@@ -317,7 +316,7 @@ fn reopening_discards_session_support_and_regenerates_framing_on_demand() {
         app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.accepted().project.source_ids().collect(),
+                editor.document.accepted().project.photo_ids().collect(),
                 cx,
             );
         });
@@ -352,7 +351,7 @@ fn reopening_discards_session_support_and_regenerates_framing_on_demand() {
         app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.accepted().project.source_ids().collect(),
+                editor.document.accepted().project.photo_ids().collect(),
                 cx,
             );
             assert!(editor.document.spatial.preparing());
@@ -387,7 +386,7 @@ fn authored_auto_crop_first_reuses_regions_for_analyze_without_accepting_either_
         app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.accepted().project.source_ids().collect(),
+                editor.document.accepted().project.photo_ids().collect(),
                 cx,
             )
         });
@@ -421,7 +420,7 @@ fn authored_auto_crop_first_reuses_regions_for_analyze_without_accepting_either_
 
             auto_crop::start_review(
                 editor,
-                editor.document.accepted().project.source_ids().collect(),
+                editor.document.accepted().project.photo_ids().collect(),
                 cx,
             );
         });
@@ -472,7 +471,7 @@ fn authored_auto_crop_first_reuses_regions_for_analyze_without_accepting_either_
 fn analysis_reuses_one_mixed_raster_roll_in_the_new_review_order() {
     let editor = authored_fixture(&["roll-0.dng", "patches.dng"]);
     let document = editor.document.accepted();
-    let mut order: Vec<_> = document.project.source_ids().collect();
+    let mut order: Vec<_> = document.project.photo_ids().collect();
     let expected = document.spatial_inputs();
     assert_eq!(expected.len(), 2);
     assert_ne!(expected[0].area, expected[1].area);
@@ -501,7 +500,7 @@ fn analysis_reuses_one_mixed_raster_roll_in_the_new_review_order() {
             let review = editor.document.analysis_review().unwrap();
             assert_eq!(review.approved.entries.len(), expected.len());
             for (row, input) in review.approved.entries.iter().zip(expected.iter().rev()) {
-                assert_eq!(row.source, input.source);
+                assert_eq!(row.photo, input.photo);
                 assert_eq!(row.active, analysis::rect(input.area));
             }
         });
@@ -542,7 +541,7 @@ fn authored_analyze_first_keeps_regions_after_review_cancel_and_auto_crop_reuses
         app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.accepted().project.source_ids().collect(),
+                editor.document.accepted().project.photo_ids().collect(),
                 cx,
             )
         });
@@ -574,7 +573,7 @@ fn restored_regions_open_review_without_pixels_and_fitting_reacquires_them() {
     let editor = fixture(scheduler.clone());
     with_application(editor, |app| {
         app.enter(|e, cx| {
-            auto_crop::start_review(e, e.document.accepted().project.source_ids().collect(), cx)
+            auto_crop::start_review(e, e.document.accepted().project.photo_ids().collect(), cx)
         });
         app.run_until(LIMIT, |e| !e.document.spatial.preparing());
         app.update(|e| {
@@ -637,8 +636,8 @@ fn restored_regions_open_review_without_pixels_and_fitting_reacquires_them() {
                 "collecting pixels must not rerun or replace finished detection"
             );
             let document = e.document.accepted();
-            for id in document.project.source_ids() {
-                let key = document.source_key(id).unwrap();
+            for id in document.project.photo_ids() {
+                let key = document.capture_key(id).unwrap();
                 assert!(
                     e.document.sampling_inputs.get(id, &key).is_some(),
                     "fitting did not acquire the grid for {id:?}"
@@ -675,10 +674,10 @@ fn shared_preparation_cancelled_before_poll_does_not_acquire_or_change_accepted_
     scheduler.close();
 }
 
-fn paused() -> (Arc<ProviderFixture>, HeldSources) {
+fn paused() -> (Arc<ProviderFixture>, HeldCaptures) {
     let first = std::sync::atomic::AtomicBool::new(true);
     ProviderFixture::holding_after_acquisition(
-        source_loading::SourceLoader::new().provider(None),
+        capture_loading::CaptureLoader::new().provider(None),
         move |_, _| first.swap(false, Ordering::Relaxed),
     )
 }
@@ -701,7 +700,7 @@ fn an_arbitrary_awaiter_can_use_regions_or_depart_without_retiring_document_prep
                         let ids: Vec<_> = metadata
                             .sources()
                             .iter()
-                            .map(|row| row.input.source)
+                            .map(|row| row.input.photo)
                             .collect();
                         *output.borrow_mut() = Some(ids);
                     })
@@ -718,8 +717,7 @@ fn an_arbitrary_awaiter_can_use_regions_or_depart_without_retiring_document_prep
                 !editor.document.spatial.preparing() && (depart || received.borrow().is_some())
             });
             app.read(|editor| {
-                let mut expected: Vec<_> =
-                    editor.document.accepted().project.source_ids().collect();
+                let mut expected: Vec<_> = editor.document.accepted().project.photo_ids().collect();
                 expected.sort_by_key(|id| id.0);
                 let mut ready: Vec<_> = editor
                     .document
@@ -727,7 +725,7 @@ fn an_arbitrary_awaiter_can_use_regions_or_depart_without_retiring_document_prep
                     .ready()
                     .sources()
                     .iter()
-                    .map(|row| row.input.source)
+                    .map(|row| row.input.photo)
                     .collect();
                 ready.sort_by_key(|id| id.0);
                 assert_eq!(ready, expected);
@@ -758,7 +756,7 @@ fn retiring_a_photo_visit_does_not_retire_document_region_preparation() {
         app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.accepted().project.source_ids().collect(),
+                editor.document.accepted().project.photo_ids().collect(),
                 cx,
             )
         });
@@ -785,7 +783,7 @@ fn document_retirement_cancels_publication_without_blocking_unrelated_cpu_work()
         app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.accepted().project.source_ids().collect(),
+                editor.document.accepted().project.photo_ids().collect(),
                 cx,
             )
         });
@@ -828,7 +826,7 @@ fn application_retirement_cancels_shared_continuation_before_source_delivery() {
         app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.accepted().project.source_ids().collect(),
+                editor.document.accepted().project.photo_ids().collect(),
                 cx,
             )
         });
@@ -864,7 +862,7 @@ fn shared_region_waiters_join_one_producer_and_modal_prevents_tool_replacement()
         let _waiter = app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.accepted().project.source_ids().collect(),
+                editor.document.accepted().project.photo_ids().collect(),
                 cx,
             );
             assert!(editor.document.analysis_operation().is_some());
@@ -883,7 +881,7 @@ fn shared_region_waiters_join_one_producer_and_modal_prevents_tool_replacement()
         app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.accepted().project.source_ids().collect(),
+                editor.document.accepted().project.photo_ids().collect(),
                 cx,
             )
         });
@@ -894,7 +892,7 @@ fn shared_region_waiters_join_one_producer_and_modal_prevents_tool_replacement()
                     .document
                     .accepted()
                     .project
-                    .source_ids()
+                    .photo_ids()
                     .all(|photo| editor.auto_crop_preview(photo).is_some())
             );
             assert!(editor.document.auto_crop.reviewing());

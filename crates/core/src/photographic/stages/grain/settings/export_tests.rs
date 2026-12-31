@@ -9,7 +9,7 @@ use crate::{
     grade::GradingSnapshot,
     processing::InputSettings,
     rendering::OutputTarget,
-    scan::CapturedSource,
+    scan::LoadedCapture,
 };
 #[cfg(all(
     feature = "gpu",
@@ -23,7 +23,7 @@ use std::{path::Path, sync::Arc};
 #[test]
 fn seeded_film_precedes_the_look_in_tiff_and_both_exr_precisions() {
     let (device, queue, renderer) = context();
-    let scan = CapturedSource::open(
+    let scan = LoadedCapture::open(
         &Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("tests/fixtures/raw/patches.dng"),
     )
@@ -184,7 +184,7 @@ fn seeded_film_precedes_the_look_in_tiff_and_both_exr_precisions() {
 fn original_reference_film_matches_authoritative_tiff_at_native_scale() {
     use std::sync::atomic::AtomicU64;
     let (device, queue, renderer) = context();
-    let scan = CapturedSource::open(
+    let scan = LoadedCapture::open(
         &Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("tests/fixtures/raw/patches.dng"),
     )

@@ -1,7 +1,7 @@
 //! Captured source support for the shared numerical roll estimate.
 use super::super::Document;
 use crate::{
-    Error, coverage::Coverage, project::SourceId, raw::Rect,
+    Error, coverage::Coverage, project::PhotoId, raw::Rect,
     roll_analysis::gpu::fit::sampling_inset, scan_regions::Areas,
 };
 
@@ -13,10 +13,10 @@ pub(in crate::editor) struct Request {
 
 #[derive(Clone, PartialEq, Debug)]
 pub(in crate::editor) struct ReviewedPhoto {
-    pub source: SourceId,
+    pub photo: PhotoId,
     pub active: Rect,
     pub areas: Areas,
-    pub file: crate::source::FileKey,
+    pub file: crate::capture::FileKey,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -25,8 +25,8 @@ pub(in crate::editor) struct Approved {
 }
 
 impl Approved {
-    pub(in crate::editor) fn entry(&self, id: SourceId) -> Option<&ReviewedPhoto> {
-        self.entries.iter().find(|entry| entry.source == id)
+    pub(in crate::editor) fn entry(&self, id: PhotoId) -> Option<&ReviewedPhoto> {
+        self.entries.iter().find(|entry| entry.photo == id)
     }
 }
 
@@ -40,14 +40,14 @@ pub(in crate::editor) fn rect([x, y, width, height]: [u32; 4]) -> Rect {
 }
 
 fn verify_file(document: &Document, approved: &Approved) -> Result<(), Error> {
-    if approved.entries.len() != document.project.sources.len() {
+    if approved.entries.len() != document.project.photos.len() {
         return Err(Error::UnusableSample("incomplete analysis-area review"));
     }
-    for id in document.project.source_ids() {
+    for id in document.project.photo_ids() {
         let row = approved
             .entry(id)
             .ok_or(Error::UnusableSample("missing photo in analysis review"))?;
-        if document.photo_facts(document.project.source(id)?).file != row.file {
+        if document.photo_facts(document.project.photo(id)?).file != row.file {
             return Err(Error::UnusableSample(
                 "source changed since analysis-area review",
             ));
@@ -109,24 +109,24 @@ pub(in crate::editor) fn assemble_review(
     if cancelled() {
         return Ok(None);
     }
-    let ids = document.project.source_ids();
+    let ids = document.project.photo_ids();
     let metadata = &document.spatial_metadata;
     let total = ids.len();
     let mut entries = Vec::with_capacity(total);
-    for (index, source) in ids.enumerate() {
+    for (index, photo) in ids.enumerate() {
         progress(index, total);
         if cancelled() {
             return Ok(None);
         }
         let regions = metadata
-            .source(source)
+            .source(photo)
             .ok_or(Error::UnusableSample("shared area detection is not ready"))?;
         entries.push(ReviewedPhoto {
-            source,
+            photo,
             active: regions.input.area.into(),
             areas: review_windows(document, regions)?,
             file: document
-                .photo_facts(document.project.source(source)?)
+                .photo_facts(document.project.photo(photo)?)
                 .file
                 .clone(),
         });

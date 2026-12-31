@@ -7,7 +7,7 @@ use crate::{
     adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage},
     geometry::SourcePoint,
     grade::GradeSettings,
-    project::{AdjustmentLayerId, AdjustmentLayers, Source},
+    project::{AdjustmentLayerId, AdjustmentLayers, Photo},
     viewport::CanvasLayout,
 };
 use glam::DVec2;
@@ -37,14 +37,14 @@ impl Kind {
 
     fn validate(self, stack: &Stack, id: Option<AdjustmentLayerId>) -> Result<(), Error> {
         let project = stack.effective()?;
-        let source_id = stack
+        let photo_id = stack
             .id()
             .ok_or(Error::InvalidParameter("no selected source"))?;
-        let source = project.source(source_id)?;
+        let photo = project.photo(photo_id)?;
         let Some(id) = id else {
             return Ok(());
         };
-        let layer = source
+        let layer = photo
             .adjustment_layers
             .as_ref()
             .and_then(|layers| layers.get(id))
@@ -166,16 +166,16 @@ impl MaskEdit {
         });
     }
 
-    fn preview_source(&self, source: &Source) -> Option<Source> {
+    fn preview_photo(&self, photo: &Photo) -> Option<Photo> {
         if self.creating() || !self.dragging() {
             return None;
         }
-        let mut source = source.clone();
-        self.apply(source.adjustment_layers.as_mut()?, None, || {
+        let mut photo = photo.clone();
+        self.apply(photo.adjustment_layers.as_mut()?, None, || {
             unreachable!("a mask preview edits an existing layer")
         })
         .ok()?;
-        Some(source)
+        Some(photo)
     }
 
     fn accept(&self, stack: &Stack) -> Result<AdjustmentLayerId, Error> {
@@ -183,13 +183,13 @@ impl MaskEdit {
             Target::Layer(id) => Some(id),
             Target::None => None,
         };
-        let source = stack
+        let photo = stack
             .id()
             .ok_or(Error::InvalidParameter("no selected photo"))?;
         let document = stack.accepted()?;
         stack.edit("Adjustment layers", |layers| {
             self.apply(layers, above, || {
-                document.ids.layer(document.project.source(source)?)
+                document.ids.layer(document.project.photo(photo)?)
             })
         })
     }
@@ -331,7 +331,7 @@ fn selected_mask(stack: &Stack) -> Option<AdjustmentLayer> {
         .accepted()
         .ok()?
         .project
-        .source(stack.id()?)
+        .photo(stack.id()?)
         .ok()?
         .adjustment_layers
         .as_ref()?
@@ -422,7 +422,7 @@ fn paint_geometry(
     }
 }
 
-// Derived UI tessellation only; the photographic mask remains analytic and source-owned.
+// Derived UI tessellation only; the photographic mask remains analytic and photo-owned.
 fn paint_coverage(
     painter: &egui::Painter,
     layout: CanvasLayout,

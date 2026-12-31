@@ -27,8 +27,8 @@ fn relative_editor() -> (Editor, tempfile::TempDir, PathBuf) {
     {
         let mut document = editor.document.fixture();
         document.path = Some(old.join("grade.antitone"));
-        document.project.source_mut(source).unwrap().path = "scans/frame.dng".into();
-        document.capture_source_files().unwrap();
+        document.project.photo_mut(source).unwrap().path = "scans/frame.dng".into();
+        document.register_capture_files().unwrap();
     }
     (editor, directory, new.join("grade.antitone"))
 }
@@ -66,7 +66,7 @@ fn save_as_preserves_private_mask_intent_and_release_keeps_rebased_paths_and_lat
                 .document
                 .accepted()
                 .project
-                .source(source)
+                .photo(source)
                 .unwrap()
                 .adjustment_layers
                 .as_ref()
@@ -113,7 +113,7 @@ fn save_as_preserves_private_mask_intent_and_release_keeps_rebased_paths_and_lat
             editor.test_mask_preview(mask);
             let original = editor.document.accepted();
             let accepted = &original.project;
-            let locator = original.source_path(source).unwrap();
+            let locator = original.capture_path(source).unwrap();
             let file = original.file_key(&locator);
             let visit = editor.visit_lifetime();
             with_application(editor, |app| {
@@ -131,23 +131,23 @@ fn save_as_preserves_private_mask_intent_and_release_keeps_rebased_paths_and_lat
                     assert!(!editor.document.dirty());
                     let document = editor.document.accepted();
                     assert_ne!(
-                        document.project.source(source).unwrap().path,
-                        accepted.source(source).unwrap().path
+                        document.project.photo(source).unwrap().path,
+                        accepted.photo(source).unwrap().path
                     );
-                    let path = document.source_path(source).unwrap();
+                    let path = document.capture_path(source).unwrap();
                     assert_eq!(document.file_key(&path), file);
                     assert_eq!(
                         path.canonicalize().unwrap(),
                         locator.canonicalize().unwrap()
                     );
                     assert_eq!(
-                        saved.source(source).unwrap().adjustment_layers,
-                        accepted.source(source).unwrap().adjustment_layers
+                        saved.photo(source).unwrap().adjustment_layers,
+                        accepted.photo(source).unwrap().adjustment_layers
                     );
                     let mut edit = editor.edit_photo("Later grade").unwrap();
                     edit.update(|project| {
                         let layers = project
-                            .source_mut(source)
+                            .photo_mut(source)
                             .unwrap()
                             .adjustment_layers
                             .as_mut()
@@ -168,8 +168,8 @@ fn save_as_preserves_private_mask_intent_and_release_keeps_rebased_paths_and_lat
                     assert!(!editor.mask_dragging());
                     assert!(editor.document.dirty());
                     let document = editor.document.accepted();
-                    let current = document.project.source(source).unwrap();
-                    assert_eq!(current.path, saved.source(source).unwrap().path);
+                    let current = document.project.photo(source).unwrap();
+                    assert_eq!(current.path, saved.photo(source).unwrap().path);
                     let layers = current.adjustment_layers.as_ref().unwrap();
                     assert_eq!(layers.records()[0].adjustment.grade.exposure, 0.75);
                     assert_eq!(layers.records()[0].name, "Later name");
@@ -189,7 +189,7 @@ fn creation_allocates_against_current_layers_after_history_without_reinstalling_
         let original = editor.document.accepted();
         let id = original
             .ids
-            .layer(original.project.source(source).unwrap())
+            .layer(original.project.photo(source).unwrap())
             .unwrap();
         editor
             .edit_adjustment_layers(|layers| {
@@ -208,14 +208,14 @@ fn creation_allocates_against_current_layers_after_history_without_reinstalling_
         editor.test_mask_preview(geometry(&editor, false));
         editor.restore_history(history::Direction::Redo, &UiContext::render_only());
         let restored = editor.document.accepted();
-        let photo = restored.project.source(source).unwrap();
+        let photo = restored.project.photo(source).unwrap();
         let before = photo.adjustment_layers.as_ref().unwrap();
         let id = AdjustmentLayerId(restored.ids.next_layer(photo));
         editor.finish_mask(true);
         let document = editor.document.accepted();
         let layers = document
             .project
-            .source(source)
+            .photo(source)
             .unwrap()
             .adjustment_layers
             .as_ref()

@@ -75,7 +75,7 @@ fn completed_photos_release_their_originals_before_the_batch_finishes() {
     let Input::Ready(first) = &request.photos[0].input else {
         panic!("first photo must have a captured ready lease");
     };
-    let first = Arc::downgrade(first.capture.capture());
+    let first = Arc::downgrade(first.capture.raw());
     let services = editor.output_services().unwrap();
     drop(editor);
     let mut checked = false;
@@ -147,23 +147,23 @@ fn filesystem_equivalent_unicode_names_never_replace_an_earlier_batch_output() {
         .document
         .accepted()
         .project
-        .source_ids()
+        .photo_ids()
         .collect::<Vec<_>>();
     for (index, stem) in ["Café", "Cafe\u{301}"].into_iter().enumerate() {
         let folder = directory.path().join(format!("source-{index}"));
         std::fs::create_dir(&folder).unwrap();
-        let original = editor.document.accepted().source_path(ids[index]).unwrap();
+        let original = editor.document.accepted().capture_path(ids[index]).unwrap();
         let copy = folder.join(format!("{stem}.dng"));
         std::fs::copy(original, &copy).unwrap();
         editor
             .document
             .fixture()
             .project
-            .source_mut(ids[index])
+            .photo_mut(ids[index])
             .unwrap()
             .path = copy;
     }
-    editor.document.fixture().capture_source_files().unwrap();
+    editor.document.fixture().register_capture_files().unwrap();
     let mut settings = draft(directory.path());
     settings.collision = Collision::Replace;
     let request = editor.capture_export(&settings).unwrap();
@@ -194,24 +194,24 @@ fn duplicate_basenames_are_disambiguated_even_when_replace_is_confirmed() {
         .document
         .accepted()
         .project
-        .source_ids()
+        .photo_ids()
         .collect::<Vec<_>>();
     // Distinct sources retain their interpretation/grades but have equal basenames.
     for (index, id) in ids.iter().enumerate() {
         let folder = directory.path().join(format!("input-{index}"));
         std::fs::create_dir(&folder).unwrap();
-        let original = editor.document.accepted().source_path(*id).unwrap();
+        let original = editor.document.accepted().capture_path(*id).unwrap();
         let copy = folder.join("frame.dng");
         std::fs::copy(original, &copy).unwrap();
         editor
             .document
             .fixture()
             .project
-            .source_mut(*id)
+            .photo_mut(*id)
             .unwrap()
             .path = copy;
     }
-    editor.document.fixture().capture_source_files().unwrap();
+    editor.document.fixture().register_capture_files().unwrap();
     let mut settings = draft(directory.path());
     settings.collision = Collision::Replace;
     let request = editor.capture_export(&settings).unwrap();

@@ -7,7 +7,7 @@ fn seed(editor: &mut Editor) {
     let area = editor.document.view().loaded().unwrap().area();
     let id = editor.document.view().id().unwrap();
     let mut document = editor.document.fixture();
-    let source = document.project.source_mut(id).unwrap();
+    let source = document.project.photo_mut(id).unwrap();
     let layers = source.adjustment_layers.as_mut().unwrap();
     layers
         .edit(layers.records()[0].id, |layer| {
@@ -294,7 +294,7 @@ fn selected_radial_handles_commit_axes_rotation_and_feather_without_changing_oth
             let mut expected = before;
             harness.read(|editor| {
                 let layers = expected
-                    .source_mut(editor.document.view().id().unwrap())
+                    .photo_mut(editor.document.view().id().unwrap())
                     .unwrap()
                     .adjustment_layers
                     .as_mut()

@@ -378,7 +378,7 @@ fn neutral_readout_bounds_extreme_samples_and_keeps_representable_hdr() {
 #[cfg(feature = "dng-sdk")]
 #[test]
 fn one_developed_capture_supplies_as_shot_digital_and_unbalanced_scan_light() {
-    use crate::{dng_fixture::Fixture, source::SourceInfo};
+    use crate::{capture::CaptureInfo, dng_fixture::Fixture};
     let file = Fixture {
         linear_rgb: true,
         signal: [1024, 2048, 1536],
@@ -388,10 +388,10 @@ fn one_developed_capture_supplies_as_shot_digital_and_unbalanced_scan_light() {
     .write();
     let capture = Arc::new(antitone_raw::capture::decode(file.path()).unwrap());
     let area = capture.header().developed_area();
-    let info = SourceInfo::from(capture.header());
+    let info = CaptureInfo::from(capture.header());
     let colour = info.transforms;
     let light =
-        crate::photographic::camera::develop(crate::source::FileKey::new(file.path()), capture)
+        crate::photographic::camera::develop(crate::capture::FileKey::new(file.path()), capture)
             .unwrap();
     let (device, queue) = crate::gpu::test_device();
     let context = Context::new(&device, CachePolicy::default());
@@ -443,7 +443,7 @@ fn one_developed_capture_supplies_as_shot_digital_and_unbalanced_scan_light() {
         colour.unity,
         crate::photographic::stages::interpretation::InspectionView::new(
             info.viewing()
-                .transform(crate::source::SourceWhiteBalance::AsShot),
+                .transform(crate::capture::SourceWhiteBalance::AsShot),
             0.,
         )
         .unwrap(),
@@ -498,7 +498,7 @@ fn scanner_without_white_can_invert_but_cannot_claim_as_shot_colour() {
     }
     .write();
     let header = antitone_raw::capture::inspect(file.path()).unwrap();
-    let info = crate::source::SourceInfo::from(&header);
+    let info = crate::capture::CaptureInfo::from(&header);
     let camera = info.transforms;
     let negative = InputSettings::negative(Calibration {
         dmin: DVec3::splat(0.75),
@@ -508,8 +508,8 @@ fn scanner_without_white_can_invert_but_cannot_claim_as_shot_colour() {
     assert!(camera.as_shot.is_none());
     assert!(camera.daylight.is_some());
     assert_eq!(
-        preview.transform(crate::source::SourceWhiteBalance::AsShot),
-        preview.transform(crate::source::SourceWhiteBalance::Daylight),
+        preview.transform(crate::capture::SourceWhiteBalance::AsShot),
+        preview.transform(crate::capture::SourceWhiteBalance::Daylight),
     );
     assert!(InputTransform::from_camera(InputSettings::Digital {}, &camera, None).is_err());
 }

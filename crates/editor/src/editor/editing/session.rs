@@ -10,7 +10,7 @@ use crate::{
         history::{Direction, History, Restored},
     },
     image_recipe::ImageRecipe,
-    project::{Project, SourceId},
+    project::{PhotoId, Project},
 };
 use std::{
     cell::RefCell,
@@ -27,17 +27,17 @@ struct State {
     saving: std::sync::Weak<()>,
 }
 
-/// The source selected by a live owner. Retaining a draft must not keep
+/// The photo selected by a live owner. Retaining a draft must not keep
 /// its target alive or let it publish after the owner has departed.
 #[derive(Clone, Default)]
-pub(in crate::editor) struct PhotoTarget(Weak<SourceId>);
+pub(in crate::editor) struct PhotoTarget(Weak<PhotoId>);
 
 impl PhotoTarget {
-    pub(in crate::editor) fn new(source: &Rc<SourceId>) -> Self {
-        Self(Rc::downgrade(source))
+    pub(in crate::editor) fn new(photo: &Rc<PhotoId>) -> Self {
+        Self(Rc::downgrade(photo))
     }
 
-    fn id(&self) -> Result<SourceId, Error> {
+    fn id(&self) -> Result<PhotoId, Error> {
         self.0.upgrade().map(|id| *id).ok_or(RETIRED_EDIT)
     }
 
@@ -307,7 +307,7 @@ impl Reader {
         Ok(self.0.upgrade().ok_or(RETIRED)?.borrow().effective())
     }
 
-    pub(in crate::editor) fn photograph(&self, id: SourceId) -> Result<ImageRecipe, Error> {
+    pub(in crate::editor) fn photograph(&self, id: PhotoId) -> Result<ImageRecipe, Error> {
         let owner = self.0.upgrade().ok_or(RETIRED)?;
         let document = owner.borrow().document();
         let project = self.effective()?;
@@ -342,7 +342,7 @@ impl Writer {
         let owner = self.0.upgrade().ok_or(RETIRED)?;
         let mut state = owner.borrow_mut();
         let photo = target.as_ref().map(PhotoTarget::id).transpose()?;
-        // Registration owns the whole document, including the source facts.
+        // Registration owns the whole document, including the capture facts.
         if state.working.document().is_some_and(Preview::active) {
             return Err(BUSY);
         }
@@ -380,13 +380,13 @@ impl Writer {
     }
 }
 
-fn check_sources(current: &Project, candidate: &Project) -> Result<(), Error> {
+fn check_photos(current: &Project, candidate: &Project) -> Result<(), Error> {
     // Writers may remove or reorder photos. Only registration can introduce
     // an identity, and only Save As can change the corresponding locator.
     let mut remaining: std::collections::HashMap<_, _> =
-        current.sources.iter().map(|s| (s.id, &s.path)).collect();
-    for source in &candidate.sources {
-        if remaining.remove(&source.id) != Some(&source.path) || source.starting_ev.is_some() {
+        current.photos.iter().map(|s| (s.id, &s.path)).collect();
+    for photo in &candidate.photos {
+        if remaining.remove(&photo.id) != Some(&photo.path) || photo.starting_ev.is_some() {
             return Err(Error::InvalidParameter("invalid photo registration"));
         }
     }
@@ -416,7 +416,7 @@ impl ProjectEdit {
     }
 
     pub(in crate::editor) fn try_replace(&mut self, candidate: Arc<Project>) -> Result<(), Error> {
-        check_sources(self.values.borrow().current(), &candidate)?;
+        check_photos(self.values.borrow().current(), &candidate)?;
         self.replace_snapshot(candidate);
         Ok(())
     }
@@ -440,7 +440,7 @@ impl Editing {
         &self,
         before: ProjectVersion,
         label: &'static str,
-        photo: Option<SourceId>,
+        photo: Option<PhotoId>,
     ) {
         let after = self.accepted().project.clone();
         self.history_mut().record(before, after, label, photo);

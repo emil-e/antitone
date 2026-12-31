@@ -22,7 +22,7 @@ struct Entry {
     before: ProjectVersion,
     after: ProjectVersion,
     label: &'static str,
-    photo: Option<SourceId>,
+    photo: Option<PhotoId>,
 }
 
 #[derive(Default)]
@@ -34,7 +34,7 @@ pub(super) struct History {
 pub(super) struct Restored {
     pub before: ProjectVersion,
     pub label: &'static str,
-    pub photo: Option<SourceId>,
+    pub photo: Option<PhotoId>,
 }
 
 impl History {
@@ -51,7 +51,7 @@ impl History {
         before: ProjectVersion,
         after: ProjectVersion,
         label: &'static str,
-        photo: Option<SourceId>,
+        photo: Option<PhotoId>,
     ) {
         if before == after {
             return;
@@ -115,7 +115,7 @@ impl Editor {
         &mut self,
         before: ProjectVersion,
         label: &'static str,
-        photo: Option<SourceId>,
+        photo: Option<PhotoId>,
     ) {
         self.document.editing.record_edit(before, label, photo);
     }

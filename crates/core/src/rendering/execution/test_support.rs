@@ -13,7 +13,7 @@ use crate::{
     },
     processing::{FilmBaseline, InputSettings},
     rendering::OutputTarget,
-    scan::CapturedSource,
+    scan::LoadedCapture,
 };
 use std::sync::Arc;
 
@@ -35,7 +35,7 @@ impl OutputReference {
 }
 
 pub(crate) struct OriginalControls<'a> {
-    pub source: &'a Arc<CapturedSource>,
+    pub source: &'a Arc<LoadedCapture>,
     pub reference_ev: Option<f64>,
     pub field: Option<Arc<GpuFlatField>>,
     pub input: InputSettings,

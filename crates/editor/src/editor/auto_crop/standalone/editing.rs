@@ -7,13 +7,13 @@ use crate::{
         history::Direction::{Redo, Undo},
         ui::{self, test_support::pointer},
     },
-    project::{AdjustmentLayerId, SourceId},
+    project::{AdjustmentLayerId, PhotoId},
 };
 use std::{sync::Arc, time::Duration};
 
 struct Exposure {
     writer: Writer,
-    photo: SourceId,
+    photo: PhotoId,
     target: crate::editor::editing::session::PhotoTarget,
     layer: AdjustmentLayerId,
     gesture: Option<ProjectEdit>,
@@ -23,7 +23,7 @@ impl Exposure {
     fn show(&mut self, ui: &mut egui::Ui) -> Result<egui::Rect, Error> {
         let project = self.writer.reader().effective()?;
         let mut ev = project
-            .source(self.photo)?
+            .photo(self.photo)?
             .adjustment_layers
             .as_ref()
             .and_then(|layers| layers.get(self.layer))
@@ -42,7 +42,7 @@ impl Exposure {
                 };
                 edit.try_update(|project| {
                     project
-                        .source_mut(self.photo)?
+                        .photo_mut(self.photo)?
                         .adjustment_layers
                         .as_mut()
                         .ok_or(Error::InvalidParameter("missing adjustment layers"))?
@@ -65,7 +65,7 @@ fn preview_follows_the_drag_and_atomic_crop_acceptance_preserves_the_single_expo
     with_album(|app, crop, regions| {
         let reader = crop.writer.reader();
         let initial = reader.accepted().unwrap();
-        let [peer, target] = [0, 1].map(|i| initial.project.sources[i].id);
+        let [peer, target] = [0, 1].map(|i| initial.project.photos[i].id);
         browse(app, target);
         app.enter(|album, cx| {
             crop.start_review(vec![peer, target], &album.context(cx))
@@ -81,7 +81,7 @@ fn preview_follows_the_drag_and_atomic_crop_acceptance_preserves_the_single_expo
             target: crop.viewer.current().edit_target(),
             layer: initial
                 .project
-                .source(target)
+                .photo(target)
                 .unwrap()
                 .adjustment_layers
                 .as_ref()
@@ -143,7 +143,7 @@ fn preview_follows_the_drag_and_atomic_crop_acceptance_preserves_the_single_expo
         assert!(
             graded
                 .project
-                .sources
+                .photos
                 .iter()
                 .all(|source| source.crop.is_none())
         );
@@ -155,7 +155,7 @@ fn preview_follows_the_drag_and_atomic_crop_acceptance_preserves_the_single_expo
         for entry in &draft.entries {
             assert!(entry.draft.is_some());
             assert_eq!(
-                cropped.project.source(entry.source).unwrap().crop,
+                cropped.project.photo(entry.photo).unwrap().crop,
                 entry.draft
             );
         }

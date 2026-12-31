@@ -7,7 +7,7 @@ use crate::{
         OutputTarget,
         preview::{DisplayFrame, PhotographRequest, PreviewRenderer, ViewCompositor, ViewImages},
     },
-    scan::CapturedSource,
+    scan::LoadedCapture,
 };
 use futures_util::FutureExt;
 use std::{
@@ -35,7 +35,7 @@ type GraphGate =
 pub(in crate::editor) struct Demand {
     pub frame: FrameRaster,
     pub fit_output: [u32; 2],
-    pub pixels: Arc<CapturedSource>,
+    pub pixels: Arc<LoadedCapture>,
     pub capture: PhotographRequest,
     pub target: OutputTarget,
     #[cfg(test)]
@@ -44,7 +44,7 @@ pub(in crate::editor) struct Demand {
 
 impl Demand {
     pub(in crate::editor) fn new(
-        pixels: Arc<CapturedSource>,
+        pixels: Arc<LoadedCapture>,
         frame: FrameRaster,
         fit_output: [u32; 2],
         capture: PhotographRequest,
@@ -335,7 +335,7 @@ impl WorkingView {
     }
 
     #[cfg(test)]
-    pub(in crate::editor) fn requested_source(&self) -> Option<&Arc<CapturedSource>> {
+    pub(in crate::editor) fn requested_capture(&self) -> Option<&Arc<LoadedCapture>> {
         self.wanted.as_ref().map(|wanted| &wanted.pixels)
     }
 

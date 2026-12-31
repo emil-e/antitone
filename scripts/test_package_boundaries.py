@@ -1,4 +1,4 @@
-"""Check source acquisition, RAW and evaluation boundaries without native libraries."""
+"""Check capture acquisition, RAW and evaluation boundaries without native libraries."""
 
 import json
 from pathlib import Path
@@ -16,10 +16,10 @@ class PackageBoundaries(unittest.TestCase):
             text=True,
         )
         packages = {package["name"]: package for package in json.loads(metadata)["packages"]}
-        roots = {"antitone-evaluation", "antitone-raw", "antitone-source"}
+        roots = {"antitone-evaluation", "antitone-raw", "antitone-capture"}
         allowed = {
             "antitone-evaluation": {"antitone-gpu"},
-            "antitone-source": {"antitone-raw"},
+            "antitone-capture": {"antitone-raw"},
             "antitone-raw": {"antitone-dng-sdk", "antitone-native-logging"},
             "antitone-gpu": set(),
             "antitone-dng-sdk": {"antitone-native-logging"},

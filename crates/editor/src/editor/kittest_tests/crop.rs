@@ -13,7 +13,7 @@ fn assert_crop_patch_pixels(harness: &mut Harness<'_, Editor>, capture: &RefCell
             editor
                 .document
                 .project_snapshot()
-                .source(editor.document.view().id().unwrap())
+                .photo(editor.document.view().id().unwrap())
                 .map(|source| source.grade_snapshot())
                 .and_then(|layers| {
                     crate::adjustment_layers::AdjustmentLayerPipeline::new(
@@ -342,7 +342,7 @@ fn crop_preview_keeps_original_coordinate_repairs_through_rotation_and_resize() 
             e.document
                 .fixture()
                 .project
-                .source_mut(id)
+                .photo_mut(id)
                 .unwrap()
                 .repairs
                 .insert(
@@ -452,7 +452,7 @@ fn crop_preview_keeps_original_coordinate_repairs_through_rotation_and_resize() 
                 position,
                 e.document
                     .project_snapshot()
-                    .source(e.document.view().id().unwrap())
+                    .photo(e.document.view().id().unwrap())
                     .map(|source| source.grade_snapshot())
                     .and_then(|layers| {
                         crate::adjustment_layers::AdjustmentLayerPipeline::new(
@@ -695,7 +695,7 @@ fn accepted_grading_survives_crop_apply_cancel_and_tool_replacement() {
             let mut expected = h.read(|editor| editor.document.accepted().project.clone());
             let source = h.read(|editor| editor.document.view().id().unwrap());
             if exit == "Apply" {
-                expected.source_mut(source).unwrap().crop = Some(draft);
+                expected.photo_mut(source).unwrap().crop = Some(draft);
             }
             h.get_by_role_and_label(egui::accesskit::Role::Button, exit)
                 .scroll_to_me();

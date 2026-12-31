@@ -10,13 +10,13 @@ fn authored_editor() -> Editor {
     let source = editor.document.view().id().unwrap();
     let id = {
         let mut document = editor.document.fixture();
-        let path = document.source_path(source).unwrap();
+        let path = document.capture_path(source).unwrap();
         document.path = Some(path.with_extension("antitone"));
-        document.project.source_mut(source).unwrap().path = path.file_name().unwrap().into();
-        document.capture_source_files().unwrap();
+        document.project.photo_mut(source).unwrap().path = path.file_name().unwrap().into();
+        document.register_capture_files().unwrap();
         document
             .ids
-            .repair(document.project.source(source).unwrap())
+            .repair(document.project.photo(source).unwrap())
             .unwrap()
     };
     editor
@@ -48,7 +48,7 @@ fn save_as_during_a_real_search_writes_only_capture_and_preserves_publication_on
                     .document
                     .accepted()
                     .project
-                    .source(stroke.photo.id)
+                    .photo(stroke.photo.id)
                     .unwrap()
                     .path
                     .clone()
@@ -63,7 +63,7 @@ fn save_as_during_a_real_search_writes_only_capture_and_preserves_publication_on
                     .document
                     .accepted()
                     .project
-                    .source(stroke.photo.id)
+                    .photo(stroke.photo.id)
                     .unwrap()
                     .repairs
                     .clone();
@@ -103,7 +103,7 @@ fn save_as_during_a_real_search_writes_only_capture_and_preserves_publication_on
             assert_eq!(
                 crate::project::Project::load(&path)
                     .unwrap()
-                    .source(stroke.photo.id)
+                    .photo(stroke.photo.id)
                     .unwrap()
                     .repairs,
                 captured
@@ -117,7 +117,7 @@ fn save_as_during_a_real_search_writes_only_capture_and_preserves_publication_on
                         .document
                         .accepted()
                         .project
-                        .source(stroke.photo.id)
+                        .photo(stroke.photo.id)
                         .unwrap()
                         .path,
                     locator
@@ -218,7 +218,7 @@ fn export_confirmation_captures_search_results_only_if_already_accepted_and_free
             let (source, calibration, gpu) = app.read(|editor| {
                 let document = editor.document.accepted();
                 (
-                    document.source_path(request.photos[0].id).unwrap(),
+                    document.capture_path(request.photos[0].id).unwrap(),
                     document
                         .project
                         .calibration()
@@ -229,7 +229,7 @@ fn export_confirmation_captures_search_results_only_if_already_accepted_and_free
                     editor.gpu.clone().unwrap(),
                 )
             });
-            let scan = crate::scan::CapturedSource::open(&source).unwrap();
+            let scan = crate::scan::LoadedCapture::open(&source).unwrap();
             let pipeline = crate::adjustment_layers::AdjustmentLayerPipeline::new(
                 calibration,
                 recipe.baseline,
@@ -256,7 +256,7 @@ fn export_confirmation_captures_search_results_only_if_already_accepted_and_free
                 let source = editor.document.view().id().unwrap();
                 edit.update(|project| {
                     let layers = project
-                        .source_mut(source)
+                        .photo_mut(source)
                         .unwrap()
                         .adjustment_layers
                         .as_mut()
@@ -322,7 +322,7 @@ fn snapshot_failures_leave_search_publication_and_existing_destinations_intact()
         std::fs::write(&path, b"existing destination").unwrap();
         let mut editor = authored_editor();
         if exporting {
-            editor.set_source_backend(None, None);
+            editor.set_capture_backend(None, None);
         }
         with_search(editor, |app, gate| {
             let stroke = app.enter(|editor, cx| {

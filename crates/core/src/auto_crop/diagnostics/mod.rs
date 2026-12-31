@@ -4,7 +4,7 @@ use crate::{
     coverage::Coverage,
     crop::Crop,
     geometry::SourceRegion,
-    project::{Project, SourceId},
+    project::{PhotoId, Project},
     scan_regions::Quad,
 };
 use serde::{Deserialize, Serialize};
@@ -38,7 +38,7 @@ struct Manifest {
 #[serde(deny_unknown_fields)]
 struct Case {
     project: PathBuf,
-    source: SourceId,
+    source: PhotoId,
     active_area: [u32; 4],
     observation: Observation,
     #[serde(default)]
@@ -144,7 +144,7 @@ fn load(path: &Path, inputs: &mut Inputs) -> Result<(Vec<CaseInput>, Vec<f64>)> 
             return Err("duplicate project/source case".into());
         }
         let project = Project::load(&target)?;
-        project.source(spec.source)?;
+        project.photo(spec.source)?;
         let active = SourceRegion::from(spec.active_area).validate()?;
         for marks in [
             &spec.marks.wanted,
@@ -197,7 +197,7 @@ fn output() -> Result<PathBuf> {
 }
 
 fn proposal(case: &CaseInput) -> Result<Crop> {
-    case.project.source(case.spec.source)?;
+    case.project.photo(case.spec.source)?;
     let active = case.spec.active_area.into();
     let areas = case
         .spec
@@ -285,7 +285,7 @@ pub(crate) fn score(crop: Crop, marks: &[Quad], wanted: bool) -> Result<Score> {
 fn report(cases: &[CaseInput], margins: &[f64]) -> Result<Value> {
     let mut results = vec![];
     for case in cases {
-        case.project.source(case.spec.source)?;
+        case.project.photo(case.spec.source)?;
         let active = case.spec.active_area.into();
         let base = proposal(case).map_err(|error| error.to_string());
         let mut proposals = vec![];

@@ -244,20 +244,20 @@ mod tests {
     use super::*;
     use crate::{
         coverage::Coverage,
-        project::SourceId,
-        scan::CapturedSource,
+        project::PhotoId,
+        scan::LoadedCapture,
         spatial_metadata::{Boundary, Input, Region},
     };
     use std::{path::PathBuf, sync::Arc};
 
-    fn review_fixture() -> (Arc<CapturedSource>, SourceRegions, Areas) {
+    fn review_fixture() -> (Arc<LoadedCapture>, SourceRegions, Areas) {
         let path =
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/raw/roll-0.dng");
-        let scan = CapturedSource::open(&path).unwrap();
+        let scan = LoadedCapture::open(&path).unwrap();
         let mut regions = SourceRegions {
             input: Input {
-                source: SourceId(1),
-                source_path: path,
+                photo: PhotoId(1),
+                capture_path: path,
                 area: scan.info().area,
                 correction: None,
             },

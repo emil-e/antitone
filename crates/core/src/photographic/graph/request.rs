@@ -11,7 +11,7 @@ use crate::photographic::stages::interpretation::InspectionView;
 #[cfg(test)]
 use crate::photographic::test_inputs::AuthoredPhotograph;
 #[cfg(test)]
-use crate::scan::CapturedSource;
+use crate::scan::LoadedCapture;
 
 /// Which image to return on the requested view grid.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -256,7 +256,7 @@ impl PhotographRequest {
     #[cfg(test)]
     pub(crate) fn source_view(
         &self,
-        developed: &Arc<CapturedSource>,
+        developed: &Arc<LoadedCapture>,
         field: Option<Arc<GpuFlatField>>,
         spec: &SourceRequest,
     ) -> Result<Value, Error> {

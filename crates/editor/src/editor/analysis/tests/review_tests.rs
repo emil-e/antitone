@@ -6,7 +6,7 @@ use crate::{scan_regions::Areas, viewport::PickDrag};
 fn approved(document: &Document) -> analysis::Approved {
     let entries = document
         .project
-        .source_ids()
+        .photo_ids()
         .map(|id| {
             let active: Rect = document.fixture_area(id).into();
             let opening = Coverage::rectangle(active).corners().map(|p| p.0);
@@ -21,9 +21,9 @@ fn approved(document: &Document) -> analysis::Approved {
             .corners()
             .map(|p| p.0);
             analysis::ReviewedPhoto {
-                source: id,
+                photo: id,
                 active,
-                file: document.file_key(&document.source_path(id).unwrap()),
+                file: document.file_key(&document.capture_path(id).unwrap()),
                 areas: Areas {
                     opening: Some(opening),
                     picture: Some(picture),
@@ -37,7 +37,7 @@ fn approved(document: &Document) -> analysis::Approved {
     analysis::Approved { entries }
 }
 
-fn add_review_photo(editor: &mut Editor, source: Source) -> SourceId {
+fn add_review_photo(editor: &mut Editor, source: Photo) -> PhotoId {
     let info = editor.document.view().loaded().unwrap().key.info().clone();
     editor
         .document
@@ -66,7 +66,7 @@ fn removal_keeps_the_review_owner_but_outdated_membership_cannot_start_fitting()
         app.enter(|editor, cx| editor.request_removal(cx));
         app.update(|editor| editor.dialogs.answer_for_test("Remove photos"));
         app.run_until(Duration::from_secs(15), |editor| {
-            editor.document.accepted().project.source(removed).is_err()
+            editor.document.accepted().project.photo(removed).is_err()
         });
         let after = app.read(|editor| {
             assert!(editor.document.analysis_review().is_some());
@@ -181,8 +181,8 @@ fn manual_analysis_warns_before_replacing_edits_on_any_photo() {
         let editor = ready_state();
         crate::application::test_support::with_application(editor, |app| {
             app.enter(|editor, cx| {
-                let mut other = editor.document.accepted().project.sources[0].clone();
-                other.id = SourceId(0);
+                let mut other = editor.document.accepted().project.photos[0].clone();
+                other.id = PhotoId(0);
                 other.path = "other.ARW".into();
                 match field {
                     0 => {
@@ -255,8 +255,8 @@ fn unavailable_analysis_device_tears_down_review_and_restore_working_photo() {
     crate::application::test_support::with_application(ready_state(), |app| {
         let (before, first, other) = app.enter(|editor, cx| {
             let first = editor.document.view().id();
-            let mut other = editor.document.accepted().project.sources[0].clone();
-            other.id = SourceId(0);
+            let mut other = editor.document.accepted().project.photos[0].clone();
+            other.id = PhotoId(0);
             other.path = "other.ARW".into();
             let layers = other.adjustment_layers.as_mut().unwrap();
             layers
@@ -276,7 +276,7 @@ fn unavailable_analysis_device_tears_down_review_and_restore_working_photo() {
             let ready = NativePhoto {
                 reference: None,
                 capture: crate::editor::tests::captured_fixture(),
-                key: editor.document.accepted().source_key(other).unwrap(),
+                key: editor.document.accepted().capture_key(other).unwrap(),
             };
             crate::editor::source::testing::complete(editor, Ok(ready));
             editor.confirm_analysis_review(cx);
@@ -305,8 +305,8 @@ fn retired_grades_do_not_trigger_the_photo_reset_warning() {
     let editor = ready_state();
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
-            let mut retired = editor.document.accepted().project.sources[0].clone();
-            retired.id = SourceId(0);
+            let mut retired = editor.document.accepted().project.photos[0].clone();
+            retired.id = PhotoId(0);
             retired.path = "retired.ARW".into();
             let layers = retired.adjustment_layers.as_mut().unwrap();
             layers
@@ -316,7 +316,7 @@ fn retired_grades_do_not_trigger_the_photo_reset_warning() {
                 .unwrap();
             let retired = {
                 let mut document = editor.document.fixture();
-                let id = document.project.add_source(retired).unwrap();
+                let id = document.project.add_photo(retired).unwrap();
                 document.project.remove_from_filmstrip(id).unwrap();
                 let baseline = document.project.input.film_baseline_mut().unwrap();
                 baseline.exposure = 1.;
@@ -337,7 +337,7 @@ fn retired_grades_do_not_trigger_the_photo_reset_warning() {
                     .len(),
                 1
             );
-            assert!(editor.document.accepted().project.source(retired).is_err());
+            assert!(editor.document.accepted().project.photo(retired).is_err());
         });
     });
 }
@@ -389,8 +389,8 @@ fn preparation_cancellation_and_failed_work_preserve_grade_and_areas() {
 fn one_picture_selection_applies_to_the_roll_without_editing_the_project() {
     crate::application::test_support::with_application(ready_state(), |app| {
         let (before, mut reply) = app.enter(|editor, cx| {
-            let mut other = editor.document.accepted().project.sources[0].clone();
-            other.id = SourceId(0);
+            let mut other = editor.document.accepted().project.photos[0].clone();
+            other.id = PhotoId(0);
             other.path = "other.ARW".into();
             let other = add_review_photo(editor, other);
             prepared(editor, cx);
@@ -596,8 +596,8 @@ fn review_browsing_and_cancel_keep_the_displayed_photo_without_changing_multi_se
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
             let first = editor.document.view().id().unwrap();
-            let mut other = editor.document.accepted().project.sources[0].clone();
-            other.id = SourceId(0);
+            let mut other = editor.document.accepted().project.photos[0].clone();
+            other.id = PhotoId(0);
             other.path = "other.ARW".into();
             let other = add_review_photo(editor, other);
             editor.select_roll_photo(1, egui::Modifiers::COMMAND, cx);

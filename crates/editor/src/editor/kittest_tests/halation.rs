@@ -5,7 +5,7 @@ fn reopened_inactive_texture_is_usable_and_can_be_repaired_before_enabling() {
     use crate::{
         halation::HalationSettings,
         processing::InputSettings,
-        project::{Project, Source},
+        project::{Photo, Project},
     };
 
     let directory = tempfile::tempdir().unwrap();
@@ -15,7 +15,7 @@ fn reopened_inactive_texture_is_usable_and_can_be_repaired_before_enabling() {
         ..Default::default()
     };
     project
-        .add_source(Source::new(fixture("roll-0.dng")))
+        .add_photo(Photo::new(fixture("roll-0.dng")))
         .unwrap();
     project.rendering.grain = GrainSettings {
         size: 0.12,

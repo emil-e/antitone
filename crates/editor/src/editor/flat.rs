@@ -11,14 +11,14 @@ use super::{
 use crate::{
     Error,
     application::Task,
+    capture::{InspectionRequest, Priority},
     coverage::Coverage,
     flat_field::{FlatFieldSettings, reference as reference_field},
     geometry::Composition,
     photographic::camera::camera_source,
     raw::Rect,
     rendering::preview::{PhotographRequest, PreviewRenderer},
-    scan::CapturedSource,
-    source::{InspectionRequest, Priority},
+    scan::LoadedCapture,
     viewport::Viewport,
 };
 use canvas::{
@@ -177,10 +177,10 @@ impl Controls {
         let Some(flat) = self.flat.upgrade() else {
             return;
         };
-        let Some((sources, view)) = self.viewer.reference_view() else {
+        let Some((captures, view)) = self.viewer.reference_view() else {
             return;
         };
-        flat.open(path, region, sources, view, cx);
+        flat.open(path, region, captures, view, cx);
     }
 }
 
@@ -279,7 +279,7 @@ impl FlatField {
         &self,
         path: PathBuf,
         region: Option<Rect>,
-        sources: Option<crate::acquisition::Acquisition>,
+        captures: Option<crate::acquisition::Acquisition>,
         preview: PhotoPreview,
         cx: &Context<'_>,
     ) -> Option<()> {
@@ -300,7 +300,7 @@ impl FlatField {
         let owner = Rc::downgrade(&tool);
         let installation = self.installation.borrow().clone();
         let task = cx.spawn(async move |cx| {
-            let result = prepare_reference(path, sources, preview, &cx).await;
+            let result = prepare_reference(path, captures, preview, &cx).await;
             drop(activity);
             if !installation.is_active() {
                 return;
@@ -350,7 +350,7 @@ impl FlatField {
 
 pub(super) struct Reference {
     pub path: PathBuf,
-    pub source: Arc<CapturedSource>,
+    pub capture: Arc<LoadedCapture>,
     pub preview: PhotoPreview,
 }
 
@@ -408,25 +408,25 @@ impl tool::Tool for FlatTool {
         cx: &Context<'_>,
     ) -> Option<canvas::Paint> {
         let Reference {
-            source, preview, ..
+            capture, preview, ..
         } = self.reference.as_mut()?;
-        let composition = Composition::new(source.area(), Default::default(), Default::default())
+        let composition = Composition::new(capture.area(), Default::default(), Default::default())
             .expect("prepared source area");
         let blocked = cx.has_modal();
         let view = AreaView::new(canvas, &mut self.viewport, composition, blocked);
         let layout = view.layout;
         let viewing = self.settings.get();
-        let capture = crate::photographic::parameters::ProcessingParameters::source_preview(
+        let request = crate::photographic::parameters::ProcessingParameters::source_preview(
             viewing.exposure,
-            source.info().viewing().transform(viewing.white_balance),
+            capture.info().viewing().transform(viewing.white_balance),
         )
         .and_then(PhotographRequest::inspection);
         let pixels = Pixels {
-            native: Some(source),
+            native: Some(capture),
             cached: None,
         };
-        let result = capture.and_then(|capture| {
-            preview.image(canvas, layout.view(), pixels, capture, &cx.executor())
+        let result = request.and_then(|request| {
+            preview.image(canvas, layout.view(), pixels, request, &cx.executor())
         });
         let image = preview.paint(canvas, layout.view(), "Source inspection", result);
 
@@ -455,7 +455,7 @@ impl tool::Tool for FlatTool {
         let (Some(reference), Some(coverage)) = (self.reference.as_ref(), self.region) else {
             return Stay;
         };
-        let Some(region) = coverage.exact_rectangle(reference.source.area()) else {
+        let Some(region) = coverage.exact_rectangle(reference.capture.area()) else {
             let message = "Flat-field support must be an integer source rectangle";
             cx.status(message);
             cx.report(support_failed(message.into()));
@@ -470,7 +470,7 @@ impl tool::Tool for FlatTool {
         };
         let cache = display.corrections().clone();
         let measurement = estimate(
-            reference.source.clone(),
+            reference.capture.clone(),
             reference.path.clone(),
             region,
             display,
@@ -486,7 +486,7 @@ impl tool::Tool for FlatTool {
 }
 
 async fn estimate(
-    source: Arc<CapturedSource>,
+    capture: Arc<LoadedCapture>,
     path: PathBuf,
     region: Rect,
     display: Arc<PreviewRenderer>,
@@ -498,7 +498,7 @@ async fn estimate(
         reference_field::estimate_from_light(
             display.evaluation(),
             display.queue(),
-            camera_source(&source)?,
+            camera_source(&capture)?,
             region,
             || stop.is_cancelled(),
         )
@@ -586,8 +586,8 @@ async fn prepare_reference(
     let request = InspectionRequest::capture(path.clone())
         .await
         .map_err(|error| error.to_string())?;
-    let sources = &acquisition.photos.sources;
-    let header = sources
+    let captures = &acquisition.photos.captures;
+    let header = captures
         .inspect(request)
         .await
         .map_err(|error| format!("{}: {error}", path.display()))?;
@@ -598,15 +598,15 @@ async fn prepare_reference(
         async move { acquisition.proxies.cached(&renderer, &lookup).await },
         &cx.executor(),
     );
-    let source = sources
-        .load_source(key.clone(), Priority::Foreground)
+    let capture = captures
+        .load_capture(key.clone(), Priority::Foreground)
         .await
         .map_err(|error| format!("{}: {error}", path.display()))?;
 
-    if !key.matches(&source) {
+    if !key.matches(&capture) {
         return Err("The reference differs from the inspected source".into());
     }
-    let scan = source.clone();
+    let scan = capture.clone();
     let context = display.evaluation().clone();
     let queue = display.queue().clone();
     let region = crate::background::run(move |stop| {
@@ -627,7 +627,7 @@ async fn prepare_reference(
     Ok((
         Reference {
             path,
-            source,
+            capture,
             preview,
         },
         region,

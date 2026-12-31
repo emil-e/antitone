@@ -1,10 +1,10 @@
 use super::{worker::Worker, *};
 use crate::{
+    capture::FileKey,
     photo_acquisition::PhotoFacts,
     photographic::{parameters::ProcessingParameters, stages::look::Looks},
     preview_readback::image_pixels,
     processing::InputSettings,
-    source::FileKey,
 };
 use futures_util::FutureExt;
 
@@ -38,27 +38,27 @@ fn authored_raw_produces_resident_and_graded_thumbnails_without_a_painter() {
         header.colour,
         crate::raw::capture::Colour::Profile(_)
     ));
-    let mut source = crate::project::Source::new(file.path().into());
+    let mut source = crate::project::Photo::new(file.path().into());
     source.orientation = Some(
         crate::raw::photo_orientation_from_libraw_flip(header.capture_flip().unwrap()).unwrap(),
     );
-    let id = project.add_source(source).unwrap();
-    let source = project.source(id).unwrap().clone();
+    let id = project.add_photo(source).unwrap();
+    let source = project.photo(id).unwrap().clone();
     let locator = FileKey::new(file.path());
     let facts = Arc::new(PhotoFacts::new(locator, None));
     let reference = &facts.reference;
-    let source_key = ThumbnailSourceKey {
+    let capture_key = ThumbnailSourceKey {
         id,
         facts: facts.clone(),
     };
-    let loader = source_loading::SourceLoader::new();
-    let cache = Arc::new(source_loading::PixelCache::new(8 << 20));
+    let loader = capture_loading::CaptureLoader::new();
+    let cache = Arc::new(capture_loading::PixelCache::new(8 << 20));
     let acquisition = Acquisition::new(loader.provider(None), cache.clone(), None);
     let target = OutputTarget::Srgb;
 
     let lookup = PhotoFacts::new(facts.file.clone(), None);
     let native_key =
-        pollster::block_on(acquisition.photos.source_key(file.path(), &lookup)).unwrap();
+        pollster::block_on(acquisition.photos.capture_key(file.path(), &lookup)).unwrap();
     assert!(
         pollster::block_on(acquisition.proxies.samples().cached(&native_key))
             .unwrap()
@@ -66,11 +66,14 @@ fn authored_raw_produces_resident_and_graded_thumbnails_without_a_painter() {
     );
     assert!(cache.get_proxy(&native_key).is_none());
     assert!(lookup.reference.get().is_none());
-    assert_eq!(native_key.info(), &crate::source::SourceInfo::from(&header));
+    assert_eq!(
+        native_key.info(),
+        &crate::capture::CaptureInfo::from(&header)
+    );
 
     let mut thumbnail = |version| {
         let key = ImageKey {
-            source: source_key.clone(),
+            source: capture_key.clone(),
             target,
             version,
         };
@@ -79,7 +82,7 @@ fn authored_raw_produces_resident_and_graded_thumbnails_without_a_painter() {
                 key,
                 file.path().to_owned(),
                 true,
-                source_loading::Priority::Visible,
+                capture_loading::Priority::Visible,
                 Some(acquisition.clone()),
             )
             .expect("uncached thumbnail request");
@@ -103,7 +106,7 @@ fn authored_raw_produces_resident_and_graded_thumbnails_without_a_painter() {
     let Product::Camera(camera) = fresh.as_ref() else {
         panic!("expected resident camera pixels")
     };
-    assert_eq!(source_key.store_key().as_ref(), Some(&native_key));
+    assert_eq!(capture_key.store_key().as_ref(), Some(&native_key));
     let proxy = cache
         .get_proxy(&native_key)
         .expect("source loader published camera samples");
@@ -123,10 +126,10 @@ fn authored_raw_produces_resident_and_graded_thumbnails_without_a_painter() {
         .unwrap()
         .unwrap()
         .unwrap();
-    assert!(Arc::ptr_eq(&uploaded, camera.source_proxy().unwrap()));
+    assert!(Arc::ptr_eq(&uploaded, camera.capture_proxy().unwrap()));
     assert_eq!(uploaded.size(), proxy.dimensions());
 
-    let other_cache = Arc::new(source_loading::PixelCache::new(0));
+    let other_cache = Arc::new(capture_loading::PixelCache::new(0));
     let other = Acquisition::new(loader.provider(None), other_cache.clone(), None);
     assert!(other_cache.get_proxy(&native_key).is_none());
     assert!(

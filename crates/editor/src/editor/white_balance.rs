@@ -1,7 +1,7 @@
 #[cfg(test)]
 use super::Editor;
 use super::{
-    Balance, GpuHandles, SourceId,
+    Balance, GpuHandles, PhotoId,
     adjustment_layers::{HeldSelection, Target},
     context::Context,
     editing::{ProjectEdit, session::Writer},
@@ -11,7 +11,7 @@ use super::{
 };
 use crate::{
     Error, coverage::Coverage, exposure_reference::ReferenceExposure, image_recipe::ImageRecipe,
-    scan::CapturedSource,
+    scan::LoadedCapture,
 };
 #[cfg(test)]
 use crate::{
@@ -61,11 +61,11 @@ impl LayerInput {
 
     fn for_target(
         reader: &super::editing::session::Reader,
-        photo: SourceId,
+        photo: PhotoId,
         target: Target,
     ) -> Result<Self, String> {
         let project = reader.effective().map_err(|error| error.to_string())?;
-        let source = project.source(photo).map_err(|error| error.to_string())?;
+        let source = project.photo(photo).map_err(|error| error.to_string())?;
         let recipe = reader
             .photograph(photo)
             .map_err(|error| error.to_string())?;
@@ -83,7 +83,7 @@ impl LayerInput {
     #[cfg(test)]
     pub fn measure(
         self,
-        source: &CapturedSource,
+        source: &LoadedCapture,
         reference: Option<&ReferenceExposure>,
         field: Option<Arc<GpuFlatField>>,
         region: Coverage,
@@ -175,7 +175,7 @@ impl measurement::Visit {
             }
         };
         self.measure(cx, display, patch, move |gpu, context, region, stopped| {
-            let source = &context.source;
+            let source = &context.capture;
             let reference = context.reference.as_ref();
             let field = context.correction.gpu()?;
             match input {
@@ -227,7 +227,7 @@ fn apply_film_balance(
 pub(super) fn set_layer(
     editor: &mut Editor,
     value: Balance,
-    target: (SourceId, Target),
+    target: (PhotoId, Target),
 ) -> Result<(), String> {
     let writer = editor.document.editing.writer();
     let edit = writer
@@ -240,14 +240,14 @@ fn apply_layer_balance(
     writer: &Writer,
     mut edit: ProjectEdit,
     value: Balance,
-    (photo, target): (SourceId, Target),
+    (photo, target): (PhotoId, Target),
 ) -> Result<(), String> {
     let Target::Layer(id) = target else {
         return Err("WB pick has no target layer".into());
     };
     edit.try_update(|project| {
         project
-            .source_mut(photo)?
+            .photo_mut(photo)?
             .adjustment_layers
             .as_mut()
             .ok_or(Error::InvalidParameter("selected layer is unavailable"))?

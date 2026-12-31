@@ -5,7 +5,7 @@ use crate::{
 };
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
-fn editor() -> (Editor, crate::source::SourceLoader) {
+fn editor() -> (Editor, crate::capture::CaptureLoader) {
     let mut editor = fixture();
     let path = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
         .join("tests/fixtures/raw/patches.dng");
@@ -15,9 +15,9 @@ fn editor() -> (Editor, crate::source::SourceLoader) {
     editor
         .document
         .viewer
-        .reset(editor.document.accepted().project.source_ids().next());
-    let scheduler = crate::source::SourceLoader::new();
-    editor.set_source_backend(Some(scheduler.provider(None)), None);
+        .reset(editor.document.accepted().project.photo_ids().next());
+    let scheduler = crate::capture::CaptureLoader::new();
+    editor.set_capture_backend(Some(scheduler.provider(None)), None);
     (editor, scheduler)
 }
 
@@ -34,7 +34,7 @@ fn live_save_without_backend_or_paint_preserves_later_edits_history_visit_and_so
                 e.document.cache.clone(),
                 e.document
                     .accepted()
-                    .source_path(e.document.view().id().unwrap())
+                    .capture_path(e.document.view().id().unwrap())
                     .unwrap(),
             )
         });
@@ -86,7 +86,7 @@ fn live_save_without_backend_or_paint_preserves_later_edits_history_visit_and_so
             assert_eq!(
                 e.document
                     .accepted()
-                    .source_path(e.document.view().id().unwrap())
+                    .capture_path(e.document.view().id().unwrap())
                     .unwrap(),
                 locator
             );
@@ -100,7 +100,7 @@ fn live_save_without_backend_or_paint_preserves_later_edits_history_visit_and_so
 
 #[test]
 fn queued_save_excludes_later_discoveries_and_keeps_them_for_the_next_save() {
-    use crate::project::{Project, Save, Source};
+    use crate::project::{Photo, Project, Save};
     let base = crate::raw_fixture::bayer_dng_with_rgb([6000; 3]);
     let raw =
         crate::preview_fixture::append(base.path(), [32, 32], &[128; 32 * 32 * 3], true, Some(2));
@@ -109,9 +109,9 @@ fn queued_save_excludes_later_discoveries_and_keeps_them_for_the_next_save() {
     let id = editor
         .document
         .fixture()
-        .register(Source::new(raw.path().to_owned()))
+        .register(Photo::new(raw.path().to_owned()))
         .unwrap();
-    let loader = crate::source::SourceLoader::new();
+    let loader = crate::capture::CaptureLoader::new();
     let directory = tempfile::tempdir().unwrap();
     let first = directory.path().join("before.antitone");
     let next = directory.path().join("after.antitone");
@@ -121,7 +121,7 @@ fn queued_save_excludes_later_discoveries_and_keeps_them_for_the_next_save() {
         app.pump();
         let measured = app.read(|e| {
             assert!(e.document.write.pending());
-            let photo = crate::editor::prepare_source(&e.document.accepted(), id, &loader, None);
+            let photo = crate::editor::prepare_photo(&e.document.accepted(), id, &loader, None);
             assert!(e.document.accepted().image_recipe(id).is_ok());
             let Some(crate::exposure_reference::ReferenceExposure::Matched(exposure)) =
                 photo.reference
@@ -133,15 +133,15 @@ fn queued_save_excludes_later_discoveries_and_keeps_them_for_the_next_save() {
         drop(hold);
         app.run_until(Duration::from_secs(15), |e| !e.interaction_blocked());
         let before = Project::load(&first).unwrap();
-        assert_eq!(before.source(id).unwrap().orientation, None);
-        assert_eq!(before.source(id).unwrap().starting_ev, None);
+        assert_eq!(before.photo(id).unwrap().orientation, None);
+        assert_eq!(before.photo(id).unwrap().starting_ev, None);
         app.enter(|e, cx| {
             assert!(!e.document.dirty());
             e.save_project(next.clone(), Save::New, None, cx);
         });
         app.run_until(Duration::from_secs(15), |e| !e.interaction_blocked());
         let after = Project::load(&next).unwrap();
-        let photo = after.source(id).unwrap();
+        let photo = after.photo(id).unwrap();
         assert!(photo.orientation.is_some());
         assert_eq!(photo.starting_ev, Some(measured));
     });
@@ -205,7 +205,7 @@ fn retiring_queued_write_drops_its_continuation_and_cannot_finish_a_new_operatio
         app.read(|e| {
             assert!(!e.document.write.pending());
             assert!(!e.interaction_blocked() && e.activities.view().is_none());
-            assert!(e.document.accepted().project.sources.is_empty());
+            assert!(e.document.accepted().project.photos.is_empty());
             assert!(!e.document.files.allow_close());
             assert!(!e.dialogs.is_open());
         });
@@ -280,7 +280,7 @@ fn successful_save_continues_new_open_and_close_without_another_ui_pass() {
                 match &transition {
                     Transition::New => {
                         assert!(
-                            e.document.accepted().project.sources.is_empty()
+                            e.document.accepted().project.photos.is_empty()
                                 && e.document.accepted().path.is_none()
                         );
                         assert!(store.upgrade().is_none() && !e.document.files.allow_close());
@@ -288,7 +288,7 @@ fn successful_save_continues_new_open_and_close_without_another_ui_pass() {
                     Transition::Open(path) => {
                         assert_eq!(e.document.accepted().path.as_ref(), Some(path));
                         assert!(
-                            e.document.accepted().project.sources.is_empty()
+                            e.document.accepted().project.photos.is_empty()
                                 && store.upgrade().is_none()
                                 && !e.document.files.allow_close()
                         );
@@ -352,14 +352,14 @@ fn acquisition_validates_physical_inputs_without_editor_and_keeps_the_parent_cac
                 .join("tests/fixtures/raw/patches.dng")],
         )
         .unwrap();
-    let parent = Arc::new(crate::source::PixelCache::new(0));
+    let parent = Arc::new(crate::capture::PixelCache::new(0));
     let accepted = document.project.clone();
-    let source = document.project.sources[0].id;
-    let path = document.source_path(source).unwrap();
-    let scan = crate::scan::CapturedSource::open(&path).unwrap();
-    let key = document.source_key(source).unwrap();
-    parent.publish_source(key.clone(), scan.clone()).unwrap();
-    let loader = crate::source::SourceLoader::new();
+    let source = document.project.photos[0].id;
+    let path = document.capture_path(source).unwrap();
+    let scan = crate::scan::LoadedCapture::open(&path).unwrap();
+    let key = document.capture_key(source).unwrap();
+    parent.publish_capture(key.clone(), scan.clone()).unwrap();
+    let loader = crate::capture::CaptureLoader::new();
     let provider = loader.provider(Some(parent.clone()));
     let acquired = pollster::block_on(
         crate::editor::source::acquire(&document, source, provider.clone()).unwrap(),
@@ -367,7 +367,7 @@ fn acquisition_validates_physical_inputs_without_editor_and_keeps_the_parent_cac
     .unwrap();
     assert!(Arc::ptr_eq(&acquired.capture, &scan));
     let mut candidate = document.clone();
-    candidate.project.source_mut(source).unwrap().path = "missing-source.dng".into();
+    candidate.project.photo_mut(source).unwrap().path = "missing-source.dng".into();
     let load = crate::editor::source::acquire(&candidate, source, provider).unwrap();
     assert!(pollster::block_on(load).is_err());
     assert_eq!(document.project, accepted);

@@ -4,7 +4,7 @@ use std::sync::Arc;
 mod rebase_exposure;
 use crate::{
     application::test_support::with_application,
-    editor::{document::Document, source_loading, tests::fixture},
+    editor::{capture_loading, document::Document, tests::fixture},
 };
 use std::{
     path::{Path, PathBuf},
@@ -17,7 +17,7 @@ fn path(name: &str) -> PathBuf {
         .join(name)
 }
 
-fn editor(scheduler: source_loading::SourceLoader) -> Editor {
+fn editor(scheduler: capture_loading::CaptureLoader) -> Editor {
     let mut editor = fixture();
     editor.document.install(Document::default());
     editor.set_dmin(None);
@@ -29,7 +29,7 @@ fn editor(scheduler: source_loading::SourceLoader) -> Editor {
             .unwrap()
     });
 
-    editor.set_source_backend(Some(scheduler.provider(None)), None);
+    editor.set_capture_backend(Some(scheduler.provider(None)), None);
     editor.display.renderer =
         Some(crate::editor::display::DisplayFixture::for_device(&device).renderer(&queue));
     editor.document.view().preview_mut().working =
@@ -39,7 +39,7 @@ fn editor(scheduler: source_loading::SourceLoader) -> Editor {
 
 #[test]
 fn ordinary_photo_loading_retains_the_native_lease_in_the_fresh_document_cache() {
-    let scheduler = source_loading::SourceLoader::new();
+    let scheduler = capture_loading::CaptureLoader::new();
     let directory = tempfile::tempdir().unwrap();
     let project = directory.path().join("opened.antitone");
     with_application(editor(scheduler.clone()), |app| {
@@ -69,7 +69,7 @@ fn ordinary_photo_loading_retains_the_native_lease_in_the_fresh_document_cache()
 
 #[test]
 fn import_history_correction_and_new_run_without_backend_or_painting() {
-    let scheduler = source_loading::SourceLoader::new();
+    let scheduler = capture_loading::CaptureLoader::new();
     with_application(editor(scheduler.clone()), |app| {
         app.enter(|e, access| {
             e.add_raws(vec![path("patches.dng")], access);
@@ -79,7 +79,7 @@ fn import_history_correction_and_new_run_without_backend_or_painting() {
         });
         let (accepted, selected, visit) = app.read(|e| {
             assert!(e.document.view().loaded().is_some(), "{}", e.status);
-            assert_eq!(e.document.accepted().project.sources.len(), 1);
+            assert_eq!(e.document.accepted().project.photos.len(), 1);
             assert!(e.document.dirty());
             (
                 e.document.accepted().project.clone(),
@@ -102,7 +102,7 @@ fn import_history_correction_and_new_run_without_backend_or_painting() {
         app.run_until(Duration::from_secs(15), |e| !e.interaction_blocked());
         app.read(|e| {
             assert!(
-                e.document.accepted().project.sources.is_empty(),
+                e.document.accepted().project.photos.is_empty(),
                 "status={} undo={:?}",
                 e.status,
                 e.history_label(crate::editor::history::Direction::Undo)
@@ -152,18 +152,18 @@ fn input_stage_switch_and_history_apply_each_photographs_transform_to_one_captur
     .unwrap();
     let red = directory.path().join("red-neutral.dng");
     std::fs::write(&red, super::super::tests::dng_with_red_as_shot(&original)).unwrap();
-    let alternate = crate::scan::CapturedSource::open(&red).unwrap();
+    let alternate = crate::scan::LoadedCapture::open(&red).unwrap();
     assert_ne!(
         alternate.info().transforms.as_shot.unwrap(),
         alternate.info().transforms.unity
     );
-    let scheduler = source_loading::SourceLoader::new();
+    let scheduler = capture_loading::CaptureLoader::new();
     with_application(editor(scheduler.clone()), |app| {
         app.enter(|e, cx| e.add_raws(vec![path("patches.dng"), red], cx));
         app.run_until(Duration::from_secs(15), |e| {
             !e.interaction_blocked() && !e.document.view().loading()
         });
-        let baseline = app.read(|e| e.document.accepted().project.sources.clone());
+        let baseline = app.read(|e| e.document.accepted().project.photos.clone());
         for (target, history) in [
             (InputSettings::Digital {}, None),
             (InputSettings::default(), None),
@@ -185,13 +185,13 @@ fn input_stage_switch_and_history_apply_each_photographs_transform_to_one_captur
             let (snapshot, provider) = app.read(|e| {
                 assert_eq!(e.document.accepted().project.input, target, "{}", e.status);
                 assert_eq!(
-                    e.document.accepted().project.sources,
+                    e.document.accepted().project.photos,
                     baseline,
                     "switching does not rewrite saved photos"
                 );
-                (e.document.capture(), e.source_provider().unwrap())
+                (e.document.capture(), e.capture_provider().unwrap())
             });
-            for id in snapshot.project.source_ids() {
+            for id in snapshot.project.photo_ids() {
                 let photo = pollster::block_on(
                     crate::editor::source::acquire(&snapshot, id, provider.clone()).unwrap(),
                 )
@@ -207,7 +207,7 @@ fn input_stage_switch_and_history_apply_each_photographs_transform_to_one_captur
                 assert_eq!(recipe.neutral.processing_transform().unwrap().1, expected);
             }
             app.read(|e| {
-                assert_eq!(e.document.accepted().project.sources, baseline);
+                assert_eq!(e.document.accepted().project.photos, baseline);
                 assert_eq!(
                     e.history_label(history::Direction::Undo),
                     Some("Input stage")
@@ -225,7 +225,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
         processing::InputSettings,
     };
 
-    let scheduler = source_loading::SourceLoader::new();
+    let scheduler = capture_loading::CaptureLoader::new();
 
     with_application(editor(scheduler.clone()), |app| {
         app.enter(|e, cx| e.add_raws(vec![path("patches.dng")], cx));
@@ -240,7 +240,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
             let mut candidate = e.document.capture();
             let source = candidate
                 .project
-                .source(e.document.view().id().unwrap())
+                .photo(e.document.view().id().unwrap())
                 .unwrap();
             let map = Arc::new(
                 FlatField::from_nodes(
@@ -265,10 +265,10 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
             let preview = e.display.renderer.as_ref().unwrap();
             let cold =
                 crate::editor::display::DisplayFixture::for_device(preview.evaluation().device());
-            let uncorrected = crate::editor::prepare_source(
+            let uncorrected = crate::editor::prepare_photo(
                 &e.document.accepted(),
                 e.document.view().id().unwrap(),
-                &crate::source::SourceLoader::new(),
+                &crate::capture::CaptureLoader::new(),
                 None,
             );
             let proxy = crate::editor::tests::fixture_proxy(
@@ -402,7 +402,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
     fn proxy_pixels(
         e: &Editor,
         ready: &crate::editor::NativePhoto,
-        proxy: &crate::rendering::preview::GpuSourceProxy,
+        proxy: &crate::rendering::preview::GpuCaptureProxy,
         input: InputSettings,
     ) -> Vec<[f32; 4]> {
         use crate::rendering::preview::PhotographRequest;
@@ -424,12 +424,12 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
         let document = e.document.accepted();
         let source = document
             .project
-            .source(e.document.view().id().unwrap())
+            .photo(e.document.view().id().unwrap())
             .unwrap();
         let recipe = project
             .image_recipe_with_reference(
                 source,
-                crate::image_recipe::SourceBinding::from_file(
+                crate::image_recipe::CaptureBinding::from_file(
                     ready.key.info().clone(),
                     ready.capture.path(),
                 ),
@@ -454,7 +454,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
 
 #[test]
 fn failed_open_preserves_the_accepted_document_history_and_pixels() {
-    let scheduler = source_loading::SourceLoader::new();
+    let scheduler = capture_loading::CaptureLoader::new();
     let directory = tempfile::tempdir().unwrap();
     let destination = directory.path().join("candidate.antitone");
     let mut candidate = Document::default();
@@ -511,7 +511,7 @@ fn failed_open_preserves_the_accepted_document_history_and_pixels() {
 
 #[test]
 fn queued_import_is_retired_by_document_replacement() {
-    let scheduler = source_loading::SourceLoader::new();
+    let scheduler = capture_loading::CaptureLoader::new();
     let e = editor(scheduler.clone());
     let hold = crate::background::testing::pause();
     with_application(e, |app| {
@@ -532,7 +532,7 @@ fn queued_import_is_retired_by_document_replacement() {
         drop(hold);
         app.run_until(Duration::from_secs(15), |e| !e.interaction_blocked());
         app.read(|e| {
-            assert!(e.document.accepted().project.sources.is_empty());
+            assert!(e.document.accepted().project.photos.is_empty());
             assert!(e.document.view().loaded().is_none());
             assert_eq!(e.status.get(), "Project ready");
         });
@@ -544,20 +544,20 @@ fn queued_import_is_retired_by_document_replacement() {
 fn replacing_an_accepted_import_retires_its_pending_photo_delivery() {
     use crate::editor::source::provider_fixture::ProviderFixture;
 
-    let scheduler = source_loading::SourceLoader::new();
+    let scheduler = capture_loading::CaptureLoader::new();
     let mut e = editor(scheduler);
     let (provider, held) = ProviderFixture::holding_after_acquisition(
-        e.source_backend.clone().unwrap(),
-        |_, priority| priority == source_loading::Priority::Foreground,
+        e.capture_backend.clone().unwrap(),
+        |_, priority| priority == capture_loading::Priority::Foreground,
     );
-    e.set_source_backend(Some(provider), None);
+    e.set_capture_backend(Some(provider), None);
     with_application(e, |app| {
         app.enter(|e, access| e.add_raws(vec![path("patches.dng")], access));
         let request = held.wait_in(app, Duration::from_secs(10));
         assert!(request.key.path().ends_with("patches.dng"));
         held.allow_future();
         app.read(|e| {
-            assert_eq!(e.document.accepted().project.sources.len(), 1);
+            assert_eq!(e.document.accepted().project.photos.len(), 1);
             assert_eq!(
                 e.history_label(history::Direction::Undo),
                 Some("Import photos")
@@ -574,7 +574,7 @@ fn replacing_an_accepted_import_retires_its_pending_photo_delivery() {
         app.read(|e| {
             assert!(!e.interaction_blocked());
             assert!(
-                e.document.accepted().project.sources.is_empty()
+                e.document.accepted().project.photos.is_empty()
                     && e.document.view().loaded().is_none()
             );
         });

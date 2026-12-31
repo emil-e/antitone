@@ -15,7 +15,7 @@ fn row_icon_actions_preserve_selection_and_show_active_and_bypassed_states() {
                     .document
                     .fixture()
                     .project
-                    .source_mut(source)
+                    .photo_mut(source)
                     .unwrap()
                     .adjustment_layers
                     .as_mut()

@@ -2,15 +2,15 @@
 
 use antitone::{
     processing::InputSettings,
-    project::{Project, Save, Source, SourceId},
+    project::{Photo, PhotoId, Project, Save},
 };
 
 fn project() -> Project {
     let mut project = Project::default();
     for path in ["one.dng", "two.dng"] {
         project
-            .add_source(Source {
-                id: SourceId(0),
+            .add_photo(Photo {
+                id: PhotoId(0),
                 path: path.into(),
 
                 starting_ev: None,
@@ -112,7 +112,7 @@ fn null_adjustments_load_as_zero_and_nonfinite_adjustments_save_as_zero() {
     let path = directory.path().join("roll.antitone");
     let mut expected = project();
     expected.input.film_baseline_mut().unwrap().wb.tint = -0.5;
-    expected.sources[0].adjustment_layers = Some(
+    expected.photos[0].adjustment_layers = Some(
         antitone::project::AdjustmentLayers::with_global(antitone::grade::GradeSettings {
             wb: antitone::color::Balance {
                 warmth: 0.25,
@@ -183,13 +183,13 @@ fn the_project_stores_records_without_an_allocator() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("roll.antitone");
     let mut live = project();
-    let source = live.sources[1].clone();
+    let source = live.photos[1].clone();
     live.remove_from_filmstrip(source.id).unwrap();
     live.save(&path, Save::New).unwrap();
     let mut reopened = Project::load(&path).unwrap();
     assert_eq!(live, reopened);
 
-    assert_eq!(reopened.add_source(source).unwrap(), SourceId(2));
+    assert_eq!(reopened.add_photo(source).unwrap(), PhotoId(2));
 
     let mut wire: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
@@ -256,12 +256,12 @@ fn invalid_records_cannot_replace_a_saved_project() {
         },
         {
             let mut p = project.clone();
-            p.sources[0].path.clear();
+            p.photos[0].path.clear();
             p
         },
         {
             let mut p = project.clone();
-            p.sources[1].id = p.sources[0].id;
+            p.photos[1].id = p.photos[0].id;
             p
         },
         {

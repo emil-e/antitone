@@ -204,7 +204,7 @@ fn original_adapter_rejects_a_different_capture_even_when_program_and_layout_mat
         let (device, queue, renderer) = context().await;
         let scan = scan();
         let file = crate::dng_fixture::Fixture::default().write();
-        let unrelated = CapturedSource::open(file.path()).unwrap();
+        let unrelated = LoadedCapture::open(file.path()).unwrap();
         let spec =
             SourceRequest::inspection_fixture(frame(&scan), scan.info().transforms.unity, None)
                 .unwrap()

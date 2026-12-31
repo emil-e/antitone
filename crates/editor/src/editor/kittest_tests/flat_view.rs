@@ -14,18 +14,18 @@ fn reference_viewing_white_follows_the_scanning_pixels_not_the_photo_input() {
             e.document.view().set_source_exposure(0.75);
             e.document
                 .view()
-                .set_source_white_balance(crate::source::SourceWhiteBalance::AsShot);
+                .set_source_white_balance(crate::capture::SourceWhiteBalance::AsShot);
         });
         harness.step();
         workflow::wait_settled(&mut harness);
         harness.read(|e| {
             let state = e.document.flat_edit().unwrap();
             let state = state.borrow();
-            let source = &state.reference.as_ref().unwrap().source;
+            let source = &state.reference.as_ref().unwrap().capture;
             let transform = source
                 .info()
                 .viewing()
-                .transform(crate::source::SourceWhiteBalance::AsShot);
+                .transform(crate::capture::SourceWhiteBalance::AsShot);
             assert_ne!(transform, glam::DMat3::IDENTITY);
             let parameters = crate::photographic::parameters::ProcessingParameters::source_preview(
                 0.75, transform,
@@ -47,10 +47,10 @@ fn reference_viewing_white_follows_the_scanning_pixels_not_the_photo_input() {
 fn a_uniform_cached_proxy_can_paint_but_cannot_supply_flat_scopes_or_measurements() {
     editor_harness(|mut harness, _| {
         let path = fixture("bare-light.dng");
-        let source = CapturedSource::open(&path).unwrap();
-        let key = crate::source::SourceKey::for_load(&path, source.file().clone(), source.info());
+        let source = LoadedCapture::open(&path).unwrap();
+        let key = crate::capture::CaptureKey::for_load(&path, source.file().clone(), source.info());
         // The real reference has opposing red and green gradients.
-        let uniform = crate::scan::SourceProxy::from_cached(
+        let uniform = crate::scan::CaptureProxy::from_cached(
             [1, 1],
             vec![[0.25, 0.25, 0.25, 1.]],
             source.info().transforms.unity,
@@ -81,7 +81,7 @@ fn a_uniform_cached_proxy_can_paint_but_cannot_supply_flat_scopes_or_measurement
             let crate::editor::canvas::ImageSource::Native(native) = input.source() else {
                 panic!("scope demand followed the provisional proxy");
             };
-            assert!(Arc::ptr_eq(native, &reference.source));
+            assert!(Arc::ptr_eq(native, &reference.capture));
             let trace = scope_binding::read_trace(editor);
             assert_eq!(
                 editor.scopes.settings(input.target()).plot,
@@ -145,7 +145,7 @@ fn standalone_reference_supplies_the_painted_canvas_and_scopes_at_both_layouts()
     editor_harness(|mut harness, _| {
         harness.update(|editor| {
             assert!(editor.document.view().loaded().is_none());
-            assert!(editor.document.accepted().project.sources.is_empty());
+            assert!(editor.document.accepted().project.photos.is_empty());
             editor
                 .document
                 .fixture()
@@ -176,7 +176,7 @@ fn standalone_reference_supplies_the_painted_canvas_and_scopes_at_both_layouts()
                 let state = editor.document.flat_edit().unwrap();
                 let state = state.borrow();
                 let ready = state.reference.as_ref().unwrap();
-                let reference = &ready.source;
+                let reference = &ready.capture;
                 let layout = editor.canvas_layout().unwrap().0;
                 assert_eq!(
                     layout.composition,

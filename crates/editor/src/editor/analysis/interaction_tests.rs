@@ -6,8 +6,8 @@ use crate::{
             testing,
             workflow_tests::{LIMIT, fixture},
         },
+        capture_loading,
         history::Direction,
-        source_loading,
     },
 };
 use std::{
@@ -18,8 +18,8 @@ use std::{
 
 #[test]
 fn tool_entry_replaces_the_owned_interaction_without_accepting_its_draft() {
-    let sources = source_loading::SourceLoader::new();
-    let editor = fixture(sources.clone());
+    let captures = capture_loading::CaptureLoader::new();
+    let editor = fixture(captures.clone());
     let before = editor.document.accepted().project.clone();
     with_application(editor, |app| {
         app.enter(|editor, cx| {
@@ -70,14 +70,14 @@ fn tool_entry_replaces_the_owned_interaction_without_accepting_its_draft() {
             assert_eq!(editor.document.accepted().project, before);
         });
     });
-    sources.close();
+    captures.close();
 }
 
 #[test]
 fn changing_input_from_review_retires_its_projection_even_without_a_source_provider() {
     for fail in [false, true] {
-        let sources = source_loading::SourceLoader::new();
-        let mut editor = fixture(sources.clone());
+        let captures = capture_loading::CaptureLoader::new();
+        let mut editor = fixture(captures.clone());
         editor.preferences.scopes_visible = true;
         editor.scopes.visible = true;
         with_application(editor, |app| {
@@ -88,7 +88,7 @@ fn changing_input_from_review_retires_its_projection_even_without_a_source_provi
                 editor.request_input(InputSettings::Digital {}, cx);
                 assert!(editor.dialogs.is_open());
                 if fail {
-                    editor.set_source_backend(None, None);
+                    editor.set_capture_backend(None, None);
                 }
                 editor.dialogs.answer_for_test("Switch stage");
             });
@@ -106,14 +106,14 @@ fn changing_input_from_review_retires_its_projection_even_without_a_source_provi
                     editor.document.accepted().project.input,
                     InputSettings::Digital {}
                 );
-                assert_eq!(editor.document.accepted().project.sources, before.sources);
+                assert_eq!(editor.document.accepted().project.photos, before.photos);
                 if fail {
                     assert!(editor.document.view().loaded().is_none());
                     assert!(editor.status.get().contains("Source services unavailable"));
                 }
             });
         });
-        sources.close();
+        captures.close();
     }
 }
 
@@ -132,9 +132,9 @@ impl Drop for Retirement {
 #[allow(clippy::too_many_arguments)]
 fn held_work<I: 'static, T: Send + 'static>(
     document: fn(I) -> Document,
-    sources: Arc<dyn SourceProvider>,
+    captures: Arc<dyn CaptureProvider>,
     output: T,
-    entered: mpsc::Sender<Weak<crate::scan::CapturedSource>>,
+    entered: mpsc::Sender<Weak<crate::scan::LoadedCapture>>,
     release: mpsc::Receiver<()>,
     returned: mpsc::Sender<()>,
     probe: ContinuationProbe,
@@ -147,7 +147,7 @@ fn held_work<I: 'static, T: Send + 'static>(
             // cleanup, not to model production review assembly's metadata-only input.
             let document = document(request);
             let physical =
-                crate::editor::source::acquire(&document, document.project.sources[1].id, sources)
+                crate::editor::source::acquire(&document, document.project.photos[1].id, captures)
                     .map_err(|error| error.to_string())?;
             let scan = futures_lite::future::or(
                 async {
@@ -178,8 +178,8 @@ fn owner_retirement_releases_running_preparation_and_fitting_while_physical_inpu
 {
     for fitting in [false, true] {
         for replace in [false, true] {
-            let sources = source_loading::SourceLoader::new();
-            let editor = fixture(sources.clone());
+            let captures = capture_loading::CaptureLoader::new();
+            let editor = fixture(captures.clone());
             with_application(editor, |app| {
                 app.enter(|editor, cx| editor.request_manual_analysis(cx));
                 app.run_until(LIMIT, |editor| editor.document.analysis_review().is_some());
@@ -188,7 +188,7 @@ fn owner_retirement_releases_running_preparation_and_fitting_while_physical_inpu
                 let (returned, returns) = mpsc::channel();
                 let probe = ContinuationProbe::default();
                 let (before, proposed) = app.enter(|editor, cx| {
-                    let sources = editor.source_provider().unwrap();
+                    let captures = editor.capture_provider().unwrap();
                     let before = editor.document.accepted().project.clone();
                     if fitting {
                         let request = editor.analysis_request().unwrap();
@@ -196,7 +196,7 @@ fn owner_retirement_releases_running_preparation_and_fitting_while_physical_inpu
                         let proposed = outcome.project(&before);
                         *editor.document._analysis.workers.fit.borrow_mut() = Some(held_work(
                             |request: Request| request.document,
-                            sources,
+                            captures,
                             Box::new(outcome),
                             entered,
                             resume,
@@ -214,7 +214,7 @@ fn owner_retirement_releases_running_preparation_and_fitting_while_physical_inpu
                         *editor.document._analysis.workers.preparation.borrow_mut() =
                             Some(held_work(
                                 |document| document,
-                                sources,
+                                captures,
                                 reviewed,
                                 entered,
                                 resume,
@@ -312,15 +312,15 @@ fn owner_retirement_releases_running_preparation_and_fitting_while_physical_inpu
                     );
                 }
             });
-            sources.close();
+            captures.close();
         }
     }
 }
 
 #[test]
 fn a_retained_receiver_cannot_enter_review_or_report_over_its_successor() {
-    let sources = source_loading::SourceLoader::new();
-    with_application(fixture(sources.clone()), |app| {
+    let captures = capture_loading::CaptureLoader::new();
+    with_application(fixture(captures.clone()), |app| {
         let mut reply = app.enter(|editor, cx| {
             let reply = testing::preparation(editor);
             let request = editor.analysis_request().unwrap();
@@ -349,14 +349,14 @@ fn a_retained_receiver_cannot_enter_review_or_report_over_its_successor() {
             assert!(!editor.interaction_blocked());
         });
     });
-    sources.close();
+    captures.close();
 }
 
 #[test]
 fn review_projection_is_read_only_and_retirement_preserves_normal_navigation_without_painting() {
     for source in [false, true] {
-        let sources = source_loading::SourceLoader::new();
-        let mut editor = fixture(sources.clone());
+        let captures = capture_loading::CaptureLoader::new();
+        let mut editor = fixture(captures.clone());
         editor.document.view().set_source(source);
         let id = editor.document.view().id().unwrap();
         let area = editor.document.source_area(id).unwrap();
@@ -422,14 +422,14 @@ fn review_projection_is_read_only_and_retirement_preserves_normal_navigation_wit
                 assert!(editor.history_label(Direction::Undo).is_none());
             });
         });
-        sources.close();
+        captures.close();
     }
 }
 
 #[test]
 fn explicit_dismissal_cancels_the_region_preparation_analyze_started() {
-    let sources = source_loading::SourceLoader::new();
-    let editor = fixture(sources.clone());
+    let captures = capture_loading::CaptureLoader::new();
+    let editor = fixture(captures.clone());
     let before = editor.document.accepted().project.clone();
     let (_reply, receive) = futures_channel::oneshot::channel();
     editor.document.spatial.set_reply(receive);
@@ -456,5 +456,5 @@ fn explicit_dismissal_cancels_the_region_preparation_analyze_started() {
             assert!(editor.history_label(Direction::Undo).is_none());
         });
     });
-    sources.close();
+    captures.close();
 }

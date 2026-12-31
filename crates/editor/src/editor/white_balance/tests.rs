@@ -11,7 +11,7 @@ fn film_balance_publishes_to_the_live_photograph_without_a_workspace() {
     let mut document = Document::default();
     let id = document
         .register_fixture(
-            crate::project::Source::new("negative.dng".into()),
+            crate::project::Photo::new("negative.dng".into()),
             [0, 0, 900, 600],
         )
         .unwrap();
@@ -97,7 +97,7 @@ fn film_wb_feature_measures_before_its_existing_balance_and_adjustment_layers() 
     let context = editor.source_context().unwrap();
     let gpu = editor.gpu.as_ref().unwrap();
     let working = crate::scan::ImageSource::new(
-        &context.source,
+        &context.capture,
         editor.input(),
         context.reference.as_ref().map(|reference| reference.ev()),
         None,
@@ -217,7 +217,7 @@ fn layer_white_balance_pick_neutralizes_the_captured_input_after_preceding_layer
         .document
         .fixture()
         .project
-        .source_mut(source)
+        .photo_mut(source)
         .unwrap()
         .adjustment_layers = Some(layers);
     editor.select_adjustment_layer(crate::editor::adjustment_layers::Target::Layer(selected));
@@ -254,7 +254,7 @@ fn layer_white_balance_pick_neutralizes_the_captured_input_after_preceding_layer
         .unwrap();
     let actual = captured
         .measure(
-            &captured_image.source,
+            &captured_image.capture,
             captured_image.reference.as_ref(),
             None,
             region,
@@ -367,7 +367,7 @@ fn wb_target_is_locked_while_open_and_cancel_allows_a_new_layer_pick_without_old
     let document = editor.document.accepted();
     let layers = document
         .project
-        .source(source)
+        .photo(source)
         .unwrap()
         .adjustment_layers
         .as_ref()
@@ -447,7 +447,7 @@ fn wb_target_is_locked_while_open_and_cancel_allows_a_new_layer_pick_without_old
                     .document
                     .accepted()
                     .project
-                    .source(source)
+                    .photo(source)
                     .unwrap()
                     .adjustment_layers
                     .as_ref()
@@ -489,7 +489,7 @@ fn check_submitted_wb(next: NextTool) {
         .document
         .accepted()
         .project
-        .source(source)
+        .photo(source)
         .unwrap()
         .adjustment_layers
         .as_ref()
@@ -508,7 +508,7 @@ fn check_submitted_wb(next: NextTool) {
         .document
         .fixture()
         .project
-        .source_mut(source)
+        .photo_mut(source)
         .unwrap()
         .adjustment_layers
         .as_mut()
@@ -587,7 +587,7 @@ fn check_submitted_wb(next: NextTool) {
             let document = editor.document.accepted();
             let layers = document
                 .project
-                .source(source)
+                .photo(source)
                 .unwrap()
                 .adjustment_layers
                 .as_ref()
@@ -631,7 +631,7 @@ fn the_modal_measurement_blocks_layer_list_input_until_completion() {
         .document
         .accepted()
         .project
-        .source(source)
+        .photo(source)
         .unwrap()
         .adjustment_layers
         .as_ref()
@@ -646,7 +646,7 @@ fn the_modal_measurement_blocks_layer_list_input_until_completion() {
         .document
         .fixture()
         .project
-        .source_mut(source)
+        .photo_mut(source)
         .unwrap()
         .adjustment_layers
         .as_mut()
@@ -701,7 +701,7 @@ fn the_modal_measurement_blocks_layer_list_input_until_completion() {
             let document = editor.document.accepted();
             let layers = document
                 .project
-                .source(source)
+                .photo(source)
                 .unwrap()
                 .adjustment_layers
                 .as_ref()
@@ -797,7 +797,7 @@ fn completed_wb_measurement_cannot_publish_after_cancellation_photo_or_document_
             app.enter(|editor, cx| match replacement {
                 Replacement::Crop => editor.activities.view().unwrap().request_cancel(),
                 Replacement::Photo => {
-                    editor.browse_photo(editor.document.accepted().project.sources[1].id, cx)
+                    editor.browse_photo(editor.document.accepted().project.photos[1].id, cx)
                 }
                 Replacement::Document => {
                     editor.document = crate::editor::document::Document::default().into()
@@ -890,7 +890,7 @@ fn photo_wb_pick_uses_its_captured_baseline_before_upstream_contrast() {
         .document
         .fixture()
         .project
-        .source_mut(id)
+        .photo_mut(id)
         .unwrap()
         .adjustment_layers = Some(layers);
     editor.select_adjustment_layer(crate::editor::adjustment_layers::Target::Layer(selected));
@@ -914,7 +914,7 @@ fn photo_wb_pick_uses_its_captured_baseline_before_upstream_contrast() {
     );
     let captured = LayerInput::capture(&editor).unwrap();
     let captured_image = editor.source_context().unwrap();
-    let zero_image = editor.source_context().unwrap().source;
+    let zero_image = editor.source_context().unwrap().capture;
     let mut control = LayerInput::capture(&editor).unwrap();
     control.recipe.neutral.input = crate::image_recipe::SourceInput::Digital {
         reference: Some(ReferenceExposure::Unavailable(
@@ -934,7 +934,7 @@ fn photo_wb_pick_uses_its_captured_baseline_before_upstream_contrast() {
     editor.document.view().loaded_mut().unwrap().reference = None;
     let balance = captured
         .measure(
-            &captured_image.source,
+            &captured_image.capture,
             captured_image.reference.as_ref(),
             None,
             Coverage::rectangle(patch),

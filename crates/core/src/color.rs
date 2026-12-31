@@ -3,7 +3,7 @@ pub(crate) mod oklab;
 use glam::{DMat2, DMat3, DVec2, DVec3};
 
 use crate::Error;
-pub use crate::source::camera_basis::{AP1_TO_XYZ, BRADFORD};
+pub use crate::capture::camera_basis::{AP1_TO_XYZ, BRADFORD};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "project", derive(serde::Serialize, serde::Deserialize))]

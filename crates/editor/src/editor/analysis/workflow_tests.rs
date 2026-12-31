@@ -1,22 +1,21 @@
 use super::*;
 use crate::{
     application::test_support::{TestApplication, with_application},
+    capture::CaptureProvider,
     editor::{
-        Document,
-        source::provider_fixture::{HeldSources, ProviderFixture},
-        source_loading,
+        Document, capture_loading,
+        source::provider_fixture::{HeldCaptures, ProviderFixture},
     },
-    source::SourceProvider,
 };
 use std::{cell::RefCell, path::PathBuf, sync::mpsc, time::Duration};
 
 pub(in crate::editor) const LIMIT: Duration = Duration::from_secs(20);
 
-pub(in crate::editor) fn fixture(scheduler: source_loading::SourceLoader) -> Editor {
+pub(in crate::editor) fn fixture(scheduler: capture_loading::CaptureLoader) -> Editor {
     fixture_with_provider(scheduler.provider(None))
 }
 
-pub(super) fn fixture_with_provider(provider: Arc<dyn SourceProvider>) -> Editor {
+pub(super) fn fixture_with_provider(provider: Arc<dyn CaptureProvider>) -> Editor {
     let mut editor = crate::editor::tests::fixture();
     let (device, queue) = pollster::block_on(async {
         let instance = crate::gpu::instance();
@@ -25,8 +24,8 @@ pub(super) fn fixture_with_provider(provider: Arc<dyn SourceProvider>) -> Editor
             .await
             .unwrap()
     });
-    let initial = source_loading::SourceLoader::new();
-    editor.set_source_backend(Some(initial.provider(None)), None);
+    let initial = capture_loading::CaptureLoader::new();
+    editor.set_capture_backend(Some(initial.provider(None)), None);
     let renderers = crate::editor::display::DisplayFixture::for_device(&device);
     editor.gpu = Some(crate::editor::GpuHandles {
         evaluation: renderers.evaluation().clone(),
@@ -45,13 +44,13 @@ pub(super) fn fixture_with_provider(provider: Arc<dyn SourceProvider>) -> Editor
     let owner = RefCell::new(Some(editor));
     {
         let mut app = TestApplication::new(&owner, || {});
-        app.enter(|e, cx| e.browse_photo(e.document.accepted().project.sources[0].id, cx));
+        app.enter(|e, cx| e.browse_photo(e.document.accepted().project.photos[0].id, cx));
         app.run_until(LIMIT, |e| !e.document.view().loading());
         app.read(|e| assert!(e.document.view().loaded().is_some(), "{}", e.status));
         app.close_execution();
     }
     let mut editor = owner.into_inner().unwrap();
-    editor.set_source_backend(Some(provider), None);
+    editor.set_capture_backend(Some(provider), None);
     // Source promotion applies the configured cache budget. Disable optional
     // retention afterward; the live selected source may still be reused.
     editor.document.cache.set_budget(0);
@@ -74,17 +73,17 @@ pub(super) fn start(app: &TestApplication<'_, Editor>) {
     });
 }
 
-fn paused() -> (Arc<ProviderFixture>, HeldSources) {
+fn paused() -> (Arc<ProviderFixture>, HeldCaptures) {
     let once = AtomicBool::new(true);
     ProviderFixture::holding_after_acquisition(
-        source_loading::SourceLoader::new().provider(None),
+        capture_loading::CaptureLoader::new().provider(None),
         move |_, _| once.swap(false, Ordering::Relaxed),
     )
 }
 
 #[test]
 fn automatic_areas_reach_fitting_without_review_or_painting() {
-    let scheduler = source_loading::SourceLoader::new();
+    let scheduler = capture_loading::CaptureLoader::new();
     let editor = fixture(scheduler.clone());
     let before = editor.document.accepted().project.clone();
     with_application(editor, |app| {
@@ -110,7 +109,7 @@ fn automatic_areas_reach_fitting_without_review_or_painting() {
 
 #[test]
 fn cached_regions_do_not_let_analysis_run_under_a_later_input_reservation() {
-    let scheduler = source_loading::SourceLoader::new();
+    let scheduler = capture_loading::CaptureLoader::new();
     with_application(fixture(scheduler.clone()), |app| {
         let warm = app.enter(|e, cx| e.regions().prepare(&e.context(cx)).unwrap());
         app.run_until(LIMIT, |e| !e.document.spatial.preparing());
@@ -140,7 +139,7 @@ fn cached_regions_do_not_let_analysis_run_under_a_later_input_reservation() {
 
 #[test]
 fn automatic_preparation_cannot_expand_consent_to_a_new_photo_edit() {
-    let scheduler = source_loading::SourceLoader::new();
+    let scheduler = capture_loading::CaptureLoader::new();
     with_application(fixture(scheduler.clone()), |app| {
         let mut reply = app.update(testing::preparation);
         start(app);
@@ -156,7 +155,7 @@ fn automatic_preparation_cannot_expand_consent_to_a_new_photo_edit() {
                     exposure: 1.25,
                     ..Default::default()
                 };
-                project.sources[0].adjustment_layers =
+                project.photos[0].adjustment_layers =
                     Some(crate::project::AdjustmentLayers::with_global(grade).unwrap());
             })
             .unwrap();
@@ -182,7 +181,7 @@ fn automatic_preparation_cannot_expand_consent_to_a_new_photo_edit() {
 
 #[test]
 fn cancel_before_first_poll_acknowledges_without_source_admission() {
-    let scheduler = source_loading::SourceLoader::new();
+    let scheduler = capture_loading::CaptureLoader::new();
     let (provider, control) = ProviderFixture::holding(scheduler.provider(None), |_, _| true);
     let editor = fixture_with_provider(provider);
     let before = editor.document.accepted().project.clone();
@@ -270,12 +269,12 @@ fn new_document_retires_areas_and_rejects_late_source_delivery() {
         app.read(|e| {
             assert!(!e.analysis_preparing());
             assert_ne!(e.document.accepted().project, before);
-            assert!(e.document.accepted().project.sources.is_empty());
+            assert!(e.document.accepted().project.photos.is_empty());
         });
         assert!(!held.resume());
         app.run_until(LIMIT, |e| !e.document.write.pending());
         app.read(|e| {
-            assert!(e.document.accepted().project.sources.is_empty());
+            assert!(e.document.accepted().project.photos.is_empty());
             assert!(e.document.analysis_review().is_none());
             assert!(!e.analysis_preparing());
             assert!(!e.interaction_blocked());
@@ -285,10 +284,10 @@ fn new_document_retires_areas_and_rejects_late_source_delivery() {
 
 #[test]
 fn unavailable_services_finish_the_activity_without_opening_review() {
-    let scheduler = source_loading::SourceLoader::new();
+    let scheduler = capture_loading::CaptureLoader::new();
     let mut editor = fixture(scheduler.clone());
     let before = editor.document.accepted().project.clone();
-    editor.set_source_backend(None, None);
+    editor.set_capture_backend(None, None);
     with_application(editor, |app| {
         start(app);
         assert!(app.read(|e| preparing(e) && e.interaction_blocked()));

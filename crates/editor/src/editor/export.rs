@@ -254,11 +254,11 @@ impl Draft {
 }
 
 impl Editor {
-    pub(super) fn export_ids(&self, scope: Scope) -> Vec<SourceId> {
+    pub(super) fn export_ids(&self, scope: Scope) -> Vec<PhotoId> {
         self.document
             .accepted()
             .project
-            .source_ids()
+            .photo_ids()
             .filter(|id| scope == Scope::All || self.document.selection().contains(*id))
             .collect()
     }

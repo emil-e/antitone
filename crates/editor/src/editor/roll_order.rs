@@ -1,7 +1,7 @@
 use super::editing::{ProjectEdit, session::Writer};
-use super::{ActivityOptions, Document, SourceId, context::Context, files::Departure};
+use super::{ActivityOptions, Document, PhotoId, context::Context, files::Departure};
 use crate::Error;
-use crate::source::CaptureTime;
+use crate::capture::CaptureTime;
 use std::sync::Arc;
 use std::{cmp::Ordering, collections::HashSet};
 
@@ -13,9 +13,9 @@ pub(super) enum Sort {
     CaptureNewest,
 }
 
-fn by_name(project: &crate::project::Project, descending: bool) -> Vec<SourceId> {
+fn by_name(project: &crate::project::Project, descending: bool) -> Vec<PhotoId> {
     let mut names: Vec<_> = project
-        .sources
+        .photos
         .iter()
         .map(|source| {
             let name = source.path.file_name().unwrap_or_default();
@@ -30,11 +30,11 @@ fn by_name(project: &crate::project::Project, descending: bool) -> Vec<SourceId>
 }
 
 struct PhotoDate {
-    id: SourceId,
+    id: PhotoId,
     date: Option<CaptureTime>,
 }
 
-fn by_date(mut photos: Vec<PhotoDate>, newest_first: bool) -> Vec<SourceId> {
+fn by_date(mut photos: Vec<PhotoDate>, newest_first: bool) -> Vec<PhotoId> {
     // Stable sort preserves current order for equal or missing dates.
     photos.sort_by(|left, right| match (left.date, right.date) {
         (Some(left), Some(right)) if newest_first => right.cmp(&left),
@@ -78,7 +78,7 @@ fn natural_cmp(mut left: &[u8], mut right: &[u8]) -> Ordering {
 
 pub(super) struct RollOrder {
     writer: Writer,
-    cache: Arc<crate::source::PixelCache>,
+    cache: Arc<crate::capture::PixelCache>,
     departure: Departure,
     sort_task: Option<crate::application::Task<()>>,
 }
@@ -86,7 +86,7 @@ pub(super) struct RollOrder {
 impl RollOrder {
     pub fn new(
         writer: Writer,
-        cache: Arc<crate::source::PixelCache>,
+        cache: Arc<crate::capture::PixelCache>,
         departure: Departure,
     ) -> Self {
         Self {
@@ -109,7 +109,7 @@ impl RollOrder {
             return None;
         }
         let document = reader.accepted().ok()?;
-        (document.project.sources.len() > 1).then_some(document)
+        (document.project.photos.len() > 1).then_some(document)
     }
 
     pub fn available(&self, cx: &Context<'_>) -> bool {
@@ -143,7 +143,7 @@ impl RollOrder {
         let departure = self.departure.clone();
         let photos: Vec<_> = document
             .project
-            .sources
+            .photos
             .iter()
             .map(|source| (source.id, document.photo_facts(source).file.clone()))
             .collect();
@@ -212,20 +212,20 @@ impl RollOrder {
     /// The slot is relative to the original order, before removing the moved photos.
     pub fn move_photos(
         &self,
-        original: &[SourceId],
-        moved: &HashSet<SourceId>,
+        original: &[PhotoId],
+        moved: &HashSet<PhotoId>,
         slot: usize,
         cx: &Context<'_>,
     ) {
         let Some(document) = self.editable_roll(cx) else {
             return;
         };
-        if !document.project.source_ids().eq(original.iter().copied()) {
+        if !document.project.photo_ids().eq(original.iter().copied()) {
             return;
         }
 
         let (before, after) = original.split_at(slot);
-        let remain = |id: &&SourceId| !moved.contains(id);
+        let remain = |id: &&PhotoId| !moved.contains(id);
         let block = original.iter().filter(|id| moved.contains(id));
         let next: Vec<_> = before
             .iter()
@@ -239,7 +239,7 @@ impl RollOrder {
         }
     }
 
-    fn reorder_now(&self, label: &'static str, order: &[SourceId], cx: &Context<'_>) {
+    fn reorder_now(&self, label: &'static str, order: &[PhotoId], cx: &Context<'_>) {
         if let Err(error) = self
             .writer
             .edit(label)
@@ -250,8 +250,8 @@ impl RollOrder {
     }
 }
 
-fn apply_order(writer: &Writer, mut edit: ProjectEdit, order: &[SourceId]) -> Result<(), Error> {
-    if edit.initial().source_ids().ne(order.iter().copied()) {
+fn apply_order(writer: &Writer, mut edit: ProjectEdit, order: &[PhotoId]) -> Result<(), Error> {
+    if edit.initial().photo_ids().ne(order.iter().copied()) {
         edit.try_update(|project| project.reorder_photos(order))?;
         writer.commit(edit)?;
     }

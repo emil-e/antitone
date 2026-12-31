@@ -11,7 +11,7 @@ pub(super) fn depart(harness: &mut Harness<'_, Editor>, keyboard: bool) {
     harness.read(|editor| {
         assert_eq!(
             editor.document.view().id(),
-            Some(editor.document.accepted().project.sources[1].id)
+            Some(editor.document.accepted().project.photos[1].id)
         );
     });
     wait_for(harness, |editor| !editor.document.view().loading());
@@ -133,7 +133,7 @@ fn flat_reference_survives_browsing_and_apply_uses_its_captured_reference() {
             let state = editor.document.flat_edit().unwrap();
             let state = state.borrow();
             (
-                state.reference.as_ref().unwrap().source.clone(),
+                state.reference.as_ref().unwrap().capture.clone(),
                 state.region.unwrap(),
             )
         });
@@ -151,7 +151,7 @@ fn flat_reference_survives_browsing_and_apply_uses_its_captured_reference() {
                 let state = state.borrow();
                 assert!(Arc::ptr_eq(
                     &reference,
-                    &state.reference.as_ref().unwrap().source
+                    &state.reference.as_ref().unwrap().capture
                 ));
                 assert_eq!(state.region, Some(region));
                 assert_eq!(editor.document.accepted().project, before);
@@ -203,9 +203,9 @@ fn flat_reference_survives_browsing_and_apply_uses_its_captured_reference() {
                     .document
                     .accepted()
                     .project
-                    .source_ids()
+                    .photo_ids()
                     .collect::<Vec<_>>(),
-                before.source_ids().collect::<Vec<_>>()
+                before.photo_ids().collect::<Vec<_>>()
             );
             assert_eq!(editor.history_label(Direction::Undo), Some("Correction"));
         });

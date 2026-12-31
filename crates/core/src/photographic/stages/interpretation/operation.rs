@@ -83,7 +83,7 @@ pub(crate) fn corrected_densities(
     illumination: Illumination,
     matrix: DMat3,
 ) -> Result<Value, Error> {
-    crate::source::validate_camera_matrix(matrix)?;
+    crate::capture::validate_camera_matrix(matrix)?;
     require_base(calibration.validate()?)?;
     let scanner = Scanner::new(illumination, matrix)?;
     corrected(camera, calibration, illumination, matrix, &scanner)

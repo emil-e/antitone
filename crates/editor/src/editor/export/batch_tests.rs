@@ -28,7 +28,7 @@ fn fixture() -> Editor {
             );
         });
         assert_eq!(
-            editor.document.accepted().project.sources.len(),
+            editor.document.accepted().project.photos.len(),
             2,
             "{}",
             editor.status
@@ -39,13 +39,13 @@ fn fixture() -> Editor {
             .document
             .accepted()
             .project
-            .source_ids()
+            .photo_ids()
             .collect::<Vec<_>>()
             .into_iter()
             .enumerate()
         {
             let mut document = editor.document.fixture();
-            let source = document.project.source_mut(id).unwrap();
+            let source = document.project.photo_mut(id).unwrap();
             let layers = source.adjustment_layers.as_mut().unwrap();
             layers
                 .edit(layers.records()[0].id, |layer| {
@@ -113,7 +113,7 @@ fn captured_multisource_batch_finishes_without_paint_after_live_selection_change
     with_application(editor, |app| {
         app.enter(|editor, cx| {
             editor.export_photos(request, cx);
-            editor.document.fixture().project.sources.clear();
+            editor.document.fixture().project.photos.clear();
         });
         app.run_until(Duration::from_secs(30), |editor| {
             editor.document.export.operation.is_none()
@@ -129,7 +129,7 @@ fn captured_multisource_batch_finishes_without_paint_after_live_selection_change
                 (summary.exported(), summary.failed(), summary.unattempted()),
                 (2, 0, 0)
             );
-            assert!(editor.document.accepted().project.sources.is_empty());
+            assert!(editor.document.accepted().project.photos.is_empty());
         });
     });
     assert_eq!(exr_size(&first), [16, 16]);
@@ -143,7 +143,7 @@ fn batch_selection_uses_filmstrip_order_and_excludes_removed_sources() {
         .document
         .accepted()
         .project
-        .source_ids()
+        .photo_ids()
         .collect::<Vec<_>>();
     with_application(editor, |app| {
         app.enter(|editor, cx| {
@@ -166,7 +166,7 @@ fn batch_selection_uses_filmstrip_order_and_excludes_removed_sources() {
 fn per_photo_acquisition_failure_does_not_discard_later_success() {
     let mut editor = fixture();
     let directory = tempfile::tempdir().unwrap();
-    editor.document.fixture().project.sources[0].path = directory.path().join("missing/roll-0.dng");
+    editor.document.fixture().project.photos[0].path = directory.path().join("missing/roll-0.dng");
     let request = editor.capture_export(&draft(directory.path())).unwrap();
     let services = editor.output_services().unwrap();
     drop(editor);
@@ -184,7 +184,7 @@ fn per_photo_acquisition_failure_does_not_discard_later_success() {
 fn skipping_an_existing_destination_does_not_require_its_original() {
     let mut editor = fixture();
     let directory = tempfile::tempdir().unwrap();
-    editor.document.fixture().project.sources[0].path = directory.path().join("missing/roll-0.dng");
+    editor.document.fixture().project.photos[0].path = directory.path().join("missing/roll-0.dng");
     let mut settings = draft(directory.path());
     settings.collision = Collision::Skip;
     let mut request = editor.capture_export(&settings).unwrap();

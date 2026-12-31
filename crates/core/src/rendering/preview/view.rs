@@ -38,7 +38,7 @@ use crate::photographic::test_inputs::AuthoredPhotograph;
     feature = "project",
     feature = "render"
 ))]
-use crate::scan::CapturedSource;
+use crate::scan::LoadedCapture;
 use crate::{
     frame_raster::FrameRaster,
     geometry::TextureMapping,
@@ -193,7 +193,7 @@ impl DisplayFrame {
         self.capture() == capture
     }
 
-    pub fn matches_camera(&self, source: &crate::scan::CapturedSource) -> bool {
+    pub fn matches_camera(&self, source: &crate::scan::LoadedCapture) -> bool {
         self.spec.identity
             == crate::photographic::camera::identity::Identity::camera(source.identity())
     }

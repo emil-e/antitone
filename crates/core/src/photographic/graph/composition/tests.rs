@@ -8,7 +8,7 @@ use crate::photographic::stages::interpretation::InspectionView;
     feature = "render"
 ))]
 use crate::photographic::test_inputs::AuthoredPhotograph;
-use crate::project::{Project, Source, SourceId};
+use crate::project::{Photo, PhotoId, Project};
 use crate::recipe_fixture::RecipeFixture;
 use glam::{DMat3, DVec3};
 
@@ -120,16 +120,16 @@ impl evaluation::Source for CameraLight {
     }
 }
 
-fn project(input: crate::processing::InputSettings) -> (Project, SourceId) {
+fn project(input: crate::processing::InputSettings) -> (Project, PhotoId) {
     let mut project = Project {
         input,
         ..Default::default()
     };
     let id = project
-        .add_source(Source {
+        .add_photo(Photo {
             starting_ev: None,
 
-            id: SourceId(0),
+            id: PhotoId(0),
             path: "graph-input.dng".into(),
 
             orientation: Some(Default::default()),
@@ -217,14 +217,14 @@ fn a_film_baseline_prefix_does_not_admit_or_author_later_layers() {
     near(&read(&renderer, &queue, graded), baseline * 4.);
 }
 
-fn fixture_recipe(project: &Project, id: SourceId) -> ImageRecipe {
+fn fixture_recipe(project: &Project, id: PhotoId) -> ImageRecipe {
     fixture_recipe_in(project, id, [0, 0, 3, 1])
 }
 
-fn fixture_recipe_in(project: &Project, id: SourceId, area: [u32; 4]) -> ImageRecipe {
+fn fixture_recipe_in(project: &Project, id: PhotoId, area: [u32; 4]) -> ImageRecipe {
     let mut recipe = project.fixture_recipe(id, area.into()).unwrap();
     let matrix = DMat3::from_diagonal(DVec3::new(1.2, 0.8, 0.4));
-    let development = crate::source::SourceInfo::synthetic(area, matrix.to_cols_array_2d());
+    let development = crate::capture::CaptureInfo::synthetic(area, matrix.to_cols_array_2d());
     recipe.neutral.binding = development.into();
     recipe
 }
@@ -339,7 +339,7 @@ fn a_silver_proxy_needs_no_invertible_colour_basis_but_inspection_does() {
     let mut recipe = fixture_recipe(&project, id);
     let area = [0, 0, 3, 1];
     recipe.neutral.binding =
-        crate::source::SourceInfo::synthetic(area, DMat3::ZERO.to_cols_array_2d()).into();
+        crate::capture::CaptureInfo::synthetic(area, DMat3::ZERO.to_cols_array_2d()).into();
     let proxy = ProcessingSource::new_continuous(
         &device,
         &[[0.25, 0.5, 0.75, 0.]; 3],
@@ -392,7 +392,7 @@ fn matrix_range_is_required_only_for_paths_that_apply_it_to_camera_light() {
 
     let recipe = |project: &Project, gain: f64| {
         let mut recipe = project.fixture_recipe(id, [0, 0, 3, 1].into()).unwrap();
-        recipe.neutral.binding = crate::source::SourceInfo::synthetic(
+        recipe.neutral.binding = crate::capture::CaptureInfo::synthetic(
             [0, 0, 3, 1],
             (DMat3::IDENTITY * gain).to_cols_array_2d(),
         )
@@ -456,7 +456,7 @@ fn an_uncalibrated_negative_has_camera_and_inspection_endpoints_but_no_positive(
 fn recorded_digital_exposure_applies_only_to_the_positive() {
     let (_, queue, renderer) = crate::photographic::test_support::render_context();
     let (mut project, id) = project(crate::processing::InputSettings::Digital {});
-    project.source_mut(id).unwrap().starting_ev = Some(1.);
+    project.photo_mut(id).unwrap().starting_ev = Some(1.);
     let recipe = fixture_recipe(&project, id);
     let source = evaluation::source(Arc::new(CameraLight));
     let positive = original_unrepaired(source.clone(), None, &recipe).unwrap();
@@ -587,7 +587,7 @@ fn recipe_quality_preserves_the_direct_operations_and_pixels_for_original_and_ph
     use crate::grade::GradeSettings;
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let (mut project, id) = project(crate::processing::InputSettings::Digital {});
-    let source = project.source_mut(id).unwrap();
+    let source = project.photo_mut(id).unwrap();
 
     source.adjustment_layers = Some(
         crate::project::AdjustmentLayers::with_global(GradeSettings {
@@ -716,7 +716,7 @@ fn proxy_and_measurement_omit_repairs_without_stripping_the_captured_intent() {
     };
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let (mut project, id) = project(crate::processing::InputSettings::Digital {});
-    let source = project.source_mut(id).unwrap();
+    let source = project.photo_mut(id).unwrap();
 
     source
         .repairs
@@ -805,7 +805,7 @@ fn proxy_and_measurement_omit_repairs_without_stripping_the_captured_intent() {
         let actual = DVec3::from_array([pixel[0].into(), pixel[1].into(), pixel[2].into()]);
         assert!((actual - DVec3::new(0.3, 0.4, 0.3)).abs().max_element() < 2e-6);
     }
-    project.source_mut(id).unwrap().repairs.clear();
+    project.photo_mut(id).unwrap().repairs.clear();
     let clean = fixture_recipe_in(&project, id, [0, 0, 64, 48]);
     assert_ne!(recipe, clean);
     let clean_request = super::super::request::PhotographRequest::Recipe(Arc::new(clean));
@@ -871,7 +871,7 @@ fn display_grid_grading_preserves_the_photographs_mask_extent() {
     };
     let mut layers = crate::project::AdjustmentLayers::default();
     layers.add("Radial".into(), layer).unwrap();
-    project.source_mut(id).unwrap().adjustment_layers = Some(layers);
+    project.photo_mut(id).unwrap().adjustment_layers = Some(layers);
     let recipe = fixture_recipe(&project, id);
     let light = evaluation::source(Arc::new(CameraLight));
     let neutral = original_unrepaired(light, None, &recipe).unwrap();

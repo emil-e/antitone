@@ -40,8 +40,8 @@ fn reopened_correction_resource_failure_shows_its_error_and_a_source_fallback() 
         let saved = harness.read(|editor| {
             let mut document = editor.document.capture();
             document.import(&[other]).unwrap();
-            let id = document.project.sources[0].id;
-            let reference = document.project.source(id).unwrap();
+            let id = document.project.photos[0].id;
+            let reference = document.project.photo(id).unwrap();
             // Saved map coordinates can exceed the GPU's coordinate domain.
             let map = Arc::new(
                 crate::flat_field::FlatField::from_nodes(
@@ -130,7 +130,7 @@ fn reopened_correction_resource_failure_shows_its_error_and_a_source_fallback() 
         harness.read(|editor| {
             assert_eq!(
                 editor.document.view().id(),
-                Some(saved.project.sources[1].id)
+                Some(saved.project.photos[1].id)
             );
             assert_eq!(
                 editor.document.accepted().project,
@@ -146,7 +146,7 @@ fn reopened_correction_resource_failure_shows_its_error_and_a_source_fallback() 
             );
             let recipe = editor
                 .document
-                .photograph_for(saved.project.sources[1].id)
+                .photograph_for(saved.project.photos[1].id)
                 .unwrap();
             assert_eq!(
                 recipe.neutral.correction().cloned(),
@@ -213,7 +213,7 @@ fn reopened_photographic_overflow_allows_an_uncorrected_preview_without_changing
             let mut document = editor.document.capture();
             let source = document
                 .project
-                .source(document.project.sources[0].id)
+                .photo(document.project.photos[0].id)
                 .unwrap();
             let map = Arc::new(
                 crate::flat_field::FlatField::from_nodes(
@@ -308,7 +308,7 @@ fn preview_bypass_does_not_change_picks_exports_or_saved_correction() {
         let path = directory.path().join("preview-comparison.antitone");
         let (id, map) = harness.read(|editor| {
             let mut document = editor.document.capture();
-            let source = &document.project.sources[0];
+            let source = &document.project.photos[0];
             let id = source.id;
             let map = Arc::new(
                 crate::flat_field::FlatField::from_nodes(
@@ -505,7 +505,7 @@ fn reference_view_zoom_pan_and_cancel_leave_the_working_view_and_render_products
                     .reference
                     .as_ref()
                     .unwrap()
-                    .source
+                    .capture
                     .area()
             );
             assert_ne!(shown_area, e.document.view().loaded().unwrap().area());
@@ -678,7 +678,7 @@ fn correction_reset_preserves_a_completed_numeric_edit_and_finishes_without_anot
         harness.enter(|e, cx| e.add_raws(vec![fixture("illuminated-patches.dng")], cx));
         wait_opened_photo(&mut harness);
         harness.update(|e| {
-            let scan = e.source_context().unwrap().source;
+            let scan = e.source_context().unwrap().capture;
             e.set_dmin(Some(
                 crate::sampling::camera::reference(
                     &scan,
@@ -868,7 +868,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
                         .reference
                         .as_ref()
                         .unwrap()
-                        .source
+                        .capture
                         .area(),
                 )
                 .unwrap()
@@ -884,7 +884,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
                         .reference
                         .as_ref()
                         .unwrap()
-                        .source
+                        .capture
                         .area(),
                 )
                 .unwrap()
@@ -917,7 +917,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
                         .reference
                         .as_ref()
                         .unwrap()
-                        .source
+                        .capture
                         .area(),
                 )
                 .unwrap()
@@ -938,9 +938,9 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
                     .document
                     .accepted()
                     .project
-                    .source_ids()
+                    .photo_ids()
                     .collect::<Vec<_>>(),
-                before.source_ids().collect::<Vec<_>>()
+                before.photo_ids().collect::<Vec<_>>()
             )
         });
         harness.read(|editor| assert_eq!(editor.document.accepted().project.dmin(), before.dmin()));
@@ -976,9 +976,9 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
             [accepted.x, accepted.y, accepted.width, accepted.height]
         );
         harness.read(|editor| {
-            assert!(editor.document.accepted().find_source(&reference).is_none());
+            assert!(editor.document.accepted().find_photo(&reference).is_none());
         });
-        let scan = CapturedSource::open(&fixture("illuminated-patches.dng")).unwrap();
+        let scan = LoadedCapture::open(&fixture("illuminated-patches.dng")).unwrap();
         let camera = CameraReference::new(&scan, fixture_evaluation(), &fixture_gpu().1).unwrap();
         let scan_field = Some(settings.map.clone());
         let [x, y, w, h] = settings.map.area();

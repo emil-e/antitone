@@ -173,7 +173,7 @@ fn film_material_is_one_undoable_change_and_only_colour_offers_colour_calibratio
             );
             assert_eq!(e.input().scan(), original.input.scan());
             assert_eq!(e.input().calibration(), original.input.calibration());
-            assert_eq!(e.document.accepted().project.sources, original.sources);
+            assert_eq!(e.document.accepted().project.photos, original.photos);
             assert!(visit.is_live());
         });
     });

@@ -90,7 +90,7 @@ impl PreparedRaster {
     pub fn cached_neutral(
         renderer: Arc<crate::render_fixture::RenderFixture>,
         spec: &SourceRequest,
-        source: &Arc<CapturedSource>,
+        source: &Arc<LoadedCapture>,
         field: Option<Arc<GpuFlatField>>,
     ) -> Option<Arc<Self>> {
         let root = prefix_definitions(source, field, std::slice::from_ref(spec))
@@ -177,7 +177,7 @@ impl PreparedRaster {
         device: &wgpu::Device,
         queue: &crate::gpu::submission::Queue,
         renderer: Arc<crate::render_fixture::RenderFixture>,
-        source: &Arc<CapturedSource>,
+        source: &Arc<LoadedCapture>,
         field: Option<Arc<GpuFlatField>>,
         spec: SourceRequest,
         cancelled: impl Fn() -> bool,
@@ -199,7 +199,7 @@ impl PreparedRaster {
         device: &wgpu::Device,
         queue: &crate::gpu::submission::Queue,
         renderer: Arc<crate::render_fixture::RenderFixture>,
-        source: &Arc<CapturedSource>,
+        source: &Arc<LoadedCapture>,
         field: Option<Arc<GpuFlatField>>,
         specs: Vec<SourceRequest>,
         cancelled: impl Fn() -> bool,
@@ -214,7 +214,7 @@ impl PreparedRaster {
         device: &wgpu::Device,
         queue: &crate::gpu::submission::Queue,
         renderer: Arc<crate::render_fixture::RenderFixture>,
-        source: &Arc<CapturedSource>,
+        source: &Arc<LoadedCapture>,
         field: Option<Arc<GpuFlatField>>,
         specs: Vec<SourceRequest>,
         cancelled: impl Fn() -> bool,
@@ -357,7 +357,7 @@ impl PreparedRaster {
 }
 
 pub(super) fn prefix_definitions(
-    source: &Arc<CapturedSource>,
+    source: &Arc<LoadedCapture>,
     field: Option<Arc<GpuFlatField>>,
     specs: &[SourceRequest],
 ) -> Result<Vec<e::Value>, Error> {

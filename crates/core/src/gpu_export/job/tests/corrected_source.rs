@@ -9,7 +9,7 @@ fn common_worker_preserves_fractional_above_white_sony_sources_with_residual_cor
     let mut tags = profile_tags(order);
     tags.push((0x7032, 8, order.signed(&[2, 16384, 16384])));
     let file = source(order, tags, false, false);
-    let scan = CapturedSource::open(file.path()).unwrap();
+    let scan = LoadedCapture::open(file.path()).unwrap();
     let a = scan.area();
     let (_, queue, resources) = super::super::super::tests::context();
     let samples = crate::photographic::camera::read(
@@ -56,7 +56,7 @@ fn common_worker_preserves_fractional_above_white_sony_sources_with_residual_cor
         panic!("negative fixture");
     };
     *dmin = Some(DVec3::splat(4.));
-    project.source_mut(id).unwrap().crop = Some(crate::crop::Crop {
+    project.photo_mut(id).unwrap().crop = Some(crate::crop::Crop {
         center: [
             f64::from(a.x) + f64::from(a.width) / 2.,
             f64::from(a.y) + f64::from(a.height) / 2.,

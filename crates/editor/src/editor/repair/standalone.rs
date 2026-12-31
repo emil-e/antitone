@@ -3,6 +3,7 @@ use super::{ManualRepair, Selection};
 use crate::{
     application::test_support::with_application,
     canvas::Canvas,
+    capture::CaptureLoader,
     editor::{
         Activities, Document, GpuHandles, canvas, context::Context, correction, dialogs::Dialogs,
         editing::session::Editing, history::Direction::Undo, kittest_tests::offscreen_renderer,
@@ -15,7 +16,6 @@ use crate::{
         OutputTarget,
         preview::{PhotographRequest, PreviewRenderer},
     },
-    source::SourceLoader,
 };
 use egui_kittest::Harness;
 use std::{
@@ -35,9 +35,9 @@ fn a_released_stroke_preserves_intervening_edits_and_a_held_mask_belongs_only_to
     let mut document = Document::default();
     document.import(&[file.path().to_owned()]).unwrap();
     document.project.set_dmin(Some([0.8; 3]));
-    let photo = document.project.sources[0].id;
+    let photo = document.project.photos[0].id;
     let editing = Editing::new(document).unwrap();
-    let loader = SourceLoader::new();
+    let loader = CaptureLoader::new();
     let (device, queue) = fixture_gpu();
     let evaluation = crate::evaluation::Context::new(device, Default::default());
     let display = canvas::preview::Display::new(PreviewRenderer::new(
@@ -50,7 +50,7 @@ fn a_released_stroke_preserves_intervening_edits_and_a_held_mask_belongs_only_to
         display.photo_preview(),
         Some(crate::acquisition::Acquisition::new(
             loader.provider(None),
-            Arc::new(crate::source::PixelCache::new(0)),
+            Arc::new(crate::capture::PixelCache::new(0)),
             None,
         )),
     );
@@ -78,7 +78,7 @@ fn a_released_stroke_preserves_intervening_edits_and_a_held_mask_belongs_only_to
         repair
             .install(
                 selection.clone(),
-                source::Capture::new(
+                source::Access::new(
                     viewer.handle(),
                     editing.reader(),
                     None,

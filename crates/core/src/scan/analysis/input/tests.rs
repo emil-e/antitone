@@ -5,7 +5,7 @@ fn capture_owns_one_original_rgb_raster_without_a_native_lease() {
     let file = crate::raw::fixture::bayer_dng_with_rgb([6000, 12000, 9000]);
     let (device, queue) = crate::gpu::test_device();
     let context = Context::new(&device, Default::default());
-    let scan = CapturedSource::open(file.path()).unwrap();
+    let scan = LoadedCapture::open(file.path()).unwrap();
     let native = Arc::downgrade(&scan);
     let (input, photo_grid) =
         AnalysisInput::capture_with_photo_grid(&scan, &context, &queue, || false)
@@ -132,7 +132,7 @@ fn direct_grids_and_regional_selection_keep_original_source_positions() {
     .write();
     let (device, queue) = crate::gpu::test_device();
     let context = Context::new(&device, Default::default());
-    let scan = CapturedSource::open(file.path()).unwrap();
+    let scan = LoadedCapture::open(file.path()).unwrap();
     let (input, photo_grid) =
         AnalysisInput::capture_with_photo_grid(&scan, &context, &queue, || false)
             .unwrap()
@@ -192,7 +192,7 @@ fn eligible_ranks_cover_thin_strips_without_locking_to_periodic_columns() {
     let file = crate::raw::fixture::bayer_dng_with_rgb([2; 3]);
     let (device, queue) = crate::gpu::test_device();
     let context = Context::new(&device, Default::default());
-    let scan = CapturedSource::open(file.path()).unwrap();
+    let scan = LoadedCapture::open(file.path()).unwrap();
     let input = AnalysisInput::capture(&scan, &context, &queue, || false)
         .unwrap()
         .unwrap();
@@ -254,7 +254,7 @@ fn selection_does_not_read_excluded_pixels() {
     let file = crate::raw::fixture::bayer_dng_with_rgb([2; 3]);
     let (device, queue) = crate::gpu::test_device();
     let context = Context::new(&device, Default::default());
-    let scan = CapturedSource::open(file.path()).unwrap();
+    let scan = LoadedCapture::open(file.path()).unwrap();
     let mut input = AnalysisInput::capture(&scan, &context, &queue, || false)
         .unwrap()
         .unwrap();

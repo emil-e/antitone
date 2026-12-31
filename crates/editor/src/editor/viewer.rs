@@ -1,7 +1,7 @@
 //! Viewer owns roll selection and the current visit. A Viewer handle follows
 //! navigation; a PhotoHandle expires on departure, even on a same-photo restart.
 use super::{
-    Document, NativePhoto, Source, SourceId,
+    Document, NativePhoto, Photo, PhotoId,
     canvas::preview::{PaintStage, PhotoPreview, Pixels, Preview},
     editing::session::{PhotoTarget, Reader, Writer},
     photo_scope::PhotoScope,
@@ -12,12 +12,12 @@ use crate::{
     acquisition::Acquisition,
     application::Executor,
     canvas::Canvas,
+    capture::CaptureKey,
     crop::Crop,
     geometry::{Composition, Orientation},
     image_recipe::ImageRecipe,
     raw::Rect,
-    rendering::preview::{GpuSourceProxy, PhotographRequest},
-    source::SourceKey,
+    rendering::preview::{GpuCaptureProxy, PhotographRequest},
     viewport::{CanvasLayout, ImageView, Viewport},
 };
 use std::{
@@ -62,9 +62,9 @@ impl Handle {
     /// A reference tool starts with an empty surface on the viewer's display.
     pub(super) fn reference_view(&self) -> Option<(Option<Acquisition>, PhotoPreview)> {
         let state = self.current().0.upgrade()?;
-        let sources = state.shared.acquisition.borrow().clone();
+        let captures = state.shared.acquisition.borrow().clone();
         let view = state.visit.borrow().preview.for_visit();
-        Some((sources, view))
+        Some((captures, view))
     }
 
     pub(super) fn current(&self) -> PhotoHandle {
@@ -91,7 +91,7 @@ struct State {
 #[derive(Default)]
 struct Visit {
     // The edit target borrows this exact selection, not another visit to the same ID.
-    id: Option<Rc<SourceId>>,
+    id: Option<Rc<PhotoId>>,
     source: source::State,
     camera: camera::Camera,
     viewport: Viewport,
@@ -99,17 +99,17 @@ struct Visit {
 }
 
 impl Visit {
-    fn id(&self) -> Option<SourceId> {
+    fn id(&self) -> Option<PhotoId> {
         self.id.as_deref().copied()
     }
 }
 
 /// Effective framing and the native source, if it has arrived, for one selection.
 pub(super) struct SelectedPhoto {
-    pub id: SourceId,
+    pub id: PhotoId,
     pub effective_crop: Option<Crop>,
     pub orientation: Orientation,
-    pub loaded: Option<SourceKey>,
+    pub loaded: Option<CaptureKey>,
 }
 
 impl SelectedPhoto {
@@ -133,12 +133,12 @@ impl SelectedPhoto {
 pub(super) fn source_composition(
     document: &Document,
     selected: Option<&SelectedPhoto>,
-    source: &Source,
+    photo: &Photo,
     area: Rect,
 ) -> Result<Composition, Error> {
-    let (orientation, crop) = match selected.filter(|photo| photo.id == source.id) {
+    let (orientation, crop) = match selected.filter(|active| active.id == photo.id) {
         Some(photo) => (photo.orientation, photo.effective_crop),
-        None => (document.photo_orientation_for(source), source.crop),
+        None => (document.photo_orientation_for(photo), photo.crop),
     };
     Composition::with_crop(
         area,
@@ -213,7 +213,7 @@ impl Viewer {
     }
 
     #[cfg(test)]
-    pub(super) fn reset(&mut self, id: Option<SourceId>) {
+    pub(super) fn reset(&mut self, id: Option<PhotoId>) {
         if self.selection.active() != id {
             self.selection.only(id);
         }
@@ -226,7 +226,7 @@ impl Viewer {
 }
 
 impl PhotoView {
-    fn new(shared: Rc<Shared>, id: Option<SourceId>, preview: PhotoPreview) -> Self {
+    fn new(shared: Rc<Shared>, id: Option<PhotoId>, preview: PhotoPreview) -> Self {
         Self(Rc::new(State {
             shared,
             visit: RefCell::new(Visit {
@@ -241,7 +241,7 @@ impl PhotoView {
         PhotoHandle(Rc::downgrade(&self.0))
     }
 
-    pub(super) fn id(&self) -> Option<SourceId> {
+    pub(super) fn id(&self) -> Option<PhotoId> {
         self.0.visit.borrow().id()
     }
 
@@ -266,7 +266,7 @@ impl PhotoView {
         let handle = self.handle();
         let worker = executor.clone();
         let acquisition = self.0.shared.acquisition.borrow().clone();
-        let provider = acquisition.as_ref().map(|p| p.photos.sources.clone());
+        let provider = acquisition.as_ref().map(|p| p.photos.captures.clone());
         let previous = previous.0.visit.borrow();
         let prior = (previous.id() == Some(id)).then_some(&previous.source);
         let source = source::State::start(
@@ -347,7 +347,7 @@ impl PhotoView {
 
     pub(super) fn framing(&self, area: Rect) -> Result<Composition, Error> {
         let project = self.0.shared.reader.effective()?;
-        let photo = self.id().map(|id| project.source(id)).transpose()?;
+        let photo = self.id().map(|id| project.photo(id)).transpose()?;
         let document = self.0.shared.reader.accepted()?;
         Composition::with_crop(
             area,
@@ -467,7 +467,7 @@ impl PhotoHandle {
         PhotoView(self.0.upgrade()?).loaded()
     }
 
-    pub(super) fn id(&self) -> Option<SourceId> {
+    pub(super) fn id(&self) -> Option<PhotoId> {
         PhotoView(self.0.upgrade()?).id()
     }
 
@@ -529,8 +529,8 @@ impl PhotoHandle {
             let document = state.shared.reader.accepted()?;
             visit
                 .id()
-                .and_then(|id| document.project.source(id).ok())
-                .or_else(|| document.project.sources.first())
+                .and_then(|id| document.project.photo(id).ok())
+                .or_else(|| document.project.photos.first())
                 .and_then(|source| document.known_info(source.id).ok())
                 .map(|info| info.viewing())
                 .unwrap_or_default()
@@ -545,7 +545,7 @@ impl State {
         let id = visit.id()?;
         let document = self.shared.reader.accepted().ok()?;
         let project = self.shared.reader.effective().ok()?;
-        let source = project.source(id).ok()?;
+        let source = project.photo(id).ok()?;
         Some(SelectedPhoto {
             id,
             effective_crop: source.crop,

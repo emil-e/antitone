@@ -4,6 +4,7 @@ use crate::{
     adjustment_layers::AdjustmentLayerCoverage,
     application::test_support::with_application,
     canvas::Canvas,
+    capture::CaptureLoader,
     editor::{
         Activities, Document, canvas,
         context::Context,
@@ -19,10 +20,9 @@ use crate::{
         workspace_input::WorkspaceInput,
     },
     photographic::stages::look::Looks,
-    project::{AdjustmentLayers, SourceId},
+    project::{AdjustmentLayers, PhotoId},
     project_fixtures::ProjectFixture,
     rendering::{OutputTarget, preview::PreviewRenderer},
-    source::SourceLoader,
 };
 use egui_kittest::{Harness, kittest::Queryable};
 use std::{sync::Arc, time::Duration};
@@ -33,10 +33,10 @@ struct Surface {
     paint: Option<canvas::Paint>,
 }
 
-fn stack(document: &Document, photo: SourceId) -> &AdjustmentLayers {
+fn stack(document: &Document, photo: PhotoId) -> &AdjustmentLayers {
     document
         .project
-        .source(photo)
+        .photo(photo)
         .unwrap()
         .adjustment_layers
         .as_ref()
@@ -58,7 +58,7 @@ fn pointer_button(h: &mut Harness<'_, Surface>, point: egui::Pos2, pressed: bool
 fn replacing_the_stack_retires_the_old_selection_and_its_private_state() {
     let mut document = Document::default();
     let photo = document
-        .register(crate::project::Source::new("one.dng".into()))
+        .register(crate::project::Photo::new("one.dng".into()))
         .unwrap();
     let editing = Editing::new(document).unwrap();
     let mut viewer = Browser::new(editing.writer(), Default::default(), None);
@@ -74,12 +74,12 @@ fn replacing_the_stack_retires_the_old_selection_and_its_private_state() {
     let before = editing.accepted();
     let replacement = before
         .ids
-        .layer(before.project.source(photo).unwrap())
+        .layer(before.project.photo(photo).unwrap())
         .unwrap();
     assert_ne!(replacement, original);
     let mut edit = writer.edit("Replace layers").unwrap();
     edit.update(|project| {
-        project.source_mut(photo).unwrap().adjustment_layers =
+        project.photo_mut(photo).unwrap().adjustment_layers =
             Some(AdjustmentLayers::with_global_id(replacement, Default::default()).unwrap());
     })
     .unwrap();
@@ -99,9 +99,9 @@ fn the_layer_list_hosts_a_gradient_and_refinement_preserves_an_intervening_grade
     let mut document = Document::default();
     document.import(&[file.path().to_owned()]).unwrap();
     document.project.set_dmin(Some([48000. / 65535.; 3]));
-    let photo = document.project.sources[0].id;
+    let photo = document.project.photos[0].id;
     let editing = Editing::new(document).unwrap();
-    let loader = SourceLoader::new();
+    let loader = CaptureLoader::new();
     let (device, queue) = fixture_gpu();
     let display = canvas::preview::Display::new(PreviewRenderer::new(
         crate::evaluation::Context::new(device, Default::default()),
@@ -113,7 +113,7 @@ fn the_layer_list_hosts_a_gradient_and_refinement_preserves_an_intervening_grade
         display.photo_preview(),
         Some(crate::acquisition::Acquisition::new(
             loader.provider(None),
-            Arc::new(crate::source::PixelCache::new(0)),
+            Arc::new(crate::capture::PixelCache::new(0)),
             None,
         )),
     );
@@ -234,7 +234,7 @@ fn the_layer_list_hosts_a_gradient_and_refinement_preserves_an_intervening_grade
         grade
             .try_update(|project| {
                 project
-                    .source_mut(photo)?
+                    .photo_mut(photo)?
                     .adjustment_layers
                     .as_mut()
                     .unwrap()

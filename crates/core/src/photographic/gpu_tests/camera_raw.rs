@@ -19,7 +19,7 @@ fn train_native_source_and_gpu_match_scalar_with_unchanged_numerical_gate() {
     let context = crate::evaluation::Context::new(&device, Default::default());
     let (train, cal) = train_raw::load(&context, &queue);
     let area = train.area();
-    let size = crate::scan::SourceProxy::dimensions_for(area).unwrap();
+    let size = crate::scan::CaptureProxy::dimensions_for(area).unwrap();
     let samples = crate::photographic::camera::read(
         &context,
         &queue,

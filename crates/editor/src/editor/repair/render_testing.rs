@@ -8,11 +8,11 @@ use crate::{
         graph::original_image,
         stages::{flat_field::GpuFlatField, grading::Grading, interpretation::InputTransform},
     },
-    scan::CapturedSource,
+    scan::LoadedCapture,
 };
 
 pub(super) fn repaired_pixels(
-    source: &Arc<CapturedSource>,
+    source: &Arc<LoadedCapture>,
     recipe: &ImageRecipe,
     repair: &Repair,
     correction: Option<Arc<GpuFlatField>>,
@@ -101,7 +101,7 @@ pub(super) fn repaired_pixels(
 pub(in crate::editor) struct Image {
     recipe: Arc<ImageRecipe>,
     repair: Repair,
-    source: Arc<CapturedSource>,
+    source: Arc<LoadedCapture>,
     correction: Option<Arc<GpuFlatField>>,
     gpu: GpuHandles,
 }
@@ -156,7 +156,7 @@ impl Editor {
         };
         let prepared = Arc::new(
             completed
-                .with_acquired_reference(&context.source, context.reference.as_ref())
+                .with_acquired_reference(&context.capture, context.reference.as_ref())
                 .unwrap(),
         );
         prepared
@@ -166,7 +166,7 @@ impl Editor {
                 Arc::new(Image {
                     recipe: prepared.clone(),
                     repair: repair.clone(),
-                    source: context.source.clone(),
+                    source: context.capture.clone(),
                     correction: context.correction.gpu().unwrap(),
                     gpu: self.gpu.clone().expect("image-query GPU"),
                 })

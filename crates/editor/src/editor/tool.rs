@@ -1,5 +1,5 @@
 use super::{canvas, context::Context, thumbnails, ui, viewer_ui};
-use crate::{canvas::Canvas, project::SourceId};
+use crate::{canvas::Canvas, project::PhotoId};
 
 mod host;
 
@@ -97,8 +97,8 @@ impl Presentation {
 #[derive(Default)]
 pub(super) struct RollPreview {
     pub images: thumbnails::Preview,
-    pub warnings: Vec<(SourceId, String)>,
-    pub outlines: Vec<(SourceId, [[f64; 2]; 4])>,
+    pub warnings: Vec<(PhotoId, String)>,
+    pub outlines: Vec<(PhotoId, [[f64; 2]; 4])>,
 }
 
 pub(super) enum Outcome {

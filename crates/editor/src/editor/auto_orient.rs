@@ -58,7 +58,7 @@ impl AutoOrient {
             return None;
         }
         let document = reader.accepted().ok()?;
-        if document.project.sources.is_empty() {
+        if document.project.photos.is_empty() {
             return None;
         }
         document
@@ -165,7 +165,7 @@ impl AutoOrient {
         let mut count = 0;
         let mut skipped = 0;
         let result = edit.update(|project| {
-            for source in &mut project.sources {
+            for source in &mut project.photos {
                 let current = document.photo_orientation_for(source);
                 let target = turns
                     .get(&source.id)

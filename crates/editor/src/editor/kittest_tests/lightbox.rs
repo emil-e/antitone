@@ -70,7 +70,7 @@ fn lightbox_compares_live_photo_grades_and_enters_canvas_tools_in_photo() {
             e.document
                 .accepted()
                 .project
-                .source_ids()
+                .photo_ids()
                 .collect::<Vec<_>>()
         });
         h.get_all_by_role_and_label(Role::Button, "Frame 01.dng")
@@ -124,7 +124,7 @@ fn lightbox_compares_live_photo_grades_and_enters_canvas_tools_in_photo() {
                 e.document
                     .accepted()
                     .project
-                    .source_ids()
+                    .photo_ids()
                     .collect::<Vec<_>>(),
                 e.document.accepted().project.clone(),
             )
@@ -249,7 +249,7 @@ fn photo_cards_focus_on_click_and_open_only_on_unmodified_double_click() {
             wait_opened_photo(&mut h);
             let (first, second) = h.read(|e| {
                 let document = e.document.accepted();
-                let mut ids = document.project.source_ids();
+                let mut ids = document.project.photo_ids();
                 let first = ids.next().unwrap();
                 assert_eq!(e.document.view().id(), Some(first));
                 (first, ids.next().unwrap())
@@ -391,7 +391,7 @@ fn thumbnails_ready(editor: &Editor) -> bool {
         .document
         .thumbnails
         .ready_count(&editor.document.accepted(), editor.document.target())
-        == editor.document.accepted().project.sources.len()
+        == editor.document.accepted().project.photos.len()
 }
 
 fn tile_rect(h: &Harness<'_, Editor>, name: &str) -> egui::Rect {

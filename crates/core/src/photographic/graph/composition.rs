@@ -127,7 +127,7 @@ fn require_field(field: Option<&Arc<GpuFlatField>>, recipe: &ImageRecipe) -> Res
 #[cfg(all(feature = "render", feature = "project", any(feature = "raw", test)))]
 pub(crate) enum Camera<'a> {
     #[cfg(feature = "raw")]
-    Capture(&'a crate::scan::CapturedSource),
+    Capture(&'a crate::scan::LoadedCapture),
     Proxy(&'a ProcessingSource, [u32; 2]),
     #[cfg(test)]
     OriginalLight(Value),
@@ -286,16 +286,16 @@ fn original_samples(
 
 #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 fn capture_light(
-    source: &crate::scan::CapturedSource,
+    source: &crate::scan::LoadedCapture,
     recipe: &ImageRecipe,
 ) -> Result<Value, Error> {
-    recipe.neutral.require_source(source)?;
+    recipe.neutral.require_capture(source)?;
     crate::photographic::camera::camera_source(source)
 }
 
 #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 pub(crate) fn donor_input(
-    source: &crate::scan::CapturedSource,
+    source: &crate::scan::LoadedCapture,
     field: Option<Arc<GpuFlatField>>,
     recipe: &ImageRecipe,
 ) -> Result<Value, Error> {
@@ -577,7 +577,7 @@ pub(super) fn inspection(
     continuous: bool,
     view: crate::photographic::stages::interpretation::InspectionView,
 ) -> Result<Value, Error> {
-    crate::source::validate_camera_matrix(matrix)?;
+    crate::capture::validate_camera_matrix(matrix)?;
     validate_camera_range(matrix, field.as_deref(), continuous)?;
     view.inspect(camera_image(source, field, mapping)?, matrix)
 }

@@ -1,9 +1,9 @@
 use super::*;
 use crate::{
     editor::{
+        capture_loading,
         export::{Draft, Kind, Outcome},
         source::provider_fixture::ProviderFixture,
-        source_loading,
     },
     project::Save,
 };
@@ -15,7 +15,7 @@ fn path(name: &str) -> PathBuf {
         .join(name)
 }
 
-fn editor(loader: source_loading::SourceLoader, limits: wgpu::Limits) -> Editor {
+fn editor(loader: capture_loading::CaptureLoader, limits: wgpu::Limits) -> Editor {
     let (device, queue) = pollster::block_on(async {
         let adapter = crate::gpu::instance()
             .request_adapter(&Default::default())
@@ -32,8 +32,8 @@ fn editor(loader: source_loading::SourceLoader, limits: wgpu::Limits) -> Editor 
         .unwrap()
     });
     let mut editor = Editor::new(&device, &queue);
-    editor.set_source_backend(Some(loader.provider(None)), None);
-    editor.source_loader = Some(loader);
+    editor.set_capture_backend(Some(loader.provider(None)), None);
+    editor.capture_loader = Some(loader);
     editor
 }
 
@@ -50,7 +50,7 @@ fn saved(directory: &Path) -> Document {
     document.import(&paths).unwrap();
     document.project.input.film_baseline_mut().unwrap().exposure = 0.375;
     document.project.set_dmin(Some([0.7; 3]));
-    document.project.sources.reverse();
+    document.project.photos.reverse();
     document
         .save(&directory.join("grade.antitone"), Save::New)
         .unwrap()
@@ -91,10 +91,10 @@ fn open_reserves_input_through_cancellation_then_allows_a_retry() {
 fn all_missing_photos_open_with_intact_metadata_and_a_clean_history() {
     let directory = tempfile::tempdir().unwrap();
     let saved = saved(directory.path());
-    for source in &saved.project.sources {
+    for source in &saved.project.photos {
         std::fs::remove_file(&source.path).unwrap();
     }
-    let loader = source_loading::SourceLoader::new();
+    let loader = capture_loading::CaptureLoader::new();
     let mut editor = editor(loader.clone(), Default::default());
     let before = editor.history_snapshot();
     editor
@@ -116,7 +116,7 @@ fn all_missing_photos_open_with_intact_metadata_and_a_clean_history() {
             assert_eq!(editor.document.accepted().path, saved.path);
             assert_eq!(
                 editor.document.view().id(),
-                saved.project.source_ids().next()
+                saved.project.photo_ids().next()
             );
             assert!(!editor.document.dirty());
             assert!(editor.history_label(history::Direction::Undo).is_none());
@@ -135,19 +135,19 @@ fn all_missing_photos_open_with_intact_metadata_and_a_clean_history() {
 fn reopened_edits_bind_to_the_current_decoder_rectangle() {
     let directory = tempfile::tempdir().unwrap();
     let mut saved = saved(directory.path());
-    let id = saved.project.sources[0].id;
+    let id = saved.project.photos[0].id;
     let original_area = saved.fixture_area(id);
     let crop = crate::crop::Crop::from_region([24, 24, 32, 24].into());
-    let source = saved.project.source_mut(id).unwrap();
+    let source = saved.project.photo_mut(id).unwrap();
     source.crop = Some(crop);
     source.orientation.get_or_insert_default().turn_clockwise();
     let orientation = source.orientation.unwrap();
     let saved = saved
         .save(saved.path.as_ref().unwrap(), Save::Replace)
         .unwrap();
-    std::fs::copy(path("bare-light.dng"), saved.source_path(id).unwrap()).unwrap();
+    std::fs::copy(path("bare-light.dng"), saved.capture_path(id).unwrap()).unwrap();
 
-    let loader = source_loading::SourceLoader::new();
+    let loader = capture_loading::CaptureLoader::new();
     with_application(editor(loader.clone(), Default::default()), |app| {
         app.enter(|editor, cx| editor.open_project(saved.path.clone().unwrap(), cx));
         app.run_until(Duration::from_secs(15), |editor| {
@@ -249,16 +249,16 @@ fn startup_and_menu_open_accept_before_raw_work_and_retire_it_on_new() {
         for retire in [false, true] {
             let directory = tempfile::tempdir().unwrap();
             let saved = saved(directory.path());
-            let loader = source_loading::SourceLoader::new();
+            let loader = capture_loading::CaptureLoader::new();
             let mut workspace = editor(loader, Default::default());
-            let selected = saved.source_path(saved.project.sources[0].id).unwrap();
+            let selected = saved.capture_path(saved.project.photos[0].id).unwrap();
             let (provider, held) = ProviderFixture::holding(
-                workspace.source_backend.clone().unwrap(),
+                workspace.capture_backend.clone().unwrap(),
                 move |key, priority| {
-                    key.path() == selected && priority == source_loading::Priority::Foreground
+                    key.path() == selected && priority == capture_loading::Priority::Foreground
                 },
             );
-            workspace.set_source_backend(Some(provider), None);
+            workspace.set_capture_backend(Some(provider), None);
             with_application(workspace, |app| {
                 app.enter(|editor, cx| {
                     let path = saved.path.clone().unwrap();
@@ -305,7 +305,7 @@ fn startup_and_menu_open_accept_before_raw_work_and_retire_it_on_new() {
                     if retire {
                         assert!(!visit.is_live());
                         assert!(editor.document.view().loaded().is_none());
-                        assert!(editor.document.accepted().project.sources.is_empty());
+                        assert!(editor.document.accepted().project.photos.is_empty());
                     } else {
                         assert!(visit.is_live());
                         assert!(
@@ -339,13 +339,13 @@ fn a_bad_first_photo_does_not_roll_back_open_or_prevent_loading_another_photo() 
     for failure in ["missing", "corrupt", "incompatible"] {
         let directory = tempfile::tempdir().unwrap();
         let mut saved = saved(directory.path());
-        let first = saved.project.sources[0].id;
-        let first_path = saved.source_path(first).unwrap();
+        let first = saved.project.photos[0].id;
+        let first_path = saved.capture_path(first).unwrap();
         match failure {
             "missing" => std::fs::remove_file(first_path).unwrap(),
             "corrupt" => std::fs::write(first_path, b"not a RAW photograph").unwrap(),
             "incompatible" => {
-                saved.project.source_mut(first).unwrap().crop =
+                saved.project.photo_mut(first).unwrap().crop =
                     Some(crate::crop::Crop::from_region([900, 900, 32, 32].into()));
                 saved
                     .project
@@ -354,7 +354,7 @@ fn a_bad_first_photo_does_not_roll_back_open_or_prevent_loading_another_photo() 
             }
             _ => unreachable!(),
         }
-        let loader = source_loading::SourceLoader::new();
+        let loader = capture_loading::CaptureLoader::new();
         with_application(editor(loader.clone(), Default::default()), |app| {
             app.enter(|editor, cx| editor.open_project(saved.path.clone().unwrap(), cx));
             app.run_until(Duration::from_secs(15), |editor| {
@@ -376,7 +376,7 @@ fn a_bad_first_photo_does_not_roll_back_open_or_prevent_loading_another_photo() 
                     assert!(!editor.cropping() && !editor.finding_dust());
                 });
             }
-            let second = saved.project.sources[1].id;
+            let second = saved.project.photos[1].id;
             app.enter(|editor, cx| editor.browse_photo(second, cx));
             app.run_until(Duration::from_secs(15), |editor| {
                 !editor.document.view().loading()
@@ -400,14 +400,14 @@ fn a_bad_first_photo_does_not_roll_back_open_or_prevent_loading_another_photo() 
 fn undo_restores_an_incompatible_crop_without_losing_the_raw_or_panicking_on_paint() {
     let directory = tempfile::tempdir().unwrap();
     let mut saved = saved(directory.path());
-    let first = saved.project.sources[0].id;
-    let second = saved.project.sources[1].id;
+    let first = saved.project.photos[0].id;
+    let second = saved.project.photos[1].id;
     let incompatible = Some(crate::crop::Crop::from_region([900, 900, 32, 32].into()));
-    saved.project.source_mut(first).unwrap().crop = incompatible;
+    saved.project.photo_mut(first).unwrap().crop = incompatible;
     let project_path = saved.path.clone().unwrap();
     saved.save(&project_path, Save::Replace).unwrap();
 
-    let loader = source_loading::SourceLoader::new();
+    let loader = capture_loading::CaptureLoader::new();
     with_application(editor(loader.clone(), Default::default()), |app| {
         app.enter(|editor, cx| editor.open_project(project_path, cx));
         app.run_until(Duration::from_secs(15), |e| {
@@ -416,7 +416,7 @@ fn undo_restores_an_incompatible_crop_without_losing_the_raw_or_panicking_on_pai
         app.update(|e| {
             assert_eq!(e.photo_crop(), incompatible);
             let mut edit = e.edit_project("Replace crop").unwrap();
-            edit.update(|p| p.source_mut(first).unwrap().crop = None)
+            edit.update(|p| p.photo_mut(first).unwrap().crop = None)
                 .unwrap();
             e.commit_project(edit).unwrap();
         });
@@ -452,8 +452,8 @@ fn undo_restores_an_incompatible_crop_without_losing_the_raw_or_panicking_on_pai
 fn correction_resource_failure_keeps_the_enabled_map_visible_and_saveable() {
     let directory = tempfile::tempdir().unwrap();
     let mut saved = saved(directory.path());
-    let reference = saved.project.sources[1].id;
-    let record = saved.project.source(reference).unwrap().clone();
+    let reference = saved.project.photos[1].id;
+    let record = saved.project.photo(reference).unwrap().clone();
     let map = Arc::new(
         crate::flat_field::FlatField::from_nodes(
             saved.fixture_area(record.id),
@@ -469,7 +469,7 @@ fn correction_resource_failure_keeps_the_enabled_map_visible_and_saveable() {
         .save(saved.path.as_ref().unwrap(), Save::Replace)
         .unwrap();
     std::fs::remove_file(&record.path).unwrap();
-    let loader = source_loading::SourceLoader::new();
+    let loader = capture_loading::CaptureLoader::new();
     let editor = editor(
         loader.clone(),
         wgpu::Limits {
@@ -555,7 +555,7 @@ fn correction_resource_failure_keeps_the_enabled_map_visible_and_saveable() {
         });
         let written = crate::project::Project::load(&destination).unwrap();
         assert_eq!(written.input.flat_field(), Some(&settings));
-        assert_eq!(written.sources, saved.project.sources);
+        assert_eq!(written.photos, saved.project.photos);
         app.read(|editor| assert!(!editor.document.dirty()));
     });
     loader.close();
@@ -611,7 +611,7 @@ fn new_needs_neither_a_source_provider_nor_a_gpu_and_retires_unfinished_edits() 
     edit.update(|project| project.input.film_baseline_mut().unwrap().exposure = 2.)
         .unwrap();
     editor.new_project();
-    assert!(editor.source_backend.is_none());
+    assert!(editor.capture_backend.is_none());
     assert!(editor.document.view().preview().working.device().is_none());
     assert_eq!(
         *editor.document.accepted().project,

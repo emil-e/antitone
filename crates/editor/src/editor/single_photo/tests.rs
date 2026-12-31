@@ -6,7 +6,7 @@ use crate::{
         tests::captured_fixture, tool::ToolHost, ui, viewer::Viewer,
         workspace_input::WorkspaceInput,
     },
-    project::Source,
+    project::Photo,
     project_fixtures::ProjectFixture,
     rendering::OutputTarget,
 };
@@ -16,10 +16,10 @@ use egui_kittest::{Harness, kittest::Queryable};
 fn controls_navigate_and_inspect_a_laid_out_photo_before_pixels_arrive() {
     let mut document = Document::default();
     let id = document
-        .register_fixture(Source::new("one.dng".into()), [0, 0, 1800, 1200])
+        .register_fixture(Photo::new("one.dng".into()), [0, 0, 1800, 1200])
         .unwrap();
     document.project.set_dmin(Some([0.75; 3]));
-    let key = document.source_key(id).unwrap();
+    let key = document.capture_key(id).unwrap();
     let editing = Editing::new(document).unwrap();
     let correction = correction::State::default();
     let tools = ToolHost::default();

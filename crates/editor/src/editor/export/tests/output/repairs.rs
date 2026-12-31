@@ -1,6 +1,6 @@
 use super::*;
 use crate::repair::{RepairMask, RepairOrigin};
-use crate::{scan::CapturedSource, working_precision};
+use crate::{scan::LoadedCapture, working_precision};
 
 fn exr_pixels(path: &std::path::Path, precision: ExrPrecision) -> Vec<[f64; 3]> {
     use exr::prelude::{FlatSamples, read_first_flat_layer_from_file};
@@ -56,7 +56,7 @@ fn film_mtf_with_a_failed_repair_outside_the_crop_exports_unrepaired_pixels() {
         .document
         .fixture()
         .project
-        .source_mut(id)
+        .photo_mut(id)
         .unwrap()
         .repairs
         .insert(edge_border(area), RepairOrigin::Manual, [30, 0])
@@ -67,7 +67,7 @@ fn film_mtf_with_a_failed_repair_outside_the_crop_exports_unrepaired_pixels() {
         angle: 0.,
     });
     let clean = editor.document.accepted().image_recipe(id).unwrap();
-    let scan = CapturedSource::open(&editor.document.accepted().source_path(id).unwrap()).unwrap();
+    let scan = LoadedCapture::open(&editor.document.accepted().capture_path(id).unwrap()).unwrap();
     let renderer = editor.display.renderer.as_ref().unwrap();
     let source = crate::scan::ImageSource::from_recipe(
         &scan,
@@ -114,7 +114,7 @@ fn film_mtf_with_a_failed_repair_outside_the_crop_exports_unrepaired_pixels() {
         .document
         .fixture()
         .project
-        .source_mut(id)
+        .photo_mut(id)
         .unwrap()
         .repairs
         .clear();
@@ -175,7 +175,7 @@ fn cold_reopened_exports_apply_successful_heals_and_leave_failed_targets_unchang
             .document
             .fixture()
             .project
-            .source_mut(id)
+            .photo_mut(id)
             .unwrap()
             .repairs
             .insert(
@@ -206,7 +206,7 @@ fn cold_reopened_exports_apply_successful_heals_and_leave_failed_targets_unchang
         let dirty = editor.document.dirty();
         let recipe = editor.document.accepted().image_recipe(id).unwrap();
         let scan =
-            CapturedSource::open(&editor.document.accepted().source_path(id).unwrap()).unwrap();
+            LoadedCapture::open(&editor.document.accepted().capture_path(id).unwrap()).unwrap();
         let pipeline = crate::adjustment_layers::AdjustmentLayerPipeline::new(
             recipe.neutral.input(),
             recipe.baseline,
@@ -306,7 +306,7 @@ fn cold_reopened_exports_apply_successful_heals_and_leave_failed_targets_unchang
             .document
             .fixture()
             .project
-            .source_mut(id)
+            .photo_mut(id)
             .unwrap()
             .repairs
             .insert(edge_border(area), RepairOrigin::Manual, [64, 0])
@@ -318,7 +318,7 @@ fn cold_reopened_exports_apply_successful_heals_and_leave_failed_targets_unchang
         });
         let recipe = editor.document.accepted().image_recipe(id).unwrap();
         let scan =
-            CapturedSource::open(&editor.document.accepted().source_path(id).unwrap()).unwrap();
+            LoadedCapture::open(&editor.document.accepted().capture_path(id).unwrap()).unwrap();
         let renderer = editor.display.renderer.as_ref().unwrap();
         let input = crate::scan::ImageSource::from_recipe(
             &scan,
@@ -352,7 +352,7 @@ fn cold_reopened_exports_apply_successful_heals_and_leave_failed_targets_unchang
             .document
             .fixture()
             .project
-            .source_mut(id)
+            .photo_mut(id)
             .unwrap()
             .repairs
             .remove(border)
@@ -362,7 +362,7 @@ fn cold_reopened_exports_apply_successful_heals_and_leave_failed_targets_unchang
             .document
             .fixture()
             .project
-            .source_mut(id)
+            .photo_mut(id)
             .unwrap()
             .repairs
             .remove(crate::repair::RepairId(1))
@@ -411,7 +411,7 @@ fn cold_reopened_exports_apply_successful_heals_and_leave_failed_targets_unchang
         let area = editor.document.view().loaded().unwrap().area();
         {
             let mut document = editor.document.fixture();
-            let repairs = &mut document.project.source_mut(id).unwrap().repairs;
+            let repairs = &mut document.project.photo_mut(id).unwrap().repairs;
             repairs.clear();
             repairs
                 .insert(edge_border(area), RepairOrigin::Manual, [64, 0])

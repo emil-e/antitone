@@ -129,7 +129,7 @@ impl Assembly {
 
 #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 pub(crate) fn original_chain(
-    developed: &Arc<crate::scan::CapturedSource>,
+    developed: &Arc<crate::scan::LoadedCapture>,
     reference_ev: Option<f64>,
     field: Option<Arc<GpuFlatField>>,
     input: &crate::photographic::test_inputs::AuthoredPhotograph,
@@ -312,7 +312,7 @@ impl PhotographTaps {
         input: &AuthoredPhotograph,
         raster: crate::photographic::raster::Raster,
     ) -> Result<Self, Error> {
-        input.require_source(source)?;
+        input.require_capture(source)?;
         if u64::from(raster.size()[0]) * u64::from(raster.size()[1])
             != u64::from(source.pixel_count())
         {

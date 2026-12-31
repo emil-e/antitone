@@ -1,16 +1,16 @@
 #![cfg(feature = "project")]
 
 use antitone::{
-    project::{Project, Save, Source, SourceId},
+    project::{Photo, PhotoId, Project, Save},
     repair::{RepairId, RepairMask, RepairOrigin, RepairSet, evaluate, nearest_offset},
 };
 use serde_json::json;
 
-fn fixture() -> (Project, SourceId) {
+fn fixture() -> (Project, PhotoId) {
     let mut project = Project::default();
     let id = project
-        .add_source(Source {
-            id: SourceId(0),
+        .add_photo(Photo {
+            id: PhotoId(0),
 
             starting_ev: None,
             path: "negative.ARW".into(),
@@ -24,9 +24,9 @@ fn fixture() -> (Project, SourceId) {
     (project, id)
 }
 
-fn with_repairs() -> (Project, SourceId) {
+fn with_repairs() -> (Project, PhotoId) {
     let (mut project, id) = fixture();
-    let set = &mut project.source_mut(id).unwrap().repairs;
+    let set = &mut project.photo_mut(id).unwrap().repairs;
     // Keep the declared rectangle, including blank margins, holes and disconnected pixels.
     let bits = vec![
         false, true, false, false, true, true, false, false, false, false, false, true,
@@ -76,7 +76,7 @@ fn exact_instructions_and_empty_repair_arrays_roundtrip() {
     std::fs::write(&legacy, serde_json::to_vec(&wire).unwrap()).unwrap();
     assert!(Project::load(&legacy).is_err());
 
-    let set = &mut loaded.source_mut(id).unwrap().repairs;
+    let set = &mut loaded.photo_mut(id).unwrap().repairs;
     let removed = set.remove(RepairId(2)).unwrap();
     let replacement = set
         .insert(removed.mask, removed.origin, removed.offset)
@@ -86,7 +86,7 @@ fn exact_instructions_and_empty_repair_arrays_roundtrip() {
     loaded.save(&path, Save::Replace).unwrap();
     let mut reopened = Project::load(&path).unwrap();
     let next = reopened
-        .source_mut(id)
+        .photo_mut(id)
         .unwrap()
         .repairs
         .insert(
@@ -227,7 +227,7 @@ fn exhausted_allocator_is_retained_but_cannot_wrap_or_reuse_an_id() {
     let before = loaded.clone();
     assert!(
         loaded
-            .source_mut(id)
+            .photo_mut(id)
             .unwrap()
             .repairs
             .insert(
@@ -246,14 +246,14 @@ fn saved_mask_and_donor_compatibility_depends_on_the_acquired_raster() {
     let active = [0, 0, 864, 576].into();
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("repairs.antitone");
-    let repairs = &mut project.source_mut(id).unwrap().repairs;
+    let repairs = &mut project.photo_mut(id).unwrap().repairs;
     repairs.require_area(active).unwrap();
     repairs.set_offset(RepairId(1), [900, 0]).unwrap();
 
     project.save(&path, Save::New).unwrap();
     let loaded = Project::load(&path).unwrap();
     assert_eq!(loaded, project);
-    let repairs = &loaded.source(id).unwrap().repairs;
+    let repairs = &loaded.photo(id).unwrap().repairs;
     assert!(matches!(
         repairs.require_area(active),
         Err(antitone::Error::InvalidParameter("donor outside source"))
@@ -269,7 +269,7 @@ fn saved_mask_and_donor_compatibility_depends_on_the_acquired_raster() {
 #[test]
 fn stored_offset_reproduces_donors_and_f32_bits() {
     let (project, id) = with_repairs();
-    let source = project.source(id).unwrap();
+    let source = project.photo(id).unwrap();
     let base = |[x, y]: [u32; 2]| Ok([x as f32 * 0.001 - 0.2, y as f32 * 0.002, 2.]);
     let offset = source.repairs.repairs()[0].offset;
     let before = evaluate(
@@ -282,7 +282,7 @@ fn stored_offset_reproduces_donors_and_f32_bits() {
     let wire = serde_json::to_vec(&project).unwrap();
     let loaded: Project = serde_json::from_slice(&wire).unwrap();
     serde_json::to_value(&loaded).unwrap();
-    let source = loaded.source(id).unwrap();
+    let source = loaded.photo(id).unwrap();
     assert_eq!(source.repairs.repairs()[0].offset, offset);
     let after = evaluate(
         &source.repairs.repairs()[0],
@@ -306,13 +306,13 @@ fn stored_offset_reproduces_donors_and_f32_bits() {
 #[test]
 fn uneven_36_photo_roll_with_fragmented_masks_saves_beyond_the_former_eight_mib_limit() {
     let (mut project, id) = fixture();
-    let template = project.source(id).unwrap().clone();
+    let template = project.photo(id).unwrap().clone();
     for index in 1..36 {
         let mut source = template.clone();
         source.path = format!("photo-{index}.ARW").into();
-        project.add_source(source).unwrap();
+        project.add_photo(source).unwrap();
     }
-    for source in project.sources.iter_mut().take(3) {
+    for source in project.photos.iter_mut().take(3) {
         for index in 0..6 {
             let bits = (0..128 * 128)
                 .map(|i| (i % 128 + i / 128) % 2 == 0)
@@ -332,7 +332,7 @@ fn uneven_36_photo_roll_with_fragmented_masks_saves_beyond_the_former_eight_mib_
         }
     }
 
-    let heavily_repaired = &mut project.sources[3];
+    let heavily_repaired = &mut project.photos[3];
     for index in 0..3000 {
         let support = RepairMask::new(
             [20 + (index % 80) * 10, 20 + (index / 80) * 10],

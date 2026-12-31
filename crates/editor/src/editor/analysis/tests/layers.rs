@@ -49,7 +49,7 @@ fn proposal(document: &Document) -> roll_analysis::Proposal {
                 exposure: 0.4,
                 ..Default::default()
             };
-            document.project.sources.len()
+            document.project.photos.len()
         ],
         frames: Vec::new(),
     }
@@ -61,17 +61,13 @@ fn photo_initialization_replaces_only_analyzed_layers_and_retains_id_history() {
     let first = editor.document.view().id().unwrap();
     {
         let mut document = editor.document.fixture();
-        document
-            .project
-            .source_mut(first)
-            .unwrap()
-            .adjustment_layers = Some(local_records());
+        document.project.photo_mut(first).unwrap().adjustment_layers = Some(local_records());
         document.seed_fixture_ids(first);
         for (name, ordered) in [("offscreen.ARW", true), ("retired.ARW", false)] {
-            let mut source = document.project.source(first).unwrap().clone();
-            source.id = SourceId(0);
+            let mut source = document.project.photo(first).unwrap().clone();
+            source.id = PhotoId(0);
             source.path = name.into();
-            let id = document.project.add_source(source).unwrap();
+            let id = document.project.add_photo(source).unwrap();
             if !ordered {
                 document.project.remove_from_filmstrip(id).unwrap();
             }
@@ -110,9 +106,9 @@ fn photo_initialization_replaces_only_analyzed_layers_and_retains_id_history() {
         candidate.project.input.noise_reduction().unwrap().chroma,
         0.7
     );
-    for prior in &before.sources {
-        let mut source = candidate.project.source(prior.id).unwrap().clone();
-        if before.contains_source(prior.id) {
+    for prior in &before.photos {
+        let mut source = candidate.project.photo(prior.id).unwrap().clone();
+        if before.contains_photo(prior.id) {
             assert_eq!(
                 source.adjustment_layers.as_ref().unwrap().records()[0]
                     .adjustment
@@ -143,8 +139,8 @@ fn photo_initialization_replaces_only_analyzed_layers_and_retains_id_history() {
         assert_eq!(&source, prior);
     }
     assert_eq!(
-        candidate.project.source_ids().collect::<Vec<_>>(),
-        before.source_ids().collect::<Vec<_>>()
+        candidate.project.photo_ids().collect::<Vec<_>>(),
+        before.photo_ids().collect::<Vec<_>>()
     );
     serde_json::to_value(&candidate.project).unwrap();
     let mut malformed = proposal(&document);
@@ -162,7 +158,7 @@ fn history_updates_the_retained_reviews_photo_reset_consequence() {
             let mut edit = editor.edit_photo("Photo grade").unwrap();
             edit.update(|project| {
                 let layers = project
-                    .source_mut(source)
+                    .photo_mut(source)
                     .unwrap()
                     .adjustment_layers
                     .as_mut()
@@ -202,7 +198,7 @@ fn any_local_record_adds_an_explicit_reset_warning_to_the_area_review() {
                     .document
                     .fixture()
                     .project
-                    .source_mut(id)
+                    .photo_mut(id)
                     .unwrap()
                     .adjustment_layers = Some(layers);
 
@@ -232,15 +228,15 @@ fn retired_local_records_do_not_trigger_reset_but_removing_the_last_layer_does()
     let editor = ready_state();
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
-            let mut retired = editor.document.accepted().project.sources[0].clone();
-            retired.id = SourceId(0);
+            let mut retired = editor.document.accepted().project.photos[0].clone();
+            retired.id = PhotoId(0);
             retired.path = "retired.ARW".into();
             retired.adjustment_layers = Some(local_records());
             let id = editor
                 .document
                 .fixture()
                 .project
-                .add_source(retired)
+                .add_photo(retired)
                 .unwrap();
             editor
                 .document
@@ -251,7 +247,7 @@ fn retired_local_records_do_not_trigger_reset_but_removing_the_last_layer_does()
             assert!(!editor.analysis_replaces_photos());
             let mut empty = local_records();
             empty.clear();
-            editor.document.fixture().project.sources[0].adjustment_layers = Some(empty);
+            editor.document.fixture().project.photos[0].adjustment_layers = Some(empty);
             let before = editor.document.accepted().project.clone();
             review_tests::prepared(editor, cx);
             assert!(editor.analysis_replaces_photos());
@@ -270,7 +266,7 @@ fn local_removal_is_installed_only_with_a_successful_current_analysis_candidate(
             .document
             .fixture()
             .project
-            .source_mut(id)
+            .photo_mut(id)
             .unwrap()
             .adjustment_layers = Some(local_records());
         editor.document.accepted().seed_fixture_ids(id);
@@ -297,7 +293,7 @@ fn local_removal_is_installed_only_with_a_successful_current_analysis_candidate(
             let document = editor.document.accepted();
             let source = document
                 .project
-                .source(editor.document.view().id().unwrap())
+                .photo(editor.document.view().id().unwrap())
                 .unwrap();
             let layers = source.adjustment_layers.as_ref().unwrap();
             assert_eq!(layers.records().len(), 1);

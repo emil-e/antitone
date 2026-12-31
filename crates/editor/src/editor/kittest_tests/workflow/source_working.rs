@@ -50,7 +50,7 @@ fn opened_missing_photo_keeps_its_card_error_and_another_card_can_be_selected() 
             assert_eq!(editor.document.accepted().project, saved.project);
             assert_eq!(
                 editor.document.view().id(),
-                Some(saved.project.sources[0].id)
+                Some(saved.project.photos[0].id)
             );
             assert!(editor.document.view().loaded().is_none());
             assert!(!editor.document.dirty() && !editor.dialogs.is_open());
@@ -64,7 +64,7 @@ fn opened_missing_photo_keeps_its_card_error_and_another_card_can_be_selected() 
         harness.read(|editor| {
             assert_eq!(
                 editor.document.view().id(),
-                Some(saved.project.sources[1].id)
+                Some(saved.project.photos[1].id)
             );
             assert_eq!(editor.document.accepted().project, saved.project);
             assert!(!editor.document.dirty());
@@ -110,7 +110,7 @@ fn digital_source_scale_import_save_open_and_inspection_keep_zero_exposure_contr
                 transforms.unity * glam::DMat3::from_diagonal(DVec3::new(4., 1., 2.))
             );
             assert!(matches!(
-                ready.capture.capture().header().colour,
+                ready.capture.raw().header().colour,
                 crate::raw::capture::Colour::Matrix { .. }
             ));
             editor.document.accepted().project.clone()
@@ -149,7 +149,7 @@ fn digital_source_scale_import_save_open_and_inspection_keep_zero_exposure_contr
                 crate::editor::document::Document::open(saved.path.as_ref().unwrap()).unwrap();
             assert_eq!(opened.project.input.film_baseline().exposure, 0.);
             assert!(
-                opened.project.sources[0]
+                opened.project.photos[0]
                     .grade_snapshot()
                     .layers()
                     .iter()
@@ -161,7 +161,7 @@ fn digital_source_scale_import_save_open_and_inspection_keep_zero_exposure_contr
 
 #[test]
 fn negative_viewing_white_and_exposure_update_canvas_and_source_card_without_redevelopment() {
-    use crate::source::SourceWhiteBalance;
+    use crate::capture::SourceWhiteBalance;
     let authored = crate::raw_fixture::bayer_dng();
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("negative.dng");
@@ -270,8 +270,8 @@ fn negative_viewing_white_and_exposure_update_canvas_and_source_card_without_red
 
 #[test]
 fn reopened_digital_photo_paints_its_saved_grade_from_disk_before_native_or_card_delivery() {
+    use crate::capture::capture_proxies::disk::DiskCache;
     use crate::editor::source::provider_fixture::ProviderFixture;
-    use crate::source::source_proxies::disk::DiskCache;
 
     let directory = tempfile::tempdir().unwrap();
     let disk = DiskCache::at(directory.path().join("previews"));
@@ -280,12 +280,12 @@ fn reopened_digital_photo_paints_its_saved_grade_from_disk_before_native_or_card
     let mut document = Document::default();
     document.project.input = crate::processing::InputSettings::Digital {};
     document.import(std::slice::from_ref(&path)).unwrap();
-    let id = document.project.sources[0].id;
-    let key = document.source_key(id).unwrap();
-    let native = CapturedSource::open(&path).unwrap();
+    let id = document.project.photos[0].id;
+    let key = document.capture_key(id).unwrap();
+    let native = LoadedCapture::open(&path).unwrap();
     disk.store(&key, &crate::editor::tests::camera_proxy(&native))
         .unwrap();
-    document.project.sources[0].starting_ev = Some(1.75);
+    document.project.photos[0].starting_ev = Some(1.75);
     document
         .project
         .save(&project, crate::project::Save::New)
@@ -294,8 +294,8 @@ fn reopened_digital_photo_paints_its_saved_grade_from_disk_before_native_or_card
     editor_harness(|mut harness, _| {
         let held = harness.update(|editor| {
             let (provider, held) =
-                ProviderFixture::holding(editor.source_backend.clone().unwrap(), |_, _| true);
-            editor.set_source_backend(Some(provider), Some(disk.clone()));
+                ProviderFixture::holding(editor.capture_backend.clone().unwrap(), |_, _| true);
+            editor.set_capture_backend(Some(provider), Some(disk.clone()));
             editor.use_test_thumbnails(Some(disk));
             // No card work or optional CPU retention can supply a fallback.
             editor.memory_pressure = memory::Pressure::Critical;
@@ -313,7 +313,7 @@ fn reopened_digital_photo_paints_its_saved_grade_from_disk_before_native_or_card
                 .is_some()
         });
         let acquisition = held.wait(Duration::from_secs(5));
-        assert_eq!(acquisition.priority, source_loading::Priority::Foreground);
+        assert_eq!(acquisition.priority, capture_loading::Priority::Foreground);
         harness.render().unwrap();
         let proxy = harness.read(|editor| {
             let visit = editor.document.view();
@@ -339,7 +339,7 @@ fn reopened_digital_photo_paints_its_saved_grade_from_disk_before_native_or_card
                 editor
                     .document
                     .cache
-                    .get_proxy(&editor.document.accepted().source_key(id).unwrap())
+                    .get_proxy(&editor.document.accepted().capture_key(id).unwrap())
                     .is_none(),
                 "painting the disk hit does not require a retained CPU copy"
             );
@@ -387,7 +387,7 @@ fn selected_native_pixels_and_primary_view_do_not_wait_for_the_canvas_proxy() {
             assert!(preview.fallback.rendered().is_none());
         });
         let selected = harness.enter(|editor, cx| {
-            let selected = editor.document.accepted().project.sources[1].id;
+            let selected = editor.document.accepted().project.photos[1].id;
             editor.browse_photo(selected, cx);
             editor.document.view().preview_mut().proxy_gate = Some(gate);
             selected
@@ -437,7 +437,7 @@ fn selected_native_pixels_and_primary_view_do_not_wait_for_the_canvas_proxy() {
             let source = editor
                 .source_context()
                 .expect("proxy failure did not retire the source");
-            assert!(Arc::ptr_eq(&source.source, &native));
+            assert!(Arc::ptr_eq(&source.capture, &native));
             assert!(editor.displayed_frame().is_some());
             assert!(editor.preview_failure_status().is_none());
         });
@@ -548,7 +548,7 @@ fn selecting_and_zooming_with_blocked_acquisition(film: bool) {
         });
         let previous = harness.read(|editor| editor.document.view().id().unwrap());
         harness.enter(|editor, cx| {
-            editor.browse_photo(editor.document.accepted().project.sources[1].id, cx)
+            editor.browse_photo(editor.document.accepted().project.photos[1].id, cx)
         });
         // Supply the provisional image explicitly; cold selections only request the working view.
         harness.run_until(Duration::from_secs(15), |e| {

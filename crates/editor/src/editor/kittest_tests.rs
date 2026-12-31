@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     editor::tests::{fixture_evaluation, fixture_gpu},
-    scan::{CameraReference, CapturedSource},
+    scan::{CameraReference, LoadedCapture},
 };
 use egui_kittest::{
     Harness as EguiHarness, TestRenderer,
@@ -287,7 +287,7 @@ fn assert_native_scope(editor: &Editor) -> crate::editor::canvas::ImageRequest {
     };
     assert_eq!(
         source.identity(),
-        working.requested_source().unwrap().identity()
+        working.requested_capture().unwrap().identity()
     );
     assert_eq!(input.target(), editor.document.target());
     assert_eq!(input.frame(), working.current_frame().unwrap());
@@ -861,7 +861,7 @@ fn editor_harness_with_gpu<R>(
             .unwrap()
     });
     let mut editor = Editor::new(&device, &queue);
-    editor.set_source_backend(editor.source_backend.clone(), None);
+    editor.set_capture_backend(editor.capture_backend.clone(), None);
     if thumbnails {
         editor.use_test_thumbnails(None);
     } else {
@@ -979,7 +979,7 @@ fn dmin_picker_cancels_or_measures_on_click_release_and_paints_source() {
             assert_eq!(editor.document.view().viewing().exposure, 0.);
         });
         let header = crate::raw::capture::inspect(&fixture).unwrap();
-        let info = crate::source::SourceInfo::from(&header);
+        let info = crate::capture::CaptureInfo::from(&header);
         let target = harness.read(|editor| editor.document.target());
         let target_output = display_reference(&harness, target);
         for (source, code) in [(egui::pos2(32., 32.), 3000.), (egui::pos2(96., 32.), 128.)] {

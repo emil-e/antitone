@@ -69,7 +69,7 @@ fn import_keeps_the_repair_owner_and_normal_edit_authority_decides_completion_co
                             .document
                             .accepted()
                             .project
-                            .source(source)
+                            .photo(source)
                             .unwrap()
                             .repairs
                             .repairs()
@@ -86,13 +86,13 @@ fn import_keeps_the_repair_owner_and_normal_edit_authority_decides_completion_co
                 assert!(editor.repairing());
                 assert_eq!(editor.document.view().id(), Some(source));
                 assert!(view.is_live());
-                assert_eq!(editor.document.accepted().project.sources.len(), 2);
+                assert_eq!(editor.document.accepted().project.photos.len(), 2);
                 assert_eq!(
                     editor
                         .document
                         .accepted()
                         .project
-                        .source(source)
+                        .photo(source)
                         .unwrap()
                         .repairs
                         .repairs()
@@ -122,7 +122,7 @@ fn search_held_through_import_can_publish_after_import_releases_edit_authority()
             assert!(editor.repairing() && editor.donor_search_pending());
             assert!(!call.cancelled.is_cancelled());
             assert!(!editor.editing());
-            assert_eq!(editor.document.accepted().project.sources.len(), 2);
+            assert_eq!(editor.document.accepted().project.photos.len(), 2);
         });
         call.complete(Ok(SearchOutcome::Candidate([20, 0])));
         settled(app);
@@ -130,7 +130,7 @@ fn search_held_through_import_can_publish_after_import_releases_edit_authority()
             assert!(editor.repairing());
             assert!(view.is_live());
             assert_eq!(editor.document.view().id(), Some(source));
-            assert_eq!(editor.document.accepted().project.sources.len(), 2);
+            assert_eq!(editor.document.accepted().project.photos.len(), 2);
             assert_eq!(
                 editor
                     .document
@@ -171,13 +171,13 @@ fn cancelled_removal_keeps_the_search_but_confirmation_retires_it_and_late_resul
         app.enter(|editor, cx| editor.request_removal(cx));
         app.update(|editor| editor.dialogs.answer_for_test("Remove photos"));
         app.run_until(Duration::from_secs(5), |editor| {
-            editor.document.accepted().project.source(source).is_err()
+            editor.document.accepted().project.photo(source).is_err()
         });
         app.run_until(Duration::from_secs(5), |_| call.cancelled.is_cancelled());
         call.complete(Ok(SearchOutcome::Candidate([20, 0])));
         app.pump();
         app.read(|editor| {
-            assert!(editor.document.accepted().project.sources.is_empty());
+            assert!(editor.document.accepted().project.photos.is_empty());
             assert!(!editor.repairing() && !editor.donor_search_pending());
             assert_eq!(
                 editor.history_label(history::Direction::Undo),

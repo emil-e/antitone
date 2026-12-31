@@ -51,11 +51,11 @@ fn render_roll(
     let document = editor.document.accepted();
     let project = &document.project;
     let calibration = project.calibration()?.ok_or("no installed calibration")?;
-    let loader = crate::source::SourceLoader::new();
+    let loader = crate::capture::CaptureLoader::new();
     let renderer = crate::ocio::CpuRenderer::new(OutputTarget::Srgb)?;
     let mut frames = Vec::new();
-    for record in &project.sources {
-        let path = document.source_path(record.id)?;
+    for record in &project.photos {
+        let path = document.capture_path(record.id)?;
         let photo = pollster::block_on(crate::editor::source::acquire(
             &document,
             record.id,
@@ -245,10 +245,10 @@ fn diagnose_sample_rolls() {
                 }
                 for (mut after, prior) in accepted
                     .project
-                    .sources
+                    .photos
                     .clone()
                     .into_iter()
-                    .zip(&before.sources)
+                    .zip(&before.photos)
                 {
                     let layers = after.adjustment_layers.as_ref().unwrap();
                     assert_eq!(layers.records().len(), 1);

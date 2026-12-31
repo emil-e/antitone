@@ -3,7 +3,7 @@
 use antitone::{
     evaluation::Context,
     gpu::{submission::Queue, test_device},
-    scan::{CameraReference, CapturedSource},
+    scan::{CameraReference, LoadedCapture},
 };
 use std::f64::consts::TAU;
 
@@ -50,10 +50,10 @@ fn open(file: &fixture_path::FixturePath) -> CameraReference<'static> {
         let (device, queue) = test_device();
         (Context::new(&device, Default::default()), queue)
     });
-    let scan = CapturedSource::open(file.path()).unwrap();
+    let scan = LoadedCapture::open(file.path()).unwrap();
     assert_eq!(scan.area(), [0, 0, 64, 64].into());
     assert!(
-        scan.capture()
+        scan.raw()
             .calibration()
             .levels
             .iter()
@@ -217,7 +217,7 @@ fn reconstructed_luminance_detail_reaches_original_sample_silver_negative_export
         let light = 1. + 0.25 * (TAU * frequency * f64::from(x)).sin();
         BASE.map(|v| v * light)
     });
-    let scan = CapturedSource::open(file.path()).unwrap();
+    let scan = LoadedCapture::open(file.path()).unwrap();
     let (device, queue) = test_device();
     let renderer = pollster::block_on(render_fixture::RenderFixture::new(&device, &queue)).unwrap();
     let base = DVec3::from_array(BASE) / RANGE;

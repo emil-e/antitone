@@ -10,7 +10,7 @@ members = [
     "crates/native-logging",
     "crates/ocio-reference",
     "crates/raw",
-    "crates/source",
+    "crates/capture",
     "scripts/ocio-tools",
     "scripts/xtask",
 ]

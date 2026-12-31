@@ -1,6 +1,6 @@
 //! Most fixtures supply native candidates; tight negatives exercise line discovery too.
 use super::*;
-use crate::{project::SourceId, scan_regions::film_support::Cell, spatial_metadata::Boundary};
+use crate::{project::PhotoId, scan_regions::film_support::Cell, spatial_metadata::Boundary};
 
 fn inputs() -> (tempfile::TempDir, Vec<Input>) {
     let directory = tempfile::tempdir().unwrap();
@@ -9,8 +9,8 @@ fn inputs() -> (tempfile::TempDir, Vec<Input>) {
             let path = directory.path().join(format!("{id}.raw"));
             std::fs::write(&path, [id as u8; 16]).unwrap();
             Input {
-                source: SourceId(id),
-                source_path: path,
+                photo: PhotoId(id),
+                capture_path: path,
                 correction: None,
                 area: [11, 17, 1280, 960],
             }
@@ -168,7 +168,7 @@ fn an_opposing_pair_and_a_single_strip_remain_usable_together() {
         tight_negative(&inputs[1], [false, true, false, false], base),
     ]);
     let group = metadata.roll.as_ref().unwrap();
-    assert_eq!(group.common_size.observations[0], [inputs[0].source]);
+    assert_eq!(group.common_size.observations[0], [inputs[0].photo]);
     for (source, width) in group.sources.iter().zip([1224, 1252]) {
         let crop = crate::auto_crop::propose_spatial(source).unwrap();
         assert!(crop.size[0].abs_diff(width) <= 8, "{crop:?}");
@@ -225,8 +225,8 @@ fn different_canvases_supply_complementary_source_pixel_dimensions_to_a_cut_fram
     for (actual, expected) in roll.common_size.extent.into_iter().zip([960., 720.]) {
         assert!((actual.unwrap() - expected).abs() < 1e-8);
     }
-    assert_eq!(roll.common_size.observations[0], [inputs[0].source]);
-    assert!(roll.common_size.observations[1].contains(&inputs[1].source));
+    assert_eq!(roll.common_size.observations[0], [inputs[0].photo]);
+    assert!(roll.common_size.observations[1].contains(&inputs[1].photo));
     let cut = &roll.sources[2];
     assert!(matches!(
         cut.picture.as_ref().unwrap().boundaries[1],
@@ -687,7 +687,7 @@ fn known_dimensions_recover_nominal_picture_without_measuring_the_cut_as_its_edg
         SourceRegion::from([171, 137, 960, 720])
     );
     assert!(
-        !metadata.roll.as_ref().unwrap().common_size.observations[0].contains(&cut.input.source)
+        !metadata.roll.as_ref().unwrap().common_size.observations[0].contains(&cut.input.photo)
     );
     let film = cut.film.as_ref().expect("supported film-limit candidate");
     assert!(film.boundaries[1].is_measured());

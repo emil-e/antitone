@@ -70,7 +70,7 @@ fn representative_batch_preview_reuses_the_image_browses_freely_and_commits_only
                     .document
                     .accepted()
                     .project
-                    .source_ids()
+                    .photo_ids()
                     .collect::<Vec<_>>()
             });
             let before = h.read(|editor| editor.document.accepted().project.clone());
@@ -168,7 +168,7 @@ fn representative_batch_preview_reuses_the_image_browses_freely_and_commits_only
                 assert_eq!(
                     recipe.composition.crop(),
                     before
-                        .source(photo.id)
+                        .photo(photo.id)
                         .unwrap()
                         .crop
                         .unwrap_or_else(|| Crop::from_region(recipe.composition.area())),
@@ -222,7 +222,7 @@ fn representative_batch_preview_reuses_the_image_browses_freely_and_commits_only
             for id in [ids[0], ids[2]] {
                 let crop = expected_crop(&h, id, 2.);
                 h.read(|editor| assert_eq!(editor.auto_crop_preview(id), Some(Some(crop))));
-                expected.source_mut(id).unwrap().crop = Some(crop);
+                expected.photo_mut(id).unwrap().crop = Some(crop);
             }
             click_action(&mut h, "Apply");
             h.read(|editor| assert_eq!(editor.document.accepted().project, expected));
@@ -242,7 +242,7 @@ fn representative_batch_preview_reuses_the_image_browses_freely_and_commits_only
             wait_for(&mut h, |e| {
                 !e.interaction_blocked() && e.document.view().loaded().is_some()
             });
-            let crop = expected.source(ids[0]).unwrap().crop.unwrap();
+            let crop = expected.photo(ids[0]).unwrap().crop.unwrap();
             wait_crop(&mut h, crop);
             let composition = h.read(|editor| {
                 Composition::with_crop(
@@ -357,7 +357,7 @@ fn scan_geometry_wand_applies_an_undoable_photo_turn_only_after_dmin() {
                 Composition::new(area, before.input.scan_orientation(), proposed).unwrap();
             assert_ne!(editor.document.view().framing(area).unwrap(), composition);
             let mut expected = before.clone();
-            expected.source_mut(shown).unwrap().orientation = Some(proposed);
+            expected.photo_mut(shown).unwrap().orientation = Some(proposed);
             (before, shown, proposed, composition, expected, reply)
         });
         click_action(&mut h, orient);
@@ -481,7 +481,7 @@ fn numeric_popup_disabled_and_hidden_artwork_input_cannot_accidentally_accept_or
             editor
                 .document
                 .accepted()
-                .source_path(id)
+                .capture_path(id)
                 .unwrap()
                 .file_name()
                 .unwrap()

@@ -1,6 +1,6 @@
 use super::*;
 use crate::rendering::OutputTarget;
-use crate::rendering::preview::{GpuSourceProxy, PhotographRequest};
+use crate::rendering::preview::{GpuCaptureProxy, PhotographRequest};
 
 #[test]
 fn deferred_and_worker_rasters_release_pending_inputs_and_produce_identical_pixels() {
@@ -16,7 +16,7 @@ fn compare_thumbnail_delivery(corrected: bool) -> Vec<[f32; 4]> {
     let path = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
         .join("tests/fixtures/raw/patches.dng");
     let header = crate::raw::capture::inspect(&path).unwrap();
-    let info = crate::source::SourceInfo::from(&header);
+    let info = crate::capture::CaptureInfo::from(&header);
     let mut project = crate::project::Project {
         input: Calibration {
             dmin: DVec3::splat(0.8),
@@ -24,11 +24,11 @@ fn compare_thumbnail_delivery(corrected: bool) -> Vec<[f32; 4]> {
         .into(),
         ..Default::default()
     };
-    let mut source = crate::project::Source::new(path);
+    let mut source = crate::project::Photo::new(path);
     source.orientation = Some(
         crate::raw::photo_orientation_from_libraw_flip(header.capture_flip().unwrap()).unwrap(),
     );
-    let id = project.add_source(source).unwrap();
+    let id = project.add_photo(source).unwrap();
     project.rendering.grain.enabled = true;
     project.rendering.grain.amount = 0.;
     project.rendering.halation.enabled = true;
@@ -45,7 +45,7 @@ fn compare_thumbnail_delivery(corrected: bool) -> Vec<[f32; 4]> {
     }
     let recipe = Arc::new(recipe);
     let size = [128_u32, 96_u32];
-    let proxy = crate::scan::SourceProxy::from_cached(
+    let proxy = crate::scan::CaptureProxy::from_cached(
         size,
         vec![[0.3, 0.45, 0.6, 0.]; (size[0] * size[1]) as usize],
         recipe.neutral.binding.info().transforms.unity,
@@ -56,7 +56,7 @@ fn compare_thumbnail_delivery(corrected: bool) -> Vec<[f32; 4]> {
         let (device, queue, renderer) = crate::photographic::test_support::render_context();
         renderer.evaluation().set_retention_limit(0);
 
-        let camera = GpuSourceProxy::fixture(&device, &queue, &proxy, area).unwrap();
+        let camera = GpuCaptureProxy::fixture(&device, &queue, &proxy, area).unwrap();
         let spec = camera.thumbnail_request().unwrap();
         let definition = pollster::block_on(
             crate::photographic::graph::composition::preview::Preview {

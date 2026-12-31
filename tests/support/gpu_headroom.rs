@@ -1,11 +1,11 @@
 use super::*;
 use antitone::photographic::camera::ProcessingSource;
 use antitone::{
+    capture::MAX_SOURCE_GAIN,
     flat_field::FlatField,
     photographic::camera::SourceGeometry,
     photographic::stages::flat_field::GpuFlatField,
     processing::{Characteristic, FilmBaseline, InputPipeline, NegativeInput},
-    source::MAX_SOURCE_GAIN,
 };
 use std::sync::Arc;
 

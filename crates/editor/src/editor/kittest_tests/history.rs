@@ -136,7 +136,7 @@ fn numeric_text_is_private_and_tool_start_preserves_other_accepted_values() {
                 let exposure = editor.photo_settings().exposure;
                 assert_eq!(exposure, if complete { 1.25 } else { 0. });
                 let layers = expected
-                    .source_mut(source)
+                    .photo_mut(source)
                     .unwrap()
                     .adjustment_layers
                     .as_mut()
@@ -405,7 +405,7 @@ fn tab_and_enter_commit_document_fields_with_independent_undo_in_both_paint_orde
                     expected.film_baseline_mut().unwrap().exposure = 0.75;
                     assert_eq!(project.input, expected);
                 }
-                assert_eq!(project.sources, original.sources);
+                assert_eq!(project.photos, original.photos);
                 project.clone()
             });
             h.event(egui::Event::Text(next.into()));
@@ -417,7 +417,7 @@ fn tab_and_enter_commit_document_fields_with_independent_undo_in_both_paint_orde
                 let project = &editor.document.accepted().project;
                 assert_eq!(project.input.gamma(), 1.1, "{}", editor.status);
                 assert_eq!(project.input.film_baseline().exposure, 0.75);
-                assert_eq!(project.sources, original.sources);
+                assert_eq!(project.photos, original.photos);
             });
             shortcut(&mut h, false);
             h.read(|editor| assert_eq!(editor.document.accepted().project, first_accepted));
@@ -1070,9 +1070,9 @@ fn completed_numeric_edits_and_section_resets_have_independent_undo() {
 fn history_confirmed_multi_removal_can_restore_an_empty_roll_without_resetting_its_basis() {
     setup(|mut h| {
         h.update(|editor| {
-            let id = editor.document.accepted().project.sources[0].id;
+            let id = editor.document.accepted().project.photos[0].id;
             let mut fixture = editor.document.fixture();
-            let source = fixture.project.source_mut(id).unwrap();
+            let source = fixture.project.photo_mut(id).unwrap();
             let layers = source.adjustment_layers.as_mut().unwrap();
             layers
                 .edit(layers.records()[0].id, |layer| layer.grade.exposure = 0.75)
@@ -1097,7 +1097,7 @@ fn history_confirmed_multi_removal_can_restore_an_empty_roll_without_resetting_i
         h.get_by_label("Remove photos").click();
         h.step();
         wait_for(&mut h, |e| !e.interaction_blocked());
-        h.read(|editor| assert!(editor.document.accepted().project.sources.is_empty()));
+        h.read(|editor| assert!(editor.document.accepted().project.photos.is_empty()));
 
         let removed = h.read(|editor| editor.document.accepted().project.clone());
         shortcut(&mut h, false);

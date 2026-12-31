@@ -556,7 +556,7 @@ fn new_project_clears_the_previous_paint_and_allows_fullscreen_before_repainting
         app.update(|editor| {
             assert!(
                 !editor.interaction_blocked()
-                    && editor.document.accepted().project.sources.is_empty()
+                    && editor.document.accepted().project.photos.is_empty()
             );
             assert!(editor.document.view().drawable_area().is_none());
             assert!(editor.canvas_layout().is_none() && editor.displayed_frame().is_none());

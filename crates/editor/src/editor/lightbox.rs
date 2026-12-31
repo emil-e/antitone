@@ -68,7 +68,7 @@ impl Lightbox {
         let Some(document) = viewer.roll() else {
             return CardResponse::default();
         };
-        let sources = &document.project.sources;
+        let photos = &document.project.photos;
         let focus_active = std::mem::take(&mut self.focus_active);
         let preferred_width = TILE_WIDTHS[self.size];
         let mut action = None;
@@ -81,7 +81,7 @@ impl Lightbox {
             let tile_width = (width + gutter) / columns as f32 - gutter;
             let layout = ui::ContactSheetLayout::grid(tile_width);
             let row_height = layout.size().y;
-            let row_count = sources.len().div_ceil(columns);
+            let row_count = photos.len().div_ceil(columns);
             ui.spacing_mut().item_spacing.y = gutter;
 
             let mut scroll = egui::ScrollArea::vertical()
@@ -103,10 +103,10 @@ impl Lightbox {
                         continue;
                     }
                     let first = row * columns;
-                    let last = (first + columns).min(sources.len());
-                    for (column, source) in sources[first..last].iter().enumerate() {
-                        let id = source.id;
-                        let Ok(path) = document.source_path(id) else {
+                    let last = (first + columns).min(photos.len());
+                    for (column, photo) in photos[first..last].iter().enumerate() {
+                        let id = photo.id;
+                        let Ok(path) = document.capture_path(id) else {
                             continue;
                         };
                         let card = layout.begin(
@@ -118,7 +118,7 @@ impl Lightbox {
                             ui.is_enabled().then(egui::Sense::click),
                         );
                         let contents = card::Card {
-                            image: thumbnails.lookup(source),
+                            image: thumbnails.lookup(photo),
                             warning: None,
                             outline: None,
                         };
@@ -141,8 +141,7 @@ impl Lightbox {
                             && input.shortcuts_allowed(ui.ctx())
                         {
                             select_active_shortcut(viewer, ui.ctx());
-                            if let Some(target) = navigate(ui.ctx(), index, columns, sources.len())
-                            {
+                            if let Some(target) = navigate(ui.ctx(), index, columns, photos.len()) {
                                 action =
                                     Some((target, PhotoCardAction::Select(egui::Modifiers::NONE)));
                             }

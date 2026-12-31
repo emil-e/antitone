@@ -3,8 +3,8 @@ use crate::editor::{Document, Error, source_sampling::Sampler};
 use crate::{
     background,
     cancellation::Cancellation,
+    capture::CaptureProvider,
     scan_regions::{Evidence, FrameInput, SpatialWorkers},
-    source::SourceProvider,
     spatial_metadata::Metadata,
 };
 use futures_util::StreamExt;
@@ -91,12 +91,12 @@ fn geometry_frame(
 
 pub(in crate::editor) async fn prepare(
     document: Arc<Document>,
-    sources: Arc<dyn SourceProvider>,
+    captures: Arc<dyn CaptureProvider>,
     samples: Sampler,
     cancelled: Cancellation,
     mut progress: impl FnMut(Progress),
 ) -> Result<Option<Metadata>, Error> {
-    let total = document.project.sources.len();
+    let total = document.project.photos.len();
     if total == 0 {
         return Ok(Some(Metadata::default()));
     }
@@ -107,12 +107,13 @@ pub(in crate::editor) async fn prepare(
         total,
     });
     {
-        let captures = futures_util::stream::iter(document.project.source_ids().map(|source| {
-            capture_source(sources.clone(), &samples, &cancelled, &document, source)
-        }))
-        .buffered(2);
-        let mut captures = std::pin::pin!(captures);
-        while let Some(capture) = captures.next().await {
+        let requests =
+            futures_util::stream::iter(document.project.photo_ids().map(|photo| {
+                capture_source(captures.clone(), &samples, &cancelled, &document, photo)
+            }))
+            .buffered(2);
+        let mut requests = std::pin::pin!(requests);
+        while let Some(capture) = requests.next().await {
             let Some(capture) = capture? else {
                 return Ok(None);
             };
@@ -164,21 +165,21 @@ pub(in crate::editor) async fn prepare(
 }
 
 async fn capture_source(
-    sources: Arc<dyn SourceProvider>,
+    captures: Arc<dyn CaptureProvider>,
     sampler: &Sampler,
     cancelled: &Cancellation,
     document: &Document,
-    source: crate::project::SourceId,
+    photo: crate::project::PhotoId,
 ) -> Result<Option<CapturedFrame>, Error> {
     let Some(samples) = sampler
-        .acquire(document, source, sources, cancelled)
+        .acquire(document, photo, captures, cancelled)
         .await?
     else {
         return Ok(None);
     };
     let input = crate::spatial_metadata::Input {
-        source,
-        source_path: samples.key.file().path().to_path_buf(),
+        photo,
+        capture_path: samples.key.file().path().to_path_buf(),
         area: samples.key.info().area,
         correction: None,
     };

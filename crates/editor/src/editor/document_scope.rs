@@ -1,6 +1,6 @@
 use super::{document::Document, editing::session::Editing, source_sampling::SamplingInputs};
 #[cfg(test)]
-use crate::project::SourceId;
+use crate::project::PhotoId;
 use std::{rc::Rc, sync::Arc};
 
 #[cfg(test)]
@@ -31,7 +31,7 @@ pub(super) struct DocumentScope {
     pub auto_crop: Rc<super::auto_crop::AutoCrop>,
     pub flat: Rc<super::flat::FlatField>,
 
-    pub cache: Arc<crate::source::PixelCache>,
+    pub cache: Arc<crate::capture::PixelCache>,
     pub acquisition: Option<crate::acquisition::Acquisition>,
 
     pub spatial: super::spatial::Service,
@@ -55,11 +55,11 @@ impl DocumentScope {
         gpu: Option<super::GpuHandles>,
         cache: Option<Arc<super::correction::Cache>>,
     ) {
-        let sources = acquisition.as_ref().map(|a| a.photos.sources.clone());
-        self.spatial.set_sources(sources.clone());
+        let captures = acquisition.as_ref().map(|a| a.photos.captures.clone());
+        self.spatial.set_captures(captures.clone());
         self.sampling_inputs.set_gpu(gpu.clone());
         self.measurements
-            .install(self.correction.handle(cache), sources, gpu);
+            .install(self.correction.handle(cache), captures, gpu);
         self.viewer.set_acquisition(acquisition.clone());
         self.acquisition = acquisition;
     }
@@ -75,7 +75,7 @@ impl DocumentScope {
     pub fn replacement(
         &self,
         state: Document,
-        backend: Option<Arc<dyn crate::source::SourceProvider>>,
+        backend: Option<Arc<dyn crate::capture::CaptureProvider>>,
         gpu: Option<super::GpuHandles>,
         corrections: Option<Arc<super::correction::Cache>>,
     ) -> Self {
@@ -128,7 +128,7 @@ impl DocumentScope {
     #[cfg(test)]
     pub(super) fn photograph_for(
         &self,
-        id: SourceId,
+        id: PhotoId,
     ) -> Result<crate::image_recipe::ImageRecipe, crate::Error> {
         self.editing.reader().photograph(id)
     }
@@ -150,7 +150,7 @@ impl DocumentScope {
     }
 
     #[cfg(test)]
-    pub(super) fn source_area(&self, id: SourceId) -> Result<crate::raw::Rect, crate::Error> {
+    pub(super) fn source_area(&self, id: PhotoId) -> Result<crate::raw::Rect, crate::Error> {
         Ok(self.accepted().known_info(id)?.area.into())
     }
 
@@ -178,8 +178,8 @@ impl DocumentScope {
     }
 
     #[cfg(test)]
-    pub fn source_preview(&self, source: &crate::project::Source) -> crate::raw::SourcePreview {
-        let Ok(key) = self.accepted().source_key(source.id) else {
+    pub fn source_preview(&self, photo: &crate::project::Photo) -> crate::raw::SourcePreview {
+        let Ok(key) = self.accepted().capture_key(photo.id) else {
             return Default::default();
         };
         key.info().viewing()
@@ -204,13 +204,13 @@ impl DocumentScope {
     fn new(
         state: Document,
         preview: super::canvas::preview::PhotoPreview,
-        backend: Option<Arc<dyn crate::source::SourceProvider>>,
-        disk: Option<crate::source::source_proxies::disk::DiskCache>,
+        backend: Option<Arc<dyn crate::capture::CaptureProvider>>,
+        disk: Option<crate::capture::capture_proxies::disk::DiskCache>,
         gpu: Option<super::GpuHandles>,
         corrections: Option<Arc<super::correction::Cache>>,
         rendering: super::rendering_ui::Session,
     ) -> Self {
-        let cache = Arc::new(crate::source::PixelCache::new(0));
+        let cache = Arc::new(crate::capture::PixelCache::new(0));
         let tools = super::tool::ToolHost::default();
 
         let sampling_inputs = SamplingInputs::for_document(&state, gpu.clone());
@@ -218,11 +218,11 @@ impl DocumentScope {
         let acquisition = backend
             .map(|backend| crate::acquisition::Acquisition::new(backend, cache.clone(), disk));
         let correction = super::correction::State::default();
-        let sources = acquisition.as_ref().map(|a| a.photos.sources.clone());
+        let captures = acquisition.as_ref().map(|a| a.photos.captures.clone());
         let spatial =
-            super::spatial::Service::new(&editing, sampling_inputs.access(), sources.clone());
+            super::spatial::Service::new(&editing, sampling_inputs.access(), captures.clone());
         let measurements =
-            super::measurement::Services::new(correction.handle(corrections), sources, gpu);
+            super::measurement::Services::new(correction.handle(corrections), captures, gpu);
         let viewer = super::viewer::Viewer::new(
             editing.writer(),
             preview,
@@ -280,7 +280,7 @@ impl DocumentScope {
             thumbnails: super::thumbnails::Thumbnails::new(
                 editing.reader(),
                 #[cfg(test)]
-                super::ThumbnailImages::for_sources(cache.clone()),
+                super::ThumbnailImages::for_captures(cache.clone()),
                 #[cfg(not(test))]
                 Default::default(),
             ),

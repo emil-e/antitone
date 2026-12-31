@@ -1,12 +1,12 @@
 //! Processed thumbnails: image retention, preparation and worker execution.
 
-pub(crate) use crate::scan::SourceProxy as Proxy;
+pub(crate) use crate::scan::CaptureProxy as Proxy;
 use crate::{
     acquisition::Acquisition,
-    project::SourceId,
+    capture::{self as capture_loading, CaptureKey as NativeKey},
+    project::PhotoId,
     rendering::OutputTarget,
     rendering::preview::{CameraCalculation, FinishedThumbnail, PreviewRenderer},
-    source::{self as source_loading, SourceKey as NativeKey},
 };
 use std::{
     path::{Path, PathBuf},
@@ -84,7 +84,7 @@ impl Processed {
         key: ImageKey,
         locator: PathBuf,
         render: bool,
-        priority: source_loading::Priority,
+        priority: capture_loading::Priority,
         acquisition: Option<Acquisition>,
     ) -> Option<(
         impl Future<Output = Result<Outcome, Stopped>> + use<>,
@@ -268,7 +268,7 @@ impl Processed {
 
 #[derive(Clone, Debug)]
 pub(crate) struct ThumbnailSourceKey {
-    pub(crate) id: SourceId,
+    pub(crate) id: PhotoId,
     pub(crate) facts: Arc<crate::photo_acquisition::PhotoFacts>,
 }
 
@@ -281,7 +281,7 @@ impl PartialEq for ThumbnailSourceKey {
 
 impl ThumbnailSourceKey {
     #[cfg(test)]
-    pub(crate) fn set_test_info(&mut self, info: crate::source::SourceInfo) {
+    pub(crate) fn set_test_info(&mut self, info: crate::capture::CaptureInfo) {
         self.facts = Arc::new(crate::photo_acquisition::PhotoFacts::new(
             self.facts.file.clone(),
             None,

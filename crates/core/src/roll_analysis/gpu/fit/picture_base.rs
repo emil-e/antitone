@@ -102,7 +102,7 @@ mod tests {
                 sample_frame,
             },
         },
-        scan::{AnalysisInput, CapturedSource},
+        scan::{AnalysisInput, LoadedCapture},
         scan_regions::Areas,
     };
     use std::sync::Arc;
@@ -113,7 +113,7 @@ mod tests {
             let shadow = !(18..46).contains(&x) && !(18..46).contains(&y);
             [if shadow { 24000 } else { 6000 }; 3]
         });
-        let scan = CapturedSource::open(file.path()).unwrap();
+        let scan = LoadedCapture::open(file.path()).unwrap();
         let (_device, queue, renderer) = crate::photographic::test_support::render_context();
         let grid = Arc::new(
             AnalysisInput::capture(&scan, renderer.evaluation(), &queue, || false)

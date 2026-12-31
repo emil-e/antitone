@@ -3,7 +3,7 @@ use super::*;
 /// Construct one captured photographic calculation through its real component admission.
 pub(super) fn photograph(
     document: &Document,
-    source: SourceId,
+    source: PhotoId,
     limits: &wgpu::Limits,
 ) -> Result<Arc<crate::image_recipe::ImageRecipe>, Error> {
     let recipe = Arc::new(document.image_recipe(source)?);
@@ -11,8 +11,8 @@ pub(super) fn photograph(
     Ok(recipe)
 }
 
-pub(super) fn source_grid(document: &Document, id: SourceId) -> Arc<crate::scan::AnalysisInput> {
-    let loader = crate::source::SourceLoader::new();
+pub(super) fn source_grid(document: &Document, id: PhotoId) -> Arc<crate::scan::AnalysisInput> {
+    let loader = crate::capture::CaptureLoader::new();
     let samples = pollster::block_on(source_sampling::Sampler::default().acquire(
         document,
         id,
@@ -164,9 +164,9 @@ pub(super) fn with_registered_photo(editor: &mut Editor) {
         .document
         .fixture()
         .register_fixture(
-            crate::project::Source {
+            crate::project::Photo {
                 starting_ev: None,
-                id: SourceId(0),
+                id: PhotoId(0),
                 path: "fixture.ARW".into(),
 
                 adjustment_layers: Some(crate::project::AdjustmentLayers::with_default_global()),
@@ -221,7 +221,7 @@ pub(super) fn fixture_gpu() -> &'static (wgpu::Device, crate::gpu::submission::Q
 pub(super) fn authored_fixture(paths: &[&str]) -> Editor {
     let (device, queue) = fixture_gpu();
     let mut editor = Editor::new(device, queue);
-    editor.set_source_backend(editor.source_backend.clone(), None);
+    editor.set_capture_backend(editor.capture_backend.clone(), None);
     editor.disable_thumbnails();
     if !paths.is_empty() {
         let root =
@@ -242,8 +242,8 @@ pub(super) fn authored_fixture(paths: &[&str]) -> Editor {
 
 pub(super) fn inspect_fixture_headers(editor: &mut Editor) {
     let document = editor.document.accepted();
-    for id in document.project.source_ids() {
-        document.inspect_fixture(id, crate::source::SourceLoader::new().provider(None));
+    for id in document.project.photo_ids() {
+        document.inspect_fixture(id, crate::capture::CaptureLoader::new().provider(None));
     }
 }
 
@@ -290,8 +290,8 @@ pub(super) fn with_document_services(mut editor: Editor) -> Editor {
         evaluation: renderer.evaluation().clone(),
         queue: renderer.queue().clone(),
     });
-    editor.set_source_backend(
-        Some(crate::source::SourceLoader::new().provider(None)),
+    editor.set_capture_backend(
+        Some(crate::capture::CaptureLoader::new().provider(None)),
         None,
     );
     editor
@@ -423,7 +423,7 @@ fn every_picker_preserves_precise_edge_navigation_and_orientation_on_entry() {
             .document
             .accepted()
             .project
-            .sources
+            .photos
             .first()
             .map(|source| source.id),
     );
@@ -619,37 +619,39 @@ pub(super) fn fixture_evaluation() -> &'static crate::evaluation::Context {
     CONTEXT.get_or_init(|| crate::evaluation::Context::new(&fixture_gpu().0, Default::default()))
 }
 
-pub(super) fn camera_proxy(source: &Arc<crate::scan::CapturedSource>) -> crate::scan::SourceProxy {
+pub(super) fn camera_proxy(source: &Arc<crate::scan::LoadedCapture>) -> crate::scan::CaptureProxy {
     crate::photographic::camera::proxy(fixture_evaluation(), &fixture_gpu().1, source).unwrap()
 }
 
-pub(super) fn captured_fixture() -> Arc<crate::scan::CapturedSource> {
+pub(super) fn captured_fixture() -> Arc<crate::scan::LoadedCapture> {
     let file = crate::raw_fixture::bayer_dng();
-    crate::scan::CapturedSource::open(file.path()).unwrap()
+    crate::scan::LoadedCapture::open(file.path()).unwrap()
 }
 
 pub(super) fn fixture_proxy(
     renderer: &crate::rendering::preview::PreviewRenderer,
-    pixels: Arc<crate::scan::SourceProxy>,
-    key: &crate::source::SourceKey,
-) -> Arc<crate::rendering::preview::GpuSourceProxy> {
+    pixels: Arc<crate::scan::CaptureProxy>,
+    key: &crate::capture::CaptureKey,
+) -> Arc<crate::rendering::preview::GpuCaptureProxy> {
     use crate::{
-        rendering::preview::GpuSourceProxies,
-        source::{PixelCache, Priority, SourceFuture, SourceKey, SourceProvider, SourceProxies},
+        capture::{
+            CaptureFuture, CaptureKey, CaptureProvider, CaptureProxies, PixelCache, Priority,
+        },
+        rendering::preview::GpuCaptureProxies,
     };
     use futures_util::FutureExt;
 
     struct NoRaw;
-    impl SourceProvider for NoRaw {
-        fn load_source(&self, _: SourceKey, _: Priority) -> SourceFuture<'_> {
+    impl CaptureProvider for NoRaw {
+        fn load_capture(&self, _: CaptureKey, _: Priority) -> CaptureFuture<'_> {
             panic!("supplied proxy samples must not require RAW development")
         }
     }
 
     let cache = Arc::new(PixelCache::new(0));
     cache.publish_proxy(key.clone(), pixels.clone()).unwrap();
-    let cpu = SourceProxies::new(Arc::new(NoRaw), cache, None);
-    GpuSourceProxies::new(cpu)
+    let cpu = CaptureProxies::new(Arc::new(NoRaw), cache, None);
+    GpuCaptureProxies::new(cpu)
         .cached(renderer, key)
         .now_or_never()
         .expect("resident samples upload in the same pass")
@@ -666,7 +668,7 @@ pub(super) fn paused_reference_fixture(
 ) {
     let view = Some(flat::Reference {
         path: reference.key.path().to_owned(),
-        source: reference.capture,
+        capture: reference.capture,
         preview: editor.display.photo_preview(),
     });
     editor.install_flat_fixture(view, region.map(Coverage::rectangle));
@@ -692,20 +694,20 @@ pub(super) fn add_ready_fixture(editor: &mut Editor) {
     editor.document.view().preview_mut().working.proxy_only = proxy_only;
     let renderer = editor.display.renderer.clone().unwrap();
     let pixels = Arc::new(
-        crate::scan::SourceProxy::from_cached(
+        crate::scan::CaptureProxy::from_cached(
             [1, 1],
             vec![[0.015, 0.015, 0.015, 0.]],
             glam::DMat3::IDENTITY,
         )
         .unwrap(),
     );
-    let info = crate::source::SourceInfo::synthetic(
+    let info = crate::capture::CaptureInfo::synthetic(
         [12, 7, 864, 576],
         glam::DMat3::IDENTITY.to_cols_array_2d(),
     );
-    let registration = Source {
+    let registration = Photo {
         starting_ev: None,
-        id: SourceId(0),
+        id: PhotoId(0),
         path: "current.ARW".into(),
 
         adjustment_layers: Some(
@@ -722,7 +724,7 @@ pub(super) fn add_ready_fixture(editor: &mut Editor) {
         .unwrap();
     editor.document.viewer.reset(Some(id));
     crate::editor::source::testing::capture_selected_demand(editor);
-    let key = editor.document.accepted().source_key(id).unwrap();
+    let key = editor.document.accepted().capture_key(id).unwrap();
     let proxy = fixture_proxy(&renderer, pixels, &key);
     editor.document.view().set_loaded(Some(NativePhoto {
         reference: None,
@@ -762,7 +764,7 @@ fn startup_typography_preserves_an_already_completed_source_failure() {
             let id = editor
                 .document
                 .fixture()
-                .register(Source::new("unavailable.ARW".into()))
+                .register(Photo::new("unavailable.ARW".into()))
                 .unwrap();
             editor.browse_photo(id, cx);
             crate::editor::source::testing::complete(editor, Err("Source unavailable".into()));
@@ -1363,7 +1365,7 @@ fn crop_draft_cancel_and_apply_are_transactional_and_source_owned() {
             .document
             .accepted()
             .project
-            .source(editor.document.view().id().unwrap())
+            .photo(editor.document.view().id().unwrap())
             .unwrap()
             .crop,
         Some(draft)
@@ -1460,7 +1462,7 @@ fn straightened_drafts_and_picks_are_transactional_and_measure_canvas_coverage()
             .document
             .accepted()
             .project
-            .source(editor.document.view().id().unwrap())
+            .photo(editor.document.view().id().unwrap())
             .unwrap()
             .crop,
         Some(draft)
@@ -1676,7 +1678,7 @@ fn reference_pick_preserves_orientation_and_keeps_manual_navigation() {
                 .layout_composition(canvas, composition, 2.);
             let viewport = editor.document.view().viewport();
             let photo_orientation = editor.photo_orientation();
-            let source_id = editor.document.view().id();
+            let photo_id = editor.document.view().id();
             editor.preview_picker(PickerCase::Dmin);
             assert_eq!(editor.document.view().viewport(), viewport);
             editor.document.view().viewport_mut().zoom = Some(0.25);
@@ -1684,7 +1686,7 @@ fn reference_pick_preserves_orientation_and_keeps_manual_navigation() {
             assert_eq!(navigated.zoom, Some(0.25));
             editor.finish_pick(cx);
             assert!(!editor.document.view().loading());
-            assert_eq!(editor.document.view().id(), source_id);
+            assert_eq!(editor.document.view().id(), photo_id);
             assert_eq!(editor.document.active_index(), Some(0));
             assert!(editor.test_pick().is_none());
             assert_eq!(
@@ -1752,7 +1754,7 @@ fn export_preserves_accepted_settings_including_a_mask_omitted_at_execution() {
         .document
         .fixture()
         .project
-        .source_mut(id)
+        .photo_mut(id)
         .unwrap()
         .adjustment_layers = Some(layers);
     let captured = editor
@@ -1766,7 +1768,7 @@ fn export_preserves_accepted_settings_including_a_mask_omitted_at_execution() {
             .document
             .accepted()
             .project
-            .source(id)
+            .photo(id)
             .unwrap()
             .grade_snapshot()
     );
@@ -1900,7 +1902,7 @@ fn orientation_buttons_transform_displayed_photo_and_preserve_crop_and_other_sco
                 .document
                 .accepted()
                 .project
-                .source(editor.document.view().id().unwrap())
+                .photo(editor.document.view().id().unwrap())
                 .unwrap()
                 .orientation,
             Some(editor.photo_orientation())
@@ -2127,11 +2129,11 @@ fn shared_roll_turns_apply_to_new_photos_and_export_snapshots() {
         app.enter(|editor, cx| editor.add_raws(vec![path], cx));
         app.run_until(Duration::from_secs(15), |e| !e.interaction_blocked());
         app.enter(|editor, cx| {
-            editor.browse_photo(editor.document.accepted().project.sources[1].id, cx)
+            editor.browse_photo(editor.document.accepted().project.photos[1].id, cx)
         });
         app.run_until(Duration::from_secs(15), |e| !e.document.view().loading());
         app.update(|editor| {
-            assert_eq!(editor.document.accepted().project.sources.len(), 2);
+            assert_eq!(editor.document.accepted().project.photos.len(), 2);
             assert!(editor.photo_orientation().is_identity());
             let id = editor.document.view().id().unwrap();
             let ready = editor
@@ -2244,10 +2246,10 @@ fn repicking_uses_current_selection_and_starts_without_a_rectangle() {
         editor
             .document.fixture()
             .register_fixture(
-                Source {
+                Photo {
                     starting_ev: None,
 
-                    id: SourceId(0),
+                    id: PhotoId(0),
                     path: path.into(),
 
                     adjustment_layers: Some(
@@ -2264,7 +2266,7 @@ fn repicking_uses_current_selection_and_starts_without_a_rectangle() {
     editor
         .document
         .viewer
-        .reset(Some(editor.document.accepted().project.sources[1].id));
+        .reset(Some(editor.document.accepted().project.photos[1].id));
     editor.set_test_pick_region(Some(patch()));
     editor.preview_picker(PickerCase::Dmin);
     assert_eq!(editor.document.active_index(), Some(1));
@@ -2274,7 +2276,7 @@ fn repicking_uses_current_selection_and_starts_without_a_rectangle() {
     (calibration::set_dmin(&mut editor, value)).unwrap();
     editor.finish_pick(&crate::application::UiContext::render_only());
     assert_eq!(editor.dmin(), Some(value));
-    editor.document.fixture().project.sources.clear();
+    editor.document.fixture().project.photos.clear();
     assert!(editor.calibration().is_some());
     editor.preview_picker(PickerCase::Dmin);
     assert!(editor.test_pick_region().is_none());
@@ -2505,7 +2507,7 @@ fn section_expansion_is_scope_specific_and_does_not_change_project_state() {
     editor
         .document
         .viewer
-        .reset(editor.document.accepted().project.source_ids().next());
+        .reset(editor.document.accepted().project.photo_ids().next());
     editor
         .document
         .fixture()
@@ -2637,7 +2639,7 @@ fn section_and_color_resets_preserve_other_edit_scopes() {
     editor
         .document
         .viewer
-        .reset(editor.document.accepted().project.source_ids().next());
+        .reset(editor.document.accepted().project.photo_ids().next());
     editor.set_dmin(Some(DVec3::splat(0.6)));
     editor.set_gamma(1.1);
     editor.set_balance(Balance {
@@ -2742,7 +2744,7 @@ fn photographic_section_resets_are_scoped_and_disabled_while_busy() {
     editor
         .document
         .viewer
-        .reset(editor.document.accepted().project.source_ids().next());
+        .reset(editor.document.accepted().project.photo_ids().next());
     editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     for section in ["photo-composition", "photo-white-balance", "photo-exposure"] {
         editor.preferences.sections.insert(section.into(), false);
@@ -2826,7 +2828,7 @@ fn digital_can_be_selected_after_an_empty_negative_import_failure() {
     let negative = InputSettings::default();
     editor.document.fixture().project.input = negative.clone();
     editor.load_input(negative);
-    assert!(editor.document.accepted().project.sources.is_empty());
+    assert!(editor.document.accepted().project.photos.is_empty());
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
             editor.request_input(InputSettings::Digital {}, cx);

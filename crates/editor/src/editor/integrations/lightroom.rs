@@ -184,7 +184,7 @@ impl external_edit::Input for Request {
             && self
                 .photos
                 .iter()
-                .any(|photo| document.find_source(&photo.path).is_none())
+                .any(|photo| document.find_photo(&photo.path).is_none())
         {
             // A Finder move does not rebase relative locators as an ordinary Save As does.
             crate::editor::document::rebase_project(
@@ -192,17 +192,17 @@ impl external_edit::Input for Request {
                 Some(previous),
                 self.project.as_deref(),
             );
-            document.capture_source_files()?;
+            document.register_capture_files()?;
         }
         let mut requested = Vec::with_capacity(self.photos.len());
         for photo in &self.photos {
-            let id = document.find_source(&photo.path).ok_or_else(|| {
+            let id = document.find_photo(&photo.path).ok_or_else(|| {
                 failure(format!(
                     "photo is not in this saved project: {}",
                     photo.path.display()
                 ))
             })?;
-            if !document.project.contains_source(id) {
+            if !document.project.contains_photo(id) {
                 return Err(failure("Lightroom photo is not an ordered roll member"));
             }
             requested.push(id);
@@ -234,9 +234,9 @@ impl Destination {
             .zip(renders)
             .map(|(photo, render)| {
                 let source = document
-                    .find_source(&photo.path)
+                    .find_photo(&photo.path)
                     .ok_or_else(|| failure("requested source was removed"))?;
-                if render.source != source {
+                if render.photo != source {
                     return Err(failure("Lightroom render identity mismatch"));
                 }
                 Ok(Render {
@@ -270,7 +270,7 @@ impl external_edit::Destination for Destination {
             .iter()
             .map(|photo| {
                 let id = document
-                    .find_source(&photo.path)
+                    .find_photo(&photo.path)
                     .ok_or_else(|| failure("requested source was removed"))?;
                 let folder = photo
                     .path
@@ -300,17 +300,13 @@ impl external_edit::Destination for Destination {
         let requested_paths = self
             .photos
             .iter()
-            .filter_map(|photo| {
-                document
-                    .find_source(&photo.path)
-                    .map(|id| (id, &photo.path))
-            })
+            .filter_map(|photo| document.find_photo(&photo.path).map(|id| (id, &photo.path)))
             .collect::<HashMap<_, _>>();
         let sources = document
             .project
-            .source_ids()
+            .photo_ids()
             .map(|id| {
-                let path = document.source_path(id)?;
+                let path = document.capture_path(id)?;
                 let resolved = path.canonicalize().unwrap_or(path);
                 // Preserve the catalogue's locator for requested originals, including aliases.
                 let path = requested_paths

@@ -1,7 +1,7 @@
 //! Explicit source acquisition and preparation. Each consumer leases immutable
 //! capture and carries its own correction; no selected-source slot is needed.
-use super::{Document, Editor, NativePhoto, UiContext, source_loading, viewer::Navigation};
-use crate::{Error, photo_acquisition::Photos, scan::CapturedSource};
+use super::{Document, Editor, NativePhoto, UiContext, capture_loading, viewer::Navigation};
+use crate::{Error, photo_acquisition::Photos, scan::LoadedCapture};
 use futures_util::{
     FutureExt,
     future::{LocalBoxFuture, Shared},
@@ -21,7 +21,7 @@ mod workflow_tests;
 
 #[derive(Clone)]
 pub(super) struct Context {
-    pub source: Arc<CapturedSource>,
+    pub capture: Arc<LoadedCapture>,
     pub reference: Option<crate::exposure_reference::ReferenceExposure>,
     pub correction: super::correction::Resources,
 }
@@ -33,12 +33,12 @@ impl Context {
         gpu: &'a super::GpuHandles,
         recipe: &crate::image_recipe::ImageRecipe,
     ) -> Result<crate::repair::image_source::Source<'a>, Error> {
-        let recipe = recipe.with_acquired_reference(&self.source, self.reference.as_ref())?;
+        let recipe = recipe.with_acquired_reference(&self.capture, self.reference.as_ref())?;
         crate::repair::image_source::Source::from_recipe(
             self.correction.gpu()?,
             &gpu.evaluation,
             &gpu.queue,
-            &self.source,
+            &self.capture,
             &recipe,
         )
     }
@@ -46,18 +46,18 @@ impl Context {
 
 /// Resolve this visit's photograph and the current correction when measurement begins.
 /// Only the returned work retains the captured inputs across awaits.
-pub(super) struct Capture {
+pub(super) struct Access {
     viewer: super::viewer::PhotoHandle,
     reader: super::editing::session::Reader,
-    provider: Option<Arc<dyn source_loading::SourceProvider>>,
+    provider: Option<Arc<dyn capture_loading::CaptureProvider>>,
     correction: super::correction::Handle,
 }
 
-impl Capture {
+impl Access {
     pub(super) fn new(
         viewer: super::viewer::PhotoHandle,
         reader: super::editing::session::Reader,
-        provider: Option<Arc<dyn source_loading::SourceProvider>>,
+        provider: Option<Arc<dyn capture_loading::CaptureProvider>>,
         correction: super::correction::Handle,
     ) -> Self {
         Self {
@@ -90,7 +90,7 @@ impl Capture {
         Ok(Box::pin(async move {
             let photo = photo.await.map_err(|error| error.to_string())?;
             Ok(Context {
-                source: photo.capture,
+                capture: photo.capture,
                 reference: photo.reference,
                 correction: correction.acquire().await?.into(),
             })
@@ -100,11 +100,11 @@ impl Capture {
 
 impl Editor {
     #[cfg(test)]
-    pub(super) fn source_capture(&self) -> Capture {
-        Capture::new(
+    pub(super) fn source_access(&self) -> Access {
+        Access::new(
             self.document.view().handle(),
             self.document.editing.reader(),
-            self.source_provider(),
+            self.capture_provider(),
             self.document.correction.handle(self.correction_cache()),
         )
     }
@@ -113,12 +113,12 @@ impl Editor {
     pub(super) fn capture_source_context(
         &self,
     ) -> Result<impl Future<Output = Result<Context, String>> + use<>, String> {
-        self.source_capture().capture()
+        self.source_access().capture()
     }
 
     #[cfg(test)]
-    pub(super) fn source_provider(&self) -> Option<Arc<dyn crate::source::SourceProvider>> {
-        Some(self.document.acquisition.as_ref()?.photos.sources.clone())
+    pub(super) fn capture_provider(&self) -> Option<Arc<dyn crate::capture::CaptureProvider>> {
+        Some(self.document.acquisition.as_ref()?.photos.captures.clone())
     }
 
     #[cfg(test)]
@@ -126,7 +126,7 @@ impl Editor {
         let ready = self.document.view().loaded()?;
         let correction = self.correction();
         Some(Context {
-            source: ready.capture,
+            capture: ready.capture,
             reference: ready.reference,
             correction: if correction.error().is_some() {
                 Default::default()
@@ -142,15 +142,15 @@ pub(super) type Completion<'a> = Result<&'a NativePhoto, String>;
 #[cfg(test)]
 pub(super) fn acquire(
     document: &Document,
-    id: crate::project::SourceId,
-    sources: Arc<dyn source_loading::SourceProvider>,
+    id: crate::project::PhotoId,
+    captures: Arc<dyn capture_loading::CaptureProvider>,
 ) -> Result<impl Future<Output = Result<NativePhoto, Error>> + use<>, Error> {
-    let source = document.project.source(id)?;
-    Ok(Photos { sources }.acquire(
-        document.source_path(id)?,
-        document.photo_facts(source),
+    let photo = document.project.photo(id)?;
+    Ok(Photos { captures }.acquire(
+        document.capture_path(id)?,
+        document.photo_facts(photo),
         &document.project.input,
-        source.orientation,
+        photo.orientation,
         super::tests::fixture_evaluation(),
         &super::tests::fixture_gpu().1,
     ))
@@ -170,17 +170,17 @@ struct Request {
 impl Request {
     fn new(
         document: &Document,
-        id: super::SourceId,
-        sources: Arc<dyn source_loading::SourceProvider>,
+        id: super::PhotoId,
+        captures: Arc<dyn capture_loading::CaptureProvider>,
         previous: Option<&State>,
     ) -> Result<Self, Error> {
-        let source = document.project.source(id)?;
-        let facts = document.photo_facts(source);
-        let photos = Photos { sources };
+        let photo = document.project.photo(id)?;
+        let facts = document.photo_facts(photo);
+        let photos = Photos { captures };
         let physical = match previous.and_then(|state| state.reuse(&facts.file)) {
             Some(physical) => physical,
             None => photos
-                .capture(document.source_path(id)?, facts.clone(), source.orientation)
+                .capture(document.capture_path(id)?, facts.clone(), photo.orientation)
                 .boxed_local()
                 .shared(),
         };
@@ -209,14 +209,14 @@ impl Request {
 
 #[derive(Default)]
 pub(super) struct State {
-    file: Option<source_loading::FileKey>,
+    file: Option<capture_loading::FileKey>,
     physical: Option<Physical>,
     task: Option<crate::application::Task<Option<NativePhoto>>>,
 }
 
-fn registered_file(document: &Document, id: super::SourceId) -> Option<source_loading::FileKey> {
-    let source = document.project.source(id).ok()?;
-    Some(document.photo_facts(source).file.clone())
+fn registered_file(document: &Document, id: super::PhotoId) -> Option<capture_loading::FileKey> {
+    let photo = document.project.photo(id).ok()?;
+    Some(document.photo_facts(photo).file.clone())
 }
 
 impl State {
@@ -228,11 +228,11 @@ impl State {
         self.task.as_ref()?.get()?.as_ref()
     }
 
-    pub(super) fn matches(&self, document: &Document, id: super::SourceId) -> bool {
+    pub(super) fn matches(&self, document: &Document, id: super::PhotoId) -> bool {
         self.file == registered_file(document, id)
     }
 
-    fn reuse(&self, file: &source_loading::FileKey) -> Option<Physical> {
+    fn reuse(&self, file: &capture_loading::FileKey) -> Option<Physical> {
         if self.file.as_ref()? != file {
             return None;
         }
@@ -246,8 +246,8 @@ impl State {
     pub(super) fn start<'scope>(
         previous: Option<&Self>,
         document: &Document,
-        id: super::SourceId,
-        provider: Option<Arc<dyn source_loading::SourceProvider>>,
+        id: super::PhotoId,
+        provider: Option<Arc<dyn capture_loading::CaptureProvider>>,
         gpu: Option<super::GpuHandles>,
         executor: &crate::application::Executor<'scope>,
         complete: impl FnOnce(Completion<'_>) + 'scope,
@@ -295,7 +295,7 @@ impl State {
 
 #[cfg(test)]
 impl State {
-    pub(super) fn requested_file(&self) -> Option<&source_loading::FileKey> {
+    pub(super) fn requested_file(&self) -> Option<&capture_loading::FileKey> {
         self.file.as_ref()
     }
 
@@ -327,7 +327,7 @@ impl Editor {
         }
     }
 
-    pub(super) fn browse_photo(&mut self, id: super::SourceId, cx: &UiContext<'_, Self>) {
+    pub(super) fn browse_photo(&mut self, id: super::PhotoId, cx: &UiContext<'_, Self>) {
         self.navigate_roll(Navigation::Browse(id), cx);
     }
 

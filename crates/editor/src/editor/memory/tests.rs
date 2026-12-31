@@ -17,7 +17,7 @@ fn pressure_scales_both_optional_retention_budgets() {
         (Pressure::Critical, (0, 0)),
     ] {
         let budgets = CacheBudgets::new(limits, pressure);
-        assert_eq!((budgets.sources, budgets.images), expected);
+        assert_eq!((budgets.captures, budgets.images), expected);
     }
 }
 
@@ -80,7 +80,7 @@ fn pressure_delivery_survives_fullscreen_document_replacement_without_a_paint() 
             editor
                 .document
                 .cache
-                .publish_source(key.clone(), ready.capture.clone())
+                .publish_capture(key.clone(), ready.capture.clone())
                 .unwrap();
             assert!(editor.document.cache.charges().retained > 0);
         });

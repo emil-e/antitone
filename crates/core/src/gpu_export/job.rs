@@ -3,7 +3,7 @@ use super::*;
 use crate::photographic::stages::display_rendering as drt;
 #[cfg(test)]
 use crate::repair::Execution;
-use crate::{image_recipe::ImageRecipe, scan::CapturedSource};
+use crate::{image_recipe::ImageRecipe, scan::LoadedCapture};
 
 pub(crate) struct Render<'a> {
     plan: Plan,
@@ -25,7 +25,7 @@ impl<'a> Render<'a> {
 
 async fn calculation(
     renderer: &crate::rendering::preview::PreviewRenderer,
-    source: &Arc<CapturedSource>,
+    source: &Arc<LoadedCapture>,
     recipe: &ImageRecipe,
     render: Render<'_>,
 ) -> Result<Request, Error> {
@@ -44,7 +44,7 @@ async fn calculation(
 #[cfg(test)]
 fn write(
     renderer: &crate::rendering::preview::PreviewRenderer,
-    source: &Arc<CapturedSource>,
+    source: &Arc<LoadedCapture>,
     recipe: &ImageRecipe,
     render: Render<'_>,
     destination: (&Path, Overwrite),
@@ -87,7 +87,7 @@ impl<'a> PreparedExport<'a> {
 
     pub async fn calculation(
         self,
-        source: &Arc<CapturedSource>,
+        source: &Arc<LoadedCapture>,
         recipe: &ImageRecipe,
     ) -> Result<Request, Error> {
         calculation(self.renderer, source, recipe, self.render).await
@@ -96,7 +96,7 @@ impl<'a> PreparedExport<'a> {
     #[cfg(test)]
     pub fn write(
         self,
-        source: &Arc<CapturedSource>,
+        source: &Arc<LoadedCapture>,
         recipe: &ImageRecipe,
         destination: (&Path, Overwrite),
         cancelled: &dyn Fn() -> bool,

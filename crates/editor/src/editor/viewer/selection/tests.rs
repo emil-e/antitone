@@ -1,11 +1,11 @@
 use super::{Gesture::*, *};
-use crate::project::Source;
+use crate::project::Photo;
 
-fn roll() -> (Project, [SourceId; 5]) {
+fn roll() -> (Project, [PhotoId; 5]) {
     let mut project = Project::default();
     let ids = std::array::from_fn(|index| {
         project
-            .add_source(Source::new(format!("{index}.dng").into()))
+            .add_photo(Photo::new(format!("{index}.dng").into()))
             .unwrap()
     });
     (project, ids)
@@ -39,7 +39,7 @@ fn arrows_use_the_current_order_and_plain_selection_rules() {
     let mut selection = Selection::default();
     selection.select(&roll, 2, Plain);
     selection.select(&roll, 0, Toggle);
-    roll.sources.swap(0, 3);
+    roll.photos.swap(0, 3);
     selection.step(&roll, 1);
     assert_eq!(selection.active(), Some(ids[0]));
     assert_eq!(selection.anchor(), Some(ids[0]));
@@ -59,16 +59,16 @@ fn history_prefers_its_target_then_a_surviving_active_then_the_old_position() {
     selection.restore(&roll, Some(ids[4]), 2);
     assert_eq!(selection.active(), Some(ids[4]));
     assert_eq!(selection.anchor(), Some(ids[2]));
-    roll.sources.remove(2);
+    roll.photos.remove(2);
     selection.restore(&roll, Some(ids[2]), 4);
     assert_eq!(selection.ids(), &[ids[4]]);
     assert_eq!(selection.anchor(), Some(ids[4]));
-    roll.sources.pop();
+    roll.photos.pop();
     selection.restore(&roll, None, 3);
     assert_eq!(selection.active(), Some(ids[3]));
     selection.after_removal(&roll, 1);
     assert_eq!(selection.ids(), &[ids[1]]);
-    roll.sources.clear();
+    roll.photos.clear();
     selection.after_removal(&roll, 1);
     assert!(selection.ids().is_empty());
     assert_eq!(selection.active(), None);

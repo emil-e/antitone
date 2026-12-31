@@ -3,7 +3,7 @@ use crate::{
     Error,
     adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage},
     editor::{context::Context, status, ui, workspace_input::WorkspaceInput},
-    project::{AdjustmentLayerId, AdjustmentLayerRecord, AdjustmentLayers, SourceId},
+    project::{AdjustmentLayerId, AdjustmentLayerRecord, AdjustmentLayers, PhotoId},
 };
 
 const EDIT_LABEL: &str = "Adjustment layers";
@@ -80,7 +80,7 @@ impl Layers {
         };
         let target = self.stack.target();
         let rows = source
-            .and_then(|id| project.source(id).ok())
+            .and_then(|id| project.photo(id).ok())
             .and_then(|source| source.adjustment_layers.as_ref())
             .map_or(&[][..], AdjustmentLayers::records);
         let selected = rows.iter().find(|row| target == Target::Layer(row.id));
@@ -359,7 +359,7 @@ impl Layers {
             .id()
             .ok_or(Error::InvalidParameter("no selected source"))?;
         let document = self.stack.accepted()?;
-        let id = document.ids.layer(document.project.source(source)?)?;
+        let id = document.ids.layer(document.project.photo(source)?)?;
         let record = AdjustmentLayerRecord {
             id,
             name: format!("Global {}", id.0),
@@ -397,7 +397,7 @@ impl Layers {
         let rename = self.stack.accepted().ok().and_then(|document| {
             let layers = document
                 .project
-                .source(source)
+                .photo(source)
                 .ok()?
                 .adjustment_layers
                 .as_ref()?;
@@ -456,11 +456,11 @@ impl Layers {
 
     fn request_adjustment_layer_deletion(
         &mut self,
-        source: SourceId,
+        source: PhotoId,
         id: AdjustmentLayerId,
         cx: &Context<'_>,
     ) -> Result<(), Error> {
-        let source = self.stack.accepted()?.project.source(source)?.clone();
+        let source = self.stack.accepted()?.project.photo(source)?.clone();
         let record = source
             .adjustment_layers
             .as_ref()
@@ -485,7 +485,7 @@ impl Layers {
             if stack.id() != Some(source.id)
                 || !stack
                     .accepted()
-                    .is_ok_and(|document| document.project.source(source.id).ok() == Some(&source))
+                    .is_ok_and(|document| document.project.photo(source.id).ok() == Some(&source))
             {
                 cx.status("Adjustment changed; deletion cancelled");
                 return;

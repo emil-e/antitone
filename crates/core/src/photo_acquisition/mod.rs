@@ -1,7 +1,7 @@
 //! Bind immutable capture facts and prepare registration-specific photographic inputs.
 use crate::{
     Error,
-    source::{InspectionRequest, SourceKey},
+    capture::{CaptureKey, InspectionRequest},
 };
 use std::path::Path;
 
@@ -19,15 +19,19 @@ pub(crate) use proxy::sample_proxy;
 pub(crate) use starting_exposure::digital_reference;
 pub use starting_exposure::measure_digital;
 
-/// Photographic acquisition over the caller's physical source and retention policy.
+/// Photographic acquisition over the caller's capture provider.
 #[derive(Clone)]
 pub struct Photos {
-    pub sources: std::sync::Arc<dyn crate::source::SourceProvider>,
+    pub captures: std::sync::Arc<dyn crate::capture::CaptureProvider>,
 }
 
 impl Photos {
     /// Resolve a missing binding once. Each caller keeps its own locator for loading.
-    pub async fn source_key(&self, locator: &Path, facts: &PhotoFacts) -> Result<SourceKey, Error> {
+    pub async fn capture_key(
+        &self,
+        locator: &Path,
+        facts: &PhotoFacts,
+    ) -> Result<CaptureKey, Error> {
         if facts.info().is_err() {
             self.inspect(locator, facts).await?;
         }
@@ -36,7 +40,7 @@ impl Photos {
 
     pub async fn inspect(&self, locator: &Path, facts: &PhotoFacts) -> Result<(), Error> {
         let header = self
-            .sources
+            .captures
             .inspect(InspectionRequest::new(
                 locator.to_owned(),
                 facts.file.clone(),
@@ -49,19 +53,19 @@ impl Photos {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::source::{FileKey, SourceLoader};
+    use crate::capture::{CaptureLoader, FileKey};
 
     #[test]
     fn one_inspection_supplies_both_interpretations_and_keeps_each_locator() {
         let raw = crate::raw::fixture::bayer_dng_with_as_shot([8000, 16000, 24000], [2, 1, 3]);
         let facts = PhotoFacts::new(FileKey::new(raw.path()), None);
         let photos = Photos {
-            sources: SourceLoader::new().provider(None),
+            captures: CaptureLoader::new().provider(None),
         };
         let first = Path::new("first.dng");
         let second = Path::new("second.dng");
         assert!(facts.known_key(first).is_err());
-        let cold = pollster::block_on(photos.source_key(first, &facts)).unwrap();
+        let cold = pollster::block_on(photos.capture_key(first, &facts)).unwrap();
         assert_eq!(cold.path(), first);
         assert_eq!(cold.file(), &facts.file);
         assert!(facts.initial_orientation().is_some());
@@ -71,7 +75,7 @@ mod tests {
         );
         drop(raw);
         assert!(!facts.file.path().exists());
-        let warm = pollster::block_on(photos.source_key(second, &facts)).unwrap();
+        let warm = pollster::block_on(photos.capture_key(second, &facts)).unwrap();
         assert_eq!(warm.path(), second);
         assert_eq!(cold, warm);
         let mut shifted = cold.info().clone();

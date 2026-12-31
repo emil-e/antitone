@@ -40,7 +40,7 @@ fn editor() -> Editor {
         let document = editor.document.accepted();
         document
             .ids
-            .repair(document.project.source(source).unwrap())
+            .repair(document.project.photo(source).unwrap())
             .unwrap()
     };
     editor
@@ -63,18 +63,12 @@ fn editor() -> Editor {
 fn viewer_recipes_freeze_effective_repair_drafts_without_changing_accepted_or_other_photo_intent() {
     let mut e = editor();
     let source = e.document.view().id().unwrap();
-    let mut other = e
-        .document
-        .accepted()
-        .project
-        .source(source)
-        .unwrap()
-        .clone();
+    let mut other = e.document.accepted().project.photo(source).unwrap().clone();
     other.path = "other-repair-photo.dng".into();
     let info = e
         .document
         .accepted()
-        .source_key(source)
+        .capture_key(source)
         .unwrap()
         .info()
         .clone();
@@ -522,7 +516,7 @@ fn film_and_grade_edits_preserve_authored_repairs_without_preparing_pixels() {
                 e.document
                     .accepted()
                     .project
-                    .source(source)
+                    .photo(source)
                     .unwrap()
                     .adjustment_layers
                     .as_ref()

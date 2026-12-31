@@ -131,7 +131,7 @@ fn check() -> Result {
         "test",
         "--locked",
         "--package",
-        "antitone-source",
+        "antitone-capture",
         "--features",
         "dng-sdk",
     ])?;
@@ -160,7 +160,7 @@ fn check() -> Result {
         "--package",
         "antitone-raw",
         "--package",
-        "antitone-source",
+        "antitone-capture",
         "--package",
         "antitone-dust-detection",
         "--package",

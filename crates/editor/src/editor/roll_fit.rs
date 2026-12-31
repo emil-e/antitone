@@ -3,10 +3,11 @@ use super::correction::GpuFlatField;
 use crate::{
     Error, background,
     cancellation::Cancellation,
+    capture::{CaptureKey, CaptureProvider},
     evaluation,
     geometry::Orientation,
     processing::NegativeInput,
-    project::SourceId,
+    project::PhotoId,
     roll_analysis::{
         self, FittedInversion,
         gpu::{
@@ -20,7 +21,6 @@ use crate::{
     },
     scan::AnalysisInput,
     scan_regions::Areas,
-    source::{SourceKey, SourceProvider},
     spatial_metadata::SourceRegions,
 };
 use std::{
@@ -53,8 +53,8 @@ pub(super) struct Estimate {
 
 #[derive(Default)]
 pub(super) struct PhotoPredictions {
-    pub poses: HashMap<SourceId, Orientation>,
-    balances: HashMap<SourceId, glam::DVec2>,
+    pub poses: HashMap<PhotoId, Orientation>,
+    balances: HashMap<PhotoId, glam::DVec2>,
 }
 
 impl Estimate {
@@ -74,10 +74,10 @@ type Prediction = Result<Option<PhotoPrediction>, String>;
 
 #[derive(PartialEq)]
 struct PhotoBasis {
-    source: SourceKey,
+    capture: CaptureKey,
     negative: NegativeInput,
     scan: Orientation,
-    capture: Option<Orientation>,
+    capture_pose: Option<Orientation>,
     picture: [[f64; 2]; 4],
     field: Option<Arc<crate::flat_field::FlatField>>,
 }
@@ -86,13 +86,13 @@ type PhotoSlot = Arc<Mutex<Option<(PhotoBasis, Prediction)>>>;
 
 #[derive(Clone, Default)]
 pub(super) struct PhotoCache {
-    slots: Arc<Mutex<HashMap<SourceId, PhotoSlot>>>,
+    slots: Arc<Mutex<HashMap<PhotoId, PhotoSlot>>>,
     #[cfg(test)]
     forwards: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl PhotoCache {
-    pub(super) fn capture(&self, photos: impl Iterator<Item = SourceId>) -> Self {
+    pub(super) fn capture(&self, photos: impl Iterator<Item = PhotoId>) -> Self {
         let mut slots = self.slots.lock().unwrap();
         let captured = photos
             .map(|id| (id, slots.entry(id).or_default().clone()))
@@ -104,7 +104,7 @@ impl PhotoCache {
         }
     }
 
-    pub(super) fn retain(&self, mut live: impl FnMut(SourceId) -> bool) {
+    pub(super) fn retain(&self, mut live: impl FnMut(PhotoId) -> bool) {
         self.slots.lock().unwrap().retain(|id, _| live(*id));
     }
 
@@ -115,7 +115,7 @@ impl PhotoCache {
 
     fn get_or_compute(
         &self,
-        id: SourceId,
+        id: PhotoId,
         basis: PhotoBasis,
         compute: impl FnOnce() -> Result<Option<Prediction>, Error>,
     ) -> Result<Option<Prediction>, Error> {
@@ -140,12 +140,12 @@ pub(super) struct Resources {
     pub correction: super::correction::Resources,
     #[cfg(test)]
     pub hold_correction: Option<super::correction::testing::Hold>,
-    pub sources: Arc<dyn SourceProvider>,
+    pub captures: Arc<dyn CaptureProvider>,
     pub sampling_inputs: super::source_sampling::Sampler,
 }
 
 struct FitFrame {
-    key: SourceKey,
+    key: CaptureKey,
     grid: Arc<AnalysisInput>,
     photo_grid: Arc<AnalysisInput>,
     camera_to_ap1: glam::DMat3,
@@ -181,7 +181,7 @@ impl CapturedRoll {
             correction,
             #[cfg(test)]
             hold_correction,
-            sources,
+            captures,
             sampling_inputs,
         } = resources;
         let correction = futures_lite::future::or(
@@ -202,7 +202,7 @@ impl CapturedRoll {
             return Ok(None);
         };
         let project = &request.document.project;
-        if project.sources.is_empty() {
+        if project.photos.is_empty() {
             return Err(Error::UnusableSample("no roll photos"));
         }
         if project.input.flat_field().map(|settings| &settings.map)
@@ -212,10 +212,10 @@ impl CapturedRoll {
                 "analysis correction snapshot changed",
             ));
         }
-        let mut frames = Vec::with_capacity(project.sources.len());
-        for source in project.source_ids() {
+        let mut frames = Vec::with_capacity(project.photos.len());
+        for photo in project.photo_ids() {
             let Some(samples) = sampling_inputs
-                .acquire(&request.document, source, sources.clone(), cancelled)
+                .acquire(&request.document, photo, captures.clone(), cancelled)
                 .await?
             else {
                 return Ok(None);
@@ -240,18 +240,18 @@ impl CapturedRoll {
     }
 
     fn reviewed_areas(&self, index: usize) -> &Areas {
-        let source = self.request.document.project.sources[index].id;
+        let photo = self.request.document.project.photos[index].id;
         &self
             .request
             .areas
-            .entry(source)
+            .entry(photo)
             .expect("verified reviewed photo")
             .areas
     }
 
     fn regions(&self, index: usize) -> Option<&SourceRegions> {
-        let source = self.request.document.project.sources[index].id;
-        self.request.document.spatial_metadata.source(source)
+        let photo = self.request.document.project.photos[index].id;
+        self.request.document.spatial_metadata.source(photo)
     }
 
     fn predict_photos(
@@ -265,7 +265,7 @@ impl CapturedRoll {
         let scan = project.input.scan_orientation();
         let mut photos = PhotoPredictions::default();
         let total = self.frames.len();
-        for (index, (id, frame)) in project.source_ids().zip(&self.frames).enumerate() {
+        for (index, (id, frame)) in project.photo_ids().zip(&self.frames).enumerate() {
             if cancelled() {
                 return Ok(None);
             }
@@ -275,10 +275,10 @@ impl CapturedRoll {
                 continue;
             };
             let basis = PhotoBasis {
-                source: frame.key.clone(),
+                capture: frame.key.clone(),
                 negative,
                 scan,
-                capture: frame.capture_pose,
+                capture_pose: frame.capture_pose,
                 picture,
                 field: self
                     .correction
@@ -489,7 +489,7 @@ impl Fit {
                 .request
                 .document
                 .project
-                .source_ids()
+                .photo_ids()
                 .zip(self.capture.frames.iter().zip(self.owned))
                 .map(|(id, (frame, measured))| BaselineFrame {
                     domain: frame.domain(),

@@ -204,7 +204,7 @@ fn scrolled_thumbnail_edges_match_crops_of_the_unclipped_gpu_image() {
                         &crate::editor::display::DisplayFixture::for_device(&device),
                     ));
                     if let Some(contrast) = contrast {
-                        for source in &mut editor.document.fixture().project.sources {
+                        for source in &mut editor.document.fixture().project.photos {
                             let layers = source.adjustment_layers.as_mut().unwrap();
                             layers
                                 .edit(layers.records()[0].id, |layer| {
@@ -233,7 +233,7 @@ fn scrolled_thumbnail_edges_match_crops_of_the_unclipped_gpu_image() {
                         .document
                         .accepted()
                         .project
-                        .source_ids()
+                        .photo_ids()
                         .collect::<Vec<_>>()
                     {
                         editor.thumbnail_images_mut().processed.cache.insert(

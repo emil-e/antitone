@@ -196,7 +196,7 @@ mod tests {
     use glam::DVec3;
 
     fn set_map(document: &mut Document, gain: f64) -> FlatFieldSettings {
-        let area = document.fixture_area(document.project.sources[0].id);
+        let area = document.fixture_area(document.project.photos[0].id);
         let map = Arc::new(
             crate::flat_field::FlatField::from_nodes(area, [2, 2], vec![DVec3::splat(gain); 4])
                 .unwrap(),
@@ -316,7 +316,7 @@ mod tests {
         editor.install_project(document);
         let captured = editor.correction();
         editor.new_project();
-        assert!(editor.document.accepted().project.sources.is_empty());
+        assert!(editor.document.accepted().project.photos.is_empty());
         assert!(
             pollster::block_on(editor.correction().acquire())
                 .unwrap()

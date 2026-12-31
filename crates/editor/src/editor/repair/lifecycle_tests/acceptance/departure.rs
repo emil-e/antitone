@@ -48,7 +48,7 @@ fn successful_new_or_open_retires_a_running_search_without_accepting_or_waiting_
             app.run_until(Duration::from_secs(5), |_| call.cancelled.is_cancelled());
             let (accepted, status) = app.read(|editor| {
                 assert!(!editor.repairing() && !editor.donor_search_pending());
-                assert!(editor.document.accepted().project.sources.is_empty());
+                assert!(editor.document.accepted().project.photos.is_empty());
                 assert_eq!(
                     editor
                         .document
@@ -64,7 +64,7 @@ fn successful_new_or_open_retires_a_running_search_without_accepting_or_waiting_
                     editor.status.get(),
                 )
             });
-            let capture = &call.input.context.source;
+            let capture = &call.input.context.capture;
             let area = capture.area();
             let camera = crate::scan::CameraReference::new(
                 capture,

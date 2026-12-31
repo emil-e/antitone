@@ -12,7 +12,7 @@ fn frontier_density_choices_render_export_and_reopen_without_regrading() {
                     warmth: 0.04,
                     tint: -0.02,
                 };
-                for (index, source) in project.sources.iter_mut().enumerate() {
+                for (index, source) in project.photos.iter_mut().enumerate() {
                     let layers = source.adjustment_layers.as_mut().unwrap();
                     layers
                         .edit(layers.records()[0].id, |layer| {
@@ -38,8 +38,8 @@ fn frontier_density_choices_render_export_and_reopen_without_regrading() {
                 before.input.film_baseline()
             );
             assert_eq!(
-                crate::editor::tests::project_for_save(&e.document.capture()).sources,
-                before.sources
+                crate::editor::tests::project_for_save(&e.document.capture()).photos,
+                before.photos
             );
         };
         let directory = tempfile::tempdir().unwrap();
@@ -183,7 +183,7 @@ fn frontier_colour_stock_controls_preserve_pairs_history_other_slots_and_saved_p
             edit.update(|project| {
                 project.rendering.lut = Some(imported.clone());
                 project.input.film_baseline_mut().unwrap().exposure = 0.35;
-                let layers = project.sources[0].adjustment_layers.as_mut().unwrap();
+                let layers = project.photos[0].adjustment_layers.as_mut().unwrap();
                 layers
                     .edit(layers.records()[0].id, |layer| {
                         layer.grade.saturation.amount = 0.89
@@ -202,8 +202,8 @@ fn frontier_colour_stock_controls_preserve_pairs_history_other_slots_and_saved_p
             assert_eq!(project.input, before.input);
             assert_eq!(project.input.film_baseline(), before.input.film_baseline());
             assert_eq!(
-                crate::editor::tests::project_for_save(&e.document.capture()).sources,
-                before.sources
+                crate::editor::tests::project_for_save(&e.document.capture()).photos,
+                before.photos
             );
             assert_eq!(project.rendering.lut, before.rendering.lut);
             assert_eq!(project.rendering.grain, before.rendering.grain);

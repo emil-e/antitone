@@ -80,7 +80,7 @@ fn native(
     device: &wgpu::Device,
     queue: &crate::gpu::submission::Queue,
     renderer: &crate::render_fixture::RenderFixture,
-    scan: &Arc<crate::scan::CapturedSource>,
+    scan: &Arc<crate::scan::LoadedCapture>,
     stages: Assembly,
 ) -> Vec<[f32; 4]> {
     let area = scan.area();
@@ -143,7 +143,7 @@ fn a_supplied_effect_runs_through_native_regional_and_resident_purposes() {
         ..Default::default()
     }
     .write();
-    let scan = crate::scan::CapturedSource::open(file.path()).unwrap();
+    let scan = crate::scan::LoadedCapture::open(file.path()).unwrap();
     let area = scan.area();
     let source = crate::scan::ImageSource::new(
         &scan,

@@ -16,7 +16,7 @@ fn brush_ring_at(h: &Harness<'_, Editor>, point: egui::Pos2) -> bool {
     })
 }
 
-fn pixels(e: &Editor, source: SourceId, id: RepairId) -> usize {
+fn pixels(e: &Editor, source: PhotoId, id: RepairId) -> usize {
     e.document
         .accepted()
         .repairs(source)
@@ -154,7 +154,7 @@ fn delete_targets_the_focused_canvas_or_filmstrip() {
         h.step();
         let (source, name) = h.read(|editor| {
             let id = editor.document.view().id().unwrap();
-            let path = editor.document.accepted().source_path(id).unwrap();
+            let path = editor.document.accepted().capture_path(id).unwrap();
             (id, path.file_name().unwrap().to_string_lossy().into_owned())
         });
         let point = egui::pos2(96., 32.);
@@ -190,7 +190,7 @@ fn delete_targets_the_focused_canvas_or_filmstrip() {
         h.read(|editor| {
             assert!(!editor.dialogs.is_open());
             let document = editor.document.accepted();
-            let photo = document.project.source(source).unwrap();
+            let photo = document.project.photo(source).unwrap();
             assert!(photo.repairs.repairs().is_empty());
         });
     });

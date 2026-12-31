@@ -48,10 +48,10 @@ impl SpatialWorkers {
         mut frames: Vec<FrameInput>,
         checkpoint: impl Fn() -> Result<(), String> + Sync,
     ) -> Result<Metadata, String> {
-        frames.sort_by_key(|frame| frame.input.source.0);
+        frames.sort_by_key(|frame| frame.input.photo.0);
         if frames
             .windows(2)
-            .any(|pair| pair[0].input.source == pair[1].input.source)
+            .any(|pair| pair[0].input.photo == pair[1].input.photo)
         {
             return Err("duplicate spatial source identity".into());
         }

@@ -2,20 +2,20 @@
 use super::{PhotoFacts, Photos};
 use crate::{
     Error,
+    capture::{CaptureKey, Priority},
     evaluation::Context,
     exposure_reference::ReferenceExposure,
     geometry::Orientation,
     gpu::submission::Queue,
     processing::InputSettings,
-    scan::CapturedSource,
-    source::{Priority, SourceKey},
+    scan::LoadedCapture,
 };
 use std::{path::PathBuf, sync::Arc};
 
 #[derive(Clone)]
 pub struct NativePhoto {
-    pub key: SourceKey,
-    pub capture: Arc<CapturedSource>,
+    pub key: CaptureKey,
+    pub capture: Arc<LoadedCapture>,
     pub reference: Option<ReferenceExposure>,
 }
 
@@ -68,14 +68,14 @@ impl Photos {
                 other => Error::Raw(format!("{}: {other}", locator.display())),
             };
             let key = photos
-                .source_key(&locator, &facts)
+                .capture_key(&locator, &facts)
                 .await
                 .map_err(at_source)?;
             crate::project::require_orientation(orientation, facts.initial_orientation())
                 .map_err(at_source)?;
             let capture = photos
-                .sources
-                .load_source(key.clone(), Priority::Foreground)
+                .captures
+                .load_capture(key.clone(), Priority::Foreground)
                 .await
                 .map_err(|error| at_source(error.into()))?;
             if !key.matches(&capture) {
@@ -120,24 +120,24 @@ impl Photos {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::source::{FileKey, SourceFuture, SourceProvider};
+    use crate::capture::{CaptureFuture, CaptureProvider, FileKey};
 
     #[test]
     fn cacheless_preparation_checks_the_backend_against_the_inspection() {
-        struct Existing(Arc<CapturedSource>);
-        impl SourceProvider for Existing {
-            fn load_source(&self, _: SourceKey, _: Priority) -> SourceFuture<'_> {
+        struct Existing(Arc<LoadedCapture>);
+        impl CaptureProvider for Existing {
+            fn load_capture(&self, _: CaptureKey, _: Priority) -> CaptureFuture<'_> {
                 Box::pin(async { Ok(self.0.clone()) })
             }
         }
         let file = crate::raw::fixture::bayer_dng();
-        let source = CapturedSource::open(file.path()).unwrap();
+        let source = LoadedCapture::open(file.path()).unwrap();
         let mut info = source.info().clone();
         info.transforms.unity.x_axis.x += 0.1;
         let facts = Arc::new(PhotoFacts::new(FileKey::new(file.path()), None));
         facts.bind(info).unwrap();
         let photos = Photos {
-            sources: Arc::new(Existing(source)),
+            captures: Arc::new(Existing(source)),
         };
         let result =
             pollster::block_on(photos.capture(file.path().into(), facts, Some(Default::default())));

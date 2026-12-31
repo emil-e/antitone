@@ -78,7 +78,7 @@ fn prepared_regions_apply_atomically_and_undo_redo_only_the_accepted_crops() {
         app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.accepted().project.source_ids().collect(),
+                editor.document.accepted().project.photo_ids().collect(),
                 cx,
             )
         });
@@ -91,7 +91,7 @@ fn prepared_regions_apply_atomically_and_undo_redo_only_the_accepted_crops() {
                     .document
                     .accepted()
                     .project
-                    .sources
+                    .photos
                     .iter()
                     .all(|s| s.crop.is_none())
             );
@@ -100,7 +100,7 @@ fn prepared_regions_apply_atomically_and_undo_redo_only_the_accepted_crops() {
         app.run_until(LIMIT, |editor| !editor.document.auto_crop.reviewing());
         app.read(|editor| {
             assert!(!editor.document.auto_crop.reviewing(), "{}", editor.status);
-            for source in &editor.document.accepted().project.sources {
+            for source in &editor.document.accepted().project.photos {
                 assert_eq!(
                     source.crop,
                     Some(Crop::from_region([96, 96, 320, 320].into()))
@@ -120,7 +120,7 @@ fn prepared_regions_apply_atomically_and_undo_redo_only_the_accepted_crops() {
                     .document
                     .accepted()
                     .project
-                    .sources
+                    .photos
                     .iter()
                     .all(|s| s.crop.is_none()),
                 "{}",
@@ -136,7 +136,7 @@ fn prepared_regions_apply_atomically_and_undo_redo_only_the_accepted_crops() {
                     .document
                     .accepted()
                     .project
-                    .sources
+                    .photos
                     .iter()
                     .all(|s| s.crop == Some(Crop::from_region([96, 96, 320, 320].into()))),
                 "{}",
@@ -157,13 +157,13 @@ fn changed_supporting_geometry_prevents_any_selected_crop_from_being_applied() {
     let copy = dir.path().join("supporter.dng");
     let peer = {
         let mut document = editor.document.fixture();
-        let peer = document.project.sources[1].id;
-        std::fs::copy(document.source_path(peer).unwrap(), &copy).unwrap();
-        document.project.source_mut(peer).unwrap().path = copy.clone();
-        document.capture_source_files().unwrap();
+        let peer = document.project.photos[1].id;
+        std::fs::copy(document.capture_path(peer).unwrap(), &copy).unwrap();
+        document.project.photo_mut(peer).unwrap().path = copy.clone();
+        document.register_capture_files().unwrap();
         peer
     };
-    let info = crate::source::SourceInfo::from(&crate::raw::capture::inspect(&copy).unwrap());
+    let info = crate::capture::CaptureInfo::from(&crate::raw::capture::inspect(&copy).unwrap());
     editor.document.fixture().record_info(peer, info);
     supplied(&mut editor);
     editor.select_active_photo_only();
@@ -176,7 +176,7 @@ fn changed_supporting_geometry_prevents_any_selected_crop_from_being_applied() {
                     .document
                     .accepted()
                     .project
-                    .source_ids()
+                    .photo_ids()
                     .filter(|id| editor.document.selection().contains(*id))
                     .collect(),
                 cx,
@@ -189,7 +189,7 @@ fn changed_supporting_geometry_prevents_any_selected_crop_from_being_applied() {
                 .document
                 .fixture()
                 .project
-                .source_mut(peer)
+                .photo_mut(peer)
                 .unwrap()
                 .path = "unavailable.dng".into();
             let accepted = editor.document.accepted().project.clone();
@@ -212,8 +212,8 @@ fn selected_targets_are_captured_at_request_time_and_cancel_does_not_accept_marg
     let mut editor = fixture(scheduler.clone());
     let regions = supplied(&mut editor);
     let document = editor.document.accepted();
-    let first = document.project.sources[0].id;
-    let second = document.project.sources[1].id;
+    let first = document.project.photos[0].id;
+    let second = document.project.photos[1].id;
     editor.select_active_photo_only();
     with_application(editor, |app| {
         app.enter(|editor, cx| {
@@ -223,7 +223,7 @@ fn selected_targets_are_captured_at_request_time_and_cancel_does_not_accept_marg
                     .document
                     .accepted()
                     .project
-                    .source_ids()
+                    .photo_ids()
                     .filter(|id| editor.document.selection().contains(*id))
                     .collect(),
                 cx,
@@ -245,7 +245,7 @@ fn selected_targets_are_captured_at_request_time_and_cancel_does_not_accept_marg
                     .document
                     .accepted()
                     .project
-                    .sources
+                    .photos
                     .iter()
                     .all(|s| s.crop.is_none())
             );
@@ -261,7 +261,7 @@ fn camera_limited_picture_metadata_is_a_usable_visible_crop_without_four_measure
     let mut editor = fixture(scheduler.clone());
     let mut metadata = supplied(&mut editor);
     let roll = metadata.roll.as_mut().unwrap();
-    let first = roll.sources[0].input.source;
+    let first = roll.sources[0].input.photo;
     let row = &mut roll.sources[0];
     row.observation.as_mut().unwrap().boundaries[2] = Boundary::CameraClipped;
     row.picture = row.observation.clone();
@@ -272,7 +272,7 @@ fn camera_limited_picture_metadata_is_a_usable_visible_crop_without_four_measure
         app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.accepted().project.source_ids().collect(),
+                editor.document.accepted().project.photo_ids().collect(),
                 cx,
             )
         });
@@ -293,7 +293,7 @@ fn camera_limited_picture_metadata_is_a_usable_visible_crop_without_four_measure
                     .document
                     .accepted()
                     .project
-                    .sources
+                    .photos
                     .iter()
                     .all(|s| s.crop.is_none())
             );
@@ -315,7 +315,7 @@ fn an_internal_captured_write_preserves_the_independent_region_producer_while_ui
         app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.accepted().project.source_ids().collect(),
+                editor.document.accepted().project.photo_ids().collect(),
                 cx,
             )
         });
@@ -396,7 +396,7 @@ fn an_internal_captured_write_preserves_the_independent_region_producer_while_ui
             );
         });
         let saved = Project::load(&path).unwrap();
-        assert!(saved.sources.iter().all(|source| source.crop.is_none()));
+        assert!(saved.photos.iter().all(|source| source.crop.is_none()));
         let json: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert!(json.get("spatial_metadata").is_none());
@@ -421,7 +421,7 @@ fn save_command_respects_shared_preparation_input_without_retiring_consumers_or_
                 } else {
                     auto_crop::start_review(
                         editor,
-                        editor.document.accepted().project.source_ids().collect(),
+                        editor.document.accepted().project.photo_ids().collect(),
                         cx,
                     );
                 }
@@ -477,7 +477,7 @@ fn save_after_finishing_the_consumer_reports_real_file_failure_without_losing_ac
         app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.accepted().project.source_ids().collect(),
+                editor.document.accepted().project.photo_ids().collect(),
                 cx,
             );
             editor.file_action(crate::editor::files::FileAction::Save, cx);

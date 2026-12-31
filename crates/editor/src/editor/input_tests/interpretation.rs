@@ -2,8 +2,8 @@ use super::*;
 
 fn acquire(
     scope: &DocumentScope,
-    id: SourceId,
-    loader: &source_loading::SourceLoader,
+    id: PhotoId,
+    loader: &capture_loading::CaptureLoader,
 ) -> Result<crate::photo_acquisition::NativePhoto, Error> {
     let load = crate::editor::source::acquire(
         &scope.accepted(),
@@ -22,8 +22,8 @@ fn mixed_import_preserves_negative_and_the_active_workspace() {
     );
     let mut document = Document::default();
     document.import(&[a.path().into()]).unwrap();
-    let selected = document.project.sources[0].id;
-    let loader = source_loading::SourceLoader::new();
+    let selected = document.project.photos[0].id;
+    let loader = capture_loading::CaptureLoader::new();
     with_application(editor_with_loader(loader.clone(), document), |app| {
         app.enter(|editor, cx| editor.browse_photo(selected, cx));
         app.run_until(Duration::from_secs(15), |editor| {
@@ -47,7 +47,7 @@ fn mixed_import_preserves_negative_and_the_active_workspace() {
         });
         app.read(|editor| {
             assert!(editor.document.accepted().project.input.is_negative());
-            assert_eq!(editor.document.accepted().project.sources.len(), 2);
+            assert_eq!(editor.document.accepted().project.photos.len(), 2);
             assert_eq!(editor.document.view().id(), Some(selected));
             assert_eq!(editor.document.view().viewport().zoom, Some(1.75));
             assert!(editor.document.viewer.visit.panel.layers.show_coverage());
@@ -111,9 +111,9 @@ fn undo_and_reopen_restore_calibration_while_every_camera_can_acquire() {
     document
         .import(&[a.path().into(), b.path().into()])
         .unwrap();
-    let ids = document.project.source_ids().collect::<Vec<_>>();
-    let first = document.project.source(ids[0]).unwrap();
-    let second = document.project.source(ids[1]).unwrap();
+    let ids = document.project.photo_ids().collect::<Vec<_>>();
+    let first = document.project.photo(ids[0]).unwrap();
+    let second = document.project.photo(ids[1]).unwrap();
     assert_ne!(
         document
             .image_recipe(first.id)
@@ -132,7 +132,7 @@ fn undo_and_reopen_restore_calibration_while_every_camera_can_acquire() {
             .transforms
             .as_shot
     );
-    let loader = source_loading::SourceLoader::new();
+    let loader = capture_loading::CaptureLoader::new();
     let mut editor = Editor::state();
     editor.document = document.into();
     with_application(editor, |app| {
@@ -212,10 +212,10 @@ fn correction_reference_is_independent_of_imported_camera() {
     let mut document = Document::default();
     document.project.input = InputSettings::Digital {};
     document.import(&[raw.path().into()]).unwrap();
-    let loader = source_loading::SourceLoader::new();
+    let loader = capture_loading::CaptureLoader::new();
     with_application(editor_with_loader(loader.clone(), document), |app| {
         app.enter(|editor, cx| {
-            editor.browse_photo(editor.document.accepted().project.sources[0].id, cx)
+            editor.browse_photo(editor.document.accepted().project.photos[0].id, cx)
         });
         app.run_until(Duration::from_secs(15), |editor| {
             !editor.document.view().loading()
@@ -251,7 +251,7 @@ fn correction_reference_is_independent_of_imported_camera() {
                 input.noise_reduction(),
                 before.project.input.noise_reduction()
             );
-            assert_eq!(document.project.sources, before.project.sources);
+            assert_eq!(document.project.photos, before.project.photos);
             document.project.clone()
         });
         app.enter(|editor, cx| {
@@ -303,10 +303,10 @@ fn proxy_only_reinterpretation_retains_source_view_transforms_without_a_photo_vi
     let mut document = Document::default();
     document.project.input = InputSettings::Digital {};
     document.import(&[raw.path().into()]).unwrap();
-    let id = document.project.sources[0].id;
+    let id = document.project.photos[0].id;
     let mut editor = Editor::state();
     editor.document = document.into();
-    let loader = source_loading::SourceLoader::new();
+    let loader = capture_loading::CaptureLoader::new();
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.request_input(InputSettings::default(), cx));
         app.read(|editor| {
@@ -318,7 +318,7 @@ fn proxy_only_reinterpretation_retains_source_view_transforms_without_a_photo_vi
             );
             camera_thumbnail_proxy(&document.accepted(), id, &acquisition);
         });
-        let scan = CapturedSource::open(raw.path()).unwrap();
+        let scan = LoadedCapture::open(raw.path()).unwrap();
         let transforms = &scan.info().transforms;
         let expected = transforms.as_shot.unwrap() * transforms.unity.inverse();
         assert_ne!(
@@ -330,7 +330,7 @@ fn proxy_only_reinterpretation_retains_source_view_transforms_without_a_photo_vi
             assert!(editor.document.view().id().is_none());
             assert!(editor.document.view().loaded().is_none());
             let document = editor.document.accepted();
-            let record = document.project.source(id).unwrap();
+            let record = document.project.photo(id).unwrap();
             assert_eq!(
                 editor
                     .document
@@ -353,7 +353,7 @@ fn proxy_only_reinterpretation_retains_source_view_transforms_without_a_photo_vi
             );
             camera_thumbnail_proxy(&cold.accepted(), id, &acquisition);
             assert_eq!(
-                cold.source_preview(cold.accepted().project.source(id).unwrap())
+                cold.source_preview(cold.accepted().project.photo(id).unwrap())
                     .transform(crate::raw::SourceWhiteBalance::AsShot),
                 expected
             );

@@ -1,11 +1,11 @@
 //! Roll membership and navigation are independent of pixel availability.
-use crate::project::{Project, SourceId};
+use crate::project::{PhotoId, Project};
 
 #[derive(Default)]
 pub(in crate::editor) struct Selection {
-    active: Option<SourceId>,
-    ids: Vec<SourceId>,
-    anchor: Option<SourceId>,
+    active: Option<PhotoId>,
+    ids: Vec<PhotoId>,
+    anchor: Option<PhotoId>,
 }
 
 pub(in crate::editor) enum Gesture {
@@ -15,27 +15,27 @@ pub(in crate::editor) enum Gesture {
 }
 
 impl Selection {
-    pub(in crate::editor) fn active(&self) -> Option<SourceId> {
+    pub(in crate::editor) fn active(&self) -> Option<PhotoId> {
         self.active
     }
 
-    pub(in crate::editor) fn contains(&self, id: SourceId) -> bool {
+    pub(in crate::editor) fn contains(&self, id: PhotoId) -> bool {
         self.ids.contains(&id)
     }
 
     pub(in crate::editor) fn active_index(&self, roll: &Project) -> Option<usize> {
         let active = self.active?;
-        roll.source_ids().position(|id| id == active)
+        roll.photo_ids().position(|id| id == active)
     }
 
-    pub(super) fn only(&mut self, id: Option<SourceId>) {
+    pub(super) fn only(&mut self, id: Option<PhotoId>) {
         self.active = id;
         self.ids.clear();
         self.ids.extend(id);
         self.anchor = id;
     }
 
-    pub(super) fn activate(&mut self, id: SourceId) {
+    pub(super) fn activate(&mut self, id: PhotoId) {
         if self.contains(id) {
             self.active = Some(id);
         } else {
@@ -44,7 +44,7 @@ impl Selection {
     }
 
     pub(super) fn select(&mut self, roll: &Project, index: usize, gesture: Gesture) {
-        let Some(id) = roll.sources.get(index).map(|s| s.id) else {
+        let Some(id) = roll.photos.get(index).map(|s| s.id) else {
             return;
         };
         match gesture {
@@ -54,8 +54,8 @@ impl Selection {
             }
             Gesture::Range => {
                 let anchor = self.anchor.unwrap_or(id);
-                let start = roll.source_ids().position(|s| s == anchor).unwrap_or(index);
-                self.ids = roll.sources[start.min(index)..=start.max(index)]
+                let start = roll.photo_ids().position(|s| s == anchor).unwrap_or(index);
+                self.ids = roll.photos[start.min(index)..=start.max(index)]
                     .iter()
                     .map(|s| s.id)
                     .collect();
@@ -70,9 +70,9 @@ impl Selection {
                 if self.active == Some(id) {
                     // Prefer a selected successor, then the final selected predecessor.
                     self.active = roll
-                        .source_ids()
+                        .photo_ids()
                         .skip(index + 1)
-                        .chain(roll.source_ids().take(index).rev())
+                        .chain(roll.photo_ids().take(index).rev())
                         .find(|id| self.contains(*id));
                 }
             }
@@ -94,37 +94,37 @@ impl Selection {
         self.only(at_or_last(roll, index));
     }
 
-    pub(super) fn restore(&mut self, roll: &Project, photo: Option<SourceId>, index: usize) {
+    pub(super) fn restore(&mut self, roll: &Project, photo: Option<PhotoId>, index: usize) {
         let Some(active) = photo
-            .filter(|id| roll.contains_source(*id))
-            .or_else(|| self.active.filter(|id| roll.contains_source(*id)))
+            .filter(|id| roll.contains_photo(*id))
+            .or_else(|| self.active.filter(|id| roll.contains_photo(*id)))
             .or_else(|| at_or_last(roll, index))
         else {
             self.only(None);
             return;
         };
-        self.ids.retain(|id| roll.contains_source(*id));
+        self.ids.retain(|id| roll.contains_photo(*id));
         self.activate(active);
-        if self.anchor.is_some_and(|id| !roll.contains_source(id)) {
+        if self.anchor.is_some_and(|id| !roll.contains_photo(id)) {
             self.anchor = Some(active);
         }
     }
 
     #[cfg(test)]
-    pub(in crate::editor) fn ids(&self) -> &[SourceId] {
+    pub(in crate::editor) fn ids(&self) -> &[PhotoId] {
         &self.ids
     }
 
     #[cfg(test)]
-    pub(in crate::editor) fn anchor(&self) -> Option<SourceId> {
+    pub(in crate::editor) fn anchor(&self) -> Option<PhotoId> {
         self.anchor
     }
 }
 
-fn at_or_last(roll: &Project, index: usize) -> Option<SourceId> {
-    roll.sources
+fn at_or_last(roll: &Project, index: usize) -> Option<PhotoId> {
+    roll.photos
         .get(index)
-        .or_else(|| roll.sources.last())
+        .or_else(|| roll.photos.last())
         .map(|s| s.id)
 }
 

@@ -14,10 +14,10 @@ use crate::{
             preparation_tests::{fixture_document, observed},
             proposed_document, testing,
         },
-        source_loading,
+        capture_loading,
         source_sampling::Sampler,
     },
-    scan::CapturedSource,
+    scan::LoadedCapture,
     scan_regions::Areas,
 };
 
@@ -33,7 +33,7 @@ impl Fit {
 }
 
 struct Resources {
-    sources: Arc<dyn SourceProvider>,
+    captures: Arc<dyn CaptureProvider>,
     sampling_inputs: Sampler,
     device: wgpu::Device,
     queue: crate::gpu::submission::Queue,
@@ -50,7 +50,7 @@ impl Resources {
             super::Resources {
                 correction: input.into(),
                 hold_correction: None,
-                sources: self.sources.clone(),
+                captures: self.captures.clone(),
                 sampling_inputs: self.sampling_inputs.clone(),
             },
             &Cancellation::default(),
@@ -63,11 +63,11 @@ impl Resources {
         request: Arc<Request>,
         index: usize,
         cancelled: Cancellation,
-    ) -> Result<Option<Arc<CapturedSource>>, Error> {
+    ) -> Result<Option<Arc<LoadedCapture>>, Error> {
         let physical = crate::editor::source::acquire(
             &request.document,
-            request.document.project.sources[index].id,
-            self.sources.clone(),
+            request.document.project.photos[index].id,
+            self.captures.clone(),
         )?;
         futures_lite::future::or(
             async {
@@ -97,7 +97,7 @@ async fn run(
         super::Resources {
             correction: input.into(),
             hold_correction: None,
-            sources: resources.sources,
+            captures: resources.captures,
             sampling_inputs: resources.sampling_inputs,
         },
         &cancelled,
@@ -182,13 +182,13 @@ fn captured_inputs_fit_reviewed_support_and_keep_only_bounded_statistics_per_fra
     request.areas.entries[0]
         .areas
         .edit_picture(Coverage::rectangle(rect([360, 96, 320, 320])));
-    request.document.project.sources.reverse();
+    request.document.project.photos.reverse();
     request.document.project.set_gamma(0.7);
     let before = request.document.project.clone();
     let (scheduler, _) = observed();
     let mut services = Resources {
         sampling_inputs: Default::default(),
-        sources: scheduler.provider(),
+        captures: scheduler.provider(),
         device: device.clone(),
         queue,
         renderers: Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),
@@ -197,12 +197,12 @@ fn captured_inputs_fit_reviewed_support_and_keep_only_bounded_statistics_per_fra
     let mut state = services.fit(request.clone(), captured.clone()).unwrap();
     let retained = crate::editor::source_sampling::SamplingInputs::fixture(&request.document);
     services.sampling_inputs = retained.access();
-    for id in before.source_ids() {
+    for id in before.photo_ids() {
         assert!(
             pollster::block_on(services.sampling_inputs.acquire(
                 &request.document,
                 id,
-                services.sources.clone(),
+                services.captures.clone(),
                 &Cancellation::default(),
             ))
             .unwrap()
@@ -217,8 +217,8 @@ fn captured_inputs_fit_reviewed_support_and_keep_only_bounded_statistics_per_fra
     other.import(&[wrong]).unwrap();
     let wrong_grid = pollster::block_on(Sampler::default().acquire(
         &other,
-        other.project.sources[0].id,
-        services.sources.clone(),
+        other.project.photos[0].id,
+        services.captures.clone(),
         &Cancellation::default(),
     ))
     .unwrap()
@@ -236,7 +236,7 @@ fn captured_inputs_fit_reviewed_support_and_keep_only_bounded_statistics_per_fra
         "incompatible retained data must not silently fall back to source statistics"
     );
 
-    for index in 0..before.sources.len() {
+    for index in 0..before.photos.len() {
         assert!(state.sample_acquired(index).unwrap());
         assert!(retained_state.sample_acquired(index).unwrap());
         let frame = &state.owned[index];
@@ -254,7 +254,7 @@ fn captured_inputs_fit_reviewed_support_and_keep_only_bounded_statistics_per_fra
         assert!(frame.rebate.len() <= MAX_SAMPLES_PER_FRAME);
         assert!((MIN_PICTURE_SAMPLES..=MAX_SAMPLES_PER_FRAME).contains(&frame.picture.len()));
     }
-    assert_eq!(state.owned.len(), before.sources.len());
+    assert_eq!(state.owned.len(), before.photos.len());
     drop(state);
     drop(retained_state);
     let outcome = futures_lite::future::block_on(run(
@@ -277,10 +277,10 @@ fn captured_inputs_fit_reviewed_support_and_keep_only_bounded_statistics_per_fra
             .all(|v| (v - 3000. / 4031.).abs() <= 2. / 65535.)
     );
     assert_eq!(after.input.gamma(), 0.7);
-    for id in before.source_ids() {
+    for id in before.photo_ids() {
         assert_eq!(
             after
-                .source(id)
+                .photo(id)
                 .unwrap()
                 .adjustment_layers
                 .as_ref()
@@ -303,7 +303,7 @@ fn cancellation_after_sampling_cannot_return_a_partially_fitted_document() {
     let (scheduler, _) = observed();
     let services = Resources {
         sampling_inputs: Default::default(),
-        sources: scheduler.provider(),
+        captures: scheduler.provider(),
         device: device.clone(),
         queue,
         renderers: Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),

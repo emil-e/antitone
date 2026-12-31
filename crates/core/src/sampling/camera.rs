@@ -7,13 +7,13 @@ use crate::{
     flat_field::FlatField,
     gpu::submission::Queue,
     raw::Rect,
-    scan::{CameraReference, CapturedSource},
+    scan::{CameraReference, LoadedCapture},
 };
 use glam::DVec3;
 
 /// Mean corrected camera light in a rectangular calibration patch.
 pub fn reference(
-    source: &CapturedSource,
+    source: &LoadedCapture,
     correction: Option<&FlatField>,
     region: Rect,
     context: &Context,
@@ -32,7 +32,7 @@ pub fn reference(
 
 /// Mean corrected camera light weighted by the patch's coverage of each original pixel.
 pub fn reference_coverage(
-    source: &CapturedSource,
+    source: &LoadedCapture,
     correction: Option<&FlatField>,
     coverage: Coverage,
     context: &Context,

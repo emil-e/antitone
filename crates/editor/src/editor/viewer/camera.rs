@@ -1,17 +1,17 @@
 //! A cache hit bridges selection and the first drawable working frame.
 use super::{
-    Document, Error, Executor, GpuSourceProxy, NativePhoto, PhotoView, Rect, SourceId, Visit,
+    Document, Error, Executor, GpuCaptureProxy, NativePhoto, PhotoId, PhotoView, Rect, Visit,
 };
 use crate::{
-    acquisition::Acquisition, application::Task, rendering::preview::PreviewRenderer,
-    source::SourceKey,
+    acquisition::Acquisition, application::Task, capture::CaptureKey,
+    rendering::preview::PreviewRenderer,
 };
 use futures_util::FutureExt;
 use std::sync::Arc;
 
 pub(super) struct Cached {
-    pub(super) key: SourceKey,
-    pub(super) proxy: Arc<GpuSourceProxy>,
+    pub(super) key: CaptureKey,
+    pub(super) proxy: Arc<GpuCaptureProxy>,
 }
 
 #[derive(Default)]
@@ -21,19 +21,19 @@ pub(super) struct Camera {
 
 fn lookup(
     document: &Document,
-    id: SourceId,
+    id: PhotoId,
     acquisition: Acquisition,
     renderer: Arc<PreviewRenderer>,
 ) -> impl Future<Output = Result<Option<Cached>, Error>> + use<> {
     let source = document
         .project
-        .source(id)
+        .photo(id)
         .map(|source| (document.photo_facts(source), source.crop));
-    let locator = document.source_path(id);
+    let locator = document.capture_path(id);
     async move {
         let (facts, crop) = source?;
         let locator = locator?;
-        let key = acquisition.photos.source_key(&locator, &facts).await?;
+        let key = acquisition.photos.capture_key(&locator, &facts).await?;
         let area = key.info().area;
         if let Some(crop) = crop {
             crop.region(area.into())?;
@@ -52,7 +52,7 @@ fn lookup(
 impl Camera {
     pub(super) fn start(
         document: &Document,
-        id: SourceId,
+        id: PhotoId,
         acquisition: Acquisition,
         renderer: Option<Arc<PreviewRenderer>>,
         executor: &Executor<'_>,
@@ -63,7 +63,7 @@ impl Camera {
         let request = lookup(document, id, acquisition, renderer);
         let mut work = async move {
             request.await.unwrap_or_else(|error| {
-                log::debug!(source_id = id.0, error = error.to_string().as_str(); "selected_preview_unavailable");
+                log::debug!(photo_id = id.0, error = error.to_string().as_str(); "selected_preview_unavailable");
                 None
             })
         }.boxed_local();
@@ -89,10 +89,10 @@ impl Camera {
         self.lookup.as_ref()?.get()?.as_ref()
     }
 
-    pub(super) fn current(&self, reader: &super::Reader, id: Option<SourceId>) -> Option<&Cached> {
+    pub(super) fn current(&self, reader: &super::Reader, id: Option<PhotoId>) -> Option<&Cached> {
         let hit = self.cached()?;
         let document = reader.accepted().ok()?;
-        let source = document.project.source(id?).ok()?;
+        let source = document.project.photo(id?).ok()?;
         let facts = document.photo_facts(source);
         // An upload is shared across documents; starting exposure is not.
         (facts.file == *hit.key.file()
@@ -149,7 +149,7 @@ impl PhotoView {
         })
     }
 
-    pub(in crate::editor) fn pending_proxy(&self) -> Option<Arc<GpuSourceProxy>> {
+    pub(in crate::editor) fn pending_proxy(&self) -> Option<Arc<GpuCaptureProxy>> {
         let visit = self.0.visit.borrow();
         visit
             .camera
@@ -169,7 +169,7 @@ impl PhotoView {
     }
 
     #[cfg(test)]
-    pub(in crate::editor) fn restore_cached(&self) -> Arc<GpuSourceProxy> {
+    pub(in crate::editor) fn restore_cached(&self) -> Arc<GpuCaptureProxy> {
         let document = self.0.shared.reader.accepted().unwrap();
         let acquisition = self.0.shared.acquisition.borrow().clone().unwrap();
         let renderer = self.0.visit.borrow().preview.renderer().unwrap();

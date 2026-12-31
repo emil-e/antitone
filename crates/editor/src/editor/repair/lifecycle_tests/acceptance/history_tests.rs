@@ -10,12 +10,12 @@ fn held_mask_erase_and_donor_gestures_cannot_rebind_after_undo() {
                 let document = e.document.accepted();
                 let target = document
                     .ids
-                    .repair(document.project.source(source).unwrap())
+                    .repair(document.project.photo(source).unwrap())
                     .unwrap();
                 let mut edit = e.edit_photo("Repair A").unwrap();
                 edit.update(|project| {
                     project
-                        .source_mut(source)
+                        .photo_mut(source)
                         .unwrap()
                         .repairs
                         .add(crate::repair::Repair {
@@ -220,7 +220,7 @@ fn pending_search_cannot_publish_after_history_changes_its_neutral_input_or_repa
                         project.set_gamma(0.7);
                     } else {
                         project
-                            .source_mut(source)
+                            .photo_mut(source)
                             .unwrap()
                             .repairs
                             .set_offset(RepairId(1), [40, 0])
@@ -272,7 +272,7 @@ fn redo_removal_prevents_a_pending_support_change_from_resurrecting_the_repair()
             let mut edit = e.edit_photo("Remove repair").unwrap();
             edit.try_update(|project| {
                 project
-                    .source_mut(source)
+                    .photo_mut(source)
                     .unwrap()
                     .repairs
                     .remove(RepairId(1))

@@ -39,9 +39,9 @@ fn digital_batch_reuses_ready_exposure_and_resolves_an_unvisited_photo_with_froz
     });
     let (ids, [first, second]) = {
         let document = editor.document.accepted();
-        let ids = document.project.source_ids().collect::<Vec<_>>();
+        let ids = document.project.photo_ids().collect::<Vec<_>>();
         let facts =
-            [ids[0], ids[1]].map(|id| document.photo_facts(document.project.source(id).unwrap()));
+            [ids[0], ids[1]].map(|id| document.photo_facts(document.project.photo(id).unwrap()));
         (ids, facts)
     };
     let first_ev = first
@@ -71,7 +71,7 @@ fn digital_batch_reuses_ready_exposure_and_resolves_an_unvisited_photo_with_froz
             .document
             .fixture()
             .project
-            .source_mut(*id)
+            .photo_mut(*id)
             .unwrap()
             .adjustment_layers = Some(
             crate::project::AdjustmentLayers::with_global(crate::grade::GradeSettings {
@@ -118,7 +118,7 @@ fn digital_export_meters_an_existing_film_capture_without_reloading_it() {
     };
     assert!(Arc::ptr_eq(&ready.capture, &visit.capture));
     let mut services = editor.output_services().unwrap();
-    services.sources = ProviderFixture::observing(services.sources, |_, _| {
+    services.captures = ProviderFixture::observing(services.captures, |_, _| {
         panic!("metering should use the existing sensor data");
     });
     drop(editor);
@@ -141,13 +141,13 @@ fn cold_batch_pixels_match_each_sources_accepted_grade_not_active_or_later_setti
     let calibration = project.calibration().unwrap().unwrap();
     let mut scans = Vec::new();
     let mut grades = Vec::new();
-    for id in project.source_ids() {
+    for id in project.photo_ids() {
         // Grade an independently loaded camera-light sample, without using
         // the visit, captured export request or rendered output.
         let scan =
-            crate::scan::CapturedSource::open(&editor.document.accepted().source_path(id).unwrap())
+            crate::scan::LoadedCapture::open(&editor.document.accepted().capture_path(id).unwrap())
                 .unwrap();
-        grades.push(project.source(id).unwrap().grade_snapshot());
+        grades.push(project.photo(id).unwrap().grade_snapshot());
         let camera =
             crate::scan::CameraReference::new(&scan, renderer.evaluation(), renderer.queue())
                 .unwrap();
@@ -191,7 +191,7 @@ fn cold_batch_pixels_match_each_sources_accepted_grade_not_active_or_later_setti
         let mut document = editor.document.fixture();
         let layers = document
             .project
-            .source_mut(project.sources[1].id)
+            .photo_mut(project.photos[1].id)
             .unwrap()
             .adjustment_layers
             .as_mut()

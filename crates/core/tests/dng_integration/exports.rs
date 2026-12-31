@@ -34,15 +34,15 @@ fn cold_sdk_project_exports_reopen_as_scalar_corresponding_tiff_and_ap0_exr() {
         input: InputSettings::negative(calibration),
         ..Project::default()
     };
-    let id = project.add_source(record(file.path())).unwrap();
+    let id = project.add_photo(record(file.path())).unwrap();
     let directory = tempfile::tempdir().unwrap();
     let project_path = directory.path().join("sdk.antitone");
     project.save(&project_path, Save::New).unwrap();
     let loaded = Project::load(&project_path).unwrap();
     serde_json::to_value(&loaded).unwrap();
-    let source = loaded.source(id).unwrap();
-    let scan = CapturedSource::open(&source.path).unwrap();
-    assert_eq!(SourceInfo::from(&header), *scan.info());
+    let source = loaded.photo(id).unwrap();
+    let scan = LoadedCapture::open(&source.path).unwrap();
+    assert_eq!(CaptureInfo::from(&header), *scan.info());
     let (device, queue) = test_device();
     let renderer =
         pollster::block_on(crate::render_fixture::RenderFixture::new(&device, &queue)).unwrap();

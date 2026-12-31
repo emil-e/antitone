@@ -10,7 +10,7 @@ mod workflow_tests;
 struct Request {
     key: ThumbnailSourceKey,
     locator: PathBuf,
-    sources: Option<Arc<dyn crate::source::SourceProvider>>,
+    captures: Option<Arc<dyn crate::capture::CaptureProvider>>,
 }
 
 enum Completion {
@@ -38,18 +38,18 @@ async fn load_preview(request: Request, cancelled: Arc<AtomicBool>) -> Completio
     let Request {
         key,
         locator,
-        sources,
+        captures,
     } = request;
-    let Some(sources) = sources else {
+    let Some(captures) = captures else {
         return Completion::Stopped;
     };
 
-    let photos = Photos { sources };
-    let native = match photos.source_key(&locator, &key.facts).await {
+    let photos = Photos { captures };
+    let native = match photos.capture_key(&locator, &key.facts).await {
         Ok(native) => native,
         Err(error) => return Completion::Image(Err(error.to_string())),
     };
-    let preview = photos.sources.load_preview(native).await;
+    let preview = photos.captures.load_preview(native).await;
     match crate::background::run(move |_| {
         if cancelled.load(Ordering::Relaxed) {
             return Ok(None);
@@ -216,12 +216,12 @@ impl EmbeddedPreviews {
     pub(super) fn start<'scope>(
         &mut self,
         document: &Document,
-        sources: Option<Arc<dyn crate::source::SourceProvider>>,
+        captures: Option<Arc<dyn crate::capture::CaptureProvider>>,
         context: &egui::Context,
         executor: &Executor<'scope>,
         publish: impl FnOnce(Finished) + 'scope,
     ) {
-        let Some((request, cancelled)) = self.begin(document, sources) else {
+        let Some((request, cancelled)) = self.begin(document, captures) else {
             return;
         };
 
@@ -267,17 +267,17 @@ impl EmbeddedPreviews {
     fn begin(
         &mut self,
         document: &Document,
-        sources: Option<Arc<dyn crate::source::SourceProvider>>,
+        captures: Option<Arc<dyn crate::capture::CaptureProvider>>,
     ) -> Option<(Request, Arc<AtomicBool>)> {
         if self.pending.is_some() || !self.enabled {
             return None;
         }
         self.entries.retain(|(key, _)| current(key, document));
-        let mut candidates = document.project.source_ids().collect::<Vec<_>>();
+        let mut candidates = document.project.photo_ids().collect::<Vec<_>>();
         candidates.sort_by_key(|id| !self.visible.iter().any(|key| key.id == *id));
         let retained = self.byte_len();
         let id = candidates.into_iter().find_map(|id| {
-            let source = document.project.source(id).ok()?;
+            let source = document.project.photo(id).ok()?;
             let key = ThumbnailSourceKey::for_document(source, document);
             match self.entries.iter().find(|(candidate, _)| candidate == &key) {
                 None => Some(id),
@@ -291,8 +291,8 @@ impl EmbeddedPreviews {
             }
         })?;
 
-        let key = ThumbnailSourceKey::for_document(document.project.source(id).ok()?, document);
-        let locator = document.source_path(id).ok()?;
+        let key = ThumbnailSourceKey::for_document(document.project.photo(id).ok()?, document);
+        let locator = document.capture_path(id).ok()?;
         let cancelled = Arc::new(AtomicBool::new(false));
         self.pending = Some(Pending {
             cancelled: cancelled.clone(),
@@ -302,7 +302,7 @@ impl EmbeddedPreviews {
             Request {
                 key,
                 locator,
-                sources,
+                captures,
             },
             cancelled,
         ))
@@ -343,7 +343,7 @@ impl EmbeddedPreviews {
             Completion::Image(Ok(None)) | Completion::Stopped => None,
             Completion::Image(Err(reason)) => {
                 log::debug!(
-                    source_id = key.id.0,
+                    photo_id = key.id.0,
                     error = reason.as_str();
                     "embedded_preview_unavailable"
                 );
@@ -386,7 +386,7 @@ impl EmbeddedPreviews {
 fn current(key: &ThumbnailSourceKey, document: &Document) -> bool {
     document
         .project
-        .source(key.id)
+        .photo(key.id)
         .ok()
         .is_some_and(|source| ThumbnailSourceKey::for_document(source, document) == *key)
 }

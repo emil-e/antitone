@@ -29,7 +29,7 @@ fn independent_consumers_share_one_fit_and_recheck_the_roll_after_dialogs() {
     let accepted = editing.accepted();
     let (sources, starts, counts) = observed_by_source();
     let regions = service.handle();
-    service.set_sources(Some(sources.backend.clone()));
+    service.set_captures(Some(sources.backend.clone()));
     let other = regions.clone();
     with_application((), |app| {
         let input = WorkspaceInput::default();
@@ -70,7 +70,7 @@ fn independent_consumers_share_one_fit_and_recheck_the_roll_after_dialogs() {
         assert!(waiting.as_mut().now_or_never().is_none());
         let writer = editing.writer();
         let mut edit = writer.edit("Delete photo").unwrap();
-        edit.try_update(|project| project.remove_from_filmstrip(accepted.project.sources[1].id))
+        edit.try_update(|project| project.remove_from_filmstrip(accepted.project.photos[1].id))
             .unwrap();
         writer.commit(edit).unwrap();
         dialogs.paint(&egui::Context::default(), false);
@@ -89,7 +89,7 @@ fn retiring_the_producer_releases_its_sources_and_waiters_even_with_editing_aliv
     let (editing, _samples, service) = roll();
     let (provider, control) = paused();
     let regions = service.handle();
-    service.set_sources(Some(provider));
+    service.set_captures(Some(provider));
     with_application((), |app| {
         let activities = Activities::default();
         let dialogs = Dialogs::default();
@@ -105,6 +105,6 @@ fn retiring_the_producer_releases_its_sources_and_waiters_even_with_editing_aliv
         app.pump();
         assert!(held.is_retired());
         assert!(!cx.has_modal());
-        assert_eq!(editing.accepted().project.sources.len(), 2);
+        assert_eq!(editing.accepted().project.photos.len(), 2);
     });
 }

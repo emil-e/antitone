@@ -8,7 +8,7 @@ fn digital_neutral_reference_reaches_ap1_middle_gray_without_balancing_camera_li
     // channel, within 0.3 code of 18% white. The original and proxy are unbalanced.
     let codes = [2949, 11796, 5898];
     let file = fixture::bayer_dng_with_as_shot(codes, [4, 1, 2]);
-    let scan = CapturedSource::open(file.path()).unwrap();
+    let scan = LoadedCapture::open(file.path()).unwrap();
     let (device, queue) = crate::gpu::test_device();
     let context = Context::new(&device, Default::default());
     let pixel = CameraReference::new(&scan, &context, &queue)

@@ -1,10 +1,10 @@
 //! Candidate review and batch repair for one calibrated negative.
 use super::{
-    ActivityOptions, GpuHandles, canvas,
+    ActivityOptions, GpuHandles, canvas, capture_loading,
     context::Context,
     correction,
     editing::{ProjectEdit, session::Writer},
-    source, source_loading, tool, ui,
+    source, tool, ui,
     viewer::{PhotoHandle, PhotoView},
 };
 use crate::{
@@ -13,7 +13,7 @@ use crate::{
     cancellation::Cancellation,
     geometry::Composition,
     image_recipe::ImageRecipe,
-    project::SourceId,
+    project::PhotoId,
     rendering::preview::PreviewRenderer,
     repair::{RepairMask, RepairOrigin, SearchOutcome, validate_offset},
     viewport::Viewport,
@@ -27,7 +27,7 @@ pub(super) fn available(document: &super::Document, view: &PhotoView) -> bool {
 
 pub(super) struct Services {
     detector: FindDust,
-    provider: Option<Arc<dyn source_loading::SourceProvider>>,
+    provider: Option<Arc<dyn capture_loading::CaptureProvider>>,
     renderer: Option<Arc<PreviewRenderer>>,
     gpu: Option<GpuHandles>,
     correction: correction::Handle,
@@ -42,7 +42,7 @@ impl Services {
         Self {
             detector,
             renderer,
-            provider: resources.sources,
+            provider: resources.captures,
             gpu: resources.gpu,
             correction: resources.correction,
         }
@@ -154,7 +154,7 @@ struct Candidate {
 
 struct Choosing {
     candidates: Vec<Candidate>,
-    patches: Arc<patches::Capture>,
+    patches: Arc<patches::Inputs>,
 }
 
 enum Phase {
@@ -179,7 +179,7 @@ fn checked(
 fn detect(
     view: &PhotoView,
     document: &super::Document,
-    source: SourceId,
+    photo_id: PhotoId,
     composition: Composition,
     services: &Services,
 ) -> Result<impl Future<Output = Result<Choosing, String>> + use<>, String> {
@@ -191,21 +191,21 @@ fn detect(
     let native = match view.loaded() {
         Some(ready) => futures_util::future::Either::Left(std::future::ready(Ok(ready.capture))),
         None => {
-            let key = document.source_key(source).map_err(|e| e.to_string())?;
+            let key = document.capture_key(photo_id).map_err(|e| e.to_string())?;
             let provider = services
                 .provider
                 .clone()
                 .ok_or("Source services unavailable")?;
             futures_util::future::Either::Right(async move {
                 provider
-                    .load_source(key, source_loading::Priority::Foreground)
+                    .load_capture(key, capture_loading::Priority::Foreground)
                     .await
                     .map_err(|error| error.to_string())
             })
         }
     };
     let masks = document
-        .repairs(source)
+        .repairs(photo_id)
         .into_iter()
         .flat_map(|s| s.repairs())
         .map(|r| r.mask.clone())
@@ -236,8 +236,8 @@ fn detect(
                     checked: true,
                 })
                 .collect(),
-            patches: Arc::new(patches::Capture {
-                source: native,
+            patches: Arc::new(patches::Inputs {
+                capture: native,
                 recipe,
             }),
         })
@@ -289,7 +289,7 @@ impl Review {
             let selected: Vec<_> = checked(&choice.candidates, self.sensitivity)
                 .map(|(rank, c)| (rank, c.suggestion.point, c.suggestion.mask.clone()))
                 .collect();
-            (selected, choice.patches.source.clone())
+            (selected, choice.patches.capture.clone())
         };
         if !selected.is_empty()
             && let Err(error) = self.apply(cx, selected, native)
@@ -323,9 +323,9 @@ impl Review {
         if document.project.input.calibration().is_none() {
             return Err("Find dust requires a calibrated film negative".into());
         }
-        let source = view.id().ok_or("No selected scan")?;
+        let photo_id = view.id().ok_or("No selected scan")?;
         let composition = view.composition().ok_or("Missing source geometry")?;
-        let work = detect(view, &document, source, composition, &services)?;
+        let work = detect(view, &document, photo_id, composition, &services)?;
 
         let activity = cx
             .activity(ActivityOptions::new("Finding dust…").modal().cancellable(
@@ -522,7 +522,7 @@ impl Review {
         &mut self,
         cx: &Context<'_>,
         selected: Vec<(usize, [u32; 2], Option<RepairMask>)>,
-        native: Arc<crate::scan::CapturedSource>,
+        native: Arc<crate::scan::LoadedCapture>,
     ) -> Result<(), String> {
         let photo = self.photo.clone();
         let edit = photo
@@ -556,7 +556,7 @@ impl Review {
                 let reporter = activity.reporter();
                 let work = async {
                     let context = source::Context {
-                        source: native,
+                        capture: native,
                         reference: None,
                         correction: correction.acquire().await?.into(),
                     };
@@ -645,7 +645,7 @@ impl Batch {
     }
 
     fn commit(self, target: &Photo, mut edit: ProjectEdit) -> Result<String, String> {
-        let source = target.view.id().ok_or("No selected scan")?;
+        let photo_id = target.view.id().ok_or("No selected scan")?;
         let document = target
             .writer
             .reader()
@@ -654,7 +654,7 @@ impl Batch {
         let count = self.repairs.len();
         if count > 0 {
             edit.try_update(|project| -> Result<(), Error> {
-                let photo = project.source_mut(source)?;
+                let photo = project.photo_mut(photo_id)?;
                 for (mask, offset) in self.repairs {
                     let id = document.ids.repair(photo)?;
                     photo.repairs.add(crate::repair::Repair {

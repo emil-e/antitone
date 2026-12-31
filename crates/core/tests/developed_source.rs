@@ -1,14 +1,14 @@
 #![cfg(all(feature = "raw", feature = "gpu"))]
 
 use antitone::{
+    capture::CaptureInfo,
     evaluation::Context,
     flat_field::FlatField,
     gpu::{submission::Queue, test_device},
     photographic::camera,
     raw::{Rect, capture},
     sampling::camera::reference,
-    scan::{AnalysisInput, CameraReference, CapturedSource},
-    source::SourceInfo,
+    scan::{AnalysisInput, CameraReference, LoadedCapture},
 };
 use glam::DVec3;
 use std::sync::{Arc, Barrier};
@@ -22,7 +22,7 @@ fn region() -> Rect {
     Rect::from([8, 8, 16, 16])
 }
 
-fn light(source: &CapturedSource, context: &Context, queue: &Queue) -> Vec<[f32; 4]> {
+fn light(source: &LoadedCapture, context: &Context, queue: &Queue) -> Vec<[f32; 4]> {
     let area = source.area();
     camera::read(
         context,
@@ -39,10 +39,10 @@ fn light(source: &CapturedSource, context: &Context, queue: &Queue) -> Vec<[f32;
 fn the_decoded_capture_matches_inspection_and_yields_unbalanced_camera_light() {
     let file = fixture::bayer_dng_with_as_shot([8000, 16000, 24000], [2, 1, 3]);
     let header = capture::inspect(file.path()).unwrap();
-    let source = CapturedSource::open(file.path()).unwrap();
+    let source = LoadedCapture::open(file.path()).unwrap();
     assert_eq!(header.geometry.raster, [fixture::SIDE; 2]);
-    assert_eq!(source.capture().header().geometry, header.geometry);
-    assert_eq!(source.info(), &SourceInfo::from(&header));
+    assert_eq!(source.raw().header().geometry, header.geometry);
+    assert_eq!(source.info(), &CaptureInfo::from(&header));
     assert_eq!(source.area(), header.developed_area());
     assert_eq!(
         source.camera_model(),
@@ -72,7 +72,7 @@ fn the_decoded_capture_matches_inspection_and_yields_unbalanced_camera_light() {
 #[test]
 fn leases_keep_captures_alive_with_independent_correction_contexts() {
     let file = fixture::bayer_dng();
-    let source = CapturedSource::open(file.path()).unwrap();
+    let source = LoadedCapture::open(file.path()).unwrap();
     let weak = Arc::downgrade(&source);
     let corrected_lease = source.clone();
     let (device, queue) = test_device();
@@ -119,12 +119,12 @@ fn leases_keep_captures_alive_with_independent_correction_contexts() {
 #[test]
 fn synchronized_handoff_concurrent_readers_and_receiver_final_release() {
     fn send_sync<T: Send + Sync>() {}
-    send_sync::<CapturedSource>();
+    send_sync::<LoadedCapture>();
     let file = fixture::bayer_dng();
-    let source = CapturedSource::open(file.path()).unwrap();
+    let source = LoadedCapture::open(file.path()).unwrap();
     let (device, queue) = test_device();
     let context = Context::new(&device, Default::default());
-    let read = |source: &CapturedSource| {
+    let read = |source: &LoadedCapture| {
         for _ in 0..8 {
             let actual = reference(source, None, region(), &context, &queue).unwrap();
             let expected = DVec3::new(8000., 16000., 24000.) / 65535.;
@@ -135,7 +135,7 @@ fn synchronized_handoff_concurrent_readers_and_receiver_final_release() {
     let expected = light(&source, &context, &queue);
     let weak = Arc::downgrade(&source);
     let barrier = Barrier::new(3);
-    let (send, receive) = std::sync::mpsc::channel::<Arc<CapturedSource>>();
+    let (send, receive) = std::sync::mpsc::channel::<Arc<LoadedCapture>>();
     let (finished, wait) = std::sync::mpsc::channel();
     std::thread::scope(|scope| {
         let reader = source.clone();

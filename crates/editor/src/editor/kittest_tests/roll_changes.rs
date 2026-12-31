@@ -40,13 +40,13 @@ fn add_preserves_a_changed_crop_and_context_removal_cancels_then_retires_only_on
                 assert!(view.is_live());
                 assert_eq!(editor.document.crop_edit().unwrap().draft, draft);
                 assert_eq!(
-                    editor.document.accepted().project.sources.len(),
-                    original.sources.len() + 1
+                    editor.document.accepted().project.photos.len(),
+                    original.photos.len() + 1
                 );
-                for id in original.source_ids() {
+                for id in original.photo_ids() {
                     assert_eq!(
-                        editor.document.accepted().project.source(id).unwrap(),
-                        original.source(id).unwrap()
+                        editor.document.accepted().project.photo(id).unwrap(),
+                        original.photo(id).unwrap()
                     );
                 }
             });
@@ -80,16 +80,16 @@ fn add_preserves_a_changed_crop_and_context_removal_cancels_then_retires_only_on
             h.get_by_label("Remove photos").click();
             h.step();
             wait_for(&mut h, |editor| {
-                editor.document.accepted().project.source(source).is_err()
+                editor.document.accepted().project.photo(source).is_err()
                     && !editor.document.view().loading()
             });
             h.read(|editor| {
                 assert!(!editor.has_hosted_tool());
                 assert_ne!(editor.document.view().id(), Some(source));
                 let project = &editor.document.accepted().project;
-                assert_eq!(project.sources.len(), imported.sources.len() - 1);
-                for id in imported.source_ids().filter(|id| *id != source) {
-                    assert_eq!(project.source(id).unwrap(), imported.source(id).unwrap());
+                assert_eq!(project.photos.len(), imported.photos.len() - 1);
+                for id in imported.photo_ids().filter(|id| *id != source) {
+                    assert_eq!(project.photo(id).unwrap(), imported.photo(id).unwrap());
                 }
                 assert_eq!(project.rendering, imported.rendering);
                 assert_eq!(

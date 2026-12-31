@@ -1,8 +1,8 @@
 use super::*;
 use crate::{
     application::test_support::with_application,
-    editor::source::provider_fixture::{HeldSources, ProviderFixture},
-    source::Priority,
+    capture::Priority,
+    editor::source::provider_fixture::{HeldCaptures, ProviderFixture},
 };
 
 fn document(count: usize) -> (Document, tempfile::TempDir) {
@@ -24,7 +24,7 @@ fn document(count: usize) -> (Document, tempfile::TempDir) {
 fn editor(
     document: Document,
     disk: &std::path::Path,
-    scheduler: source_loading::SourceLoader,
+    scheduler: capture_loading::CaptureLoader,
 ) -> Editor {
     pollster::block_on(async {
         let instance = crate::gpu::instance();
@@ -51,14 +51,14 @@ fn editor(
             Some(disk::DiskCache::at(disk.to_owned())),
             scheduler.clone(),
         ))
-        .with_sources(editor.document.cache.clone());
+        .with_captures(editor.document.cache.clone());
         editor.thumbnail_images_mut().card_limit = 0;
         editor.set_cache_limits(cache_limits::CacheLimits {
             cpu_bytes: 0,
             gpu_bytes: 0,
         });
 
-        editor.set_source_backend(Some(scheduler.provider(None)), None);
+        editor.set_capture_backend(Some(scheduler.provider(None)), None);
         editor
     })
 }
@@ -66,7 +66,7 @@ fn editor(
 fn begin(
     editor: &mut Editor,
     access: &crate::application::UiContext<'_, Editor>,
-    visible: Vec<SourceId>,
+    visible: Vec<PhotoId>,
 ) {
     editor.thumbnail_images_mut().visible = visible;
     editor
@@ -75,8 +75,8 @@ fn begin(
         .advance(&access.executor(), &editor.display.output);
 }
 
-fn editor_with_held_delivery(document: Document, disk: &std::path::Path) -> (Editor, HeldSources) {
-    let scheduler = source_loading::SourceLoader::new();
+fn editor_with_held_delivery(document: Document, disk: &std::path::Path) -> (Editor, HeldCaptures) {
+    let scheduler = capture_loading::CaptureLoader::new();
     let (backend, control) =
         ProviderFixture::holding_after_acquisition(scheduler.provider(None), |_, _| true);
     let editor = editor(document, disk, scheduler);
@@ -87,9 +87,9 @@ fn editor_with_held_delivery(document: Document, disk: &std::path::Path) -> (Edi
 #[test]
 fn visible_then_eager_demand_finishes_without_paint_at_zero_optional_limits() {
     let (document, _sources) = document(3);
-    let first = document.project.sources[0].id;
+    let first = document.project.photos[0].id;
     let disk = tempfile::tempdir().unwrap();
-    let scheduler = source_loading::SourceLoader::new();
+    let scheduler = capture_loading::CaptureLoader::new();
     let editor = editor(document, disk.path(), scheduler.clone());
     with_application(editor, |app| {
         app.enter(|editor, access| begin(editor, access, vec![first]));
@@ -111,7 +111,7 @@ fn visible_then_eager_demand_finishes_without_paint_at_zero_optional_limits() {
             );
             assert!(editor.thumbnail_images().processed.pending.is_none());
             assert_eq!(editor.document.cache.charges().retained, 0);
-            for id in editor.document.accepted().project.source_ids() {
+            for id in editor.document.accepted().project.photo_ids() {
                 let key = tests::key(&editor.document.accepted(), id);
                 assert!(
                     disk::DiskCache::at(disk.path().to_owned())
@@ -129,11 +129,11 @@ fn visible_then_eager_demand_finishes_without_paint_at_zero_optional_limits() {
 fn visible_preview_order_drives_work_and_a_new_pass_reuses_ready_images() {
     let (mut document, _sources) = document(3);
     document.project.set_dmin(Some([0.8; 3]));
-    let [first, _, third] = document.project.source_ids().collect::<Vec<_>>()[..] else {
+    let [first, _, third] = document.project.photo_ids().collect::<Vec<_>>()[..] else {
         unreachable!();
     };
     let disk = tempfile::tempdir().unwrap();
-    let scheduler = source_loading::SourceLoader::new();
+    let scheduler = capture_loading::CaptureLoader::new();
     let (device, queue) = crate::editor::tests::fixture_gpu();
     let display = crate::editor::display::DisplayFixture::for_device(device);
     let mut images = ThumbnailImages::with_provider(
@@ -171,7 +171,7 @@ fn visible_preview_order_drives_work_and_a_new_pass_reuses_ready_images() {
         };
         let document = editing.accepted();
         let card = |pass: &mut Pass<'_>, id| {
-            pass.lookup(document.project.source(id).unwrap())
+            pass.lookup(document.project.photo(id).unwrap())
                 .thumbnail
                 .map(|result| result.map(|thumbnail| thumbnail.texture))
         };
@@ -200,7 +200,7 @@ fn visible_preview_order_drives_work_and_a_new_pass_reuses_ready_images() {
             thumbnails.images.borrow().processed.attempted_sources.len(),
             3
         );
-        let show = |ids: [SourceId; 2]| {
+        let show = |ids: [PhotoId; 2]| {
             let mut view = pass();
             ids.map(|id| card(&mut view, id).unwrap().unwrap())
         };
@@ -213,7 +213,7 @@ fn visible_preview_order_drives_work_and_a_new_pass_reuses_ready_images() {
         let mut output = context.run_ui(Default::default(), |ui| {
             let mut view = pass();
             let image = view
-                .lookup(document.project.source(first).unwrap())
+                .lookup(document.project.photo(first).unwrap())
                 .thumbnail
                 .unwrap()
                 .unwrap();
@@ -257,14 +257,14 @@ fn digital_draft_reuses_the_negative_proxy_and_meters_only_for_a_grade() {
     }
     .into();
     document.import(&[raw.path().to_owned()]).unwrap();
-    let source = document.project.sources[0].clone();
+    let source = document.project.photos[0].clone();
     let mut editor = Editor::state();
     editor.document = editor.replacement(document);
     let accepted = editor.thumbnail_key(&source);
     let evaluation = crate::editor::tests::fixture_evaluation();
     let queue = &crate::editor::tests::fixture_gpu().1;
-    let loader = source_loading::SourceLoader::new();
-    let cache = Arc::new(crate::source::PixelCache::new(8 << 20));
+    let loader = capture_loading::CaptureLoader::new();
+    let cache = Arc::new(crate::capture::PixelCache::new(8 << 20));
     let (observed, loads) = mpsc::channel();
     let backend = ProviderFixture::observing(loader.provider(None), move |key, _| {
         observed.send(key.clone()).unwrap();
@@ -330,9 +330,9 @@ fn digital_draft_reuses_the_negative_proxy_and_meters_only_for_a_grade() {
 fn changing_thumbnail_demand_preserves_compatible_cards_and_refreshes_the_latest_roll() {
     let (mut document, _sources) = document(2);
     document.project.set_dmin(Some([0.8; 3]));
-    let visible = document.project.source_ids().collect::<Vec<_>>();
+    let visible = document.project.photo_ids().collect::<Vec<_>>();
     let disk = tempfile::tempdir().unwrap();
-    let scheduler = source_loading::SourceLoader::new();
+    let scheduler = capture_loading::CaptureLoader::new();
     let editor = editor(document, disk.path(), scheduler.clone());
     let context = egui::Context::default();
     with_application(editor, |app| {
@@ -386,7 +386,7 @@ fn changing_thumbnail_demand_preserves_compatible_cards_and_refreshes_the_latest
             assert_eq!(ready_count(editor), 0);
             for id in &visible {
                 let document = editor.document.accepted();
-                let source = document.project.source(*id).unwrap();
+                let source = document.project.photo(*id).unwrap();
                 let wanted = editor.thumbnail_key(source);
                 assert!(
                     editor
@@ -417,7 +417,7 @@ fn composed_modal_keeps_processed_card_demand_at_normal_and_narrow_sizes() {
     for width in [1100., 800.] {
         let (document, _sources) = document(2);
         let disk = tempfile::tempdir().unwrap();
-        let scheduler = source_loading::SourceLoader::new();
+        let scheduler = capture_loading::CaptureLoader::new();
         let editor = editor(document, disk.path(), scheduler.clone());
         let modal = editor
             .activities
@@ -515,9 +515,9 @@ fn composed_modal_keeps_processed_card_demand_at_normal_and_narrow_sizes() {
 #[test]
 fn a_closed_producer_retires_its_request_and_reports_failure_for_current_and_later_visible_cards() {
     let (document, _sources) = document(3);
-    let ids = document.project.source_ids().collect::<Vec<_>>();
+    let ids = document.project.photo_ids().collect::<Vec<_>>();
     let disk = tempfile::tempdir().unwrap();
-    let scheduler = source_loading::SourceLoader::new();
+    let scheduler = capture_loading::CaptureLoader::new();
     let editor = editor(document, disk.path(), scheduler.clone());
     let (commands, requests) = mpsc::channel();
     editor.thumbnail_images_mut().processed.services = Some(Services::Controlled(commands));
@@ -582,7 +582,7 @@ fn a_closed_producer_retires_its_request_and_reports_failure_for_current_and_lat
 fn zero_retention_prepares_offscreen_cpu_disk_work_without_gpu_residency_or_paint() {
     let (document, _sources) = document(3);
     let disk = tempfile::tempdir().unwrap();
-    let scheduler = source_loading::SourceLoader::new();
+    let scheduler = capture_loading::CaptureLoader::new();
     let editor = editor(document, disk.path(), scheduler.clone());
     with_application(editor, |app| {
         app.enter(|editor, access| begin(editor, access, Vec::new()));
@@ -596,7 +596,7 @@ fn zero_retention_prepares_offscreen_cpu_disk_work_without_gpu_residency_or_pain
             );
             assert!(editor.thumbnail_images().processed.cache.entries.is_empty());
             assert_eq!(editor.document.cache.charges().retained, 0);
-            for id in editor.document.accepted().project.source_ids() {
+            for id in editor.document.accepted().project.photo_ids() {
                 let key = tests::key(&editor.document.accepted(), id);
                 assert!(
                     disk::DiskCache::at(disk.path().to_owned())
@@ -613,8 +613,8 @@ fn zero_retention_prepares_offscreen_cpu_disk_work_without_gpu_residency_or_pain
 #[test]
 fn retiring_visible_gpu_demand_keeps_document_cpu_completion_and_disk_publication() {
     let (document, _sources) = document(1);
-    let first = document.project.sources[0].id;
-    let path = document.source_path(first).unwrap();
+    let first = document.project.photos[0].id;
+    let path = document.capture_path(first).unwrap();
     let disk = tempfile::tempdir().unwrap();
     let (editor, control) = editor_with_held_delivery(document, disk.path());
     with_application(editor, |app| {
@@ -666,9 +666,9 @@ fn document_replacement_retires_old_publication_without_stopping_the_shared_work
     let (first, _first_sources) = document(1);
     let (second, _second_sources) = document(1);
 
-    let old_key = tests::key(&first, first.project.sources[0].id);
-    let old_path = first.source_path(first.project.sources[0].id).unwrap();
-    let next_path = second.source_path(second.project.sources[0].id).unwrap();
+    let old_key = tests::key(&first, first.project.photos[0].id);
+    let old_path = first.capture_path(first.project.photos[0].id).unwrap();
+    let next_path = second.capture_path(second.project.photos[0].id).unwrap();
     let disk = tempfile::tempdir().unwrap();
     let (editor, control) = editor_with_held_delivery(first, disk.path());
     let old_store = Arc::downgrade(&editor.document.cache);
@@ -696,7 +696,7 @@ fn document_replacement_retires_old_publication_without_stopping_the_shared_work
         });
         app.read(|editor| {
             let document = editor.document.accepted();
-            let current = tests::key(&document, document.project.sources[0].id);
+            let current = tests::key(&document, document.project.photos[0].id);
             assert_eq!(
                 editor.thumbnail_images().processed.attempted_sources,
                 vec![current.source.clone()]
@@ -721,10 +721,10 @@ fn document_replacement_retires_old_publication_without_stopping_the_shared_work
 #[test]
 fn retiring_thumbnail_document_does_not_cancel_an_independent_foreground_request() {
     let (document, _sources) = document(1);
-    let id = document.project.sources[0].id;
-    let path = document.source_path(id).unwrap();
+    let id = document.project.photos[0].id;
+    let path = document.capture_path(id).unwrap();
 
-    let scheduler = source_loading::SourceLoader::new();
+    let scheduler = capture_loading::CaptureLoader::new();
     let (backend, control) = ProviderFixture::holding(scheduler.provider(None), |_, _| true);
     let disk = tempfile::tempdir().unwrap();
     let load = crate::editor::source::acquire(&document, id, backend.clone()).unwrap();
@@ -757,9 +757,9 @@ fn retiring_thumbnail_document_does_not_cancel_an_independent_foreground_request
             .expect("foreground delivered")
             .as_ref()
             .unwrap();
-        assert_eq!(file, &crate::source::FileKey::new(&path));
+        assert_eq!(file, &crate::capture::FileKey::new(&path));
         app.read(|editor| {
-            assert!(editor.document.accepted().project.sources.is_empty());
+            assert!(editor.document.accepted().project.photos.is_empty());
             assert!(!editor.thumbnail_images().work.pending());
         });
     });
@@ -768,9 +768,9 @@ fn retiring_thumbnail_document_does_not_cancel_an_independent_foreground_request
 #[test]
 fn application_shutdown_retires_acquired_thumbnail_before_disk_publication() {
     let (document, _sources) = document(1);
-    let id = document.project.sources[0].id;
+    let id = document.project.photos[0].id;
     let key = tests::key(&document, id);
-    let path = document.source_path(id).unwrap();
+    let path = document.capture_path(id).unwrap();
     let disk = tempfile::tempdir().unwrap();
     let (editor, control) = editor_with_held_delivery(document, disk.path());
     let store = Arc::downgrade(&editor.document.cache);

@@ -39,10 +39,10 @@ mod dng_fixture;
 #[cfg(all(test, feature = "raw", feature = "gpu", feature = "dng-sdk"))]
 #[path = "../../../tests/support/dng_opcodes.rs"]
 mod dng_opcodes;
+#[cfg(all(feature = "raw", feature = "project"))]
+pub use antitone_capture::embedded_preview;
 #[cfg(feature = "gpu")]
 pub use antitone_evaluation::evaluation;
-#[cfg(all(feature = "raw", feature = "project"))]
-pub use antitone_source::embedded_preview;
 #[cfg(any(feature = "project", feature = "gpu"))]
 pub mod colour_treatments;
 #[cfg(feature = "gpu")]
@@ -138,7 +138,7 @@ pub mod scan;
 #[cfg(feature = "project")]
 pub mod scan_regions;
 
-pub mod source;
+pub mod capture;
 
 #[cfg(feature = "project")]
 pub mod spatial_metadata;
@@ -272,14 +272,14 @@ impl From<antitone_raw::Error> for Error {
     }
 }
 
-impl From<antitone_source::Error> for Error {
-    fn from(error: antitone_source::Error) -> Self {
+impl From<antitone_capture::Error> for Error {
+    fn from(error: antitone_capture::Error) -> Self {
         match error {
-            antitone_source::Error::InvalidParameter(message) => Self::InvalidParameter(message),
-            antitone_source::Error::NumericalOverflow => Self::NumericalOverflow,
-            antitone_source::Error::Raw(message) => Self::Raw(message),
-            antitone_source::Error::Unavailable(message) => Self::UnusableSample(message),
-            antitone_source::Error::Acquisition(message) => Self::Project(message),
+            antitone_capture::Error::InvalidParameter(message) => Self::InvalidParameter(message),
+            antitone_capture::Error::NumericalOverflow => Self::NumericalOverflow,
+            antitone_capture::Error::Raw(message) => Self::Raw(message),
+            antitone_capture::Error::Unavailable(message) => Self::UnusableSample(message),
+            antitone_capture::Error::Acquisition(message) => Self::Project(message),
         }
     }
 }

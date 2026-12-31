@@ -9,13 +9,13 @@ use crate::evaluation::Tiling;
 use crate::evaluation::Value;
 use crate::photographic::graph::camera_light;
 use crate::photographic::stages::flat_field::GpuFlatField;
-use crate::scan::CapturedSource;
+use crate::scan::LoadedCapture;
 use glam::DVec3;
 use std::sync::Arc;
 
 pub(in crate::editor) struct Samples<'a> {
     gpu: &'a GpuHandles,
-    capture: &'a CapturedSource,
+    capture: &'a LoadedCapture,
     source: Value,
     field: Option<Arc<GpuFlatField>>,
     coverage: Coverage,
@@ -24,7 +24,7 @@ pub(in crate::editor) struct Samples<'a> {
 impl<'a> Samples<'a> {
     pub(in crate::editor) fn new(
         gpu: &'a GpuHandles,
-        capture: &'a CapturedSource,
+        capture: &'a LoadedCapture,
         field: Option<Arc<GpuFlatField>>,
         coverage: Coverage,
         cancelled: &dyn Fn() -> bool,
@@ -95,7 +95,7 @@ impl<'a> Samples<'a> {
         &self,
         recipe: &crate::image_recipe::ImageRecipe,
     ) -> Result<Value, Error> {
-        recipe.neutral.require_source(self.capture)?;
+        recipe.neutral.require_capture(self.capture)?;
         crate::photographic::graph::measured_baseline(
             self.source.clone(),
             self.field.clone(),
@@ -107,7 +107,7 @@ impl<'a> Samples<'a> {
         &self,
         recipe: &crate::image_recipe::ImageRecipe,
     ) -> Result<Value, Error> {
-        recipe.neutral.require_source(self.capture)?;
+        recipe.neutral.require_capture(self.capture)?;
         crate::photographic::graph::measured_grade(
             &self.gpu.evaluation.device().limits(),
             self.source.clone(),

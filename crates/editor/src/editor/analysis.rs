@@ -14,10 +14,10 @@ use crate::{
     application::Task,
     background,
     cancellation::Cancellation,
+    capture::CaptureProvider,
     coverage::Coverage,
-    project::SourceId,
+    project::PhotoId,
     scan_regions::Areas,
-    source::SourceProvider,
     viewport::{CanvasLayout, Viewport},
 };
 use canvas::area::{AreaChange, AreaDrag, AreaView, Selection};
@@ -104,7 +104,7 @@ pub(super) struct Grade {
     pub(super) calibration: crate::processing::Calibration,
     gamma_balance: crate::color::Balance,
     baseline: crate::processing::FilmBaseline,
-    // The edit retains the fitted source order, including across Save As.
+    // The edit retains the fitted photo order, including across Save As.
     layers: Vec<crate::project::AdjustmentLayers>,
 }
 
@@ -113,17 +113,17 @@ impl Grade {
         document: &Document,
         proposal: roll_analysis::Proposal,
     ) -> Result<Self, Error> {
-        if proposal.photos.len() != document.project.sources.len() {
+        if proposal.photos.len() != document.project.photos.len() {
             return Err(Error::UnusableSample("analysis photo count changed"));
         }
         let layers = document
             .project
-            .sources
+            .photos
             .iter()
             .zip(proposal.photos)
-            .map(|(source, photo)| {
-                let id = document.ids.layer(source)?;
-                crate::project::AdjustmentLayers::with_global_id(id, photo)
+            .map(|(photo, grade)| {
+                let id = document.ids.layer(photo)?;
+                crate::project::AdjustmentLayers::with_global_id(id, grade)
             })
             .collect::<Result<_, Error>>()?;
         Ok(Self {
@@ -135,7 +135,7 @@ impl Grade {
     }
 
     fn apply(&self, project: &mut crate::project::Project) -> Result<(), Error> {
-        if self.layers.len() != project.sources.len() {
+        if self.layers.len() != project.photos.len() {
             return Err(Error::UnusableSample("analysis photo count changed"));
         }
 
@@ -157,8 +157,8 @@ impl Grade {
             *gamma_balance = self.gamma_balance;
             baseline.wb = self.baseline.wb;
         }
-        for (source, layers) in project.sources.iter_mut().zip(&self.layers) {
-            source.adjustment_layers = Some(layers.clone());
+        for (photo, layers) in project.photos.iter_mut().zip(&self.layers) {
+            photo.adjustment_layers = Some(layers.clone());
         }
         Ok(())
     }
@@ -175,8 +175,8 @@ pub(super) fn proposed_document(
 }
 
 fn replaces_photos(document: &Document) -> bool {
-    document.project.sources.iter().any(|source| {
-        source
+    document.project.photos.iter().any(|photo| {
+        photo
             .adjustment_layers
             .as_ref()
             .is_some_and(|layers| !layers.is_default_global())
@@ -261,7 +261,7 @@ impl Services {
             regions: self.regions.clone(),
             photo_analysis: self.photo_analysis.clone(),
             correction: resources.correction,
-            sources: resources.sources,
+            captures: resources.captures,
             sampling_inputs: self.sampling_inputs.clone(),
             gpu: resources.gpu,
         }
@@ -274,7 +274,7 @@ pub(super) struct Inputs {
     pub regions: spatial::Regions,
     pub photo_analysis: photo_analysis::Access,
     pub correction: correction::Handle,
-    pub sources: Option<Arc<dyn SourceProvider>>,
+    pub captures: Option<Arc<dyn CaptureProvider>>,
     pub sampling_inputs: Sampler,
     pub gpu: Option<GpuHandles>,
 }
@@ -328,7 +328,7 @@ impl Analyze {
         let id = self.viewer.current().id()?;
         (self.tools.is_live()
             && document.project.input.capabilities().roll_analysis
-            && document.project.contains_source(id))
+            && document.project.contains_photo(id))
         .then_some(document)
     }
 
@@ -540,20 +540,20 @@ impl tool::Tool for AnalyzeTool {
         };
         let selected = self.operation.viewer.current().selected();
         for row in &review.approved.entries {
-            let Ok(source) = document.project.source(row.source) else {
+            let Ok(photo) = document.project.photo(row.photo) else {
                 continue;
             };
             if let Ok(composition) =
-                viewer::source_composition(&document, selected.as_ref(), source, row.active)
+                viewer::source_composition(&document, selected.as_ref(), photo, row.active)
             {
                 preview
                     .images
                     .compositions
-                    .push((row.source, composition.uncropped()));
+                    .push((row.photo, composition.uncropped()));
             }
-            preview.images.sources.push(row.source);
+            preview.images.show_source.push(row.photo);
             if let Some(quad) = row.areas.picture {
-                preview.outlines.push((row.source, quad));
+                preview.outlines.push((row.photo, quad));
             }
         }
         preview
@@ -583,8 +583,8 @@ impl Review {
             .any(|entry| entry.areas.picture.is_some())
     }
 
-    fn set_picture(&mut self, source: SourceId, region: Coverage) -> Result<(), Error> {
-        let Some(origin) = self.approved.entry(source) else {
+    fn set_picture(&mut self, photo: PhotoId, region: Coverage) -> Result<(), Error> {
+        let Some(origin) = self.approved.entry(photo) else {
             return Err(Error::UnusableSample("photo is outside the prepared roll"));
         };
         let from = origin.active;
@@ -780,19 +780,19 @@ impl Operation {
         tool::Outcome::Finish
     }
 
-    fn selected_region(&self, id: SourceId) -> Option<Coverage> {
+    fn selected_region(&self, id: PhotoId) -> Option<Coverage> {
         let phase = self.phase.borrow();
         let row = phase.review()?.approved.entry(id)?;
         Areas::coverage(row.areas.picture?).ok()
     }
 
-    fn edit_region(&self, source: SourceId, region: Coverage) -> Result<(), Error> {
+    fn edit_region(&self, photo: PhotoId, region: Coverage) -> Result<(), Error> {
         if let Phase::Manual {
             review,
             decision: Some(_),
         } = &mut *self.phase.borrow_mut()
         {
-            review.set_picture(source, region)?;
+            review.set_picture(photo, region)?;
         }
         Ok(())
     }
@@ -968,9 +968,9 @@ impl Operation {
         if let Some(work) = self.workers.fit.take() {
             return work(request.clone(), cancelled.clone()).await;
         }
-        let sources = self
+        let captures = self
             .inputs
-            .sources
+            .captures
             .clone()
             .ok_or("Source provider unavailable")?;
         let GpuHandles { evaluation, queue } =
@@ -979,7 +979,7 @@ impl Operation {
             correction: confirmation.correction.clone()?,
             #[cfg(test)]
             hold_correction: None,
-            sources,
+            captures,
             sampling_inputs: self.inputs.sampling_inputs.clone(),
         };
         let Some(estimate) = self

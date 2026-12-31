@@ -19,7 +19,7 @@ fn retiring_batch_preparation_releases_its_owner_without_retiring_shared_work_or
                     let (reply, metadata) = hold_preparation(editor);
                     start_review(
                         editor,
-                        editor.document.accepted().project.source_ids().collect(),
+                        editor.document.accepted().project.photo_ids().collect(),
                         cx,
                     );
                     assert!(editor.document.auto_crop.active());
@@ -71,7 +71,7 @@ fn retiring_batch_preparation_releases_its_owner_without_retiring_shared_work_or
                     let held = hold_preparation(editor);
                     start_review(
                         editor,
-                        editor.document.accepted().project.source_ids().collect(),
+                        editor.document.accepted().project.photo_ids().collect(),
                         cx,
                     );
                     held
@@ -86,7 +86,7 @@ fn retiring_batch_preparation_releases_its_owner_without_retiring_shared_work_or
                             .document
                             .accepted()
                             .project
-                            .sources
+                            .photos
                             .iter()
                             .all(|source| source.crop.is_some())
                     );
@@ -105,7 +105,7 @@ fn replacing_the_document_retires_a_preparing_batch_and_its_publication_rights()
     for polled in [false, true] {
         let editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
         assert!(
-            editor.source_backend.is_some(),
+            editor.capture_backend.is_some(),
             "the replacement must have real preparation services"
         );
         with_application(editor, |app| {
@@ -114,7 +114,7 @@ fn replacing_the_document_retires_a_preparing_batch_and_its_publication_rights()
                 editor.document.spatial.set_reply(receive);
                 start_review(
                     editor,
-                    editor.document.accepted().project.source_ids().collect(),
+                    editor.document.accepted().project.photo_ids().collect(),
                     cx,
                 );
                 let state = editor.document.auto_crop.current().unwrap();
@@ -131,7 +131,7 @@ fn replacing_the_document_retires_a_preparing_batch_and_its_publication_rights()
             app.read(|editor| {
                 assert!(!editor.document.auto_crop.active());
                 assert!(!editor.document.spatial.preparing());
-                assert!(editor.document.accepted().project.sources.is_empty());
+                assert!(editor.document.accepted().project.photos.is_empty());
                 assert_eq!(editor.history_label(history::Direction::Undo), None);
             });
         });
@@ -143,7 +143,7 @@ fn captured_loaded_source_keys_accept_locator_aliases_but_reject_foreign_inputs(
     for foreign in [false, true] {
         let (mut editor, directory) = super::tests::fixture();
         let id = editor.document.view().id().unwrap();
-        let path = editor.document.accepted().source_path(id).unwrap();
+        let path = editor.document.accepted().capture_path(id).unwrap();
         let alias = directory.path().join("alias");
         std::fs::create_dir(&alias).unwrap();
         let locator = alias.join("..").join(path.file_name().unwrap());
@@ -155,7 +155,7 @@ fn captured_loaded_source_keys_accept_locator_aliases_but_reject_foreign_inputs(
             } else {
                 ready.key.file().clone()
             };
-            ready.key = crate::source::SourceKey::for_load(&locator, file, ready.key.info());
+            ready.key = crate::capture::CaptureKey::for_load(&locator, file, ready.key.info());
         }
         let before = editor.document.accepted().project.clone();
         editor.begin_auto_crop_review(vec![id]);
@@ -186,7 +186,7 @@ fn captured_loaded_source_keys_accept_locator_aliases_but_reject_foreign_inputs(
                     .document
                     .accepted()
                     .project
-                    .source(id)
+                    .photo(id)
                     .unwrap()
                     .crop
                     .is_some()

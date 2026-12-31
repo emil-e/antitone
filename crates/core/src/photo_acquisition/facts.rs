@@ -1,10 +1,10 @@
 //! Registration-specific bindings independent of edits and optional pixel retention.
 use crate::{
     Error,
+    capture::{CaptureInfo, CaptureKey, FileKey, InspectedHeader},
     exposure_reference::ReferenceExposure,
     geometry::Orientation,
-    image_recipe::SourceBinding,
-    source::{FileKey, InspectedHeader, SourceInfo, SourceKey},
+    image_recipe::CaptureBinding,
 };
 use std::{
     path::Path,
@@ -16,7 +16,7 @@ use std::{
 #[derive(Debug)]
 pub struct PhotoFacts {
     pub file: FileKey,
-    info: OnceLock<SourceInfo>,
+    info: OnceLock<CaptureInfo>,
     orientation: OnceLock<Option<Orientation>>,
     pub reference: OnceLock<ReferenceExposure>,
     pub(super) metering: Mutex<()>,
@@ -47,22 +47,22 @@ impl PhotoFacts {
         }
     }
 
-    pub fn info(&self) -> Result<&SourceInfo, Error> {
+    pub fn info(&self) -> Result<&CaptureInfo, Error> {
         self.info
             .get()
             .ok_or(Error::UnusableSample("source has not been inspected"))
     }
 
-    pub fn known_key(&self, locator: &Path) -> Result<SourceKey, Error> {
-        Ok(SourceKey::for_load(
+    pub fn known_key(&self, locator: &Path) -> Result<CaptureKey, Error> {
+        Ok(CaptureKey::for_load(
             locator,
             self.file.clone(),
             self.info()?,
         ))
     }
 
-    pub fn binding(&self) -> Result<SourceBinding, Error> {
-        Ok(SourceBinding::from_file(
+    pub fn binding(&self) -> Result<CaptureBinding, Error> {
+        Ok(CaptureBinding::from_file(
             self.info()?.clone(),
             self.file.path(),
         ))
@@ -72,7 +72,7 @@ impl PhotoFacts {
         self.orientation.get().copied().flatten()
     }
 
-    pub fn bind(&self, info: SourceInfo) -> Result<(), Error> {
+    pub fn bind(&self, info: CaptureInfo) -> Result<(), Error> {
         if let Err(other) = self.info.set(info)
             && self.info.get() != Some(&other)
         {

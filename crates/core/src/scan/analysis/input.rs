@@ -14,7 +14,7 @@ const PHOTO_ANALYSIS_LONG_EDGE: u32 = 384;
 impl AnalysisInput {
     /// Evaluate bounded original sites without averaging across film and holder boundaries.
     pub fn capture(
-        source: &CapturedSource,
+        source: &LoadedCapture,
         context: &Context,
         queue: &Queue,
         cancelled: impl Fn() -> bool,
@@ -35,7 +35,7 @@ impl AnalysisInput {
 
     /// The two grids independently select original camera sites, never each other's samples.
     pub fn capture_with_photo_grid(
-        source: &CapturedSource,
+        source: &LoadedCapture,
         context: &Context,
         queue: &Queue,
         cancelled: impl Fn() -> bool,

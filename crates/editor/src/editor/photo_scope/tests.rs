@@ -50,7 +50,7 @@ fn retiring_a_visit_discards_local_tool_state_without_changing_accepted_adjustme
                 .document
                 .accepted()
                 .project
-                .source(source)
+                .photo(source)
                 .unwrap()
                 .adjustment_layers
                 .as_ref()
@@ -114,7 +114,7 @@ fn source_navigation_retires_measurement_independently_of_photographic_validatio
             let next = editor
                 .document
                 .fixture()
-                .register(crate::project::Source::new("next.dng".into()))
+                .register(crate::project::Photo::new("next.dng".into()))
                 .unwrap();
             editor.set_gamma(0.);
             editor.browse_photo(next, cx);
@@ -145,14 +145,14 @@ fn revisiting_the_same_source_does_not_restore_its_departed_measurement() {
         .path()
         .to_owned();
     let (provider, held) =
-        ProviderFixture::holding(editor.source_backend.clone().unwrap(), move |key, _| {
+        ProviderFixture::holding(editor.capture_backend.clone().unwrap(), move |key, _| {
             key.path() == held_path
         });
-    editor.set_source_backend(Some(provider), None);
+    editor.set_capture_backend(Some(provider), None);
     let next = editor
         .document
         .fixture()
-        .register(crate::project::Source::new("next.dng".into()))
+        .register(crate::project::Photo::new("next.dng".into()))
         .unwrap();
     let hold = crate::background::testing::pause();
     with_application(editor, |app| {
@@ -191,7 +191,7 @@ fn revisiting_the_same_source_does_not_restore_its_departed_measurement() {
                 "source loading does not block the new visit"
             );
         });
-        assert!(source.complete(Err(crate::source::Error::Unavailable(
+        assert!(source.complete(Err(crate::capture::Error::Unavailable(
             "fixture acquisition unavailable"
         ))));
         app.run_until(Duration::from_secs(5), |editor| {
@@ -212,7 +212,7 @@ fn successful_source_revisit_cannot_restore_departed_measurement_results() {
     let next = editor
         .document
         .fixture()
-        .register(crate::project::Source::new("next.dng".into()))
+        .register(crate::project::Photo::new("next.dng".into()))
         .unwrap();
     let hold = crate::background::testing::pause();
     with_application(editor, |app| {
@@ -236,7 +236,7 @@ fn successful_source_revisit_cannot_restore_departed_measurement_results() {
             (
                 editor.visit_lifetime(),
                 current,
-                document.source_path(current).unwrap(),
+                document.capture_path(current).unwrap(),
                 document.project.clone(),
             )
         });
@@ -288,7 +288,7 @@ fn leaving_a_visit_retires_its_real_measurement_without_releasing_running_inputs
     let next = editor
         .document
         .fixture()
-        .register(crate::project::Source::new(
+        .register(crate::project::Photo::new(
             directory.path().join("missing.dng"),
         ))
         .unwrap();

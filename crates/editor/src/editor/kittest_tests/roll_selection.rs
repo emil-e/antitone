@@ -48,7 +48,7 @@ fn roll_selection_removal_empty_reopen_and_reimport_preserve_accepted_state() {
                 .document
                 .accepted()
                 .project
-                .source_ids()
+                .photo_ids()
                 .collect::<Vec<_>>()
         });
         let project_path = directory.path().join("roll.antitone.json");
@@ -58,7 +58,7 @@ fn roll_selection_removal_empty_reopen_and_reimport_preserve_accepted_state() {
                 let mut fixture = e.document.fixture();
                 let layers = fixture
                     .project
-                    .source_mut(ids[0])
+                    .photo_mut(ids[0])
                     .unwrap()
                     .adjustment_layers
                     .as_mut()
@@ -188,7 +188,7 @@ fn roll_selection_removal_empty_reopen_and_reimport_preserve_accepted_state() {
         });
         let mut expected = before.clone();
         expected
-            .sources
+            .photos
             .retain(|source| source.id != ids[0] && source.id != ids[2]);
         harness.read(|editor| assert_eq!(editor.document.accepted().project, expected));
         harness.read(|editor| assert_eq!(editor.document.view().id(), Some(ids[4])));
@@ -229,9 +229,9 @@ fn roll_selection_removal_empty_reopen_and_reimport_preserve_accepted_state() {
         harness.get_by_label("Remove photos").click();
         harness.step();
         wait_for(&mut harness, |editor| {
-            editor.document.accepted().project.sources.is_empty()
+            editor.document.accepted().project.photos.is_empty()
         });
-        expected.sources.clear();
+        expected.photos.clear();
         harness.read(|editor| assert_eq!(editor.document.accepted().project, expected));
         harness.read(|editor| {
             assert!(
@@ -270,12 +270,12 @@ fn roll_selection_removal_empty_reopen_and_reimport_preserve_accepted_state() {
                     .document
                     .accepted()
                     .project
-                    .source_ids()
+                    .photo_ids()
                     .collect::<Vec<_>>(),
                 vec![new_id]
             );
             let document = editor.document.accepted();
-            let source = document.project.source(new_id).unwrap();
+            let source = document.project.photo(new_id).unwrap();
             assert_eq!(source.path, paths[0]);
             assert_eq!(
                 source.adjustment_layers.as_ref().unwrap().records()[0]
@@ -285,7 +285,7 @@ fn roll_selection_removal_empty_reopen_and_reimport_preserve_accepted_state() {
                 0.
             );
             assert!(source.repairs.repairs().is_empty());
-            assert_eq!(document.project.sources.len(), 1);
+            assert_eq!(document.project.photos.len(), 1);
             assert_eq!(
                 editor.document.accepted().project.input.flat_field(),
                 before.input.flat_field()
@@ -530,7 +530,7 @@ fn switching_back_uses_source_crop_for_pending_and_ready_views() {
             editor
                 .document
                 .accepted()
-                .source_key(first)
+                .capture_key(first)
                 .ok()
                 .and_then(|key| editor.document.cache.get_proxy(&key))
                 .is_some()
@@ -544,7 +544,7 @@ fn switching_back_uses_source_crop_for_pending_and_ready_views() {
             assert!(e.document.view().loading());
             assert_eq!(e.photo_crop(), Some(crop));
             assert_eq!(
-                e.document.accepted().project.source(first).unwrap().crop,
+                e.document.accepted().project.photo(first).unwrap().crop,
                 Some(crop)
             );
             assert!(e.document.view().pending_proxy().is_some());

@@ -189,7 +189,7 @@ impl SourceRequest {
         matrix: DMat3,
         field: Option<Arc<crate::flat_field::FlatField>>,
     ) -> Result<Self, Error> {
-        crate::source::validate_camera_matrix(matrix)?;
+        crate::capture::validate_camera_matrix(matrix)?;
         crate::photographic::parameters::CameraMatrix::new(matrix)?;
         Ok(Self {
             fixture: Some(SourceFixture::Inspection(matrix)),

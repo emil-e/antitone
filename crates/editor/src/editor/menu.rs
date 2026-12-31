@@ -149,7 +149,7 @@ impl Editor {
         if self.document_command_available() {
             state.enabled.extend([Close, Quit]);
             let document = self.document.accepted();
-            if document.project.input.ready() && !document.project.sources.is_empty() {
+            if document.project.input.ready() && !document.project.photos.is_empty() {
                 state.enabled.insert(Export);
             }
         }

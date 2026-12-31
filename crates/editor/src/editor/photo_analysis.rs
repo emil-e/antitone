@@ -4,13 +4,13 @@ use super::Editor;
 use super::{Document, GpuHandles, activity::Reporter, analysis, roll_fit};
 use crate::{
     cancellation::Cancellation,
+    capture::CaptureKey,
     evaluation,
     flat_field::FlatField,
     geometry::Orientation,
     gpu::submission::Queue,
     processing::{Calibration, InputInterpretation, Negative, NegativeInput},
-    project::SourceId,
-    source::SourceKey,
+    project::PhotoId,
     spatial_metadata::Metadata,
 };
 use futures_util::{
@@ -24,16 +24,16 @@ use std::{
     sync::Arc,
 };
 
-type SourceKeys = Vec<(SourceId, Option<SourceKey>)>;
+type CaptureKeys = Vec<(PhotoId, Option<CaptureKey>)>;
 
-fn source_keys(document: &Document) -> SourceKeys {
-    let mut sources: Vec<_> = document
+fn capture_keys(document: &Document) -> CaptureKeys {
+    let mut captures: Vec<_> = document
         .project
-        .source_ids()
-        .map(|id| (id, document.source_key(id).ok()))
+        .photo_ids()
+        .map(|id| (id, document.capture_key(id).ok()))
         .collect();
-    sources.sort_unstable_by_key(|(id, _)| id.0);
-    sources
+    captures.sort_unstable_by_key(|(id, _)| id.0);
+    captures
 }
 
 #[derive(Clone, PartialEq)]
@@ -41,7 +41,7 @@ struct Basis {
     interpretation: Negative<Option<Calibration>>,
     scan: Orientation,
     field: Option<Arc<FlatField>>,
-    sources: SourceKeys,
+    captures: CaptureKeys,
     regions: Arc<Metadata>,
 }
 
@@ -55,7 +55,7 @@ impl Basis {
             interpretation,
             scan: input.scan_orientation(),
             field: input.flat_field().map(|settings| settings.map.clone()),
-            sources: source_keys(document),
+            captures: capture_keys(document),
             regions: document.spatial_metadata.clone(),
         })
     }
@@ -79,7 +79,7 @@ struct Input {
     areas: roll_fit::Approved,
 }
 
-pub(super) type Turns = HashMap<SourceId, Orientation>;
+pub(super) type Turns = HashMap<PhotoId, Orientation>;
 
 type ResultEstimate = Result<Option<Arc<roll_fit::Estimate>>, String>;
 type Work = LocalBoxFuture<'static, ResultEstimate>;
@@ -123,7 +123,7 @@ type Programmed = futures_channel::oneshot::Receiver<Result<Turns, String>>;
 struct State {
     ready: Option<(Input, Arc<roll_fit::Estimate>)>,
     pending: Vec<(Input, Weak<Flight>)>,
-    sources: Option<SourceKeys>,
+    captures: Option<CaptureKeys>,
     generation: u64,
     photos: roll_fit::PhotoCache,
     #[cfg(test)]
@@ -131,11 +131,11 @@ struct State {
 }
 
 impl State {
-    fn capture_photos(&mut self, sources: &SourceKeys) -> roll_fit::PhotoCache {
-        if self.sources.is_none() {
-            self.sources = Some(sources.clone());
+    fn capture_photos(&mut self, captures: &CaptureKeys) -> roll_fit::PhotoCache {
+        if self.captures.is_none() {
+            self.captures = Some(captures.clone());
         }
-        self.photos.capture(sources.iter().map(|(id, _)| *id))
+        self.photos.capture(captures.iter().map(|(id, _)| *id))
     }
 }
 
@@ -149,27 +149,27 @@ pub(super) struct Access(Rc<RefCell<State>>);
 
 impl Analysis {
     pub(super) fn retain(&self, document: &Document) {
-        let sources = Basis::new(document).map(|basis| basis.sources);
+        let captures = Basis::new(document).map(|basis| basis.captures);
         let mut state = self.state.borrow_mut();
-        if sources == state.sources {
+        if captures == state.captures {
             return;
         }
         state.ready = None;
         state.pending.clear();
         state.generation += 1;
-        let previous = state.sources.take();
+        let previous = state.captures.take();
         state.photos.retain(|id| {
-            let key = |sources: &Option<SourceKeys>| {
-                sources.as_ref().and_then(|sources| {
-                    sources
+            let key = |captures: &Option<CaptureKeys>| {
+                captures.as_ref().and_then(|captures| {
+                    captures
                         .iter()
                         .find(|(source, _)| id == *source)
                         .map(|(_, key)| key.clone())
                 })
             };
-            key(&sources).is_some_and(|next| Some(next) == key(&previous))
+            key(&captures).is_some_and(|next| Some(next) == key(&previous))
         });
-        state.sources = sources;
+        state.captures = captures;
     }
 
     pub(super) fn access(&self) -> Access {
@@ -193,7 +193,7 @@ impl Access {
         roll_fit::verify(&request).map_err(|error| error.to_string())?;
         let basis = Basis::new(&request.document).ok_or("photo analysis requires Film input")?;
         let mut areas = request.areas.clone();
-        areas.entries.sort_unstable_by_key(|entry| entry.source.0);
+        areas.entries.sort_unstable_by_key(|entry| entry.photo.0);
         let input = Input {
             basis: basis.for_fit(),
             areas,
@@ -241,7 +241,7 @@ impl Access {
         let owner = Rc::downgrade(&self.0);
         let key = input.clone();
         let generation = state.generation;
-        let photos = state.capture_photos(&input.basis.sources);
+        let photos = state.capture_photos(&input.basis.captures);
         let stop = Cancellation::default();
         let worker_stop = stop.clone();
         let work = async move {
@@ -287,7 +287,7 @@ impl Access {
         cancelled: &Cancellation,
         progress: Option<Reporter>,
     ) -> Result<Turns, String> {
-        let cache = self.0.borrow_mut().capture_photos(&source_keys(&document));
+        let cache = self.0.borrow_mut().capture_photos(&capture_keys(&document));
         let areas = roll_fit::assemble_review(&document, || cancelled.is_cancelled(), |_, _| {})
             .map_err(|error| error.to_string())?
             .ok_or("photo analysis cancelled")?;
@@ -338,7 +338,7 @@ impl analysis::Inputs {
                 .resolve(document.project.input.flat_field())?,
             #[cfg(test)]
             hold_correction: None,
-            sources: self.sources.ok_or("photo analysis is unavailable")?,
+            captures: self.captures.ok_or("photo analysis is unavailable")?,
             sampling_inputs: self.sampling_inputs,
         };
         self.photo_analysis

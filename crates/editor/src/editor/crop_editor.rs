@@ -10,7 +10,7 @@ use crate::{
     canvas::Canvas,
     crop::Crop,
     geometry::{Composition, FramePoint},
-    project::SourceId,
+    project::PhotoId,
     viewport::{CanvasLayout, Viewport},
 };
 use std::{cell::RefCell, rc::Rc};
@@ -72,7 +72,7 @@ impl CropTool {
         })
     }
 
-    fn request_auto_crop(&mut self, photo: SourceId, cx: &Context<'_>) {
+    fn request_auto_crop(&mut self, photo: PhotoId, cx: &Context<'_>) {
         let Some(proposal) = self.auto_crop.propose_photo_crop(photo, cx) else {
             return;
         };

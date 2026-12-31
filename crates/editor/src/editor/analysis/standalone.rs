@@ -3,6 +3,7 @@ use super::{Analyze, Mode, Services};
 use crate::{
     application::test_support::{TestApplication, with_application},
     canvas::Canvas,
+    capture::{CaptureLoader, PixelCache},
     editor::{
         Activities, Document, GpuHandles,
         canvas::preview::Display,
@@ -24,17 +25,16 @@ use crate::{
     },
     grade::GradeSettings,
     photographic::stages::look::Looks,
-    project::{AdjustmentLayers, SourceId},
+    project::{AdjustmentLayers, PhotoId},
     rendering::{OutputTarget, preview::PreviewRenderer},
     scan_regions::Areas,
-    source::{PixelCache, SourceLoader},
 };
 use egui_kittest::TestRenderer;
 use std::{cell::RefCell, path::PathBuf, sync::Arc, time::Duration};
 
 const WAIT: Duration = Duration::from_secs(30);
 
-fn browse(app: &mut TestApplication<'_, ()>, viewer: &mut Browser, id: SourceId) {
+fn browse(app: &mut TestApplication<'_, ()>, viewer: &mut Browser, id: PhotoId) {
     viewer
         .select(id, &app.access().executor(), |result| {
             result.unwrap();
@@ -52,7 +52,7 @@ fn one_manual_picture_area_survives_browsing_and_fits_the_roll_in_one_edit() {
     document
         .import(&[root.join("roll-0.dng"), root.join("roll-1.dng")])
         .unwrap();
-    for (photo, exposure) in document.project.sources.iter_mut().zip([1.25, -0.5]) {
+    for (photo, exposure) in document.project.photos.iter_mut().zip([1.25, -0.5]) {
         let grade = GradeSettings {
             exposure,
             ..Default::default()
@@ -62,15 +62,15 @@ fn one_manual_picture_area_survives_browsing_and_fits_the_roll_in_one_edit() {
     let samples = SamplingInputs::fixture(&document);
     let editing = Editing::new(document).unwrap();
     let before = editing.accepted();
-    let first = before.project.sources[0].id;
-    let second = before.project.sources[1].id;
+    let first = before.project.photos[0].id;
+    let second = before.project.photos[1].id;
     assert!(!before.project.input.ready());
 
-    let loader = SourceLoader::new();
+    let loader = CaptureLoader::new();
     let backend = loader.provider(None);
     let cache = Arc::new(PixelCache::new(0));
     let previews = crate::acquisition::Acquisition::new(backend, cache, None);
-    let sources = Some(previews.photos.sources.clone());
+    let captures = Some(previews.photos.captures.clone());
     let spatial = spatial::Service::new(&editing, samples.access(), None);
     let photo_analysis = photo_analysis::Analysis::default();
     let correction = correction::State::default();
@@ -104,10 +104,10 @@ fn one_manual_picture_area_survives_browsing_and_fits_the_roll_in_one_edit() {
         let browsing = viewer.following();
         let analyze = Analyze::new(browsing.clone(), editing.writer(), host.handle(), services);
         // The operation uses the resources installed at invocation, not construction or Apply.
-        spatial.set_sources(sources.clone());
+        spatial.set_captures(captures.clone());
         measurements.install(
             corrections,
-            sources,
+            captures,
             Some(GpuHandles {
                 evaluation,
                 queue: queue.clone(),
@@ -196,7 +196,7 @@ fn one_manual_picture_area_survives_browsing_and_fits_the_roll_in_one_edit() {
         assert_eq!(next.image, layout.image, "the second scan opens at Fit");
         let preview = tools.roll_preview();
         assert_eq!(preview.outlines, outlines);
-        assert_eq!(preview.images.sources, [first, second]);
+        assert_eq!(preview.images.show_source, [first, second]);
         let actions = tools.presentation().unwrap().actions;
         assert!(actions.primary().unwrap().enabled);
         assert_eq!(editing.accepted().project, before.project);
@@ -216,7 +216,7 @@ fn one_manual_picture_area_survives_browsing_and_fits_the_roll_in_one_edit() {
             before.project.input.film_baseline()
         );
         for id in [first, second] {
-            let photo = accepted.project.source(id).unwrap();
+            let photo = accepted.project.photo(id).unwrap();
             assert!(
                 photo
                     .adjustment_layers

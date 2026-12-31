@@ -170,7 +170,7 @@ fn refinement_paints_its_draft_and_escape_closes_without_accepting_it() {
                 .adjustment
                 .mask;
             let accepted = before
-                .source(source)
+                .photo(source)
                 .unwrap()
                 .adjustment_layers
                 .as_ref()
@@ -237,7 +237,7 @@ fn departing_photo_and_tool_replacement_cannot_publish_a_held_refinement() {
         h.read(|editor| {
             assert!(editor.mask_dragging());
         });
-        let next = h.read(|editor| editor.document.accepted().project.sources[1].id);
+        let next = h.read(|editor| editor.document.accepted().project.photos[1].id);
         h.enter(|editor, cx| editor.browse_photo(next, cx));
         pointer(&mut h, end, false);
         wait_for(&mut h, |editor| {

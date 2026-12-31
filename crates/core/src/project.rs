@@ -62,12 +62,12 @@ fn require(condition: bool, message: &str) -> Result<()> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct SourceId(pub u64);
+pub struct PhotoId(pub u64);
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Source {
-    pub id: SourceId,
+pub struct Photo {
+    pub id: PhotoId,
     pub path: PathBuf,
 
     /// A resolved Digital brightness baseline. Zero is distinct from an unresolved baseline.
@@ -98,10 +98,10 @@ pub fn require_orientation(
     ))
 }
 
-impl Source {
+impl Photo {
     pub fn new(path: PathBuf) -> Self {
         Self {
-            id: SourceId(0),
+            id: PhotoId(0),
             path,
             starting_ev: None,
             repairs: Default::default(),
@@ -112,7 +112,7 @@ impl Source {
     }
 
     fn validate(&self) -> Result<()> {
-        require(!self.path.as_os_str().is_empty(), "empty source path")?;
+        require(!self.path.as_os_str().is_empty(), "empty capture path")?;
 
         if let Some(crop) = self.crop {
             crop.validate()?;
@@ -173,8 +173,9 @@ pub use adjustment_layers::{AdjustmentLayerId, AdjustmentLayerRecord, Adjustment
 #[serde(deny_unknown_fields)]
 pub struct Project {
     pub schema: SchemaVersion,
-    /// Registered sources in custom filmstrip order.
-    pub sources: Vec<Source>,
+    /// Registered photos in custom filmstrip order.
+    #[serde(rename = "sources")]
+    pub photos: Vec<Photo>,
     /// Input mode and its accepted interpretation and scan settings.
     pub input: InputSettings,
     #[serde(default, skip_serializing_if = "GradeSettings::is_default")]
@@ -186,7 +187,7 @@ impl Default for Project {
     fn default() -> Self {
         Self {
             schema: SchemaVersion,
-            sources: Vec::new(),
+            photos: Vec::new(),
             input: InputSettings::default(),
             grade: GradeSettings::default(),
             rendering: Rendering::default(),
@@ -195,79 +196,79 @@ impl Default for Project {
 }
 
 impl Project {
-    pub fn source_ids(&self) -> impl ExactSizeIterator<Item = SourceId> + DoubleEndedIterator + '_ {
-        self.sources.iter().map(|source| source.id)
+    pub fn photo_ids(&self) -> impl ExactSizeIterator<Item = PhotoId> + DoubleEndedIterator + '_ {
+        self.photos.iter().map(|photo| photo.id)
     }
 
-    pub fn contains_source(&self, id: SourceId) -> bool {
-        self.source_ids().any(|candidate| candidate == id)
+    pub fn contains_photo(&self, id: PhotoId) -> bool {
+        self.photo_ids().any(|candidate| candidate == id)
     }
 
-    pub fn source(&self, id: SourceId) -> Result<&Source> {
-        self.sources
+    pub fn photo(&self, id: PhotoId) -> Result<&Photo> {
+        self.photos
             .iter()
-            .find(|source| source.id == id)
-            .ok_or_else(|| failure("unknown source ID"))
+            .find(|photo| photo.id == id)
+            .ok_or_else(|| failure("unknown photo ID"))
     }
 
-    pub fn source_mut(&mut self, id: SourceId) -> Result<&mut Source> {
-        self.sources
+    pub fn photo_mut(&mut self, id: PhotoId) -> Result<&mut Photo> {
+        self.photos
             .iter_mut()
-            .find(|source| source.id == id)
-            .ok_or_else(|| failure("unknown source ID"))
+            .find(|photo| photo.id == id)
+            .ok_or_else(|| failure("unknown photo ID"))
     }
 
     /// Add to a standalone project. The editor supplies IDs from its live document instead.
-    pub fn add_source(&mut self, source: Source) -> Result<SourceId> {
-        let id = SourceId(
-            self.source_ids()
+    pub fn add_photo(&mut self, photo: Photo) -> Result<PhotoId> {
+        let id = PhotoId(
+            self.photo_ids()
                 .map(|id| id.0)
                 .max()
                 .unwrap_or(0)
                 .checked_add(1)
-                .ok_or_else(|| failure("source ID space exhausted"))?,
+                .ok_or_else(|| failure("photo ID space exhausted"))?,
         );
-        self.add_source_with_id(id, source)?;
+        self.add_photo_with_id(id, photo)?;
         Ok(id)
     }
 
-    pub fn add_source_with_id(&mut self, id: SourceId, mut source: Source) -> Result<()> {
+    pub fn add_photo_with_id(&mut self, id: PhotoId, mut photo: Photo) -> Result<()> {
         require(
-            id.0 > 0 && !self.contains_source(id),
-            "duplicate or invalid source ID",
+            id.0 > 0 && !self.contains_photo(id),
+            "duplicate or invalid photo ID",
         )?;
-        source.validate()?;
-        source.id = id;
-        self.sources.push(source);
+        photo.validate()?;
+        photo.id = id;
+        self.photos.push(photo);
         Ok(())
     }
 
-    pub fn reorder_photos(&mut self, order: &[SourceId]) -> Result<()> {
+    pub fn reorder_photos(&mut self, order: &[PhotoId]) -> Result<()> {
         let positions: HashMap<_, _> = order
             .iter()
             .enumerate()
             .map(|(index, id)| (*id, index))
             .collect();
         require(
-            order.len() == self.sources.len()
+            order.len() == self.photos.len()
                 && positions.len() == order.len()
-                && self.source_ids().all(|id| positions.contains_key(&id)),
+                && self.photo_ids().all(|id| positions.contains_key(&id)),
             "photo order must contain every photo exactly once",
         )?;
-        self.sources
-            .sort_unstable_by_key(|source| positions[&source.id]);
+        self.photos
+            .sort_unstable_by_key(|photo| positions[&photo.id]);
         Ok(())
     }
 
     /// Delete the photo; correction provenance is independent.
-    pub fn remove_from_filmstrip(&mut self, id: SourceId) -> Result<()> {
-        self.source(id)?;
-        self.sources.retain(|source| source.id != id);
+    pub fn remove_from_filmstrip(&mut self, id: PhotoId) -> Result<()> {
+        self.photo(id)?;
+        self.photos.retain(|photo| photo.id != id);
         Ok(())
     }
 
-    pub fn resolve_path(&self, id: SourceId, project_path: &Path) -> Result<PathBuf> {
-        let path = &self.source(id)?.path;
+    pub fn resolve_path(&self, id: PhotoId, project_path: &Path) -> Result<PathBuf> {
+        let path = &self.photo(id)?.path;
         Ok(if path.is_absolute() {
             path.clone()
         } else {
@@ -287,11 +288,11 @@ impl Project {
         self.grade.validate()?;
         self.rendering.validate()?;
 
-        let mut ids = HashSet::with_capacity(self.sources.len());
-        for source in &self.sources {
-            let id = source.id;
-            require(id.0 > 0 && ids.insert(id), "duplicate or invalid source ID")?;
-            source.validate()?;
+        let mut ids = HashSet::with_capacity(self.photos.len());
+        for photo in &self.photos {
+            let id = photo.id;
+            require(id.0 > 0 && ids.insert(id), "duplicate or invalid photo ID")?;
+            photo.validate()?;
         }
         Ok(())
     }

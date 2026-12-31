@@ -5,7 +5,7 @@ use crate::photographic::stages::flat_field::GpuFlatField;
 use crate::photographic::test_inputs::AuthoredPhotograph;
 use crate::rendering::OutputTarget;
 use crate::rendering::preview::DisplayTexture;
-use crate::scan::CapturedSource;
+use crate::scan::LoadedCapture;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -23,7 +23,7 @@ pub(crate) fn refine(
     renderer: &Arc<crate::render_fixture::RenderFixture>,
     device: &wgpu::Device,
     queue: &crate::gpu::submission::Queue,
-    (source, field, reference_ev): (&Arc<CapturedSource>, Option<Arc<GpuFlatField>>, Option<f64>),
+    (source, field, reference_ev): (&Arc<LoadedCapture>, Option<Arc<GpuFlatField>>, Option<f64>),
     parameters: impl Into<AuthoredPhotograph>,
     target: OutputTarget,
     (generation, expected): (&AtomicU64, u64),

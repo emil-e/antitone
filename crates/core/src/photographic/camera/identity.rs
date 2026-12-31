@@ -2,7 +2,7 @@
 
 #[cfg(test)]
 use super::ProcessingSource;
-use crate::{scan::CameraIdentity, source::ProxyStorageIdentity};
+use crate::{capture::ProxyStorageIdentity, scan::CameraIdentity};
 use std::sync::Arc;
 
 #[derive(Clone)]
@@ -40,7 +40,7 @@ impl Identity {
         !matches!(self, Self::Unbound(_))
     }
 
-    pub fn matches_info(&self, info: &crate::source::SourceInfo) -> bool {
+    pub fn matches_info(&self, info: &crate::capture::CaptureInfo) -> bool {
         match self {
             Self::Camera(camera) => camera.matches_info(info),
             _ => true,
@@ -55,7 +55,7 @@ impl Identity {
         }
     }
 
-    pub fn proxy(proxy: &crate::scan::SourceProxy) -> Self {
+    pub fn proxy(proxy: &crate::scan::CaptureProxy) -> Self {
         proxy
             .identity()
             .cloned()

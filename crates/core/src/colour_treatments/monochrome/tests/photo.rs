@@ -15,11 +15,11 @@ fn supplied_photo_distribution_measures_cube_approximation_without_retuning_mate
         project.input.flat_field().is_none(),
         "this diagnostic does not implement captured flat correction"
     );
-    let id = project.sources[0].id;
-    let source = project.source(id).unwrap();
+    let id = project.photos[0].id;
+    let source = project.photo(id).unwrap();
     let (device, queue) = crate::gpu::test_device();
     let context = crate::evaluation::Context::new(&device, Default::default());
-    let scan = crate::scan::CapturedSource::open(&source.path).unwrap();
+    let scan = crate::scan::LoadedCapture::open(&source.path).unwrap();
     let scan_reference = source.starting_ev;
     assert!(
         project.input.is_negative() || scan_reference.is_some(),

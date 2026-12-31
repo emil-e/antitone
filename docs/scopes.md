@@ -44,7 +44,7 @@ The vectorscope's zoom buttons and vertical wheel input step from 1× to 8×. Zo
 
 ## Keep feedback coherent
 
-Viewer and Scopes converge independently. Both can work from a camera proxy until the native source arrives. A plot can already measure native detail while the canvas still shows a proxy, a navigation composite or no pixels. During grading and navigation, a panel can keep a previous trace for the same source, composition, viewing mode, measurement and plot scale. Only display measurements depend on the target. Hiding the panel or withdrawing the image request clears it.
+Viewer and Scopes converge independently. Both can use a proxy until the full capture arrives. A plot can already measure native detail while the canvas still shows a proxy, a navigation composite or no pixels. During grading and navigation, a panel can keep a previous trace for the same source, composition, viewing mode, measurement and plot scale. Only display measurements depend on the target. Hiding the panel or withdrawing the image request clears it.
 
 The Scopes disclosure collapses the plot and suspends its work. Visibility and plot size are application preferences; instrument, mode, monochrome and zoom are transient. Display and Scene share the vectorscope’s monochrome setting.
 

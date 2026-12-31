@@ -14,11 +14,11 @@ use crate::{
     rendering::{
         OutputTarget,
         preview::{
-            GpuSourceProxy, PaintedFrame, PhotographRequest, Presentation, PreviewRenderer,
+            GpuCaptureProxy, PaintedFrame, PhotographRequest, Presentation, PreviewRenderer,
             ViewCompositor,
         },
     },
-    scan::CapturedSource,
+    scan::LoadedCapture,
     viewport::ImageView,
 };
 use std::sync::Arc;
@@ -28,8 +28,8 @@ mod tests;
 
 /// A cached upload may be available before native acquisition finishes.
 pub(in crate::editor) struct Pixels<'a> {
-    pub native: Option<&'a Arc<CapturedSource>>,
-    pub cached: Option<&'a Arc<GpuSourceProxy>>,
+    pub native: Option<&'a Arc<LoadedCapture>>,
+    pub cached: Option<&'a Arc<GpuCaptureProxy>>,
 }
 
 /// Shared GPU and window resources. Previews own their calculations, not the
@@ -160,7 +160,7 @@ pub(in crate::editor) struct PhotoPreview {
     pub working: WorkingView,
     pub fallback: fallback::Preview,
     pub timing: Option<Arc<crate::editor::SelectionTiming>>,
-    proxy: Option<Task<Result<Option<Arc<GpuSourceProxy>>, Error>>>,
+    proxy: Option<Task<Result<Option<Arc<GpuCaptureProxy>>, Error>>>,
     #[cfg(test)]
     pub proxy_gate: Option<futures_channel::oneshot::Receiver<Result<(), Error>>>,
 }
@@ -202,7 +202,7 @@ impl PhotoPreview {
         self.proxy.as_ref().is_some_and(|task| task.get().is_none())
     }
 
-    pub(in crate::editor) fn developed_proxy(&self) -> Option<&Arc<GpuSourceProxy>> {
+    pub(in crate::editor) fn developed_proxy(&self) -> Option<&Arc<GpuCaptureProxy>> {
         self.proxy.as_ref()?.get()?.as_ref().ok()?.as_ref()
     }
 
@@ -210,7 +210,7 @@ impl PhotoPreview {
         self.proxy.as_ref()?.get()?.as_ref().err()
     }
 
-    pub(in crate::editor) fn set_proxy(&mut self, proxy: Arc<GpuSourceProxy>) {
+    pub(in crate::editor) fn set_proxy(&mut self, proxy: Arc<GpuCaptureProxy>) {
         self.proxy = Some(Task::completed(Ok(Some(proxy))));
     }
 
@@ -235,7 +235,7 @@ impl PhotoPreview {
 
     pub(in crate::editor) fn prepare_proxy<'scope>(
         &mut self,
-        upload: impl Future<Output = Result<Option<Arc<GpuSourceProxy>>, Error>> + 'scope,
+        upload: impl Future<Output = Result<Option<Arc<GpuCaptureProxy>>, Error>> + 'scope,
         executor: &Executor<'scope>,
     ) {
         #[cfg(test)]

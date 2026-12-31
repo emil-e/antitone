@@ -237,7 +237,7 @@ fn roll_colour(h: &Harness<'_, Editor>, patch: Rect) -> DVec3 {
         let source = editor
             .document
             .accepted()
-            .find_source(ready.key.path())
+            .find_photo(ready.key.path())
             .unwrap();
         let capture = &ready.capture;
         let recipe = editor.document.photograph_for(source).unwrap();
@@ -277,15 +277,15 @@ fn gamma_and_save_need_no_pixels_from_the_loading_photo() {
         });
         stage(&mut h, "Conversion");
 
-        let backend = h.read(|editor| editor.source_backend.clone().unwrap());
+        let backend = h.read(|editor| editor.capture_backend.clone().unwrap());
         let path = second.clone();
         let (provider, held) = ProviderFixture::holding(backend, move |key, priority| {
-            key.path() == path && priority == source_loading::Priority::Foreground
+            key.path() == path && priority == capture_loading::Priority::Foreground
         });
         h.update(|editor| {
             editor.document.fixture().path = Some(destination.clone());
-            editor.document.cache = Arc::new(crate::source::PixelCache::new(0));
-            editor.set_source_backend(Some(provider), None);
+            editor.document.cache = Arc::new(crate::capture::PixelCache::new(0));
+            editor.set_capture_backend(Some(provider), None);
             set_relative_slopes(editor);
         });
         h.get_by_label("cold-source.dng").click();

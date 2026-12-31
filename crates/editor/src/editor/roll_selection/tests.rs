@@ -9,10 +9,10 @@ fn fixture(index: usize) -> Editor {
         editor
             .document.fixture()
             .register_fixture(
-                Source {
+                Photo {
                     starting_ev: None,
 
-                    id: SourceId(0),
+                    id: PhotoId(0),
                     path: format!("photo-{index}.ARW").into(),
 
                     adjustment_layers: Some(
@@ -29,7 +29,7 @@ fn fixture(index: usize) -> Editor {
     editor
         .document
         .viewer
-        .reset(Some(editor.document.accepted().project.sources[index].id));
+        .reset(Some(editor.document.accepted().project.photos[index].id));
     editor
 }
 
@@ -43,18 +43,18 @@ fn settle(editor: &mut Editor) {
 fn removing_a_photo_releases_its_sampling_inputs_and_undo_does_not_restore_working_pixels() {
     let editor = crate::editor::tests::authored_fixture(&["roll-0.dng", "roll-1.dng"]);
     let document = editor.document.capture();
-    let id = document.project.sources[0].id;
+    let id = document.project.photos[0].id;
     let input = crate::editor::tests::source_grid(&document, id);
     let weak = std::sync::Arc::downgrade(&input);
     editor
         .document
         .sampling_inputs
-        .insert(id, document.source_key(id).unwrap(), input);
+        .insert(id, document.capture_key(id).unwrap(), input);
     assert_eq!(editor.document.selection().active(), Some(id));
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|e, cx| {
             e.remove_selected_photos(vec![id], cx);
-            assert!(e.document.accepted().project.source(id).is_err());
+            assert!(e.document.accepted().project.photo(id).is_err());
             assert_eq!(e.document.sampling_inputs.retained_bytes(), 0);
         });
         assert!(
@@ -70,11 +70,11 @@ fn removing_a_photo_releases_its_sampling_inputs_and_undo_does_not_restore_worki
         });
         app.read(|e| {
             let document = e.document.accepted();
-            assert!(document.project.source(id).is_ok());
+            assert!(document.project.photo(id).is_ok());
             assert!(
                 e.document
                     .sampling_inputs
-                    .get(id, &document.source_key(id).unwrap())
+                    .get(id, &document.capture_key(id).unwrap())
                     .is_none()
             );
         });
@@ -87,7 +87,7 @@ fn plain_command_and_shift_keep_active_selected_and_last_plain_anchor() {
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
             let before = editor.document.accepted().project.clone();
-            let ids = before.source_ids().collect::<Vec<_>>();
+            let ids = before.photo_ids().collect::<Vec<_>>();
             editor.select_roll_photo(4, egui::Modifiers::COMMAND, cx);
             assert_eq!(editor.document.selection().ids(), vec![ids[2], ids[4]]);
             assert_eq!(editor.document.view().id(), Some(ids[2]));
@@ -159,7 +159,7 @@ fn pending_photo_navigation_and_removal_use_metadata_without_waiting_for_pixels(
                 .document
                 .accepted()
                 .project
-                .source_ids()
+                .photo_ids()
                 .collect::<Vec<_>>();
             editor.select_roll_photo(0, egui::Modifiers::NONE, cx);
             let first = editor.visit_lifetime();
@@ -202,7 +202,7 @@ fn deselecting_active_prefers_selected_successor_then_predecessor() {
                 .document
                 .accepted()
                 .project
-                .source_ids()
+                .photo_ids()
                 .collect::<Vec<_>>();
             editor.select_roll_photo(0, egui::Modifiers::COMMAND, cx);
             editor.select_roll_photo(4, egui::Modifiers::COMMAND, cx);
@@ -223,7 +223,7 @@ fn removal_is_staged_cancellable_and_uses_old_index_in_the_updated_order() {
         crate::application::test_support::with_application(fixture(index), |app| {
             let (ids, before, selection) = app.enter(|editor, cx| {
                 let before = editor.document.accepted().project.clone();
-                let ids = before.source_ids().collect::<Vec<_>>();
+                let ids = before.photo_ids().collect::<Vec<_>>();
                 for &other in &removed {
                     if other != index {
                         editor.select_roll_photo(other, Modifiers::COMMAND, cx);
@@ -252,12 +252,12 @@ fn removal_is_staged_cancellable_and_uses_old_index_in_the_updated_order() {
                 assert_eq!(editor.document.view().id(), Some(ids[expected]));
                 assert_eq!(
                     editor.document.active_index(),
-                    Some(index.min(editor.document.accepted().project.sources.len() - 1))
+                    Some(index.min(editor.document.accepted().project.photos.len() - 1))
                 );
                 assert_eq!(editor.document.selection().ids(), vec![ids[expected]]);
                 let mut expected_project = before.clone();
                 expected_project
-                    .sources
+                    .photos
                     .retain(|source| !selection.contains(&source.id));
                 assert_eq!(editor.document.accepted().project, expected_project);
                 assert!(editor.dialogs.is_open());
@@ -283,12 +283,12 @@ fn removing_every_photo_clears_working_images_and_stale_replies_but_keeps_roll_b
         let (source, expected) = app.enter(|editor, cx| {
             crate::editor::tests::add_ready_fixture(editor);
             let mut expected = editor.document.accepted().project.clone();
-            for index in 0..expected.sources.len() {
+            for index in 0..expected.photos.len() {
                 if Some(index) != editor.document.active_index() {
                     editor.select_roll_photo(index, Modifiers::COMMAND, cx);
                 }
             }
-            expected.sources.clear();
+            expected.photos.clear();
             let ready = editor.document.view().take_loaded().unwrap();
             let obsolete = crate::editor::source::testing::pending(editor, cx);
             let source = Arc::downgrade(&ready.capture);
@@ -382,7 +382,7 @@ fn selecting_the_active_photo_preserves_pending_and_failed_acquisition_and_its_c
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
             let before = editor.document.accepted().project.clone();
-            let ids = before.source_ids().collect::<Vec<_>>();
+            let ids = before.photo_ids().collect::<Vec<_>>();
             let history = editor.history_label(history::Direction::Undo);
             editor.select_roll_photo(0, egui::Modifiers::NONE, cx);
             editor.begin_crop();
@@ -448,7 +448,7 @@ fn picker_departure_uses_normal_selection_and_source_acquisition() {
         crate::application::test_support::with_application(editor, |app| {
             app.enter(|editor, cx| {
                 let before = editor.document.accepted().project.clone();
-                let ids = before.source_ids().collect::<Vec<_>>();
+                let ids = before.photo_ids().collect::<Vec<_>>();
                 editor.preview_picker(picker);
                 assert!(editor.picking());
                 editor.select_roll_photo(4, egui::Modifiers::COMMAND, cx);

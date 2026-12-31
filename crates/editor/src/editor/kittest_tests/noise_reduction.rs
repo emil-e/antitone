@@ -1,7 +1,7 @@
 use super::{workflow::enter_numeric, *};
 use crate::{
     processing::{FilmNoiseReduction, InputSettings},
-    project::SourceId,
+    project::PhotoId,
 };
 use egui::accesskit::Role;
 
@@ -15,7 +15,7 @@ fn noise_reduction_follows_the_negative_roll_and_input_history() {
         wait_for(&mut h, |editor| {
             !editor.interaction_blocked()
                 && editor.document.view().loaded().is_some()
-                && editor.document.accepted().project.sources.len() == 2
+                && editor.document.accepted().project.photos.len() == 2
         });
         h.enter(|editor, cx| {
             editor.apply_input(
@@ -29,11 +29,8 @@ fn noise_reduction_follows_the_negative_roll_and_input_history() {
             assert!(e.document.accepted().project.input.is_negative());
             let project = &e.document.accepted().project;
             let first = e.document.view().id().unwrap();
-            let second = project
-                .source_ids()
-                .find(|&source| source != first)
-                .unwrap();
-            let label = project.source(second).unwrap().path.file_name().unwrap();
+            let second = project.photo_ids().find(|&source| source != first).unwrap();
+            let label = project.photo(second).unwrap().path.file_name().unwrap();
             (first, second, label.to_string_lossy().into_owned())
         });
         stage(&mut h, "Photo");
@@ -128,7 +125,7 @@ fn out_of_range_roll_and_noise_controls_reopen_render_and_remain_editable() {
     use crate::{
         color::Balance,
         processing::Calibration,
-        project::{Project, Source},
+        project::{Photo, Project},
     };
 
     let directory = tempfile::tempdir().unwrap();
@@ -140,7 +137,7 @@ fn out_of_range_roll_and_noise_controls_reopen_render_and_remain_editable() {
         ..Default::default()
     };
     project
-        .add_source(Source::new(fixture("roll-0.dng")))
+        .add_photo(Photo::new(fixture("roll-0.dng")))
         .unwrap();
     project.input.film_baseline_mut().unwrap().exposure = -17.;
     project.input.film_baseline_mut().unwrap().wb = Balance {
@@ -213,8 +210,8 @@ fn out_of_range_roll_and_noise_controls_reopen_render_and_remain_editable() {
     });
 }
 
-fn shows_settings(editor: &Editor, source: SourceId, settings: Option<FilmNoiseReduction>) -> bool {
-    let Ok(path) = editor.document.accepted().source_path(source) else {
+fn shows_settings(editor: &Editor, source: PhotoId, settings: Option<FilmNoiseReduction>) -> bool {
+    let Ok(path) = editor.document.accepted().capture_path(source) else {
         return false;
     };
     let file = editor.document.accepted().file_key(&path);

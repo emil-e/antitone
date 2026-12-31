@@ -6,6 +6,7 @@ use super::{
 use crate::{
     application::test_support::with_application,
     canvas::Canvas,
+    capture::CaptureLoader,
     editor::{
         Activities, Document, dialogs::Dialogs, editing::session::Editing,
         history::Direction::Undo, kittest_tests::offscreen_renderer, status::Status,
@@ -14,7 +15,6 @@ use crate::{
     photographic::stages::look::Looks,
     project_fixtures::ProjectFixture,
     rendering::OutputTarget,
-    source::SourceLoader,
 };
 use egui_kittest::{Harness, kittest::Queryable};
 use std::{path::PathBuf, sync::Arc, time::Duration};
@@ -33,9 +33,9 @@ fn dust_pair() -> Document {
 #[test]
 fn inspect_candidates_cancel_creation_then_approve_and_undo_the_batch() {
     let document = dust_pair();
-    let photo = document.project.sources[0].id;
+    let photo = document.project.photos[0].id;
     let editing = Editing::new(document).unwrap();
-    let loader = SourceLoader::new();
+    let loader = CaptureLoader::new();
     let (device, queue) = fixture_gpu();
     let evaluation = crate::evaluation::Context::new(device, Default::default());
     let display = canvas::preview::Display::new(PreviewRenderer::new(
@@ -48,7 +48,7 @@ fn inspect_candidates_cancel_creation_then_approve_and_undo_the_batch() {
         display.photo_preview(),
         Some(crate::acquisition::Acquisition::new(
             loader.provider(None),
-            Arc::new(crate::source::PixelCache::new(0)),
+            Arc::new(crate::capture::PixelCache::new(0)),
             None,
         )),
     );
@@ -194,11 +194,11 @@ fn inspect_candidates_cancel_creation_then_approve_and_undo_the_batch() {
 #[test]
 fn a_retained_host_cannot_publish_after_revisiting_the_scan_or_closing_the_document() {
     let document = dust_pair();
-    let id = document.project.sources[0].id;
+    let id = document.project.photos[0].id;
     let editing = Editing::new(document).unwrap();
     let mut viewer = Browser::new(editing.writer(), Default::default(), None);
     viewer.reset(Some(id));
-    let loader = SourceLoader::new();
+    let loader = CaptureLoader::new();
     let (device, queue) = fixture_gpu();
     let correction = correction::State::default();
     let detector = crate::inference::find_dust();

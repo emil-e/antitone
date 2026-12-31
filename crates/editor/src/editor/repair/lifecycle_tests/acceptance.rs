@@ -303,7 +303,7 @@ fn retiring_the_document_cancels_its_search_without_publishing_into_the_replacem
         app.pump();
         app.read(|e| {
             assert!(!e.donor_search_pending());
-            assert!(e.document.accepted().project.sources.is_empty());
+            assert!(e.document.accepted().project.photos.is_empty());
             assert_eq!(e.history_label(history::Direction::Undo), None);
         });
     });
@@ -382,7 +382,7 @@ fn impossible_stroke_is_rejected_whole_without_changing_existing_repairs() {
             let mut ready = e.document.view().loaded_mut().unwrap();
             let mut info = ready.key.info().clone();
             info.area = [active.x, active.y, active.width, active.height];
-            ready.key = crate::source::SourceKey::new(ready.key.path(), &info);
+            ready.key = crate::capture::CaptureKey::new(ready.key.path(), &info);
             drop(ready);
 
             let before = e.history_snapshot();
@@ -646,7 +646,7 @@ fn graph_completion_keeps_photo_basis_and_does_not_invalidate_an_independent_ref
     let mut e = coherent_editor();
     let source = e.document.view().id().unwrap();
     let document = e.document.accepted();
-    let record = document.project.source(source).unwrap();
+    let record = document.project.photo(source).unwrap();
     let field = Arc::new(
         crate::flat_field::FlatField::from_nodes(
             document.fixture_area(record.id),
@@ -669,7 +669,7 @@ fn graph_completion_keeps_photo_basis_and_does_not_invalidate_an_independent_ref
     }
     let recipe = capture(&e);
     let photo = e.source_context().unwrap();
-    let scan = photo.source.clone();
+    let scan = photo.capture.clone();
 
     let gpu = e.gpu.clone().unwrap();
     let input =
@@ -709,7 +709,7 @@ fn graph_completion_keeps_photo_basis_and_does_not_invalidate_an_independent_ref
         &gpu.queue,
     )
     .unwrap();
-    let uncorrected = photo.source.clone();
+    let uncorrected = photo.capture.clone();
     let uncorrected_reference = photo.reference.clone();
     let wrong_correction = crate::scan::ImageSource::new(
         &uncorrected,
@@ -762,8 +762,8 @@ fn graph_completion_keeps_photo_basis_and_does_not_invalidate_an_independent_ref
             let flat = e.document.flat_edit().unwrap();
             let flat = flat.borrow();
             let reference = flat.reference.as_ref().unwrap();
-            assert!(reference.preview.working.requested_source().is_none());
-            assert!(Arc::ptr_eq(&reference.source, &reference_scan));
+            assert!(reference.preview.working.requested_capture().is_none());
+            assert!(Arc::ptr_eq(&reference.capture, &reference_scan));
             completed.clone()
         });
         // The completed photo's AP1 basis must survive even while the reference is active.
@@ -825,7 +825,7 @@ fn navigation_discards_the_unfinished_stroke_and_returning_can_start_a_new_one()
             e.document
                 .accepted()
                 .project
-                .source_ids()
+                .photo_ids()
                 .enumerate()
                 .find(|(_, id)| *id != old)
                 .map(|(index, id)| (id, index))
@@ -835,7 +835,7 @@ fn navigation_discards_the_unfinished_stroke_and_returning_can_start_a_new_one()
             queue(e, [50, 50], cx);
         });
         let call = gate.next(app);
-        let captured = call.input.context.source.clone();
+        let captured = call.input.context.capture.clone();
         app.enter(|e, cx| {
             e.select_roll_photo(index, egui::Modifiers::NONE, cx);
             assert_eq!(e.document.view().id(), Some(other));
@@ -861,7 +861,7 @@ fn navigation_discards_the_unfinished_stroke_and_returning_can_start_a_new_one()
             e.document
                 .accepted()
                 .project
-                .source_ids()
+                .photo_ids()
                 .position(|id| id == old)
                 .unwrap()
         });
@@ -884,7 +884,7 @@ fn navigation_discards_the_unfinished_stroke_and_returning_can_start_a_new_one()
 #[test]
 fn real_search_uses_tool_resources_without_a_source_provider_and_reports_a_nonfatal_failed_heal() {
     let mut e = coherent_editor();
-    let sources = e.source_backend.take().unwrap();
+    let captures = e.capture_backend.take().unwrap();
     e.begin_repair();
     assert!(e.repairing());
     assert!(e.gpu.take().is_some());
@@ -917,7 +917,7 @@ fn real_search_uses_tool_resources_without_a_source_provider_and_reports_a_nonfa
             );
             assert!(!e.donor_regions().is_empty());
         });
-        app.update(|e| e.set_source_backend(Some(sources), None));
+        app.update(|e| e.set_capture_backend(Some(captures), None));
         paint(app);
         app.run_until(Duration::from_secs(10), |e| {
             e.repair_render_state() == "Repair failed"
@@ -941,7 +941,7 @@ fn rapid_stroke_batches_publish_every_accepted_repair_with_the_latest_grade_afte
     let mut e = coherent_editor();
     e.begin_repair();
     let source = e.document.view().id().unwrap();
-    let area = e.source_context().unwrap().source.area();
+    let area = e.source_context().unwrap().capture.area();
     assert!(
         area.width >= 80 && area.height >= 80,
         "fixture needs room for64 separate masks and valid donor exteriors"

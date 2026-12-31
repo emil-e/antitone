@@ -1,14 +1,14 @@
 //! Captured photographic intent, independent of execution quality and output target.
 use crate::{
     Error,
+    capture::CaptureInfo,
     exposure_reference::ReferenceExposure,
     flat_field::FlatField,
     geometry::{Composition, Orientation},
     grade::GradingSnapshot,
     processing::{Calibration, FilmBaseline, FilmNoiseReduction, InputInterpretation, Negative},
-    project::{Project, Source, SourceId},
+    project::{Photo, PhotoId, Project},
     repair::Repair,
-    source::SourceInfo,
 };
 use std::{
     path::{Path, PathBuf},
@@ -17,20 +17,20 @@ use std::{
 
 /// Immutable decoder facts for a recipe. Supplied pixels do not need a file identity.
 #[derive(Clone, Debug, PartialEq)]
-pub struct SourceBinding {
-    info: SourceInfo,
+pub struct CaptureBinding {
+    info: CaptureInfo,
     file: Option<PathBuf>,
 }
 
-impl SourceBinding {
-    pub fn from_file(info: SourceInfo, file: &Path) -> Self {
+impl CaptureBinding {
+    pub fn from_file(info: CaptureInfo, file: &Path) -> Self {
         Self {
             info,
             file: Some(file.to_owned()),
         }
     }
 
-    pub fn info(&self) -> &SourceInfo {
+    pub fn info(&self) -> &CaptureInfo {
         &self.info
     }
 
@@ -39,15 +39,15 @@ impl SourceBinding {
     }
 }
 
-impl From<SourceInfo> for SourceBinding {
-    fn from(info: SourceInfo) -> Self {
+impl From<CaptureInfo> for CaptureBinding {
+    fn from(info: CaptureInfo) -> Self {
         Self { info, file: None }
     }
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct SourceRecipe {
-    pub binding: SourceBinding,
+    pub binding: CaptureBinding,
     pub input: SourceInput,
 }
 
@@ -81,7 +81,7 @@ pub struct ImageRecipe {
 
 impl SourceRecipe {
     pub fn new(
-        binding: SourceBinding,
+        binding: CaptureBinding,
         input: InputInterpretation,
         reference: Option<ReferenceExposure>,
         correction: Option<Arc<FlatField>>,
@@ -119,14 +119,14 @@ impl SourceRecipe {
     }
 
     #[cfg(feature = "raw")]
-    pub fn require_source(&self, source: &crate::scan::CapturedSource) -> Result<(), Error> {
+    pub fn require_capture(&self, capture: &crate::scan::LoadedCapture) -> Result<(), Error> {
         let binding = &self.binding;
-        if !binding.matches_file(source.path()) {
+        if !binding.matches_file(capture.path()) {
             return Err(Error::Raw(
                 "captured recipe belongs to a different source file".into(),
             ));
         }
-        if binding.info() != source.info() {
+        if binding.info() != capture.info() {
             return Err(Error::Raw(
                 "captured recipe differs from captured source".into(),
             ));
@@ -178,10 +178,10 @@ impl ImageRecipe {
     #[cfg(feature = "raw")]
     pub fn with_acquired_reference(
         &self,
-        source: &crate::scan::CapturedSource,
+        capture: &crate::scan::LoadedCapture,
         available: Option<&crate::exposure_reference::ReferenceExposure>,
     ) -> Result<Self, Error> {
-        self.neutral.require_source(source)?;
+        self.neutral.require_capture(capture)?;
         let mut recipe = self.clone();
         recipe.neutral.supply_reference(available);
         Ok(recipe)
@@ -194,38 +194,38 @@ impl ImageRecipe {
 
 impl Project {
     /// Bind accepted edits to the original source frame and colour transforms.
-    pub fn image_recipe(&self, id: SourceId, binding: SourceBinding) -> Result<ImageRecipe, Error> {
-        let source = self.source(id)?;
-        self.image_recipe_with_reference(source, binding, None, None)
+    pub fn image_recipe(&self, id: PhotoId, binding: CaptureBinding) -> Result<ImageRecipe, Error> {
+        let photo = self.photo(id)?;
+        self.image_recipe_with_reference(photo, binding, None, None)
     }
 
     #[cfg(feature = "raw")]
     pub fn image_recipe_for_capture(
         &self,
-        id: SourceId,
-        pixels: &crate::scan::CapturedSource,
+        id: PhotoId,
+        pixels: &crate::scan::LoadedCapture,
         reference: Option<crate::exposure_reference::ReferenceExposure>,
     ) -> Result<ImageRecipe, Error> {
-        let source = self.source(id)?;
-        let binding = SourceBinding::from_file(pixels.info().clone(), pixels.path());
+        let photo = self.photo(id)?;
+        let binding = CaptureBinding::from_file(pixels.info().clone(), pixels.path());
         let orientation = pixels
             .capture_flip()
             .ok()
             .and_then(|flip| crate::raw::photo_orientation_from_libraw_flip(flip).ok());
-        self.image_recipe_with_reference(source, binding, reference, orientation)
+        self.image_recipe_with_reference(photo, binding, reference, orientation)
     }
 
     pub fn image_recipe_with_reference(
         &self,
-        source: &Source,
-        binding: SourceBinding,
+        photo: &Photo,
+        binding: CaptureBinding,
         reference: Option<crate::exposure_reference::ReferenceExposure>,
         orientation: Option<Orientation>,
     ) -> Result<ImageRecipe, Error> {
         let active_area = binding.info().area.into();
-        source.repairs.require_area(active_area)?;
-        let orientation = crate::project::require_orientation(source.orientation, orientation)?;
-        let reference = source
+        photo.repairs.require_area(active_area)?;
+        let orientation = crate::project::require_orientation(photo.orientation, orientation)?;
+        let reference = photo
             .starting_ev
             .map(crate::exposure_reference::ReferenceExposure::Recorded)
             .or(reference);
@@ -238,18 +238,18 @@ impl Project {
             ),
             denoise: self.input.noise_reduction(),
             baseline: self.input.film_baseline(),
-            grade: source.grade_snapshot().with_project_grade(self.grade)?,
+            grade: photo.grade_snapshot().with_project_grade(self.grade)?,
             composition: Composition::with_crop(
                 active_area,
                 self.input.scan_orientation(),
                 orientation,
-                source.crop,
+                photo.crop,
             )?,
             grain: self.rendering.grain,
-            grain_seed: source.id.0,
+            grain_seed: photo.id.0,
             halation: self.rendering.halation,
             treatments: self.rendering.treatments(),
-            repairs: source.repairs.repairs().to_vec(),
+            repairs: photo.repairs.repairs().to_vec(),
         })
     }
 }

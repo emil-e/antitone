@@ -5,12 +5,12 @@ use crate::{
     export::{FileFormat, Overwrite, Plan},
     image_recipe::ImageRecipe,
     photo_acquisition::{NativePhoto, Photos},
-    scan::CapturedSource,
+    scan::LoadedCapture,
 };
 use std::{collections::HashSet, ops::ControlFlow, path::Path};
 
 pub(super) struct PhotoRequest {
-    pub source: Arc<CapturedSource>,
+    pub capture: Arc<LoadedCapture>,
     pub path: PathBuf,
     pub plan: Plan,
     pub recipe: ImageRecipe,
@@ -48,7 +48,7 @@ pub(super) type BeforeWrite = dyn Fn(&PhotoRequest) -> Result<(), crate::Error> 
 #[derive(Clone)]
 pub(super) struct Services {
     display: Arc<crate::rendering::preview::PreviewRenderer>,
-    pub(super) sources: Arc<dyn crate::source::SourceProvider>,
+    pub(super) captures: Arc<dyn crate::capture::CaptureProvider>,
     #[cfg(test)]
     pub(super) before_write: Option<Arc<BeforeWrite>>,
 }
@@ -57,7 +57,7 @@ impl Editor {
     pub(super) fn output_services(&self) -> Option<Services> {
         Some(Services {
             display: self.display.renderer.clone()?,
-            sources: self.source_backend.clone()?,
+            captures: self.capture_backend.clone()?,
             #[cfg(test)]
             before_write: self.document.export.before_write.clone(),
         })
@@ -101,7 +101,7 @@ impl Services {
                 )
                 .await;
             let result = match prepared {
-                // Borrow so this iteration retains the source through progress reporting.
+                // Borrow so this iteration retains the capture through progress reporting.
                 ControlFlow::Continue(ref photo) => {
                     self.export_photo(
                         photo,
@@ -160,18 +160,18 @@ impl Services {
             Err(result) => return ControlFlow::Break(result),
         };
         let prepare = async {
-            let source = photo.project.source(photo.id)?;
-            let backend = self.sources.clone();
-            let sources = match photo.source_cache.upgrade() {
+            let registered = photo.project.photo(photo.id)?;
+            let backend = self.captures.clone();
+            let captures = match photo.capture_cache.upgrade() {
                 Some(cache) => cache.provider_without_pixel_retention(backend),
                 None => backend,
             };
-            let photos = Photos { sources };
+            let photos = Photos { captures };
             let mut native = match photo.input {
                 Input::Ready(native) => *native,
                 Input::Acquire(locator) => {
                     photos
-                        .capture(locator, photo.facts.clone(), source.orientation)
+                        .capture(locator, photo.facts.clone(), registered.orientation)
                         .await?
                 }
             };
@@ -186,7 +186,7 @@ impl Services {
                     )
                     .await?;
             }
-            let recipe = document::registered_recipe(&photo.project, source, &photo.facts)?;
+            let recipe = document::registered_recipe(&photo.project, registered, &photo.facts)?;
             Ok::<_, Error>((native.capture, recipe))
         };
         let (input, recipe) = match futures_lite::future::or(
@@ -215,7 +215,7 @@ impl Services {
             return ControlFlow::Break(PhotoResult::Cancelled);
         }
         ControlFlow::Continue(PhotoRequest {
-            source: input,
+            capture: input,
             path: photo.path,
             plan,
             recipe,
@@ -256,7 +256,7 @@ impl Services {
                 .clone()
                 .write_one(
                     PhotoRequest {
-                        source: photo.source.clone(),
+                        capture: photo.capture.clone(),
                         path: path.clone(),
                         plan: photo.plan,
                         recipe: photo.recipe.clone(),
@@ -320,7 +320,7 @@ impl Services {
                 cancelled.wait().await;
                 Err(Error::Cancelled)
             },
-            plan.calculation(&request.source, &request.recipe),
+            plan.calculation(&request.capture, &request.recipe),
         )
         .await?;
         crate::background::run(move |_| {
@@ -396,13 +396,13 @@ pub(super) enum Input {
 
 pub(super) struct Photo {
     pub input: Input,
-    source_cache: std::sync::Weak<crate::source::PixelCache>,
+    capture_cache: std::sync::Weak<crate::capture::PixelCache>,
     #[cfg(test)]
     pub hold_authoring: Option<super::correction::testing::Hold>,
     pub path: PathBuf,
     // Keep accepted choices, but share discoveries made while a cold export waits.
     project: Arc<crate::project::Project>,
-    pub id: SourceId,
+    pub id: PhotoId,
     facts: Arc<crate::photo_acquisition::PhotoFacts>,
 }
 
@@ -411,11 +411,11 @@ impl Photo {
     pub(in crate::editor) fn test_recipe(&self) -> Result<ImageRecipe, Error> {
         if self.facts.info().is_err() {
             let photos = Photos {
-                sources: crate::source::SourceLoader::new().provider(None),
+                captures: crate::capture::CaptureLoader::new().provider(None),
             };
-            pollster::block_on(photos.source_key(self.facts.file.path(), &self.facts))?;
+            pollster::block_on(photos.capture_key(self.facts.file.path(), &self.facts))?;
         }
-        document::registered_recipe(&self.project, self.project.source(self.id)?, &self.facts)
+        document::registered_recipe(&self.project, self.project.photo(self.id)?, &self.facts)
     }
 
     pub(in crate::editor) fn set_test_dmin(&mut self, dmin: glam::DVec3) {
@@ -573,7 +573,7 @@ pub(super) fn require_safe(path: &Path, protected: &[PathBuf]) -> Result<(), Err
 
 pub(super) enum Folders {
     One(PathBuf),
-    PerPhoto(std::collections::HashMap<SourceId, PathBuf>),
+    PerPhoto(std::collections::HashMap<PhotoId, PathBuf>),
 }
 
 pub(super) struct Options {
@@ -598,7 +598,7 @@ impl Editor {
     pub(super) fn capture_output(
         &self,
         options: &Options,
-        ids: Vec<SourceId>,
+        ids: Vec<PhotoId>,
     ) -> Result<Request, Error> {
         if self.editing() {
             return Err(Error::InvalidParameter(
@@ -619,10 +619,10 @@ impl Editor {
         let document = self.document.accepted();
         let mut protected = document
             .project
-            .sources
+            .photos
             .iter()
             .map(|s| {
-                document.source_path(s.id).and_then(|path| {
+                document.capture_path(s.id).and_then(|path| {
                     std::path::absolute(path).map_err(|error| Error::Export(error.to_string()))
                 })
             })
@@ -634,7 +634,7 @@ impl Editor {
         let mut names = HashSet::new();
         let mut photos = Vec::with_capacity(ids.len());
         for id in ids {
-            let source_path = std::path::absolute(document.source_path(id)?)
+            let capture_path = std::path::absolute(document.capture_path(id)?)
                 .map_err(|error| Error::Export(error.to_string()))?;
             let folder = match &options.folders {
                 Folders::One(folder) => folder,
@@ -648,7 +648,7 @@ impl Editor {
                 ));
             }
             let base = folder.join(filename(
-                &source_path,
+                &capture_path,
                 &options.suffix,
                 options.plan.format(),
             )?);
@@ -670,12 +670,12 @@ impl Editor {
         })
     }
 
-    pub(super) fn capture_output_photo(&self, id: SourceId, path: PathBuf) -> Result<Photo, Error> {
+    pub(super) fn capture_output_photo(&self, id: PhotoId, path: PathBuf) -> Result<Photo, Error> {
         let document = self.document.accepted();
         let project = &document.project;
-        let registered = project.source(id)?;
+        let registered = project.photo(id)?;
         let facts = document.photo_facts(registered);
-        let locator = document.source_path(id)?;
+        let locator = document.capture_path(id)?;
         let ready = self.document.view().loaded().filter(|ready| {
             self.document.view().id() == Some(id)
                 && ready.key.path() == locator
@@ -687,7 +687,7 @@ impl Editor {
         };
         Ok(Photo {
             input,
-            source_cache: Arc::downgrade(&self.document.cache),
+            capture_cache: Arc::downgrade(&self.document.cache),
             #[cfg(test)]
             hold_authoring: None,
             project: project.snapshot(),

@@ -1,8 +1,8 @@
 use super::*;
-use crate::editor::source::provider_fixture::HeldSource;
-use crate::source::Priority;
+use crate::capture::Priority;
+use crate::editor::source::provider_fixture::HeldCapture;
 
-fn held_preparation(photos: usize, load_limit: usize) -> (Editor, HeldSources, tempfile::TempDir) {
+fn held_preparation(photos: usize, load_limit: usize) -> (Editor, HeldCaptures, tempfile::TempDir) {
     let files = tempfile::tempdir().unwrap();
     let fixture_root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
         .join("tests/fixtures/raw");
@@ -26,7 +26,7 @@ fn held_preparation(photos: usize, load_limit: usize) -> (Editor, HeldSources, t
     editor.replace_photo_scope(editor.document.view().id());
     let requests = AtomicUsize::new(0);
     let backend = ProviderFixture::observing(
-        source_loading::SourceLoader::new().provider(None),
+        capture_loading::CaptureLoader::new().provider(None),
         move |key, _| {
             assert!(
                 requests.fetch_add(1, Ordering::SeqCst) < load_limit,
@@ -36,14 +36,14 @@ fn held_preparation(photos: usize, load_limit: usize) -> (Editor, HeldSources, t
         },
     );
     let (provider, control) = ProviderFixture::holding_after_acquisition(backend, |_, _| true);
-    editor.set_source_backend(Some(provider), None);
+    editor.set_capture_backend(Some(provider), None);
     (editor, control, files)
 }
 
 fn await_two_sources(
     app: &mut TestApplication<'_, Editor>,
-    holds: &HeldSources,
-) -> [HeldSource; 2] {
+    holds: &HeldCaptures,
+) -> [HeldCapture; 2] {
     let a = holds.wait_in(app, LIMIT);
     let b = holds.wait_in(app, LIMIT);
     let mut requests = [a, b];
@@ -119,7 +119,7 @@ fn cancelling_two_acquired_sources_withholds_regions_and_camera_evidence() {
 #[test]
 fn failed_region_preparation_keeps_a_grid_already_captured_by_the_document() {
     let (editor, holds, _files) = held_preparation(2, 3);
-    let first_id = editor.document.accepted().project.sources[0].id;
+    let first_id = editor.document.accepted().project.photos[0].id;
     with_application(editor, |app| {
         let waiter = app.enter(|e, cx| e.regions().prepare(&e.context(cx)).unwrap());
         let [first, sibling] = await_two_sources(app, &holds);
@@ -129,7 +129,7 @@ fn failed_region_preparation_keeps_a_grid_already_captured_by_the_document() {
             e.document.sampling_inputs.get(first_id, &key).is_some()
         });
         let pixels = app.read(|e| e.document.sampling_inputs.get(first_id, &key).unwrap());
-        assert!(sibling.complete(Err(crate::source::Error::Acquisition(
+        assert!(sibling.complete(Err(crate::capture::Error::Acquisition(
             "authored sibling failure".into(),
         ))));
         app.run_until(LIMIT, |e| !e.document.spatial.preparing());
@@ -166,7 +166,7 @@ fn acquisition_failure_retires_the_sibling_without_delivering_its_lease_or_publi
     with_application(editor, |app| {
         let waiter = app.enter(|e, cx| e.regions().prepare(&e.context(cx)).unwrap());
         let [first, sibling] = await_two_sources(app, &holds);
-        assert!(first.complete(Err(crate::source::Error::Acquisition(
+        assert!(first.complete(Err(crate::capture::Error::Acquisition(
             "authored acquisition failure".into()
         ))));
         app.run_until(LIMIT, |e| !e.document.spatial.preparing());

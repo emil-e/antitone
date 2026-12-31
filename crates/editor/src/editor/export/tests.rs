@@ -54,7 +54,7 @@ impl Editor {
         let ready = self.document.view().loaded().unwrap();
         debug_assert_eq!(recipe.composition.area(), ready.area());
         Ok(Some(PhotoRequest {
-            source: input.capture.clone(),
+            capture: input.capture.clone(),
             path: photo.path,
             plan: format.plan(),
             recipe,
@@ -92,9 +92,9 @@ impl Editor {
         };
         let mut protected = document
             .project
-            .sources
+            .photos
             .iter()
-            .filter_map(|s| document.source_path(s.id).ok())
+            .filter_map(|s| document.capture_path(s.id).ok())
             .collect::<Vec<_>>();
         protected.extend(document.path.clone());
         if let Err(error) = require_safe(&photo.path, &protected) {
@@ -224,7 +224,7 @@ fn captured_export_completes_without_paint_without_rereading_live_document_data(
                 );
                 assert!(editor.activities.view().is_none());
                 if replace_data {
-                    assert!(editor.document.accepted().project.sources.is_empty());
+                    assert!(editor.document.accepted().project.photos.is_empty());
                 } else {
                     assert_eq!(editor.document.accepted().project, accepted);
                 }
@@ -326,7 +326,7 @@ fn replacing_the_export_owner_discards_old_output_and_publishes_the_captured_rep
 fn application_retirement_signals_stop_but_keeps_the_export_source_until_cleanup() {
     let mut editor = fixture();
     let (starts, release) = hold_first_write(&mut editor);
-    let source = Arc::downgrade(editor.document.view().loaded().unwrap().capture.capture());
+    let source = Arc::downgrade(editor.document.view().loaded().unwrap().capture.raw());
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("retired.tif");
     with_application(editor, |app| {
@@ -556,7 +556,7 @@ fn document_retirement_releases_queued_export_inputs_before_dispatch() {
     for polled in [false, true] {
         let editor = fixture();
         editor.document.cache.set_budget(0);
-        let source = Arc::downgrade(editor.document.view().loaded().unwrap().capture.capture());
+        let source = Arc::downgrade(editor.document.view().loaded().unwrap().capture.raw());
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("queued.tif");
         let paused = crate::background::testing::pause();
@@ -640,7 +640,7 @@ fn captured_service_writes_after_ui_ownership_ends_and_preserves_destinations_on
 fn document_retirement_cancels_export_while_the_physical_call_keeps_its_inputs() {
     let mut editor = fixture();
     let (starts, release) = hold_first_write(&mut editor);
-    let source = Arc::downgrade(editor.document.view().loaded().unwrap().capture.capture());
+    let source = Arc::downgrade(editor.document.view().loaded().unwrap().capture.raw());
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("retired-document.tif");
     with_application(editor, |app| {
@@ -709,7 +709,7 @@ fn a_shared_write_preparation_failure_stops_tiff_before_acquiring_later_photos()
     let mut services = editor.output_services().unwrap();
     let acquisitions = Arc::new(AtomicUsize::new(0));
     let observed = acquisitions.clone();
-    services.sources = ProviderFixture::observing(services.sources.clone(), move |_, _| {
+    services.captures = ProviderFixture::observing(services.captures.clone(), move |_, _| {
         observed.fetch_add(1, Ordering::Relaxed);
     });
     let injected = crate::Error::Gpu("controlled shared write preparation failure".into());

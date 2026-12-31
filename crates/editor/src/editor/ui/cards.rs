@@ -4,7 +4,7 @@ use std::sync::Arc;
 /// Reveal the active item on a change, without fighting manual scrolling.
 #[derive(Default)]
 pub struct Reveal {
-    target: Option<(crate::project::SourceId, f32, f32)>,
+    target: Option<(crate::project::PhotoId, f32, f32)>,
     offset: f32,
     extent: f32,
 }
@@ -12,7 +12,7 @@ pub struct Reveal {
 impl Reveal {
     pub fn offset(
         &mut self,
-        target: Option<(crate::project::SourceId, f32, f32)>,
+        target: Option<(crate::project::PhotoId, f32, f32)>,
         force: bool,
     ) -> Option<f32> {
         let changed = self.target != target;

@@ -421,7 +421,7 @@ fn cold_detection_uses_the_canvas_frame_without_a_recorded_orientation() {
         .document
         .fixture()
         .project
-        .source_mut(source)
+        .photo_mut(source)
         .unwrap()
         .orientation = None;
     let info = editor.document.accepted().known_info(source).unwrap();
@@ -620,7 +620,7 @@ fn private_scan_review_approval_and_single_undo() {
                         .take(12)
                         .map(|(i, c)| (i + 1, c.suggestion.point, c.suggestion.mask.clone()))
                         .collect(),
-                    patches.source.clone(),
+                    patches.capture.clone(),
                 )
             }
             _ => panic!("{}", app.read(|e| e.status.get())),

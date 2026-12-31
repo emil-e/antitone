@@ -89,7 +89,7 @@ mod tests {
             OutputTarget,
             preview::{PhotographRequest, PreviewRenderer},
         },
-        scan::CapturedSource,
+        scan::LoadedCapture,
     };
 
     #[test]
@@ -100,7 +100,7 @@ mod tests {
             let (device, queue) = gpu::submission::request_device(&adapter, &Default::default())
                 .await
                 .unwrap();
-            let source = CapturedSource::open(
+            let source = LoadedCapture::open(
                 &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                     .join("../../tests/fixtures/raw/patches.dng"),
             )

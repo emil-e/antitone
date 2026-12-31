@@ -37,7 +37,7 @@ pub(super) fn painted(harness: &mut Harness<'_, Editor>) {
 fn out_of_range_grain_controls_reopen_render_and_remain_editable() {
     use crate::{
         processing::InputSettings,
-        project::{Project, Save, Source},
+        project::{Photo, Project, Save},
     };
 
     let directory = tempfile::tempdir().unwrap();
@@ -47,7 +47,7 @@ fn out_of_range_grain_controls_reopen_render_and_remain_editable() {
         ..Default::default()
     };
     project
-        .add_source(Source::new(fixture("roll-0.dng")))
+        .add_photo(Photo::new(fixture("roll-0.dng")))
         .unwrap();
     project.rendering.grain = GrainSettings {
         enabled: true,

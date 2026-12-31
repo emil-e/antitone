@@ -584,7 +584,7 @@ fn captured_mask_gestures_leave_shared_navigation_commands_available() {
                         .document
                         .accepted()
                         .project
-                        .source(editor.document.view().id().unwrap())
+                        .photo(editor.document.view().id().unwrap())
                         .unwrap()
                         .adjustment_layers,
                     preview

@@ -17,7 +17,7 @@ pub fn suggest_from_light(
     cancelled: impl Fn() -> bool,
 ) -> Result<Option<SourceRegion>, Error> {
     let area = source_region(light.domain().finite()?)?;
-    crate::source::validate_camera_matrix(unity_to_ap1)?;
+    crate::capture::validate_camera_matrix(unity_to_ap1)?;
     let [width, height] = measurement::size(area);
     let size = [width as usize, height as usize];
     let luminance = (AP1_TO_XYZ * unity_to_ap1).row(1);

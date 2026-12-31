@@ -1,5 +1,5 @@
 use super::*;
-use crate::project::Source;
+use crate::project::Photo;
 use tempfile::TempDir;
 
 fn region(bounds: [f64; 4]) -> Region {
@@ -24,10 +24,10 @@ fn fixture() -> (TempDir, Project, Metadata, Vec<Input>) {
         std::fs::write(&path, [i as u8; 16]).unwrap();
         let area = [13, 29, 1280, 1920];
         let id = project
-            .add_source(Source {
+            .add_photo(Photo {
                 starting_ev: None,
 
-                id: SourceId(0),
+                id: PhotoId(0),
                 path: path.clone(),
 
                 repairs: Default::default(),
@@ -49,8 +49,8 @@ fn fixture() -> (TempDir, Project, Metadata, Vec<Input>) {
         });
         sources.push(SourceRegions {
             input: Input {
-                source: id,
-                source_path: path,
+                photo: id,
+                capture_path: path,
                 area,
                 correction: None,
             },
@@ -268,9 +268,9 @@ fn invalid_or_crossed_geometry_never_becomes_available_coverage() {
 #[test]
 fn compatibility_uses_source_locators_and_measurement_basis_not_grade_order_or_crop() {
     let (_dir, mut project, metadata, mut inputs) = fixture();
-    project.sources.reverse();
+    project.photos.reverse();
     let layers = project
-        .source_mut(inputs[0].source)
+        .photo_mut(inputs[0].photo)
         .unwrap()
         .adjustment_layers
         .as_mut()
@@ -278,14 +278,14 @@ fn compatibility_uses_source_locators_and_measurement_basis_not_grade_order_or_c
     layers
         .edit(layers.records()[0].id, |layer| layer.grade.exposure = 1.)
         .unwrap();
-    project.source_mut(inputs[0].source).unwrap().crop =
+    project.photo_mut(inputs[0].photo).unwrap().crop =
         Some(Crop::from_region([173, 269, 960, 1440].into()));
     inputs.reverse();
     assert_eq!(metadata.matching(&project, &inputs), metadata);
     inputs[0].correction = Some([1; 32]);
     assert!(metadata.matching(&project, &inputs).roll.is_none());
     inputs[0].correction = None;
-    inputs[0].source_path = inputs[0].source_path.with_file_name("other-source.raw");
+    inputs[0].capture_path = inputs[0].capture_path.with_file_name("other-source.raw");
     assert!(metadata.matching(&project, &inputs).roll.is_none());
 }
 
@@ -368,23 +368,23 @@ fn a_roll_cannot_be_reused_or_published_with_missing_extra_or_ambiguous_inputs()
     changed[1].area[0] += 1;
     reject(&project, &changed);
 
-    let removed = project.sources.pop().unwrap();
+    let removed = project.photos.pop().unwrap();
     reject(&project, &inputs[..2]);
     reject(&project, &inputs);
     let mut replacement = removed.clone();
-    replacement.id = SourceId(100);
-    project.sources.push(replacement);
+    replacement.id = PhotoId(100);
+    project.photos.push(replacement);
     reject(&project, &inputs);
-    project.sources[2] = removed;
+    project.photos[2] = removed;
 
-    let mut extra = project.sources[0].clone();
+    let mut extra = project.photos[0].clone();
     extra.path = extra.path.with_file_name("new-source.raw");
-    let source_path = extra.path.clone();
-    let source = project.add_source(extra).unwrap();
+    let capture_path = extra.path.clone();
+    let photo = project.add_photo(extra).unwrap();
     reject(&project, &inputs); // New frame is not known yet.
     inputs.push(Input {
-        source,
-        source_path,
+        photo,
+        capture_path,
         ..inputs[0].clone()
     });
     reject(&project, &inputs);

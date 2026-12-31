@@ -10,7 +10,7 @@ mod tests;
 
 pub(super) fn baseline(
     gpu: &GpuHandles,
-    source: &CapturedSource,
+    source: &LoadedCapture,
     reference: Option<&ReferenceExposure>,
     field: Option<Arc<GpuFlatField>>,
     coverage: Coverage,
@@ -29,7 +29,7 @@ pub(super) fn baseline(
 
 pub(super) fn layer(
     gpu: &GpuHandles,
-    source: &CapturedSource,
+    source: &LoadedCapture,
     reference: Option<&ReferenceExposure>,
     field: Option<Arc<GpuFlatField>>,
     coverage: Coverage,

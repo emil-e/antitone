@@ -11,7 +11,7 @@ pub(super) fn validate_camera_range(
     continuous: bool,
 ) -> Result<(), Error> {
     let source_gain = if continuous {
-        crate::source::MAX_SOURCE_GAIN
+        crate::capture::MAX_SOURCE_GAIN
     } else {
         1.
     };
