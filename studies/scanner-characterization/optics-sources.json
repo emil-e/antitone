@@ -1,0 +1,100 @@
+{
+  "kodak_ektar_100": {
+    "publication": "Kodak Alaris, Ektar 100, E-4046, February 2016",
+    "url": "https://125px.com/docs/film/kodak/e4046_ektar_100-2016.pdf",
+    "pdf_sha256": "e39971d16dc8679fb92742a229c237acde5b0dddb0428a708f8ad68d7a1d5590",
+    "page": 4,
+    "frame": 66,
+    "paths": [68, 67],
+    "range_nm": [400, 685],
+    "record": "kodak_ektar_100.json",
+    "samples_sha256": "b8cbb2c27c2d2756c5b5f28563b05c653d3b7db3ef5dd3c96e07064b49662c55"
+  },
+  "kodak_gold_200": {
+    "library": "kodak_gold_200.json",
+    "samples_sha256": "829db1a7239e4d9eb18fb1447ec0d95bf8676eb7e602a39f5201fdf87f4b72ac"
+  },
+  "kodak_portra_160": {
+    "publication": "Kodak Alaris, Portra 160, E-4051, February 2016",
+    "url": "https://125px.com/docs/film/kodak/e4051_Portra_160-2016.pdf",
+    "pdf_sha256": "a635048fc5e578747868684ff5a98fa2a6582a5d4542dd4ba2e132bc06d951c0",
+    "page": 4,
+    "frame": 62,
+    "paths": [66, 65],
+    "range_nm": [400, 700],
+    "record": "kodak_portra_160.json",
+    "samples_sha256": "956d8d59fc38da93e7bd2ee5a68f290c9de31c1182346ad521cfbc376b1e39cb"
+  },
+  "kodak_portra_400": {
+    "library": "kodak_portra_400.json",
+    "samples_sha256": "bde2ea9375783b9a1559a8674fb408087cbed3894a125d4c543bb7faede2024c"
+  },
+  "kodak_portra_800": {
+    "publication": "Kodak Alaris, Portra 800, E-4040, February 2016",
+    "url": "https://125px.com/docs/film/kodak/e4040_portra_800-2016.pdf",
+    "pdf_sha256": "9482510dfaaff7349f304905a645c096864b2789d245ee0b646ef5102330b7b9",
+    "page": 5,
+    "frame": 34,
+    "paths": [35, 36],
+    "range_nm": [400, 700],
+    "record": "kodak_portra_800.json",
+    "samples_sha256": "83a15b7a20efa040febad2fbd3f63a00526c9c344c09b4dec590b10d769732d3"
+  },
+  "kodak_ultramax_400": {
+    "publication": "Kodak Alaris, Ultra Max 400, E-7023, February 2016",
+    "url": "https://125px.com/docs/film/kodak/E7023_max_400-2016.pdf",
+    "pdf_sha256": "598f44c39c2cd420554d9e7395ce7213e8bf9f1815fbf550dadaeb625826c77d",
+    "page": 4,
+    "frame": 59,
+    "paths": [65, 66],
+    "range_nm": [405, 700],
+    "record": "kodak_ultramax_400.json",
+    "samples_sha256": "e1c36104268bf628608c340544efa32982ee44f637767578b14931548cb63229"
+  },
+  "5203": {
+    "library": "kodak_vision3_50d.json",
+    "page": 5,
+    "frame": 3,
+    "paths": [20, 21, 22],
+    "range_nm": [705, 755],
+    "record": "kodak_vision3_50d_tail.json",
+    "samples_sha256": "82204b7cb4732d591cd8cc04c266dd55d581f0c1e8bd6970cbe1a7c91d21158a"
+  },
+  "5207": {
+    "publication": "Eastman Kodak Company, Vision3 250D, H-1-5207t, April 2009",
+    "url": "https://125px.com/docs/motionpicture/kodak/5207-Vision3-250D.pdf",
+    "pdf_sha256": "f700fc0e600dcbb27dc08baeffaa18b369e5d43006e730d80b88debf0e7822e6",
+    "page": 4,
+    "frame": 127,
+    "paths": [130, 129, 128],
+    "range_nm": [405, 780],
+    "record": "kodak_vision3_250d.json",
+    "samples_sha256": "d81062d16625640e1f9d44d6186820d4638f4aaf420db976d8cfbce05687b8bb"
+  },
+  "5213": {
+    "publication": "Eastman Kodak Company, Vision3 200T, H-1-5213t, May 2010",
+    "url": "https://125px.com/docs/motionpicture/kodak/5213-Vision3-200T.pdf",
+    "pdf_sha256": "78c71ec0ec71ff666a7295d2cd4662941cd4db407d766e89c8dad16fe74b62a0",
+    "page": 5,
+    "frame": 12,
+    "paths": [23, 24, 22],
+    "range_nm": [405, 780],
+    "record": "kodak_vision3_200t.json",
+    "samples_sha256": "55ad9923b4ca38fffd1740ad672fe08ae81bf40a6f0022b38d147de4830dfb43"
+  },
+  "5219": {
+    "publication": "Eastman Kodak Company, Vision3 500T, H-1-5219t, November 2007",
+    "url": "https://125px.com/docs/motionpicture/kodak/5219-Vision3-500T-tech.pdf",
+    "pdf_sha256": "f0426f691b85de9398ac5135389a409ed303dbc6bd3aba936fbf72a8298b8384",
+    "page": 4,
+    "frame": 70,
+    "paths": [
+      [[71, 0, null], [72, 0, 13]],
+      [[72, 13, null], [73, 0, 50]],
+      [[73, 50, null], [74, 0, 39]]
+    ],
+    "range_nm": [405, 780],
+    "record": "kodak_vision3_500t.json",
+    "samples_sha256": "16e9a399d7edb7ff86f578ad2ecc674db4fbd578ac44f268cc6c156be2a73e97"
+  }
+}
