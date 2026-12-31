@@ -14,12 +14,10 @@ import zlib
 
 import numpy as np
 
-from .fit import STOCK_SEEDS, Film, scanner
-from .inputs import archive, array
+from .fit import STOCK_SEEDS, WAVELENGTH, Film, printing_observer, scanner
+from .inputs import archive, array, read_apd
 from .optics import donors
 from .spectra import load_catalogue, sample_xyz
-
-APD_SHA256 = "50bfb192b467f41a6903e44c4d4f15bb5413937f8b94b0696330019d37952f1f"
 
 
 def grey_exposure(profile, irradiance, remap):
@@ -52,12 +50,14 @@ def catalogue_films(directory):
     return catalogue, films
 
 
-def read_apd(path):
-    apd = np.loadtxt(path, delimiter=",", dtype="<f8")
-    if apd.shape != (186, 4) or sha256(apd.tobytes()).hexdigest() != APD_SHA256:
-        raise ValueError("unexpected APD responsivities")
+def positive_input(args, apd, sensor, correction):
+    from .receiver import receiver
+    from .reference import stock_anchors
 
-    return apd
+    anchors, _ = stock_anchors(args.assets / "formation", lambda *x: printing_observer(apd, *x))
+    terms = receiver(donors(args.optics), apd, sensor, correction, anchors)
+    scale = json.loads((args.assets / "frontier/positive.json").read_bytes())["codes_per_OD"]
+    return {"codes_per_OD": scale, "chromatic_terms": terms.tolist()}
 
 
 def candidates(args):
@@ -66,6 +66,15 @@ def candidates(args):
 
     def add(name, data):
         files[name] = (json.dumps(data, indent=2, allow_nan=False) + "\n").encode()
+
+    if args.frontier:
+        definition = json.loads(args.frontier.read_bytes())
+        bands = array(definition, "wavelength_RGB", (len(WAVELENGTH), 4))
+        correction = array(definition, "correction_rows", (3, 3))
+        if not np.array_equal(bands[:, 0], WAVELENGTH) or np.any(bands[:, 1:] < 0):
+            raise ValueError("expected nonnegative Frontier bands at 380:5:780 nm")
+        add("positive.json", positive_input(args, apd, bands[:, 1:], correction))
+        return files
 
     with archive(args.bank) as bank:
         camera = array(bank, "camera", (66, 3, 3))
@@ -85,8 +94,8 @@ def candidates(args):
     if args.correction:
         from ..frontier.bake import checked
         from ..spektrafilm.characteristic import COLOUR, GRAY
-        from .fit import WAVELENGTH, rows
-        from .receiver import broaden_red, fit_bands, receiver, stock_scale
+        from .fit import rows
+        from .receiver import broaden_red, fit_bands, stock_scale
 
         _, films = catalogue_films(args.reference)
         provenance = json.loads((args.assets / "frontier/provenance.json").read_bytes())
@@ -96,10 +105,8 @@ def candidates(args):
         fitted = fit_bands(films, bands[0] * css[22], delta, correction, target)
         sensor = broaden_red(fitted)
         correction = rows(correction)
-        density = receiver(films, apd, sensor, correction, delta)
-        add("frontier-density-rows.json", density.tolist())
-
-        positive = json.loads((args.assets / "frontier/positive.json").read_bytes())
+        positive = positive_input(args, apd, sensor, correction)
+        add("positive.json", positive)
         reference_span = positive["codes_per_OD"] * (
             COLOUR.density(GRAY * 4) - COLOUR.density(GRAY / 4)
         )
@@ -124,7 +131,11 @@ def main(argv=None):
         "--apd", type=Path, required=True, help="Academy wavelength,R,G,B table without header"
     )
     parser.add_argument("--optics", type=Path, required=True, help="still sheets and relative dyes")
-    parser.add_argument("--bank", type=Path, required=True, help="camera, css, white and bands NPZ")
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--bank", type=Path, help="camera, css, white and bands NPZ")
+    source.add_argument(
+        "--frontier", type=Path, help="refit only positive input from negative.json"
+    )
     parser.add_argument(
         "--correction",
         type=Path,
@@ -132,8 +143,8 @@ def main(argv=None):
     )
     parser.add_argument("--output", type=Path, required=True, help="fresh candidate directory")
     args = parser.parse_args(argv)
-    if args.correction and not args.reference:
-        parser.error("--correction needs --reference for the Frontier fit")
+    if args.correction and not (args.bank and args.reference):
+        parser.error("--correction needs --bank and --reference for the Frontier fit")
     if args.output.exists():
         parser.error("choose a fresh output directory")
 

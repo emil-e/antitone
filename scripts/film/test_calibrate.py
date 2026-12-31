@@ -52,8 +52,9 @@ class Calibration(unittest.TestCase):
         inhibition = np.zeros((3, 3))
         inhibition[0, 2] = 0.25
         film = self.film((1, 1, 2), inhibition)
-        np.testing.assert_allclose(film.grey, [1, 1, 1.5])
-        np.testing.assert_allclose(film.bright, np.array([1, 1, 1.5]) * (1 + np.log10(4)))
+        light = (10.0 - 1e-10) * np.array([[0.25], [4.0]])
+        expected = np.log10(light + 1e-10) * [1, 1, 1.5]
+        np.testing.assert_allclose(film.midscale, expected)
 
     def test_ridge_shrinks_the_camera_difference_but_preserves_the_mean(self):
         import numpy as np
@@ -169,7 +170,8 @@ class Calibration(unittest.TestCase):
     @unittest.skipUnless(find_spec("scipy"), "requires SciPy for the Frontier band optimizer")
     def test_frontier_bands_follow_the_corrected_observation_not_the_uncorrected_target(self):
         import numpy as np
-        from .receiver import fit_bands, receiver
+        from .fit import rows
+        from .receiver import fit_bands
 
         films = {"a": self.film()}
         delta = np.zeros_like(self.dyes)
@@ -179,10 +181,48 @@ class Calibration(unittest.TestCase):
         response[0] = [0.85, 0.15, 0]
         target = self.cycle @ response
         sensor = fit_bands(films, self.dyes, delta, self.cycle, target)
-        result = receiver(films, self.apd, sensor, self.cycle, delta)
+        result = self.cycle @ rows(films["a"].observe(sensor, self.dyes).weights.T @ self.dyes)
         # The regularized Gaussian model cannot give an exact step spectrum.
         self.assertLess(np.linalg.norm(result - target), np.linalg.norm(self.cycle - target) / 3)
         np.testing.assert_allclose(result.sum(1), 1)
+
+    @unittest.skipUnless(find_spec("scipy"), "requires SciPy for the Frontier receiver")
+    def test_frontier_fits_chromatic_curvature_after_integration_and_software_correction(self):
+        import numpy as np
+        from .receiver import receiver
+
+        # The scanner's first band averages red and green transmission.
+        # Distinct base attenuations cancel under the matching illumination.
+        base = self.dyes @ [0.2, 0.6, 1.0]
+        film = ("kodak_gold_200", base, self.dyes, self.dyes.any(1))
+        sensor = self.dyes * (10**base)[:, None]
+        sensor[:, 0] += sensor[:, 1]
+        anchors = {film[0]: (np.full(3, 0.7), np.ones(3))}
+        terms = receiver([film], self.apd, sensor, self.cycle, anchors)
+
+        # After cycling, red reads G, green reads B and blue reads the
+        # broadband mixture. Compare unseen offsets to the exact flux ratio.
+        for u, v, g in [(0.4, -0.1, 0.1), (-0.4, 0.2, -0.2), (0.25, 0.3, 0.4)]:
+            actual = [u, 0, v] + np.array([u, v, u * u, u * v, v * v, u * g, v * g]) @ terms
+            np.testing.assert_allclose(actual[:2], [0, v], atol=1e-12)
+            self.assertAlmostEqual(actual[2], -np.log10((1 + 10**-u) / 2), delta=0.005)
+
+    @unittest.skipUnless(find_spec("scipy"), "requires SciPy for the Frontier receiver")
+    def test_frontier_balances_the_corrected_neutral_slope_in_apd_units(self):
+        import numpy as np
+        from .receiver import receiver
+
+        # The scanner sees the meter's three narrow bands. The software
+        # averages R and G in OD, but a balanced step adds twice as much R.
+        film = ("kodak_gold_200", np.zeros(len(self.dyes)), self.dyes, self.dyes.any(1))
+        correction = self.eye.copy()
+        correction[0] = [0.5, 0.5, 0]
+        anchors = {film[0]: (np.array([0.6, 0.7, 0.8]), np.array([2.0, 1.0, 0.5]))}
+        terms = receiver([film], self.apd, self.dyes, correction, anchors)
+        # The normalized response is (2R + G)/3, i.e. R − (R − G)/3.
+        expected = np.zeros((7, 3))
+        expected[0, 0] = -1 / 3
+        np.testing.assert_allclose(terms, expected, atol=1e-12)
 
     @unittest.skipUnless(find_spec("scipy"), "requires SciPy for the Frontier bands")
     def test_wider_red_preserves_the_tapered_centroid_and_both_other_bands(self):

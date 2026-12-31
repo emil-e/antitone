@@ -5,6 +5,17 @@ from hashlib import sha256
 import numpy as np
 
 
+APD_SHA256 = "50bfb192b467f41a6903e44c4d4f15bb5413937f8b94b0696330019d37952f1f"
+
+
+def read_apd(path):
+    apd = np.loadtxt(path, delimiter=",", dtype="<f8")
+    if apd.shape != (186, 4) or sha256(apd.tobytes()).hexdigest() != APD_SHA256:
+        raise ValueError("unexpected APD responsivities")
+
+    return apd
+
+
 def archive(path):
     data = np.load(path, allow_pickle=False)
     if not isinstance(data, np.lib.npyio.NpzFile):

@@ -5,7 +5,7 @@ from numpy.linalg import inv
 from scipy.optimize import brentq, least_squares
 from scipy.special import expit
 
-from .fit import WAVELENGTH, normalize, rows
+from .fit import WAVELENGTH, Observation, mixtures, printing_observer, rows
 
 
 def solve_dyes(observer, target):
@@ -82,16 +82,38 @@ def stock_scale(films, sensor, correction, reference_span):
     return reference_span / np.mean(spans)
 
 
-def receiver(films, apd, sensor, correction, delta):
-    maps = []
-    for film in films.values():
-        reference = film.printing(apd, film.dyes + delta)
-        scanner = film.observe(sensor, film.dyes + delta)
-        gain = normalize(film.printing(apd, film.dyes).density(film.bright), 1)
-        maps.append(
-            correction
-            @ scanner.reference_jacobian(film.grey)
-            @ inv(reference.reference_jacobian(film.grey))
-            @ np.diag(gain)
-        )
-    return rows(np.mean(maps, axis=0))
+def chromatic_fit(meter, scanner, correction, density, grey, gain):
+    """Fit the scanner's departure from the balanced neutral at each density."""
+    # Express the corrected observation in units of balanced density at grey.
+    at_grey = meter.amounts(grey)
+    direction = np.linalg.solve(meter.jacobian(at_grey), gain)
+    slope = correction @ scanner.jacobian(at_grey) @ direction
+    if not (np.isfinite(slope) & (slope > 0)).all():
+        raise ValueError("invalid Frontier response to neutral density")
+
+    def observe(apd):
+        return scanner.density(meter.amounts(apd)) @ correction.T
+
+    offset = (density - grey) / gain
+    neutral = offset.mean(axis=1, keepdims=True)
+    change = observe(density) - observe(grey + neutral * gain)
+    residual = change / slope - (offset - neutral)
+
+    # A full quadratic except for the three pure neutral terms (1, G, G²).
+    r, g, b = offset.T
+    u, v = r - g, b - g
+    design = np.column_stack((u, v, u * u, u * v, v * v, u * g, v * g))
+    terms, _, rank, _ = np.linalg.lstsq(design, residual, rcond=None)
+    if rank != design.shape[1] or not np.isfinite(terms).all():
+        raise ValueError("underdetermined Frontier characterization")
+    return terms
+
+
+def receiver(donors, apd, sensor, correction, anchors):
+    """Give each optical donor equal weight, independent of the named-stock fit."""
+    fits = []
+    for name, base, dyes, support in donors:
+        meter = printing_observer(apd, base, dyes, support)
+        scanner = Observation(sensor * (10**-base * support)[:, None], dyes)
+        fits.append(chromatic_fit(meter, scanner, correction, mixtures(name), *anchors[name]))
+    return np.mean(fits, axis=0)
