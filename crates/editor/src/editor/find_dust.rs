@@ -1,6 +1,6 @@
 //! Candidate review and batch repair for one calibrated negative.
 use super::{
-    ActivityOptions, Editor, GpuHandles, UiContext, canvas,
+    ActivityOptions, GpuHandles, canvas,
     context::Context,
     correction,
     editing::{ProjectEdit, session::Writer},
@@ -21,57 +21,43 @@ use crate::{
 use antitone_dust_detection::search::{FindDust, SuggestionGroup};
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 
-impl Editor {
-    pub(super) fn finding_dust(&self) -> bool {
-        self.document.viewer.visit.find_dust.is_active()
-    }
-
-    pub(super) fn find_dust_supported(&self) -> bool {
-        self.document.accepted().project.input.is_negative()
-    }
-
-    pub(super) fn can_start_find_dust(&self) -> bool {
-        let document = self.document.accepted();
-        self.tool_start_available()
-            && document.project.input.calibration().is_some()
-            && self.document.view().area().is_some()
-    }
-
-    fn dust_services(&self) -> Services {
-        Services {
-            detector: self.dust_search.clone(),
-            provider: self.source_provider(),
-            renderer: self.display.renderer.clone(),
-            gpu: self.gpu.clone(),
-            correction: self.document.correction.handle(self.correction_cache()),
-        }
-    }
-
-    pub(super) fn begin_find_dust(&mut self, cx: &UiContext<'_, Editor>) {
-        if !self.can_start_find_dust() {
-            return;
-        }
-        match Review::open(
-            self.document.view(),
-            self.document.editing.writer(),
-            self.dust_services(),
-            &self.document.viewer.visit.tools.handle(),
-            &self.context(cx),
-        ) {
-            Ok(review) => {
-                self.document.viewer.visit.find_dust = review.borrow().installation.clone();
-            }
-            Err(error) => self.status.set(error),
-        }
-    }
+pub(super) fn available(document: &super::Document, view: &PhotoView) -> bool {
+    document.project.input.calibration().is_some() && view.area().is_some()
 }
 
-struct Services {
+pub(super) struct Services {
     detector: FindDust,
     provider: Option<Arc<dyn source_loading::SourceProvider>>,
     renderer: Option<Arc<PreviewRenderer>>,
     gpu: Option<GpuHandles>,
     correction: correction::Handle,
+}
+
+impl Services {
+    pub(super) fn new(
+        detector: FindDust,
+        renderer: Option<Arc<PreviewRenderer>>,
+        resources: super::measurement::Resources,
+    ) -> Self {
+        Self {
+            detector,
+            renderer,
+            provider: resources.sources,
+            gpu: resources.gpu,
+            correction: resources.correction,
+        }
+    }
+
+    pub(super) fn install(
+        self,
+        view: &PhotoView,
+        writer: Writer,
+        tools: &tool::Tools,
+        cx: &Context<'_>,
+    ) -> Result<tool::Installation, String> {
+        let review = Review::open(view, writer, self, tools, cx)?;
+        Ok(review.borrow().installation.clone())
+    }
 }
 
 #[derive(Clone)]

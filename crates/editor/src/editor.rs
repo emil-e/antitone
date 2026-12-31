@@ -90,6 +90,7 @@ use canvas::controls as viewer_ui;
 #[cfg(test)]
 use canvas::interactive::{self as working_view, WorkingView};
 mod selected_preview;
+mod single_photo;
 mod viewer;
 use selected_preview::SelectionTiming;
 mod scopes;

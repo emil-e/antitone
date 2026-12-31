@@ -144,6 +144,10 @@ impl Handle {
             .is_some_and(|service| Activities(service).has_modal())
     }
 
+    pub(super) fn view(&self) -> Option<View> {
+        Activities(self.0.upgrade()?).view()
+    }
+
     pub(super) fn start(&self, options: Options) -> Option<Activity> {
         Some(Activities(self.0.upgrade()?).start(options))
     }

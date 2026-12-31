@@ -144,6 +144,7 @@ impl ManualRepair {
             feedback_task: None,
         };
         self.installation = self.tools.install(tool)?;
+        self.viewer.set_source(false);
         #[cfg(test)]
         {
             self.fixture = fixture;

@@ -164,6 +164,7 @@ impl Editor {
             .resolve(project.input.flat_field(), self.correction_cache().as_ref())
     }
 
+    #[cfg(test)]
     pub(super) fn display_correction(&self, executor: &Executor<'_>) -> Resources {
         let project = self.document.project_snapshot();
         self.document.correction.request(

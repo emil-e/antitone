@@ -1,5 +1,5 @@
 use super::{
-    Editor, auto_crop,
+    auto_crop,
     canvas::{self, outline},
     context::Context,
     editing, status, tool, ui, viewer,
@@ -200,36 +200,23 @@ fn reframe_crop(
     viewport.reframe(layout, next, pixels_per_point);
 }
 
-impl Editor {
-    pub(super) fn cropping(&self) -> bool {
-        self.document.viewer.visit.crop.installation.is_active()
+impl ManualCrop {
+    pub(super) fn open(
+        view: &viewer::PhotoView,
+        writer: editing::session::Writer,
+        suggestions: auto_crop::Suggestions,
+        tools: &tool::Tools,
+        status: &status::Handle,
+    ) -> Option<Self> {
+        let base = view.composition()?;
+        let crop = CropTool::new(base, view.handle(), writer, suggestions).install(tools)?;
+        status.set("Crop draft; changes are not applied");
+        Some(crop)
     }
+}
 
-    pub(super) fn begin_crop(&mut self) {
-        let Some(base) = self.document.view().composition() else {
-            return;
-        };
-        self.open_crop(base);
-    }
-
-    fn open_crop(&mut self, base: Composition) {
-        if !self.tool_start_available() {
-            return;
-        }
-        let crop = CropTool::new(
-            base,
-            self.document.view().handle(),
-            self.document.editing.writer(),
-            self.document.auto_crop.suggestions(),
-        );
-        let visit = &mut self.document.viewer.visit;
-        if let Some(active) = crop.install(&visit.tools.handle()) {
-            visit.crop = active;
-            self.status.set("Crop draft; changes are not applied");
-        }
-    }
-
-    #[cfg(test)]
+#[cfg(test)]
+impl super::Editor {
     pub(super) fn accept_crop(&mut self, draft: Crop) -> Result<(), Error> {
         accept_crop(
             &self.document.editing.writer(),

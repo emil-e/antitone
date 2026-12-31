@@ -288,10 +288,12 @@ impl Editor {
             .expect("usable fixture layer");
     }
 
+    #[cfg(test)]
     pub(super) fn selected_photo(&self) -> Option<viewer::SelectedPhoto> {
         self.document.view().handle().selected()
     }
 
+    #[cfg(test)]
     pub(super) fn photo_crop(&self) -> Option<Crop> {
         self.selected_photo()?.effective_crop
     }
@@ -334,6 +336,7 @@ impl Editor {
     }
 }
 
+#[cfg(test)]
 impl Editor {
     pub(super) fn edit_photo_geometry(
         &mut self,

@@ -1,9 +1,7 @@
 use super::*;
-use crate::{
-    canvas::{Canvas, Zoom},
-    rendering::preview::PaintedFrame,
-    viewport::CanvasLayout,
-};
+#[cfg(test)]
+use crate::canvas::Canvas;
+use crate::{canvas::Zoom, rendering::preview::PaintedFrame, viewport::CanvasLayout};
 
 pub(super) mod area;
 pub(super) mod controls;
@@ -64,63 +62,14 @@ impl Editor {
         zoom: Option<Zoom>,
         cx: &UiContext<'_, Self>,
     ) -> Option<CanvasLayout> {
-        let fullscreen = self.fullscreen.is_some();
-        ui::viewer_surface(ui, fullscreen, |ui| {
-            let size = ui
-                .available_rect_before_wrap()
-                .intersect(ui.clip_rect())
-                .size()
-                .max(egui::vec2(1., 1.));
-            let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
-            let enabled = self.canvas_input_allowed(ui, rect);
-            self.document.viewer.visit.canvas_frame = Frame {
-                input_id: enabled.then_some(response.id),
-                ..Default::default()
-            };
-            let paint: Result<_, Error> = ui
-                .add_enabled_ui(enabled, |ui| {
-                    let mut canvas = Canvas::new(
-                        ui,
-                        &response,
-                        zoom,
-                        self.display.destination(self.document.target()),
-                    );
-                    if self.has_hosted_tool() {
-                        let tools = self.document.tools.handle();
-                        let paint = tools.canvas(&mut canvas, &self.context(cx));
-                        // A tool can paint its own image even with invalid photo framing.
-                        if paint.is_none() {
-                            self.document.view().drawable_composition()?;
-                        }
-                        return Ok(paint);
-                    }
-                    let selected = self.document.view().drawable_composition()?;
-                    Ok(selected.map(|frame| self.show_photograph(&mut canvas, frame, cx)))
-                })
-                .inner;
-            if let Ok(Some(Paint { layout, image })) = paint {
-                let density = ui.ctx().pixels_per_point();
-                let frame = &mut self.document.viewer.visit.canvas_frame;
-                frame.layout = Some((layout, density));
-                frame.image = image;
-                return Some(layout);
-            } else if let Err(error) = paint {
-                canvas_message(ui, rect, error.to_string());
-            } else if let Some(task) = self.activities.view() {
-                task.viewer(ui, rect);
-            } else if !self.has_hosted_tool() {
-                let message = if self.interaction_blocked() {
-                    "Working…"
-                } else if self.document.view().loading() {
-                    "Loading photo…"
-                } else if self.document.view().id().is_some() {
-                    "Photo unavailable"
-                } else {
-                    "No photo selected"
-                };
-                canvas_message(ui, rect, message);
-            }
-            None
+        let context = self.context(cx);
+        let destination = self.display.destination(self.document.target());
+        ui::viewer_surface(ui, self.fullscreen.is_some(), |ui| {
+            self.document
+                .viewer
+                .visit
+                .single_photo(&self.document.flat, &self.workspace_input)
+                .show(ui, zoom, destination, &context)
         })
     }
 }
@@ -139,7 +88,7 @@ fn preview_frame(
     Ok(frame)
 }
 
-fn canvas_message(ui: &egui::Ui, rect: egui::Rect, message: impl ToString) {
+pub(super) fn canvas_message(ui: &egui::Ui, rect: egui::Rect, message: impl ToString) {
     ui.painter().text(
         rect.center(),
         egui::Align2::CENTER_CENTER,
@@ -151,43 +100,20 @@ fn canvas_message(ui: &egui::Ui, rect: egui::Rect, message: impl ToString) {
 
 impl Editor {
     pub(super) fn preview_status(&self) -> Option<(ui::ContextualStatus, Error)> {
-        if let Some((status, error)) = self.preview_failure_status() {
-            return Some((status, error));
-        }
-        let issue = match &self.document.viewer.visit.canvas_frame.image.displayed {
-            Some(frame) => self.display.renderer.as_ref()?.preview_issue(frame.view()),
-            None => self.project_treatment_issue(),
-        }?;
-        let message = format!("{} — preview omits it", issue.summary());
-        Some((
-            ui::ContextualStatus::new(ui::StatusLevel::Warning, message),
-            issue.cause().clone(),
-        ))
+        self.document.viewer.visit.canvas_frame.preview_status(
+            self.document.view(),
+            self.display.renderer.as_deref(),
+            || self.project_treatment_issue(),
+        )
     }
 
+    #[cfg(test)]
     pub(super) fn preview_failure_status(&self) -> Option<(ui::ContextualStatus, Error)> {
-        let displayed = self
-            .document
+        self.document
             .viewer
             .visit
             .canvas_frame
-            .image
-            .displayed
-            .is_some();
-        let error = self.document.view().failure(displayed)?;
-        let preview = if displayed {
-            "Preview not updated — showing previous image"
-        } else {
-            "Preview unavailable"
-        };
-        let reason = match error {
-            Error::GpuOutOfMemory(_) => "not enough graphics memory",
-            _ => "calculation failed",
-        };
-        Some((
-            ui::ContextualStatus::new(ui::StatusLevel::Error, format!("{preview}: {reason}")),
-            error,
-        ))
+            .preview_failure_status(self.document.view())
     }
 
     pub(super) fn show_lightbox(
@@ -228,9 +154,7 @@ impl Editor {
                 ui::viewer_surface(ui, fullscreen, |ui| self.show_lightbox(ui, cx, thumbnails))
             }
             Mode::Photo | Mode::Lightbox => {
-                let zoom = bar_zoom
-                    .or(menu_zoom)
-                    .or_else(|| self.photo_zoom_shortcut(ui));
+                let zoom = bar_zoom.or(menu_zoom);
                 if !self.has_hosted_tool() && empty {
                     self.document.viewer.visit.canvas_frame = Frame::default();
                     ui::viewer_surface(ui, fullscreen, |ui| {
@@ -268,22 +192,6 @@ impl Editor {
             child.disable();
         }
         self.show_canvas(&mut child, zoom_action, cx)
-    }
-
-    fn show_photograph(
-        &self,
-        canvas: &mut Canvas<'_>,
-        composition: Composition,
-        cx: &UiContext<'_, Self>,
-    ) -> Paint {
-        let layout = self.document.view().navigate(canvas, composition);
-        let viewer = self.document.view().handle();
-        let mut request = viewer.request();
-        if let Ok(request) = &mut request {
-            self.document.flat.apply_preview_bypass(request);
-        }
-        let image = viewer.paint_request(canvas, layout.view(), request, &cx.executor());
-        Paint { layout, image }
     }
 
     fn empty_viewer(&mut self, ui: &mut egui::Ui, canvas: egui::Rect, cx: &UiContext<'_, Self>) {

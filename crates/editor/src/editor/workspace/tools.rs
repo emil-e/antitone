@@ -6,6 +6,7 @@ use crate::editor::{
 };
 
 impl Editor {
+    #[cfg(test)]
     pub(in crate::editor) fn tool_start_available(&self) -> bool {
         !self.workspace_input.is_blocked()
     }

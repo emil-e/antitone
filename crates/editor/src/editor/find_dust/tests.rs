@@ -1,14 +1,15 @@
 use super::*;
-use crate::application::test_support::with_application;
-use crate::editor::{DVec3, history};
+use crate::application::{UiContext, test_support::with_application};
+use crate::editor::{DVec3, Editor, history};
 use antitone_dust_detection::{CALIBRATED_SCORE, search::Outline};
 use std::time::Duration;
 
 fn open(editor: &mut Editor, cx: &UiContext<'_, Editor>) -> Rc<RefCell<Review>> {
+    let services = editor.photo_toolbar().dust_services();
     Review::open(
         editor.document.view(),
         editor.document.editing.writer(),
-        editor.dust_services(),
+        services,
         &editor.document.viewer.visit.tools.handle(),
         &editor.context(cx),
     )
@@ -339,7 +340,7 @@ fn nominations_do_not_wait_for_correction_or_display() {
 
     with_application(editor, |app| {
         app.enter(|editor, cx| {
-            let mut services = editor.dust_services();
+            let mut services = editor.photo_toolbar().dust_services();
             services.gpu = None;
             let result = Review::open(
                 editor.document.view(),

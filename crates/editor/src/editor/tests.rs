@@ -2353,8 +2353,10 @@ fn controls_frame_sized(
             let cx = UiContext::render_only();
             editor.workspace_header(ui);
             egui::Panel::bottom("fixture-toolbar").show(ui, |ui| {
-                if let Some(action) = editor.photo_toolbar(ui, photo_toolbar::Layout::Full) {
-                    editor.apply_photo_action(action, &cx);
+                let context = editor.context(&cx);
+                let mut toolbar = editor.photo_toolbar();
+                if let Some(action) = toolbar.show(ui, photo_toolbar::Layout::Full, &context) {
+                    toolbar.apply(action, &context);
                 }
             });
             let pass = editor
