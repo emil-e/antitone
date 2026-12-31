@@ -23,7 +23,7 @@ fn unusable_saved_film_base_leaves_source_view_available_and_can_be_replaced() {
         ..Default::default()
     };
     project
-        .add_photo(Photo::new(fixture("roll-0.dng")))
+        .add_photo(Photo::from_capture(fixture("roll-0.dng")))
         .unwrap();
     project.save(&path, Save::New).unwrap();
 

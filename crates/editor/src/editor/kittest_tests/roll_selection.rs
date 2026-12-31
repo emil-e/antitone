@@ -275,16 +275,19 @@ fn roll_selection_removal_empty_reopen_and_reimport_preserve_accepted_state() {
                 vec![new_id]
             );
             let document = editor.document.accepted();
-            let source = document.project.photo(new_id).unwrap();
-            assert_eq!(source.path, paths[0]);
+            let photo = document.project.photo(new_id).unwrap();
             assert_eq!(
-                source.adjustment_layers.as_ref().unwrap().records()[0]
+                photo.source,
+                crate::project::Source::capture(paths[0].clone())
+            );
+            assert_eq!(
+                photo.adjustment_layers.as_ref().unwrap().records()[0]
                     .adjustment
                     .grade
                     .exposure,
                 0.
             );
-            assert!(source.repairs.repairs().is_empty());
+            assert!(photo.repairs.repairs().is_empty());
             assert_eq!(document.project.photos.len(), 1);
             assert_eq!(
                 editor.document.accepted().project.input.flat_field(),

@@ -60,7 +60,7 @@ fn cold_grids_and_capture_pose_come_from_one_native_lease_without_a_metering_pre
     .write();
     let mut document = Document::default();
     let id = document
-        .register(crate::project::Photo::new(raw.path().into()))
+        .register(crate::project::Photo::from_capture(raw.path().into()))
         .unwrap();
     document.project.input = InputSettings::Digital {};
     let facts = document.photo_facts(document.project.photo(id).unwrap());
@@ -151,7 +151,8 @@ fn grading_keeps_both_grids_but_replacing_the_source_releases_them() {
     assert!(Arc::ptr_eq(&input.grid, &reused.grid));
     assert!(Arc::ptr_eq(&input.photo_grid, &reused.photo_grid));
 
-    document.project.photo_mut(id).unwrap().path = "unavailable.dng".into();
+    document.project.photo_mut(id).unwrap().source =
+        crate::project::Source::capture("unavailable.dng".into());
     assert!(document.capture_key(id).is_err());
     inputs.retain(&document);
     assert_eq!(inputs.retained_bytes(), 0);

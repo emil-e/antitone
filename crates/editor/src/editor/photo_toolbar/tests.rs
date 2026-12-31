@@ -56,7 +56,7 @@ fn the_toolbar_edits_and_replaces_visit_tools_without_a_workspace() {
 
     let mut document = Document::default();
     let id = document
-        .register_fixture(Photo::new("one.dng".into()), [0, 0, 1800, 1200])
+        .register_fixture(Photo::from_capture("one.dng".into()), [0, 0, 1800, 1200])
         .unwrap();
     document.project.set_dmin(Some([0.75; 3]));
     let sampling = SamplingInputs::for_document(&document, None);

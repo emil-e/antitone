@@ -449,8 +449,8 @@ fn save_as_keeps_removed_source_identity_available_to_the_undo_snapshot() {
     imported
         .import(&[old.join("one.dng"), old.join("two.dng")])
         .unwrap();
-    for source in &mut imported.project.photos {
-        source.path = source.path.file_name().unwrap().into();
+    for capture in imported.project.captures_mut() {
+        capture.path = capture.path.file_name().unwrap().into();
     }
     let original_path = old.join("original.antitone");
     imported.project.save(&original_path, Save::New).unwrap();
@@ -484,13 +484,13 @@ fn save_as_rebases_both_sides_of_history_and_preserves_the_written_dirty_baselin
     let mut editor = controller();
     let scans = old.parent().unwrap().join("scans");
     std::fs::create_dir_all(&scans).unwrap();
-    for source in &mut editor.document.fixture().project.photos {
-        let name = source.path.file_name().unwrap().to_owned();
-        std::fs::copy(&source.path, scans.join(&name)).unwrap();
-        source.path = PathBuf::from("scans").join(name);
+    for capture in editor.document.fixture().project.captures_mut() {
+        let name = capture.path.file_name().unwrap().to_owned();
+        std::fs::copy(&capture.path, scans.join(&name)).unwrap();
+        capture.path = PathBuf::from("scans").join(name);
     }
     editor.document.fixture().path = Some(old.clone());
-    editor.document.fixture().register_capture_files().unwrap();
+    editor.document.fixture().register_photos();
     let source = editor.document.view().id().unwrap();
     let expected_locator = editor
         .document
@@ -1047,16 +1047,16 @@ fn correction_resource_failure_does_not_reverse_restoration_or_advance_history_a
                 .join("tests/fixtures/raw/patches.dng")],
         )
         .unwrap();
-    let source = &state.project.photos[0];
+    let photo = &state.project.photos[0];
     let map = Arc::new(
         crate::flat_field::FlatField::from_nodes(
-            state.fixture_area(source.id),
+            state.fixture_area(photo.id),
             [2, 2],
             vec![DVec3::splat(2.); 4],
         )
         .unwrap(),
     );
-    let field = crate::flat_field::FlatFieldSettings::new(source.path.clone(), map);
+    let field = crate::flat_field::FlatFieldSettings::new(photo.source.file_name().unwrap(), map);
     *state.project.input.flat_field_mut().unwrap() = Some(field);
     let mut editor = crate::editor::tests::fixture();
     editor.document = state.into();

@@ -253,13 +253,14 @@ fn switching_visits_reuses_resident_samples_without_reserving_cpu_space() {
 fn a_warm_digital_preview_cannot_supply_another_registrations_starting_exposure() {
     let file = crate::raw_fixture::bayer_dng_with_rgb([2949, 11796, 5898]);
     let input = crate::processing::InputSettings::Digital {};
-    let (source, info) = crate::editor::document::open_photo(file.path()).unwrap();
+    let (photo, info) = crate::editor::document::open_photo(file.path()).unwrap();
     let register = |starting_ev| {
         let mut document = Document::default();
         document.project.input = input.clone();
-        let mut source = source.clone();
-        source.starting_ev = starting_ev;
-        let id = document.register_resolved(source, info.clone()).unwrap();
+        let mut photo = photo.clone();
+        let crate::project::Source::Capture(capture) = &mut photo.source;
+        capture.starting_ev = starting_ev;
+        let id = document.register_resolved(photo, info.clone()).unwrap();
         (Editing::new(document).unwrap(), id)
     };
     let (recorded, a) = register(Some(1.75));

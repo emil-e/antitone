@@ -17,9 +17,9 @@ fn by_name(project: &crate::project::Project, descending: bool) -> Vec<PhotoId> 
     let mut names: Vec<_> = project
         .photos
         .iter()
-        .map(|source| {
-            let name = source.path.file_name().unwrap_or_default();
-            (source.id, name.to_string_lossy().to_lowercase())
+        .map(|photo| {
+            let name = photo.source.file_name().unwrap_or_default();
+            (photo.id, name.to_string_lossy().to_lowercase())
         })
         .collect();
     names.sort_by(|(_, left), (_, right)| {
@@ -145,7 +145,7 @@ impl RollOrder {
             .project
             .photos
             .iter()
-            .map(|source| (source.id, document.photo_facts(source).file.clone()))
+            .map(|photo| (photo.id, document.photo_facts(photo).file.clone()))
             .collect();
 
         let cache = self.cache.clone();

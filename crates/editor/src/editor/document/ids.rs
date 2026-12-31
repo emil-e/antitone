@@ -109,14 +109,9 @@ mod tests {
 
     fn fixture_photo(path: &str) -> Photo {
         Photo {
-            id: PhotoId(0),
-            path: path.into(),
-
-            starting_ev: None,
-            repairs: Default::default(),
             adjustment_layers: None,
             orientation: Some(Default::default()),
-            crop: None,
+            ..Photo::from_capture(path.into())
         }
     }
 
@@ -160,7 +155,7 @@ mod tests {
         let mut document = Document::default();
         let first = document.register(fixture_photo("one.dng")).unwrap();
         let mut copy = document.project.photo(first).unwrap().clone();
-        copy.path = "two.dng".into();
+        copy.source = crate::project::Source::capture("two.dng".into());
         let second = document.register(copy).unwrap();
         for id in [first, second] {
             let photo = document.project.photo(id).unwrap();

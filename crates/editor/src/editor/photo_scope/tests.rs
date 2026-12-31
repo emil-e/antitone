@@ -114,7 +114,7 @@ fn source_navigation_retires_measurement_independently_of_photographic_validatio
             let next = editor
                 .document
                 .fixture()
-                .register(crate::project::Photo::new("next.dng".into()))
+                .register(crate::project::Photo::from_capture("next.dng".into()))
                 .unwrap();
             editor.set_gamma(0.);
             editor.browse_photo(next, cx);
@@ -152,7 +152,7 @@ fn revisiting_the_same_source_does_not_restore_its_departed_measurement() {
     let next = editor
         .document
         .fixture()
-        .register(crate::project::Photo::new("next.dng".into()))
+        .register(crate::project::Photo::from_capture("next.dng".into()))
         .unwrap();
     let hold = crate::background::testing::pause();
     with_application(editor, |app| {
@@ -212,7 +212,7 @@ fn successful_source_revisit_cannot_restore_departed_measurement_results() {
     let next = editor
         .document
         .fixture()
-        .register(crate::project::Photo::new("next.dng".into()))
+        .register(crate::project::Photo::from_capture("next.dng".into()))
         .unwrap();
     let hold = crate::background::testing::pause();
     with_application(editor, |app| {
@@ -288,7 +288,7 @@ fn leaving_a_visit_retires_its_real_measurement_without_releasing_running_inputs
     let next = editor
         .document
         .fixture()
-        .register(crate::project::Photo::new(
+        .register(crate::project::Photo::from_capture(
             directory.path().join("missing.dng"),
         ))
         .unwrap();

@@ -133,8 +133,8 @@ impl CaptureRoll {
         };
         let project = crate::project::Project::load(&path).unwrap();
         let scans: Vec<_> = project
-            .photo_ids()
-            .map(|id| project.resolve_path(id, &path).unwrap())
+            .captures()
+            .map(|capture| capture.resolve(Some(&path)))
             .collect();
         assert!(scans.len() >= 2, "the walkthrough needs a roll");
         let find = |variable: &str| {

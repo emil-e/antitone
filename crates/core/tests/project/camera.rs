@@ -5,17 +5,10 @@ use antitone::{
 };
 use glam::{DMat3, DVec3};
 
-fn source() -> Photo {
+fn photo() -> Photo {
     Photo {
-        starting_ev: None,
-
-        id: PhotoId(0),
-        path: "test.ARW".into(),
-
-        adjustment_layers: Some(antitone::project::AdjustmentLayers::with_default_global()),
-        repairs: Default::default(),
         orientation: Some(Default::default()),
-        crop: None,
+        ..Photo::from_capture("test.ARW".into())
     }
 }
 
@@ -26,7 +19,7 @@ fn project() -> Project {
         }),
         ..Default::default()
     };
-    project.add_photo(source()).unwrap();
+    project.add_photo(photo()).unwrap();
     project
 }
 
@@ -115,8 +108,8 @@ fn mixed_camera_sources_preserve_calibration_and_roundtrip_each_development() {
     let mut project = project();
     let input = project.input.clone();
     for (index, width) in [900, 920].into_iter().enumerate() {
-        let mut other = source();
-        other.path = format!("other-{index}.ARW").into();
+        let mut other = photo();
+        other.source = antitone::project::Source::capture(format!("other-{index}.ARW").into());
         let active_area = [0, 0, width, 600];
         let id = project.add_photo(other).unwrap();
         assert_eq!(project.input, input);
@@ -147,15 +140,15 @@ fn retained_calibration_survives_source_replacement_and_roundtrip() {
     let mut restored = Project::load(&path).unwrap();
     assert_eq!(restored, project);
     assert_eq!(restored.input, input);
-    restored.add_photo(source()).unwrap();
+    restored.add_photo(photo()).unwrap();
     serde_json::to_value(&restored).unwrap();
     let mut corrupt = restored.clone();
-    let mut invalid = source();
-    invalid.path.clear();
+    let mut invalid = photo();
+    invalid.source = antitone::project::Source::capture(Default::default());
     invalid.id = PhotoId(restored.photo_ids().next().unwrap().0 + 1);
     corrupt.photos.push(invalid);
     assert!(
         corrupt.save(&path, Save::Replace).is_err(),
-        "a structurally valid source list must still reject an empty source locator"
+        "a photo must not refer to an empty capture path"
     );
 }

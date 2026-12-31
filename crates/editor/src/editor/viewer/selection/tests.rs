@@ -5,7 +5,7 @@ fn roll() -> (Project, [PhotoId; 5]) {
     let mut project = Project::default();
     let ids = std::array::from_fn(|index| {
         project
-            .add_photo(Photo::new(format!("{index}.dng").into()))
+            .add_photo(Photo::from_capture(format!("{index}.dng").into()))
             .unwrap()
     });
     (project, ids)

@@ -35,13 +35,9 @@ impl Input {
         let header = capture::inspect(file.path()).unwrap();
         let info = CaptureInfo::from(&header);
         let record = Photo {
-            starting_ev: None,
             id: PhotoId(1),
-            path: file.path().into(),
-            adjustment_layers: Some(antitone::project::AdjustmentLayers::with_default_global()),
-            repairs: Default::default(),
-            crop: None,
             orientation: Some(Default::default()),
+            ..Photo::from_capture(file.path().into())
         };
         let key = CaptureKey::capture(file.path(), &info).unwrap();
         Self { file, record, key }
@@ -289,7 +285,10 @@ fn exact_keys_follow_the_locator_and_frame_not_the_grade() {
         .edit(layers.records()[0].id, |layer| layer.grade.exposure = 2.0)
         .unwrap();
     assert_eq!(
-        CaptureKey::capture(&input.record.path, input.key.info()).unwrap(),
+        {
+            let antitone::project::Source::Capture(capture) = &input.record.source;
+            CaptureKey::capture(&capture.path, input.key.info()).unwrap()
+        },
         before
     );
     let directory = tempfile::tempdir().unwrap();

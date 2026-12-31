@@ -192,7 +192,7 @@ impl external_edit::Input for Request {
                 Some(previous),
                 self.project.as_deref(),
             );
-            document.register_capture_files()?;
+            document.register_photos();
         }
         let mut requested = Vec::with_capacity(self.photos.len());
         for photo in &self.photos {

@@ -1002,7 +1002,7 @@ fn untitled_lut_and_catalogue_reproduction_open_with_independent_labels() {
         ..Default::default()
     };
     project
-        .add_photo(Photo::new(fixture("roll-0.dng")))
+        .add_photo(Photo::from_capture(fixture("roll-0.dng")))
         .unwrap();
     let lut = constant_asset(0.5);
     project.rendering.lut = Some(lut.clone());

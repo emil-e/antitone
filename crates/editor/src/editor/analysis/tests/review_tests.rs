@@ -37,12 +37,12 @@ fn approved(document: &Document) -> analysis::Approved {
     analysis::Approved { entries }
 }
 
-fn add_review_photo(editor: &mut Editor, source: Photo) -> PhotoId {
+fn add_review_photo(editor: &mut Editor, photo: Photo) -> PhotoId {
     let info = editor.document.view().loaded().unwrap().key.info().clone();
     editor
         .document
         .fixture()
-        .register_resolved(source, info)
+        .register_resolved(photo, info)
         .unwrap()
 }
 
@@ -183,7 +183,7 @@ fn manual_analysis_warns_before_replacing_edits_on_any_photo() {
             app.enter(|editor, cx| {
                 let mut other = editor.document.accepted().project.photos[0].clone();
                 other.id = PhotoId(0);
-                other.path = "other.ARW".into();
+                other.source = crate::project::Source::capture("other.ARW".into());
                 match field {
                     0 => {
                         let layers = other.adjustment_layers.as_mut().unwrap();
@@ -257,7 +257,7 @@ fn unavailable_analysis_device_tears_down_review_and_restore_working_photo() {
             let first = editor.document.view().id();
             let mut other = editor.document.accepted().project.photos[0].clone();
             other.id = PhotoId(0);
-            other.path = "other.ARW".into();
+            other.source = crate::project::Source::capture("other.ARW".into());
             let layers = other.adjustment_layers.as_mut().unwrap();
             layers
                 .edit(layers.records()[0].id, |layer| layer.grade.exposure = 1.7)
@@ -307,7 +307,7 @@ fn retired_grades_do_not_trigger_the_photo_reset_warning() {
         app.enter(|editor, cx| {
             let mut retired = editor.document.accepted().project.photos[0].clone();
             retired.id = PhotoId(0);
-            retired.path = "retired.ARW".into();
+            retired.source = crate::project::Source::capture("retired.ARW".into());
             let layers = retired.adjustment_layers.as_mut().unwrap();
             layers
                 .edit(layers.records()[0].id, |layer| {
@@ -391,7 +391,7 @@ fn one_picture_selection_applies_to_the_roll_without_editing_the_project() {
         let (before, mut reply) = app.enter(|editor, cx| {
             let mut other = editor.document.accepted().project.photos[0].clone();
             other.id = PhotoId(0);
-            other.path = "other.ARW".into();
+            other.source = crate::project::Source::capture("other.ARW".into());
             let other = add_review_photo(editor, other);
             prepared(editor, cx);
             let before = editor.document.accepted().project.clone();
@@ -598,7 +598,7 @@ fn review_browsing_and_cancel_keep_the_displayed_photo_without_changing_multi_se
             let first = editor.document.view().id().unwrap();
             let mut other = editor.document.accepted().project.photos[0].clone();
             other.id = PhotoId(0);
-            other.path = "other.ARW".into();
+            other.source = crate::project::Source::capture("other.ARW".into());
             let other = add_review_photo(editor, other);
             editor.select_roll_photo(1, egui::Modifiers::COMMAND, cx);
             assert!(

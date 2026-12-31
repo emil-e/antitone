@@ -10,15 +10,8 @@ fn fixture() -> (Project, PhotoId) {
     let mut project = Project::default();
     let id = project
         .add_photo(Photo {
-            id: PhotoId(0),
-
-            starting_ev: None,
-            path: "negative.ARW".into(),
-
-            repairs: RepairSet::default(),
-            adjustment_layers: Some(antitone::project::AdjustmentLayers::with_default_global()),
             orientation: Some(Default::default()),
-            crop: None,
+            ..Photo::from_capture("negative.ARW".into())
         })
         .unwrap();
     (project, id)
@@ -57,7 +50,7 @@ fn exact_instructions_and_empty_repair_arrays_roundtrip() {
 
     let mut wire: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    let stored = &wire["sources"][0]["repairs"];
+    let stored = &wire["photos"][0]["repairs"];
     let repairs = stored.as_array().unwrap();
     assert_eq!(repairs.len(), 2);
     let repair = &repairs[0];
@@ -69,7 +62,7 @@ fn exact_instructions_and_empty_repair_arrays_roundtrip() {
     assert_eq!(mask["size"], json!([4, 3]));
     assert!(mask.get("bits").is_none());
 
-    let repair = wire["sources"][0]["repairs"][0].as_object_mut().unwrap();
+    let repair = wire["photos"][0]["repairs"][0].as_object_mut().unwrap();
     let mask = repair.remove("mask").unwrap();
     repair.insert("support".into(), mask);
     let legacy = directory.path().join("legacy-repair.antitone");
@@ -106,25 +99,25 @@ fn malformed_repair_sets_reject_during_deserialization() {
     let malformed = directory.path().join("malformed-repairs.antitone");
     let baseline = serde_json::to_value(&project).unwrap();
     let changes = [
-        ("/sources/0/repairs/0/id", json!(0)),
-        ("/sources/0/repairs/1/id", json!(1)),
-        ("/sources/0/repairs/0/mask/runs", json!([])),
-        ("/sources/0/repairs/0/mask/runs", json!([[1, 0]])),
-        ("/sources/0/repairs/0/mask/runs", json!([[1, 2], [2, 2]])),
-        ("/sources/0/repairs/0/mask/runs", json!([[1, 2], [3, 1]])),
-        ("/sources/0/repairs/0/mask/runs", json!([[4, 1], [1, 1]])),
-        ("/sources/0/repairs/0/mask/runs", json!([[11, 2]])),
-        ("/sources/0/repairs/0/mask/runs", json!([[1, u32::MAX]])),
-        ("/sources/0/repairs/0/mask/size", json!([u32::MAX, 2])),
-        ("/sources/0/repairs/0/mask/size", json!([513, 512])),
-        ("/sources/0/repairs/0/mask/origin", json!([u32::MAX, 1])),
-        ("/sources/0/repairs/0/origin", json!("future_detector")),
+        ("/photos/0/repairs/0/id", json!(0)),
+        ("/photos/0/repairs/1/id", json!(1)),
+        ("/photos/0/repairs/0/mask/runs", json!([])),
+        ("/photos/0/repairs/0/mask/runs", json!([[1, 0]])),
+        ("/photos/0/repairs/0/mask/runs", json!([[1, 2], [2, 2]])),
+        ("/photos/0/repairs/0/mask/runs", json!([[1, 2], [3, 1]])),
+        ("/photos/0/repairs/0/mask/runs", json!([[4, 1], [1, 1]])),
+        ("/photos/0/repairs/0/mask/runs", json!([[11, 2]])),
+        ("/photos/0/repairs/0/mask/runs", json!([[1, u32::MAX]])),
+        ("/photos/0/repairs/0/mask/size", json!([u32::MAX, 2])),
+        ("/photos/0/repairs/0/mask/size", json!([513, 512])),
+        ("/photos/0/repairs/0/mask/origin", json!([u32::MAX, 1])),
+        ("/photos/0/repairs/0/origin", json!("future_detector")),
         (
-            "/sources/0/repairs/0/mask",
+            "/photos/0/repairs/0/mask",
             json!({"origin": [20, 20], "size": [300, 300], "runs": [[0, 65537]]}),
         ),
-        ("/sources/0/repairs/0/mask/size", json!([0, 3])),
-        ("/sources/0/repairs/0/offset", json!({"unknown": 1})),
+        ("/photos/0/repairs/0/mask/size", json!([0, 3])),
+        ("/photos/0/repairs/0/offset", json!({"unknown": 1})),
     ];
 
     for (pointer, value) in changes {
@@ -133,7 +126,7 @@ fn malformed_repair_sets_reject_during_deserialization() {
         std::fs::write(&malformed, serde_json::to_vec(&wire).unwrap()).unwrap();
         assert!(Project::load(&malformed).is_err(), "{pointer}");
         assert!(
-            serde_json::from_value::<RepairSet>(wire["sources"][0]["repairs"].clone()).is_err(),
+            serde_json::from_value::<RepairSet>(wire["photos"][0]["repairs"].clone()).is_err(),
             "standalone repair set accepted {pointer}"
         );
     }
@@ -144,12 +137,12 @@ fn all_repair_fields_are_required_and_unknown_fields_reject() {
     let (project, _) = with_repairs();
     let baseline = serde_json::to_value(&project).unwrap();
     for pointer in [
-        "/sources/0",
-        "/sources/0/repairs/0",
-        "/sources/0/repairs/0/mask",
+        "/photos/0",
+        "/photos/0/repairs/0",
+        "/photos/0/repairs/0/mask",
     ] {
         let object = baseline.pointer(pointer).unwrap().as_object().unwrap();
-        let required: Vec<_> = if pointer == "/sources/0" {
+        let required: Vec<_> = if pointer == "/photos/0" {
             vec!["repairs".to_owned()]
         } else {
             object.keys().cloned().collect()
@@ -189,13 +182,13 @@ fn legacy_enabled_and_last_id_are_not_accepted_in_current_projects() {
     let path = directory.path().join("obsolete.antitone");
 
     let mut enabled = wire.clone();
-    enabled["sources"][0]["repairs"][0]["enabled"] = json!(false);
+    enabled["photos"][0]["repairs"][0]["enabled"] = json!(false);
     std::fs::write(&path, serde_json::to_vec(&enabled).unwrap()).unwrap();
     assert!(Project::load(&path).is_err());
 
-    wire["sources"][0]["repairs"] = json!({
+    wire["photos"][0]["repairs"] = json!({
         "last_id": 2,
-        "repairs": wire["sources"][0]["repairs"]
+        "repairs": wire["photos"][0]["repairs"]
     });
     std::fs::write(&path, serde_json::to_vec(&wire).unwrap()).unwrap();
     assert!(Project::load(&path).is_err());
@@ -203,14 +196,10 @@ fn legacy_enabled_and_last_id_are_not_accepted_in_current_projects() {
 
 #[test]
 fn schema_five_reports_unsupported_schema_instead_of_missing_repair_state() {
-    let (project, _) = fixture();
-    let mut wire = serde_json::to_value(project).unwrap();
-    wire["schema"] = json!(5);
-    wire["sources"][0]
-        .as_object_mut()
-        .unwrap()
-        .remove("repairs");
-    let error = serde_json::from_value::<Project>(wire).unwrap_err();
+    // Project files put the schema first, so an unsupported version stops the
+    // reader before it needs to interpret any photo records.
+    let wire = r#"{"schema":5,"sources":[{"id":1,"path":"negative.ARW"}]}"#;
+    let error = serde_json::from_str::<Project>(wire).unwrap_err();
     assert!(
         error.to_string().contains("unsupported project schema"),
         "{error}"
@@ -221,7 +210,7 @@ fn schema_five_reports_unsupported_schema_instead_of_missing_repair_state() {
 fn exhausted_allocator_is_retained_but_cannot_wrap_or_reuse_an_id() {
     let (project, id) = with_repairs();
     let mut wire = serde_json::to_value(&project).unwrap();
-    wire["sources"][0]["repairs"][1]["id"] = json!(u64::MAX);
+    wire["photos"][0]["repairs"][1]["id"] = json!(u64::MAX);
     let mut loaded: Project = serde_json::from_value(wire).unwrap();
     serde_json::to_value(&loaded).unwrap();
     let before = loaded.clone();
@@ -269,27 +258,17 @@ fn saved_mask_and_donor_compatibility_depends_on_the_acquired_raster() {
 #[test]
 fn stored_offset_reproduces_donors_and_f32_bits() {
     let (project, id) = with_repairs();
-    let source = project.photo(id).unwrap();
+    let photo = project.photo(id).unwrap();
     let base = |[x, y]: [u32; 2]| Ok([x as f32 * 0.001 - 0.2, y as f32 * 0.002, 2.]);
-    let offset = source.repairs.repairs()[0].offset;
-    let before = evaluate(
-        &source.repairs.repairs()[0],
-        [12, 12, 864, 576].into(),
-        base,
-    )
-    .unwrap();
+    let offset = photo.repairs.repairs()[0].offset;
+    let before = evaluate(&photo.repairs.repairs()[0], [12, 12, 864, 576].into(), base).unwrap();
 
     let wire = serde_json::to_vec(&project).unwrap();
     let loaded: Project = serde_json::from_slice(&wire).unwrap();
     serde_json::to_value(&loaded).unwrap();
-    let source = loaded.photo(id).unwrap();
-    assert_eq!(source.repairs.repairs()[0].offset, offset);
-    let after = evaluate(
-        &source.repairs.repairs()[0],
-        [12, 12, 864, 576].into(),
-        base,
-    )
-    .unwrap();
+    let photo = loaded.photo(id).unwrap();
+    assert_eq!(photo.repairs.repairs()[0].offset, offset);
+    let after = evaluate(&photo.repairs.repairs()[0], [12, 12, 864, 576].into(), base).unwrap();
     assert_eq!(before.donors, after.donors);
     assert_eq!(
         before
@@ -308,11 +287,11 @@ fn uneven_36_photo_roll_with_fragmented_masks_saves_beyond_the_former_eight_mib_
     let (mut project, id) = fixture();
     let template = project.photo(id).unwrap().clone();
     for index in 1..36 {
-        let mut source = template.clone();
-        source.path = format!("photo-{index}.ARW").into();
-        project.add_photo(source).unwrap();
+        let mut photo = template.clone();
+        photo.source = antitone::project::Source::capture(format!("photo-{index}.ARW").into());
+        project.add_photo(photo).unwrap();
     }
-    for source in project.photos.iter_mut().take(3) {
+    for photo in project.photos.iter_mut().take(3) {
         for index in 0..6 {
             let bits = (0..128 * 128)
                 .map(|i| (i % 128 + i / 128) % 2 == 0)
@@ -325,7 +304,7 @@ fn uneven_36_photo_roll_with_fragmented_masks_saves_beyond_the_former_eight_mib_
             .unwrap();
             let active: antitone::geometry::SourceRegion = [12, 12, 864, 576].into();
             let offset = nearest_offset(&support, active).unwrap();
-            source
+            photo
                 .repairs
                 .insert(support, RepairOrigin::Manual, offset)
                 .unwrap();

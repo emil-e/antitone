@@ -101,7 +101,7 @@ pub(super) fn unprepared_fixture() -> (Editor, tempfile::TempDir) {
         .project
         .photo_mut(id)
         .unwrap()
-        .path = path.clone();
+        .source = crate::project::Source::capture(path.clone());
     let info = {
         let mut ready = editor.document.view().loaded_mut().unwrap();
         let info = ready.key.info().clone();
@@ -117,21 +117,22 @@ pub(super) fn unprepared_fixture() -> (Editor, tempfile::TempDir) {
             .unwrap()
             .clone();
         s.id = PhotoId(0);
-        s.path = directory.path().join(format!("photo-{i}.ARW"));
+        let path = directory.path().join(format!("photo-{i}.ARW"));
+        s.source = crate::project::Source::capture(path.clone());
         let layers = s.adjustment_layers.as_mut().unwrap();
         layers
             .edit(layers.records()[0].id, |layer| {
                 layer.grade.exposure = i as f64 / 10.
             })
             .unwrap();
-        std::fs::write(&s.path, b"metadata-only source fixture").unwrap();
+        std::fs::write(&path, b"metadata-only source fixture").unwrap();
         editor
             .document
             .fixture()
             .register_resolved(s, info.clone())
             .unwrap();
     }
-    editor.document.fixture().register_capture_files().unwrap();
+    editor.document.fixture().register_photos();
     editor.document.fixture().record_info(id, info);
 
     (editor, directory)
@@ -607,8 +608,12 @@ fn stale_evidence_authored_crops_membership_and_document_cannot_be_promoted() {
             // A new publication also retires the draft when it has equal geometry.
             1 => edit_regions(&mut e, |_| {}),
             2 => {
-                e.document.fixture().project.photo_mut(ids[1]).unwrap().path =
-                    "unavailable.dng".into()
+                e.document
+                    .fixture()
+                    .project
+                    .photo_mut(ids[1])
+                    .unwrap()
+                    .source = crate::project::Source::capture("unavailable.dng".into())
             }
             3 => e.document.fixture().project.photo_mut(ids[1]).unwrap().crop = Some(small()),
             4 => e
@@ -620,12 +625,18 @@ fn stale_evidence_authored_crops_membership_and_document_cannot_be_promoted() {
             5 => {
                 let replacement = directory.path().join("replacement.ARW");
                 std::fs::write(&replacement, b"metadata-only source fixture").unwrap();
-                e.document.fixture().project.photo_mut(ids[1]).unwrap().path = replacement;
+                e.document
+                    .fixture()
+                    .project
+                    .photo_mut(ids[1])
+                    .unwrap()
+                    .source = crate::project::Source::capture(replacement);
             }
             6 => e.document.install(Document::default()),
             7 => {
                 let mut peer = e.document.accepted().project.photo(ids[1]).unwrap().clone();
-                peer.path = directory.path().join("new-peer.ARW");
+                peer.source =
+                    crate::project::Source::capture(directory.path().join("new-peer.ARW"));
                 e.document.fixture().project.add_photo(peer).unwrap();
             }
             _ => unreachable!(),

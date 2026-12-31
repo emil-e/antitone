@@ -159,8 +159,9 @@ fn changed_supporting_geometry_prevents_any_selected_crop_from_being_applied() {
         let mut document = editor.document.fixture();
         let peer = document.project.photos[1].id;
         std::fs::copy(document.capture_path(peer).unwrap(), &copy).unwrap();
-        document.project.photo_mut(peer).unwrap().path = copy.clone();
-        document.register_capture_files().unwrap();
+        document.project.photo_mut(peer).unwrap().source =
+            crate::project::Source::capture(copy.clone());
+        document.register_photos();
         peer
     };
     let info = crate::capture::CaptureInfo::from(&crate::raw::capture::inspect(&copy).unwrap());
@@ -191,7 +192,7 @@ fn changed_supporting_geometry_prevents_any_selected_crop_from_being_applied() {
                 .project
                 .photo_mut(peer)
                 .unwrap()
-                .path = "unavailable.dng".into();
+                .source = crate::project::Source::capture("unavailable.dng".into());
             let accepted = editor.document.accepted().project.clone();
             editor.finish_auto_crop(true);
             accepted

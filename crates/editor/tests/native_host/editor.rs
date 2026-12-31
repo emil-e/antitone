@@ -1,5 +1,5 @@
 use super::*;
-use antitone::project::{Photo, PhotoId, Project, Save};
+use antitone::project::{Photo, Project, Save};
 
 use antitone_editor::editor::Editor;
 use std::path::{Path, PathBuf};
@@ -15,16 +15,8 @@ pub(super) fn fixture_project(directory: &Path) -> host::Result<PathBuf> {
         ..Default::default()
     };
     project.add_photo(Photo {
-        id: PhotoId(0),
-
-        starting_ev: None,
-
-        path,
-
-        adjustment_layers: Some(antitone::project::AdjustmentLayers::with_default_global()),
-        repairs: Default::default(),
         orientation: Some(Default::default()),
-        crop: None,
+        ..Photo::from_capture(path)
     })?;
     let path = directory.join("native-editor.antitone.json");
     project.save(&path, Save::New)?;

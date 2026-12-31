@@ -14,16 +14,16 @@ fn fixture() -> Editor {
     let mut editor = crate::editor::tests::authored_fixture(&["roll-0.dng", "roll-1.dng"]);
     editor.set_dmin(Some(DVec3::splat(0.8)));
     let document = editor.document.accepted();
-    let source = &document.project.photos[0];
+    let photo = &document.project.photos[0];
     let map = Arc::new(
         crate::flat_field::FlatField::from_nodes(
-            document.fixture_area(source.id),
+            document.fixture_area(photo.id),
             [2, 2],
             vec![DVec3::new(1.1, 0.9, 1.05); 4],
         )
         .unwrap(),
     );
-    let settings = FlatFieldSettings::new(source.path.clone(), map);
+    let settings = FlatFieldSettings::new(photo.source.file_name().unwrap(), map);
     *editor
         .document
         .fixture()

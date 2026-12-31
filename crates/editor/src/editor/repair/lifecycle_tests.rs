@@ -64,7 +64,7 @@ fn viewer_recipes_freeze_effective_repair_drafts_without_changing_accepted_or_ot
     let mut e = editor();
     let source = e.document.view().id().unwrap();
     let mut other = e.document.accepted().project.photo(source).unwrap().clone();
-    other.path = "other-repair-photo.dng".into();
+    other.source = crate::project::Source::capture("other-repair-photo.dng".into());
     let info = e
         .document
         .accepted()

@@ -163,16 +163,17 @@ fn correction_retains_calibration_on_save() {
     let directory = tempfile::tempdir().unwrap();
     let mut document = calibrated(directory.path());
     let calibration = document.project.calibration().unwrap().unwrap();
-    let source = &document.project.photos[0];
+    let photo = &document.project.photos[0];
     let field = Arc::new(
         crate::flat_field::FlatField::from_nodes(
-            document.fixture_area(source.id),
+            document.fixture_area(photo.id),
             [2, 2],
             vec![DVec3::new(1.1, 0.9, 1.2); 4],
         )
         .unwrap(),
     );
-    let settings = crate::flat_field::FlatFieldSettings::new(source.path.clone(), field);
+    let settings =
+        crate::flat_field::FlatFieldSettings::new(photo.source.file_name().unwrap(), field);
     *document.project.input.flat_field_mut().unwrap() = Some(settings);
     assert_eq!(Some(calibration), document.project.calibration().unwrap());
     let path = directory.path().join("correction.antitone");
@@ -197,7 +198,7 @@ fn persistence_preserves_mask_intent_independently_of_rendering() {
                 .unwrap(),
         );
         *document.project.input.flat_field_mut().unwrap() = Some(
-            crate::flat_field::FlatFieldSettings::new(reference.path.clone(), map),
+            crate::flat_field::FlatFieldSettings::new(reference.source.file_name().unwrap(), map),
         );
         let ordered = document.project.photos[0].id;
         document.project.remove_from_filmstrip(ordered).unwrap();
@@ -231,7 +232,7 @@ fn persistence_preserves_mask_intent_independently_of_rendering() {
         assert_ne!(std::fs::read(&path).unwrap(), bytes);
         assert_eq!(Document::open(&path).unwrap().project, written.project);
         let complete = std::fs::read(&path).unwrap();
-        edited.project.photos[0].path.clear();
+        edited.project.photos[0].source = crate::project::Source::capture(Default::default());
         assert!(edited.save(&path, Save::Replace).is_err());
         assert_eq!(std::fs::read(&path).unwrap(), complete);
         assert_eq!(saved.project, opened.project);

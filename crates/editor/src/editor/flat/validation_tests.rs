@@ -236,7 +236,7 @@ fn preparing_and_reusing_a_map_are_independent_of_photo_camera_descriptors() {
         .unwrap();
     let mut second = document.project.photos[0].clone();
     second.id = PhotoId(0);
-    second.path = "second.dng".into();
+    second.source = crate::project::Source::capture("second.dng".into());
     let id = document.register(second).unwrap();
     assert!(Arc::ptr_eq(
         &prepared,
@@ -245,7 +245,8 @@ fn preparing_and_reusing_a_map_are_independent_of_photo_camera_descriptors() {
             .prepared()
             .unwrap()
     ));
-    document.project.photo_mut(id).unwrap().path = "other.dng".into();
+    document.project.photo_mut(id).unwrap().source =
+        crate::project::Source::capture("other.dng".into());
     serde_json::to_value(&document.project).unwrap();
     let before = document.project.clone();
     let map = &document.project.input.flat_field().unwrap().map;

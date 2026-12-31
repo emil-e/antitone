@@ -786,16 +786,17 @@ fn same_proxy_inspection_reuses_unchanged_correction_but_refreshes_changed_proje
 
         let id = editor.document.view().id().unwrap();
         let document = editor.document.accepted();
-        let source = document.project.photo(id).unwrap();
+        let photo = document.project.photo(id).unwrap();
         let map = Arc::new(
             crate::flat_field::FlatField::from_nodes(
-                document.fixture_area(source.id),
+                document.fixture_area(photo.id),
                 [2, 2],
                 vec![glam::DVec3::new(0.8, 1.1, 1.2); 4],
             )
             .unwrap(),
         );
-        let settings = crate::flat_field::FlatFieldSettings::new(source.path.clone(), map);
+        let settings =
+            crate::flat_field::FlatFieldSettings::new(photo.source.file_name().unwrap(), map);
         set_fixture_correction(&mut editor, Some(settings));
         pollster::block_on(editor.correction().wait_until_ready()).unwrap();
         let corrected_capture = capture

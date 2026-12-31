@@ -425,7 +425,7 @@ fn authored_project_relative_locator_develops_a_cold_thumbnail() {
         let mut document = Document::default();
         document.path = Some(directory.path().join("grades/project.json"));
         let id = document
-            .register(Photo::new("../inputs/scan.dng".into()))
+            .register(Photo::from_capture("../inputs/scan.dng".into()))
             .unwrap();
         assert!(document.known_info(id).is_err());
         let instance = crate::gpu::instance();

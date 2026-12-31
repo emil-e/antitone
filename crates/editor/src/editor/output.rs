@@ -619,12 +619,10 @@ impl Editor {
         let document = self.document.accepted();
         let mut protected = document
             .project
-            .photos
-            .iter()
-            .map(|s| {
-                document.capture_path(s.id).and_then(|path| {
-                    std::path::absolute(path).map_err(|error| Error::Export(error.to_string()))
-                })
+            .captures()
+            .map(|capture| {
+                std::path::absolute(capture.resolve(document.path.as_deref()))
+                    .map_err(|error| Error::Export(error.to_string()))
             })
             .collect::<Result<Vec<_>, _>>()?;
         if let Some(path) = &document.path {

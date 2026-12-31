@@ -219,7 +219,8 @@ fn successful_correction_does_not_dismiss_its_unread_failure() {
                 )
                 .unwrap(),
             );
-            let field = crate::flat_field::FlatFieldSettings::new(photo.path.clone(), map);
+            let field =
+                crate::flat_field::FlatFieldSettings::new(photo.source.file_name().unwrap(), map);
             *candidate.project.input.flat_field_mut().unwrap() = Some(field);
             editor.start_correction(candidate, cx);
         });

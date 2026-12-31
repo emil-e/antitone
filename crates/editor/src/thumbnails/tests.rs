@@ -38,7 +38,7 @@ fn authored_raw_produces_resident_and_graded_thumbnails_without_a_painter() {
         header.colour,
         crate::raw::capture::Colour::Profile(_)
     ));
-    let mut source = crate::project::Photo::new(file.path().into());
+    let mut source = crate::project::Photo::from_capture(file.path().into());
     source.orientation = Some(
         crate::raw::photo_orientation_from_libraw_flip(header.capture_flip().unwrap()).unwrap(),
     );

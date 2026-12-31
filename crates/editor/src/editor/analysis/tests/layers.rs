@@ -64,10 +64,10 @@ fn photo_initialization_replaces_only_analyzed_layers_and_retains_id_history() {
         document.project.photo_mut(first).unwrap().adjustment_layers = Some(local_records());
         document.seed_fixture_ids(first);
         for (name, ordered) in [("offscreen.ARW", true), ("retired.ARW", false)] {
-            let mut source = document.project.photo(first).unwrap().clone();
-            source.id = PhotoId(0);
-            source.path = name.into();
-            let id = document.project.add_photo(source).unwrap();
+            let mut photo = document.project.photo(first).unwrap().clone();
+            photo.id = PhotoId(0);
+            photo.source = crate::project::Source::capture(name.into());
+            let id = document.project.add_photo(photo).unwrap();
             if !ordered {
                 document.project.remove_from_filmstrip(id).unwrap();
             }
@@ -230,7 +230,7 @@ fn retired_local_records_do_not_trigger_reset_but_removing_the_last_layer_does()
         app.enter(|editor, cx| {
             let mut retired = editor.document.accepted().project.photos[0].clone();
             retired.id = PhotoId(0);
-            retired.path = "retired.ARW".into();
+            retired.source = crate::project::Source::capture("retired.ARW".into());
             retired.adjustment_layers = Some(local_records());
             let id = editor
                 .document

@@ -40,8 +40,9 @@ fn cold_sdk_project_exports_reopen_as_scalar_corresponding_tiff_and_ap0_exr() {
     project.save(&project_path, Save::New).unwrap();
     let loaded = Project::load(&project_path).unwrap();
     serde_json::to_value(&loaded).unwrap();
-    let source = loaded.photo(id).unwrap();
-    let scan = LoadedCapture::open(&source.path).unwrap();
+    let photo = loaded.photo(id).unwrap();
+    let antitone::project::Source::Capture(capture) = &photo.source;
+    let scan = LoadedCapture::open(&capture.path).unwrap();
     assert_eq!(CaptureInfo::from(&header), *scan.info());
     let (device, queue) = test_device();
     let renderer =

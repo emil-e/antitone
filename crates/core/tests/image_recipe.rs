@@ -19,15 +19,8 @@ fn project() -> (Project, PhotoId) {
     };
     let id = project
         .add_photo(Photo {
-            id: PhotoId(0),
-
-            starting_ev: None,
-            path: "negative.ARW".into(),
-
             orientation: Some(Default::default()),
-            crop: None,
-            repairs: Default::default(),
-            adjustment_layers: Some(antitone::project::AdjustmentLayers::with_default_global()),
+            ..Photo::from_capture("negative.ARW".into())
         })
         .unwrap();
     (project, id)
@@ -64,7 +57,7 @@ fn saved_negative_noise_reduction_is_roll_wide_and_leaves_the_neutral_prefix_unc
     );
 
     let mut second = project.photo(first).unwrap().clone();
-    second.path = "other.ARW".into();
+    second.source = antitone::project::Source::capture("other.ARW".into());
     let second = project.add_photo(second).unwrap();
     let unfiltered = project
         .fixture_recipe(first, [12, 12, 864, 576].into())
@@ -175,7 +168,8 @@ fn source_identity_includes_only_active_interpretation_controls() {
     assert_eq!(silver.baseline.wb, Default::default());
     assert_eq!(silver.denoise.unwrap().chroma, 0.);
     assert_eq!(silver.denoise.unwrap().luminance, 0.2);
-    project.photo_mut(id).unwrap().starting_ev = Some(2.);
+    let antitone::project::Source::Capture(input) = &mut project.photo_mut(id).unwrap().source;
+    input.starting_ev = Some(2.);
     project.input.scan_mut().unwrap().illumination = Illumination::default();
     project.input.film_baseline_mut().unwrap().wb.tint = -0.5;
     assert_eq!(silver, capture(&project));
@@ -285,8 +279,8 @@ fn accepted_recipes_capture_grades_composition_and_repair_metadata() {
     );
     project.input = original_gamma;
     let mut metadata = serde_json::to_value(&project).unwrap();
-    metadata["sources"][0]["repairs"][0]["id"] = 4.into();
-    metadata["sources"][0]["repairs"][0]["origin"] = "detected".into();
+    metadata["photos"][0]["repairs"][0]["id"] = 4.into();
+    metadata["photos"][0]["repairs"][0]["origin"] = "detected".into();
     let metadata: Project = serde_json::from_value(metadata).unwrap();
     let captured_metadata = metadata
         .fixture_recipe(id, [12, 12, 864, 576].into())
@@ -314,7 +308,7 @@ fn accepted_recipes_capture_grades_composition_and_repair_metadata() {
 fn recipe_capture_uses_the_requested_photo_and_deleted_photos_leave_only_correction_provenance() {
     let (mut project, first) = project();
     let mut second = project.photo(first).unwrap().clone();
-    second.path = "other.ARW".into();
+    second.source = antitone::project::Source::capture("other.ARW".into());
     let layers = second.adjustment_layers.as_mut().unwrap();
     layers
         .edit(layers.records()[0].id, |layer| layer.grade.exposure = 2.)
@@ -323,7 +317,7 @@ fn recipe_capture_uses_the_requested_photo_and_deleted_photos_leave_only_correct
     let map = Arc::new(
         FlatField::from_nodes([12, 12, 864, 576], [2, 2], vec![glam::DVec3::ONE; 4]).unwrap(),
     );
-    let field = FlatFieldSettings::new(project.photo(second).unwrap().path.clone(), map);
+    let field = FlatFieldSettings::new("other.ARW", map);
     *project.input.flat_field_mut().unwrap() = Some(field.clone());
     assert!(project.contains_photo(first) && project.contains_photo(second));
     let a = project

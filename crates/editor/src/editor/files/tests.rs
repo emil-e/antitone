@@ -31,9 +31,10 @@ fn save_dialog_directory_uses_first_roll_member_then_saved_project() {
     let mut document = Document::default();
     assert_eq!(project_save_directory(&document), None);
     for folder in ["first", "second"] {
-        let mut source = editor.document.accepted().project.photos[0].clone();
-        source.path = directory.path().join(folder).join("photo.ARW");
-        document.register(source).unwrap();
+        let mut photo = editor.document.accepted().project.photos[0].clone();
+        photo.source =
+            crate::project::Source::capture(directory.path().join(folder).join("photo.ARW"));
+        document.register(photo).unwrap();
     }
     assert_eq!(
         project_save_directory(&document),
@@ -830,15 +831,8 @@ fn fixture() -> Editor {
         .fixture()
         .register_fixture(
             Photo {
-                starting_ev: None,
-
-                id: PhotoId(0),
-                path: "fixture.ARW".into(),
-
-                adjustment_layers: Some(crate::project::AdjustmentLayers::with_default_global()),
-                repairs: Default::default(),
                 orientation: Some(Default::default()),
-                crop: None,
+                ..Photo::from_capture("fixture.ARW".into())
             },
             [0, 0, 900, 600],
         )
@@ -920,7 +914,7 @@ fn orientation_is_source_owned_and_restored_without_changing_grade_on_load() {
                 .photo(id)
                 .unwrap()
                 .clone();
-            other.path = "second.ARW".into();
+            other.source = crate::project::Source::capture("second.ARW".into());
             other.orientation = Some(Orientation::default());
             other.crop = None;
             let layers = other.adjustment_layers.as_mut().unwrap();
@@ -960,7 +954,7 @@ fn orientation_is_source_owned_and_restored_without_changing_grade_on_load() {
             let ungraded = editor
                 .document
                 .fixture()
-                .register(Photo::new("ungraded.ARW".into()))
+                .register(Photo::from_capture("ungraded.ARW".into()))
                 .unwrap();
             editor.browse_photo(ungraded, cx);
             assert_eq!(editor.photo_settings(), GradeSettings::default());
@@ -1046,7 +1040,7 @@ fn save_snapshot_flushes_current_photo_and_retains_other_source_settings() {
         .photo(one)
         .unwrap()
         .clone();
-    other.path = "unvisited.ARW".into();
+    other.source = crate::project::Source::capture("unvisited.ARW".into());
     let two = editor.document.fixture().register(other).unwrap();
     editor.set_test_photo_settings(|photo| {
         *photo = GradeSettings {
@@ -1136,7 +1130,7 @@ fn navigation_and_view_state_do_not_dirty_a_saved_document() {
             let second = editor
                 .document
                 .fixture()
-                .register(Photo::new("second.ARW".into()))
+                .register(Photo::from_capture("second.ARW".into()))
                 .unwrap();
             let directory = tempfile::tempdir().unwrap();
             let path = directory.path().join("project.antitone.json");

@@ -28,8 +28,8 @@ use std::sync::Arc;
 #[test]
 fn filmstrip_and_lightbox_browse_the_same_reordered_roll_without_a_workspace() {
     let mut document = Document::default();
-    let [a, b, c] =
-        ["c.dng", "b.dng", "a.dng"].map(|name| document.register(Photo::new(name.into())).unwrap());
+    let [a, b, c] = ["c.dng", "b.dng", "a.dng"]
+        .map(|name| document.register(Photo::from_capture(name.into())).unwrap());
     let editing = Editing::new(document).unwrap();
     let correction = correction::State::default();
     let mut viewer = Viewer::new(

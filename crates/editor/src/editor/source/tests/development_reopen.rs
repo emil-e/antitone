@@ -152,7 +152,7 @@ fn alternate_wb_resolves_again_from_raw_on_reopen_without_remetering_digital() {
     scope.capture().save(&path, Save::New).unwrap();
     let wire: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     assert!(wire.get("development_metadata").is_none());
-    assert_eq!(wire["sources"][0]["starting_ev"], ev);
+    assert_eq!(wire["photos"][0]["source"]["starting_ev"], ev);
 
     drop((first, scope));
     loader.close();
@@ -204,8 +204,8 @@ fn cold_acquisition_uses_the_current_dng_matrix_for_preview_and_export() {
     let path = dir.path().join("roll.antitone");
     document.save(&path, Save::New).unwrap();
     let wire: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    assert!(wire["sources"][0].get("white_balance").is_none());
-    assert!(wire["sources"][0].get("camera_to_ap1").is_none());
+    assert!(wire["photos"][0]["source"].get("white_balance").is_none());
+    assert!(wire["photos"][0]["source"].get("camera_to_ap1").is_none());
 
     std::fs::remove_file(&raw).unwrap();
     let missing = Document::open(&path).unwrap();
@@ -253,7 +253,13 @@ fn open_keeps_the_map_when_the_reference_is_unavailable() {
             .unwrap(),
     );
     let settings = FlatFieldSettings::new(
-        document.project.photo(reference_id).unwrap().path.clone(),
+        document
+            .project
+            .photo(reference_id)
+            .unwrap()
+            .source
+            .file_name()
+            .unwrap(),
         map.clone(),
     );
     *document.project.input.flat_field_mut().unwrap() = Some(settings);
@@ -321,8 +327,16 @@ fn cold_preparation_and_export_acquire_captures_on_both_backends() {
                     )
                     .unwrap(),
                 );
-                let field =
-                    FlatFieldSettings::new(document.project.photo(id).unwrap().path.clone(), map);
+                let field = FlatFieldSettings::new(
+                    document
+                        .project
+                        .photo(id)
+                        .unwrap()
+                        .source
+                        .file_name()
+                        .unwrap(),
+                    map,
+                );
                 *document.project.input.flat_field_mut().unwrap() = Some(field);
             }
             let baseline = ReferenceExposure::Matched(StartingExposure {
@@ -341,10 +355,9 @@ fn cold_preparation_and_export_acquire_captures_on_both_backends() {
             let opened = Document::open(&project_path).unwrap();
             assert!(!opened.dirty(), "opening metadata must not edit the grade");
             assert_eq!(opened.project, saved.project);
-            assert_eq!(
-                reopened_project.photo(id).unwrap().starting_ev,
-                digital.then(|| baseline.ev())
-            );
+            let crate::project::Source::Capture(capture) =
+                &reopened_project.photo(id).unwrap().source;
+            assert_eq!(capture.starting_ev, digital.then(|| baseline.ev()));
             let opened: DocumentScope = opened.into();
             let correction = Arc::new(crate::editor::correction::Cache::new(&device)).prepare(
                 opened

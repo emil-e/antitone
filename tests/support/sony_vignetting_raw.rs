@@ -132,7 +132,7 @@ fn original_sites_are_shaded_before_channel_specific_reconstruction() {
 fn headroom_measurements_compose_with_residual_flat_field() {
     use antitone::{
         flat_field::{FlatField, FlatFieldSettings},
-        project::{Photo, PhotoId, Project, Save},
+        project::{Photo, Project, Save},
     };
     use std::sync::Arc;
     let file = source(
@@ -179,16 +179,8 @@ fn headroom_measurements_compose_with_residual_flat_field() {
     };
     let id = project
         .add_photo(Photo {
-            id: PhotoId(0),
-
-            starting_ev: None,
-
-            path: file.path().into(),
-
-            repairs: Default::default(),
-            adjustment_layers: Some(antitone::project::AdjustmentLayers::with_default_global()),
             orientation: Some(Default::default()),
-            crop: None,
+            ..Photo::from_capture(file.path().into())
         })
         .unwrap();
     assert_eq!(
@@ -203,10 +195,8 @@ fn headroom_measurements_compose_with_residual_flat_field() {
     );
     let field =
         Arc::new(FlatField::from_nodes([0, 0, 64, 64], [2, 2], vec![DVec3::splat(3.); 4]).unwrap());
-    *project.input.flat_field_mut().unwrap() = Some(FlatFieldSettings::new(
-        project.photo(id).unwrap().path.clone(),
-        field.clone(),
-    ));
+    *project.input.flat_field_mut().unwrap() =
+        Some(FlatFieldSettings::new(file.path(), field.clone()));
     let recipe = project.image_recipe_for_capture(id, &scan, None).unwrap();
     assert_eq!(
         (base).validate().unwrap(),

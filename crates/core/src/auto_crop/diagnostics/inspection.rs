@@ -96,9 +96,7 @@ fn capture(
         if case.spec.windows.is_empty() {
             return Err("capture requires independently supplied windows for every case".into());
         }
-        let locator = case
-            .project
-            .resolve_path(case.spec.source, &case.project_path)?;
+        let locator = case.capture_path()?;
         originals.push(Original::new(locator, raw_root)?);
     }
     fs::create_dir(out)?;

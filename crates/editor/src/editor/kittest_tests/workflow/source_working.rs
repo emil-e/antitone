@@ -285,7 +285,8 @@ fn reopened_digital_photo_paints_its_saved_grade_from_disk_before_native_or_card
     let native = LoadedCapture::open(&path).unwrap();
     disk.store(&key, &crate::editor::tests::camera_proxy(&native))
         .unwrap();
-    document.project.photos[0].starting_ev = Some(1.75);
+    let crate::project::Source::Capture(capture) = &mut document.project.photos[0].source;
+    capture.starting_ev = Some(1.75);
     document
         .project
         .save(&project, crate::project::Save::New)

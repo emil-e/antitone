@@ -252,8 +252,8 @@ fn fitting_uses_each_acquired_camera_mapping_across_capture_whites_and_correctio
         assert_eq!(request.document.project, before);
         for (after, before) in outcome.project(&before).photos.iter().zip(&before.photos) {
             assert_eq!(
-                (after.id, &after.path, after.orientation),
-                (before.id, &before.path, before.orientation)
+                (after.id, &after.source, after.orientation),
+                (before.id, &before.source, before.orientation)
             );
         }
         scheduler.close();

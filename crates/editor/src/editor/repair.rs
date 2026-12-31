@@ -1654,7 +1654,7 @@ mod tests {
             .photo(first_source)
             .unwrap()
             .clone();
-        second_record.path = "second.ARW".into();
+        second_record.source = crate::project::Source::capture("second.ARW".into());
         let second_source = editor
             .document
             .fixture()

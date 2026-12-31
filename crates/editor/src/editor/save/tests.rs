@@ -109,7 +109,7 @@ fn queued_save_excludes_later_discoveries_and_keeps_them_for_the_next_save() {
     let id = editor
         .document
         .fixture()
-        .register(Photo::new(raw.path().to_owned()))
+        .register(Photo::from_capture(raw.path().to_owned()))
         .unwrap();
     let loader = crate::capture::CaptureLoader::new();
     let directory = tempfile::tempdir().unwrap();
@@ -134,7 +134,8 @@ fn queued_save_excludes_later_discoveries_and_keeps_them_for_the_next_save() {
         app.run_until(Duration::from_secs(15), |e| !e.interaction_blocked());
         let before = Project::load(&first).unwrap();
         assert_eq!(before.photo(id).unwrap().orientation, None);
-        assert_eq!(before.photo(id).unwrap().starting_ev, None);
+        let crate::project::Source::Capture(capture) = &before.photo(id).unwrap().source;
+        assert_eq!(capture.starting_ev, None);
         app.enter(|e, cx| {
             assert!(!e.document.dirty());
             e.save_project(next.clone(), Save::New, None, cx);
@@ -143,7 +144,8 @@ fn queued_save_excludes_later_discoveries_and_keeps_them_for_the_next_save() {
         let after = Project::load(&next).unwrap();
         let photo = after.photo(id).unwrap();
         assert!(photo.orientation.is_some());
-        assert_eq!(photo.starting_ev, Some(measured));
+        let crate::project::Source::Capture(capture) = &photo.source;
+        assert_eq!(capture.starting_ev, Some(measured));
     });
     loader.close();
 }
@@ -367,7 +369,8 @@ fn acquisition_validates_physical_inputs_without_editor_and_keeps_the_parent_cac
     .unwrap();
     assert!(Arc::ptr_eq(&acquired.capture, &scan));
     let mut candidate = document.clone();
-    candidate.project.photo_mut(source).unwrap().path = "missing-source.dng".into();
+    candidate.project.photo_mut(source).unwrap().source =
+        crate::project::Source::capture("missing-source.dng".into());
     let load = crate::editor::source::acquire(&candidate, source, provider).unwrap();
     assert!(pollster::block_on(load).is_err());
     assert_eq!(document.project, accepted);

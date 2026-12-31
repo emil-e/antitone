@@ -217,7 +217,7 @@ fn history_replaces_the_visit_when_the_same_photo_points_to_another_file() {
                 .project
                 .photo_mut(id)
                 .unwrap()
-                .path = copy.clone();
+                .source = crate::project::Source::capture(copy.clone());
             editor.record_edit(before, "Change source file", None);
             editor.browse_photo(id, cx);
             editor.visit_lifetime()

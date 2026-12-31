@@ -127,15 +127,9 @@ fn project(input: crate::processing::InputSettings) -> (Project, PhotoId) {
     };
     let id = project
         .add_photo(Photo {
-            starting_ev: None,
-
-            id: PhotoId(0),
-            path: "graph-input.dng".into(),
-
             orientation: Some(Default::default()),
-            crop: None,
-            repairs: Default::default(),
             adjustment_layers: None,
+            ..Photo::from_capture("graph-input.dng".into())
         })
         .unwrap();
     (project, id)
@@ -456,7 +450,8 @@ fn an_uncalibrated_negative_has_camera_and_inspection_endpoints_but_no_positive(
 fn recorded_digital_exposure_applies_only_to_the_positive() {
     let (_, queue, renderer) = crate::photographic::test_support::render_context();
     let (mut project, id) = project(crate::processing::InputSettings::Digital {});
-    project.photo_mut(id).unwrap().starting_ev = Some(1.);
+    let crate::project::Source::Capture(capture) = &mut project.photo_mut(id).unwrap().source;
+    capture.starting_ev = Some(1.);
     let recipe = fixture_recipe(&project, id);
     let source = evaluation::source(Arc::new(CameraLight));
     let positive = original_unrepaired(source.clone(), None, &recipe).unwrap();

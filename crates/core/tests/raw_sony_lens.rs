@@ -385,7 +385,7 @@ fn resampled_measurements_accept_finite_developed_samples_from_clipped_sensor_si
 fn save_open_preserves_the_grade_and_uses_current_lens_development() {
     use antitone::{
         flat_field::{FlatField, FlatFieldSettings},
-        project::{Photo, PhotoId, Project, Save},
+        project::{Photo, Project, Save},
     };
     use std::sync::Arc;
     let file = source(Order::Little, profile_tags(Order::Little), false, false);
@@ -415,16 +415,8 @@ fn save_open_preserves_the_grade_and_uses_current_lens_development() {
     };
     let id = project
         .add_photo(Photo {
-            id: PhotoId(0),
-
-            starting_ev: None,
-
-            path: file.path().into(),
-
             orientation: Some(Default::default()),
-            crop: None,
-            repairs: Default::default(),
-            adjustment_layers: Some(antitone::project::AdjustmentLayers::with_default_global()),
+            ..Photo::from_capture(file.path().into())
         })
         .unwrap();
     let map = Arc::new(
@@ -440,7 +432,7 @@ fn save_open_preserves_the_grade_and_uses_current_lens_development() {
         )
         .unwrap(),
     );
-    let field = FlatFieldSettings::new(project.photo(id).unwrap().path.clone(), map.clone());
+    let field = FlatFieldSettings::new(file.path(), map.clone());
     *project.input.flat_field_mut().unwrap() = Some(field);
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("sony.antitone");

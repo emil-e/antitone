@@ -153,12 +153,12 @@ fn workload(
         let header = crate::raw::capture::inspect(&path).map_err(|e| e.to_string())?;
         calibration::source_bound(&header)?;
         let flip = header.capture_flip().map_err(|e| e.to_string())?;
-        let mut source = Photo::new(path);
-        source.orientation =
+        let mut photo = Photo::from_capture(path);
+        photo.orientation =
             Some(crate::raw::photo_orientation_from_libraw_flip(flip).map_err(|e| e.to_string())?);
         let info = crate::capture::CaptureInfo::from(&header);
         document
-            .register_resolved(source, info)
+            .register_resolved(photo, info)
             .map_err(|e| e.to_string())?;
     }
     let count = Arc::new(AtomicUsize::new(0));

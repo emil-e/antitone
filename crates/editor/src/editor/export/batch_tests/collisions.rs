@@ -161,9 +161,9 @@ fn filesystem_equivalent_unicode_names_never_replace_an_earlier_batch_output() {
             .project
             .photo_mut(ids[index])
             .unwrap()
-            .path = copy;
+            .source = crate::project::Source::capture(copy);
     }
-    editor.document.fixture().register_capture_files().unwrap();
+    editor.document.fixture().register_photos();
     let mut settings = draft(directory.path());
     settings.collision = Collision::Replace;
     let request = editor.capture_export(&settings).unwrap();
@@ -209,9 +209,9 @@ fn duplicate_basenames_are_disambiguated_even_when_replace_is_confirmed() {
             .project
             .photo_mut(*id)
             .unwrap()
-            .path = copy;
+            .source = crate::project::Source::capture(copy);
     }
-    editor.document.fixture().register_capture_files().unwrap();
+    editor.document.fixture().register_photos();
     let mut settings = draft(directory.path());
     settings.collision = Collision::Replace;
     let request = editor.capture_export(&settings).unwrap();

@@ -54,14 +54,15 @@ fn document_edits_share_admission_and_publish_registered_source_metadata_with_hi
             .photo(document.project.photos[0].id)
             .unwrap()
             .clone();
-        record.path = path.clone();
+        record.source = crate::project::Source::capture(path.clone());
         let area = document.fixture_area(record.id);
         let reference = document.register_fixture(record, area).unwrap();
         let record = document.project.photo(reference).unwrap();
         let map = Arc::new(
             crate::flat_field::FlatField::from_nodes(area, [2, 2], vec![DVec3::ONE; 4]).unwrap(),
         );
-        let field = crate::flat_field::FlatFieldSettings::new(record.path.clone(), map);
+        let field =
+            crate::flat_field::FlatFieldSettings::new(record.source.file_name().unwrap(), map);
         *document.project.input.flat_field_mut().unwrap() = Some(field);
         reference
     });

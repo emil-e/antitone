@@ -15,7 +15,7 @@ fn reopened_inactive_texture_is_usable_and_can_be_repaired_before_enabling() {
         ..Default::default()
     };
     project
-        .add_photo(Photo::new(fixture("roll-0.dng")))
+        .add_photo(Photo::from_capture(fixture("roll-0.dng")))
         .unwrap();
     project.rendering.grain = GrainSettings {
         size: 0.12,

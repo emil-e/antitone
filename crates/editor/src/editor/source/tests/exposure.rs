@@ -13,7 +13,7 @@ fn an_edit_in_progress_observes_discovery_without_republishing_or_copying_facts(
     let mut document = Document::default();
     document.project.input = InputSettings::Digital {};
     let id = document
-        .register(crate::project::Photo::new(raw.path().to_owned()))
+        .register(crate::project::Photo::from_capture(raw.path().to_owned()))
         .unwrap();
     let mut scope: DocumentScope = document.into();
     let candidate = scope.capture();
@@ -26,9 +26,10 @@ fn an_edit_in_progress_observes_discovery_without_republishing_or_copying_facts(
     scope.install(candidate);
     let accepted = scope.accepted();
     assert_eq!(accepted.image_recipe(id).unwrap(), recipe);
-    let source = accepted.project.photo(id).unwrap();
-    assert_eq!(source.orientation, None);
-    assert_eq!(source.starting_ev, None);
+    let photo = accepted.project.photo(id).unwrap();
+    assert_eq!(photo.orientation, None);
+    let crate::project::Source::Capture(capture) = &photo.source;
+    assert_eq!(capture.starting_ev, None);
 }
 
 #[test]
@@ -121,17 +122,15 @@ fn digital_acquisition_resolves_before_ready_reuses_cached_source_and_leaves_oth
     assert!(
         saved
             .project
-            .photos
-            .iter()
-            .all(|source| source.starting_ev.is_none())
+            .captures()
+            .all(|capture| capture.starting_ev.is_none())
     );
     let file_project = crate::project::Project::load(&path).unwrap();
+    let crate::project::Source::Capture(capture) = &file_project.photo(first_id).unwrap().source;
+    assert_eq!(capture.starting_ev, Some(reference.ev()));
+    let crate::project::Source::Capture(capture) = &file_project.photos[1].source;
     assert_eq!(
-        file_project.photo(first_id).unwrap().starting_ev,
-        Some(reference.ev())
-    );
-    assert_eq!(
-        file_project.photos[1].starting_ev, None,
+        capture.starting_ev, None,
         "saving must not meter the unvisited photo"
     );
     let reopened: DocumentScope = Document::open(&path).unwrap().into();
@@ -140,9 +139,8 @@ fn digital_acquisition_resolves_before_ready_reuses_cached_source_and_leaves_oth
         reopened
             .accepted()
             .project
-            .photos
-            .iter()
-            .all(|source| source.starting_ev.is_none())
+            .captures()
+            .all(|capture| capture.starting_ev.is_none())
     );
     reopened.cache.set_budget(64 << 20);
     let reacquired = load(&reopened);
@@ -354,7 +352,8 @@ fn save_and_open_preserve_restored_normalization_without_admitting_rendering() {
             assert!(!opened.dirty());
         } else {
             let mut saved = Project::load(&path).unwrap();
-            saved.photo_mut(id).unwrap().starting_ev = Some(3.);
+            let crate::project::Source::Capture(capture) = &mut saved.photo_mut(id).unwrap().source;
+            capture.starting_ev = Some(3.);
             saved.save(&path, Save::Replace).unwrap();
             let mut opened =
                 Document::open(&path).expect("rendering range must not restrict metadata Open");

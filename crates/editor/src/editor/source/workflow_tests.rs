@@ -92,7 +92,7 @@ fn retiring_the_visit_drops_its_pending_canvas_proxy() {
     let other = editor
         .document
         .fixture()
-        .register(crate::project::Photo::new(other_path.clone()))
+        .register(crate::project::Photo::from_capture(other_path.clone()))
         .unwrap();
     let (release, gate) = futures_channel::oneshot::channel();
     with_application(editor, |app| {
@@ -351,7 +351,7 @@ fn retiring_source_ownership_does_not_clear_an_unrelated_document_activity() {
             let id = editor
                 .document
                 .fixture()
-                .register(crate::project::Photo::new("not-opened.dng".into()))
+                .register(crate::project::Photo::from_capture("not-opened.dng".into()))
                 .unwrap();
             editor.browse_photo(id, cx);
             let _activity = editor
@@ -376,7 +376,7 @@ fn selected_native_pixels_need_only_the_source_loader() {
     let id = editor
         .document
         .fixture()
-        .register(crate::project::Photo::new(path()))
+        .register(crate::project::Photo::from_capture(path()))
         .unwrap();
     with_application(editor, |app| {
         start(app);
@@ -703,16 +703,17 @@ fn correction_accepts_while_selected_source_input_is_held_and_preserves_its_visi
         });
         app.enter(|e, cx| {
             let mut candidate = e.document.capture();
-            let source = candidate.project.photo(selected).unwrap();
+            let photo = candidate.project.photo(selected).unwrap();
             let map = Arc::new(
                 crate::flat_field::FlatField::from_nodes(
-                    candidate.fixture_area(source.id),
+                    candidate.fixture_area(photo.id),
                     [2, 2],
                     vec![glam::DVec3::splat(2.); 4],
                 )
                 .unwrap(),
             );
-            let field = crate::flat_field::FlatFieldSettings::new(source.path.clone(), map);
+            let field =
+                crate::flat_field::FlatFieldSettings::new(photo.source.file_name().unwrap(), map);
             *candidate.project.input.flat_field_mut().unwrap() = Some(field);
             e.start_correction(candidate, cx);
         });

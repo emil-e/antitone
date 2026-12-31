@@ -168,7 +168,7 @@ fn visit_photo(harness: &mut Harness<'_, Editor>, id: PhotoId) {
             .project
             .photo(id)
             .unwrap()
-            .path
+            .source
             .file_name()
             .unwrap()
             .to_str()

@@ -16,7 +16,7 @@ use egui_kittest::{Harness, kittest::Queryable};
 fn controls_navigate_and_inspect_a_laid_out_photo_before_pixels_arrive() {
     let mut document = Document::default();
     let id = document
-        .register_fixture(Photo::new("one.dng".into()), [0, 0, 1800, 1200])
+        .register_fixture(Photo::from_capture("one.dng".into()), [0, 0, 1800, 1200])
         .unwrap();
     document.project.set_dmin(Some([0.75; 3]));
     let key = document.capture_key(id).unwrap();

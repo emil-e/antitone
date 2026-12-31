@@ -381,12 +381,14 @@ impl Writer {
 }
 
 fn check_photos(current: &Project, candidate: &Project) -> Result<(), Error> {
-    // Writers may remove or reorder photos. Only registration can introduce
-    // an identity, and only Save As can change the corresponding locator.
-    let mut remaining: std::collections::HashMap<_, _> =
-        current.photos.iter().map(|s| (s.id, &s.path)).collect();
+    // Ordinary edits may remove or reorder photos, but cannot replace their sources.
+    let mut remaining: std::collections::HashMap<_, _> = current
+        .photos
+        .iter()
+        .map(|photo| (photo.id, &photo.source))
+        .collect();
     for photo in &candidate.photos {
-        if remaining.remove(&photo.id) != Some(&photo.path) || photo.starting_ev.is_some() {
+        if remaining.remove(&photo.id) != Some(&photo.source) {
             return Err(Error::InvalidParameter("invalid photo registration"));
         }
     }

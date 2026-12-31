@@ -194,7 +194,7 @@ fn film_seed_routing_uses_source_identity_not_visit_identity() {
             .unwrap()
             .clone();
         other.id = PhotoId(0);
-        other.path = "another-film-seed.ARW".into();
+        other.source = crate::project::Source::capture("another-film-seed.ARW".into());
         let development = editor.document.view().loaded().unwrap().key.info().clone();
         let other = editor
             .document

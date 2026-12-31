@@ -24,11 +24,11 @@ fn compare_thumbnail_delivery(corrected: bool) -> Vec<[f32; 4]> {
         .into(),
         ..Default::default()
     };
-    let mut source = crate::project::Photo::new(path);
-    source.orientation = Some(
+    let mut photo = crate::project::Photo::from_capture(path);
+    photo.orientation = Some(
         crate::raw::photo_orientation_from_libraw_flip(header.capture_flip().unwrap()).unwrap(),
     );
-    let id = project.add_photo(source).unwrap();
+    let id = project.add_photo(photo).unwrap();
     project.rendering.grain.enabled = true;
     project.rendering.grain.amount = 0.;
     project.rendering.halation.enabled = true;

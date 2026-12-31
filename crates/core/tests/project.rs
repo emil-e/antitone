@@ -27,23 +27,16 @@ fn fixture(directory: &std::path::Path) -> (Project, PhotoId, PhotoId) {
         }),
         ..Default::default()
     };
-    let source = |name: &str| {
+    let photo = |name: &str| {
         let path = directory.join(name);
-        std::fs::write(&path, b"test source bytes").unwrap();
+        std::fs::write(&path, b"test photo bytes").unwrap();
         Photo {
-            starting_ev: None,
-
-            id: PhotoId(0),
-            path: name.into(),
-
-            adjustment_layers: Some(antitone::project::AdjustmentLayers::with_default_global()),
-            repairs: Default::default(),
             orientation: Some(Default::default()),
-            crop: None,
+            ..Photo::from_capture(name.into())
         }
     };
-    let dmin_photo_id = project.add_photo(source("dmin.ARW")).unwrap();
-    let photo_id = project.add_photo(source("photo.ARW")).unwrap();
+    let dmin_photo_id = project.add_photo(photo("dmin.ARW")).unwrap();
+    let photo_id = project.add_photo(photo("photo.ARW")).unwrap();
     if let InputSettings::Film {
         interpretation:
             antitone::processing::FilmInterpretation::Negative {
@@ -110,7 +103,7 @@ fn source_does_not_save_decoder_facts() {
     let directory = tempfile::tempdir().unwrap();
     let (project, _, _) = fixture(directory.path());
     let current = serde_json::to_value(&project).unwrap();
-    let source = &current["sources"][0];
+    let source = &current["photos"][0]["source"];
 
     assert!(source.get("active_area").is_none());
     assert!(source.get("layout").is_none());
@@ -130,7 +123,7 @@ fn source_does_not_save_decoder_facts() {
         "decode",
     ] {
         let mut obsolete = current.clone();
-        obsolete["sources"][0][field] = serde_json::json!({});
+        obsolete["photos"][0]["source"][field] = serde_json::json!({});
         assert!(
             serde_json::from_value::<Project>(obsolete).is_err(),
             "{field}"
@@ -155,7 +148,7 @@ fn analysis_support_is_not_part_of_the_project_format() {
 }
 
 #[test]
-fn reorder_requires_a_complete_permutation_without_mutating_sources_on_failure() {
+fn reorder_requires_a_complete_permutation_without_mutating_photos_on_failure() {
     let directory = tempfile::tempdir().unwrap();
     let (mut project, first, second) = fixture(directory.path());
     let original = project.clone();
@@ -243,7 +236,7 @@ fn layer_and_project_grades_roundtrip_independently() {
     );
     let json = serde_json::to_value(&project).unwrap();
     assert!(json.get("grade").is_none());
-    let saved = &json["sources"][0]["adjustment_layers"][0]["adjustment"]["grade"];
+    let saved = &json["photos"][0]["adjustment_layers"][0]["adjustment"]["grade"];
     assert_eq!(saved, &serde_json::to_value(photo).unwrap());
 
     project.grade.tone.pivot = 0.3;
@@ -507,7 +500,7 @@ fn shared_orientation_roundtrips_independent_edits_in_scan_then_photo_order() {
     let wire: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     assert!(wire["input"]["scan"].get("orientation").is_none());
     assert!(wire.get("orientation").is_none());
-    let rows = wire["sources"].as_array().unwrap();
+    let rows = wire["photos"].as_array().unwrap();
     assert_eq!(
         rows[0]["orientation"],
         serde_json::json!(Orientation::default())
@@ -566,14 +559,14 @@ fn shared_orientation_roundtrips_independent_edits_in_scan_then_photo_order() {
         value["input"]["scan"]["orientation"],
         serde_json::json!({"turns":"one","flip_horizontal":true,"flip_vertical":false})
     );
-    let source = value["sources"]
+    let photo = value["photos"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|source| source["id"] == one.0)
+        .find(|photo| photo["id"] == one.0)
         .unwrap();
     assert_eq!(
-        source["orientation"],
+        photo["orientation"],
         serde_json::json!({"turns":"three","flip_horizontal":false,"flip_vertical":false})
     );
 
@@ -607,7 +600,7 @@ fn both_orientation_records_reject_old_and_invalid_shapes() {
         for photo in [false, true] {
             let mut value = original.clone();
             if photo {
-                value["sources"][0]["orientation"] = bad.clone();
+                value["photos"][0]["orientation"] = bad.clone();
             } else {
                 value["input"]["scan"]["orientation"] = bad.clone();
             }
@@ -628,7 +621,7 @@ fn crops_roundtrip_by_photo_id_and_reject_outside_fractional_or_empty_coverage()
         width: 321,
         height: 213,
     });
-    let source = project.photo(one).unwrap().clone();
+    let photo = project.photo(one).unwrap().clone();
     project.photo_mut(one).unwrap().crop = Some(crop);
     project.photos.reverse();
     let path = dir.path().join("crop.json");
@@ -639,7 +632,7 @@ fn crops_roundtrip_by_photo_id_and_reject_outside_fractional_or_empty_coverage()
     assert!(restored.photo(two).unwrap().crop.is_none());
     let mut without_crop = restored.photo(one).unwrap().clone();
     without_crop.crop = None;
-    assert_eq!(without_crop, source);
+    assert_eq!(without_crop, photo);
     for invalid in [
         Crop {
             center: [0., 0.],
@@ -665,9 +658,7 @@ fn crops_roundtrip_by_photo_id_and_reject_outside_fractional_or_empty_coverage()
     assert_eq!(Project::load(&path).unwrap(), restored);
     let crop_index = restored.photo_ids().position(|id| id == one).unwrap();
     let mut value = serde_json::to_value(&restored).unwrap();
-    let saved_crop = value["sources"][crop_index]["crop"]
-        .as_object_mut()
-        .unwrap();
+    let saved_crop = value["photos"][crop_index]["crop"].as_object_mut().unwrap();
     assert!(!saved_crop.contains_key("angle"));
     saved_crop.insert("basis".into(), serde_json::json!(1.));
     assert!(serde_json::from_value::<Project>(value).is_err());
@@ -806,8 +797,8 @@ fn dmin_is_rgb_only_and_survives_removal_of_all_source_records() {
     let calibration = project.calibration().unwrap().unwrap();
     let dmin = calibration.dmin.to_array();
     let mut value = serde_json::to_value(&project).unwrap();
-    assert_eq!(value["schema"], 55);
-    assert!(value["sources"][0].get("fingerprint").is_none());
+    assert_eq!(value["schema"], 56);
+    assert!(value["photos"][0].get("fingerprint").is_none());
     assert_eq!(
         value["input"]["interpretation"]["dmin"],
         serde_json::json!(dmin)
@@ -874,12 +865,12 @@ fn project_round_trips_photo_order_without_capture_time() {
     let mut stored: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     assert!(stored.get("order").is_none());
-    assert_eq!(stored["sources"][0]["id"], second.0);
-    assert_eq!(stored["sources"][1]["id"], first.0);
+    assert_eq!(stored["photos"][0]["id"], second.0);
+    assert_eq!(stored["photos"][1]["id"], first.0);
     assert_eq!(Project::load(&path).unwrap(), project);
 
-    assert!(stored["sources"][1].get("capture_time").is_none());
-    stored["sources"][1]["capture_time"] = 20250228144433u64.into();
+    assert!(stored["photos"][1].get("capture_time").is_none());
+    stored["photos"][1]["capture_time"] = 20250228144433u64.into();
     std::fs::write(&path, serde_json::to_vec(&stored).unwrap()).unwrap();
     assert!(
         Project::load(&path)
@@ -914,8 +905,11 @@ fn source_locator_changes_preserve_calibration() {
     let calibration = project.calibration().unwrap();
     let moved = dir.path().join("renamed.ARW");
     std::fs::rename(dir.path().join("dmin.ARW"), &moved).unwrap();
-    project.photo_mut(dmin_photo_id).unwrap().path = moved.clone();
-    assert_eq!(project.photo(dmin_photo_id).unwrap().path, moved);
+    project.photo_mut(dmin_photo_id).unwrap().source = Source::capture(moved.clone());
+    assert_eq!(
+        project.photo(dmin_photo_id).unwrap().source,
+        Source::capture(moved)
+    );
     assert_eq!(project.calibration().unwrap(), calibration);
 }
 
@@ -978,7 +972,7 @@ fn failed_save_and_unknown_schema_never_damage_the_previous_document() {
 #[test]
 fn extended_white_balance_roundtrips_only_for_the_film_baseline() {
     let dir = tempfile::tempdir().unwrap();
-    let (mut project, source, _) = fixture(dir.path());
+    let (mut project, photo, _) = fixture(dir.path());
     let extended = Balance {
         warmth: -1.25,
         tint: 1.5,
@@ -996,7 +990,7 @@ fn extended_white_balance_roundtrips_only_for_the_film_baseline() {
     std::fs::write(&path, serde_json::to_vec(&invalid).unwrap()).unwrap();
     assert!(Project::load(&path).is_err());
     let layers = project
-        .photo_mut(source)
+        .photo_mut(photo)
         .unwrap()
         .adjustment_layers
         .as_mut()
@@ -1029,7 +1023,7 @@ fn malformed_source_records_are_rejected() {
     let dir = tempfile::tempdir().unwrap();
     let (project, photo_id, _) = fixture(dir.path());
     let mut identity = serde_json::to_value(&project).unwrap();
-    identity["sources"][0]["fingerprint"] =
+    identity["photos"][0]["fingerprint"] =
         serde_json::json!({"bytes": 1, "blake3": "a".repeat(64)});
     assert!(serde_json::from_value::<Project>(identity).is_err());
     let mut numeric = project.clone();
@@ -1095,18 +1089,12 @@ fn schema_50_and_the_removed_dmax_field_are_rejected() {
     assert!(error.contains("unsupported project schema"), "{error}");
 }
 
-fn mixed_source(path: &str) -> Photo {
+fn mixed_photo(path: &str) -> Photo {
     let path = std::path::PathBuf::from(path);
     std::fs::write(&path, b"mixed source bytes").unwrap();
     Photo {
-        starting_ev: None,
-        id: PhotoId(0),
-        path,
-
-        adjustment_layers: Some(antitone::project::AdjustmentLayers::with_default_global()),
-        repairs: Default::default(),
         orientation: Some(Default::default()),
-        crop: None,
+        ..Photo::from_capture(path)
     }
 }
 
@@ -1118,12 +1106,12 @@ fn binding_supplied_development_does_not_change_or_require_project_sources() {
         ..Default::default()
     };
     let first = project
-        .add_photo(mixed_source(
+        .add_photo(mixed_photo(
             directory.path().join("camera-a.ARW").to_str().unwrap(),
         ))
         .unwrap();
     let second = project
-        .add_photo(mixed_source(
+        .add_photo(mixed_photo(
             directory.path().join("camera-b.ARW").to_str().unwrap(),
         ))
         .unwrap();
@@ -1154,27 +1142,27 @@ fn binding_supplied_development_does_not_change_or_require_project_sources() {
 }
 
 #[test]
-fn adding_sources_preserves_the_default_input() {
+fn adding_photos_preserves_the_default_input() {
     let directory = tempfile::tempdir().unwrap();
     let mut project = Project::default();
     assert!(matches!(project.input, InputSettings::Film { .. }));
     assert!(project.input.flat_field().is_none());
 
     project
-        .add_photo(mixed_source(
+        .add_photo(mixed_photo(
             directory.path().join("roll-a.ARW").to_str().unwrap(),
         ))
         .unwrap();
 
     project
-        .add_photo(mixed_source(
+        .add_photo(mixed_photo(
             directory.path().join("roll-b.ARW").to_str().unwrap(),
         ))
         .unwrap();
 
     let input = project.input.clone();
     let third = project
-        .add_photo(mixed_source(
+        .add_photo(mixed_photo(
             directory.path().join("camera-b.ARW").to_str().unwrap(),
         ))
         .unwrap();

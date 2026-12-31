@@ -395,7 +395,8 @@ mod tests {
             );
         }
 
-        document.fixture().project.photo_mut(ids[1]).unwrap().path = "replaced.ARW".into();
+        document.fixture().project.photo_mut(ids[1]).unwrap().source =
+            crate::project::Source::capture("replaced.ARW".into());
         let changed = Inputs::new(document.accepted(), document.spatial.ready(), None);
         assert!(!draft.preview_valid(&changed));
         assert!(changed.spatial_current.get().is_some());

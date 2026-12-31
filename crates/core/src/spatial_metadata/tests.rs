@@ -25,15 +25,8 @@ fn fixture() -> (TempDir, Project, Metadata, Vec<Input>) {
         let area = [13, 29, 1280, 1920];
         let id = project
             .add_photo(Photo {
-                starting_ev: None,
-
-                id: PhotoId(0),
-                path: path.clone(),
-
-                repairs: Default::default(),
-                adjustment_layers: Some(crate::project::AdjustmentLayers::with_default_global()),
                 orientation: Some(Default::default()),
-                crop: None,
+                ..Photo::from_capture(path.clone())
             })
             .unwrap();
         let observation = region([16., 112., 12., 84.]);
@@ -378,8 +371,9 @@ fn a_roll_cannot_be_reused_or_published_with_missing_extra_or_ambiguous_inputs()
     project.photos[2] = removed;
 
     let mut extra = project.photos[0].clone();
-    extra.path = extra.path.with_file_name("new-source.raw");
-    let capture_path = extra.path.clone();
+    let crate::project::Source::Capture(capture) = &mut extra.source;
+    capture.path = capture.path.with_file_name("new-source.raw");
+    let capture_path = capture.path.clone();
     let photo = project.add_photo(extra).unwrap();
     reject(&project, &inputs); // New frame is not known yet.
     inputs.push(Input {

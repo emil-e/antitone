@@ -112,7 +112,12 @@ fn cold_digital_view_export_and_thumbnail_share_metering_and_the_captured_projec
         assert!((f64::from(data[32 * 64 + 32]) - scene).abs() < 5e-6);
     }
     assert!(
-        project.photo(id).unwrap().starting_ev.is_none(),
+        project
+            .photo(id)
+            .unwrap()
+            .source
+            .captures()
+            .all(|capture| capture.starting_ev.is_none()),
         "metering does not rewrite accepted settings"
     );
 }

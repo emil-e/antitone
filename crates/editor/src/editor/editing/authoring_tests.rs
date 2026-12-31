@@ -110,7 +110,7 @@ fn authoring_does_not_change_an_unrepresentable_mask_until_explicitly_removed() 
                 let mut other = document.project.photo(current).unwrap().clone();
                 let info = document.known_info(current).unwrap();
                 other.id = PhotoId(0);
-                other.path = "offscreen-authoring.ARW".into();
+                other.source = crate::project::Source::capture("offscreen-authoring.ARW".into());
                 document.register_resolved(other, info).unwrap()
             } else {
                 current

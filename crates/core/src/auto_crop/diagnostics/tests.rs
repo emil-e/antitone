@@ -11,15 +11,8 @@ fn fixture(directory: &Path) -> PathBuf {
     };
     let id = project
         .add_photo(Photo {
-            starting_ev: None,
-
-            id: PhotoId(0),
-            path: "unavailable.ARW".into(),
-
-            repairs: Default::default(),
-            adjustment_layers: Some(crate::project::AdjustmentLayers::with_default_global()),
             orientation: Some(Default::default()),
-            crop: None,
+            ..Photo::from_capture("unavailable.ARW".into())
         })
         .unwrap();
     let active = [12, 20, 200, 120].into();
@@ -65,10 +58,7 @@ fn project_report_preserves_pose_marked_content_tradeoffs_and_read_only_state_wi
     let (cases, margins) = load(&path, &mut inputs).unwrap();
     assert!(cases[0].project.calibration().unwrap().is_none());
     assert_eq!(
-        cases[0]
-            .project
-            .resolve_path(cases[0].spec.source, &cases[0].project_path)
-            .unwrap(),
+        cases[0].capture_path().unwrap(),
         directory.path().join("unavailable.ARW")
     );
     let result = report(&cases, &margins).unwrap();
@@ -250,10 +240,7 @@ fn aliased_project_keeps_normal_relative_source_resolution_and_checks_its_locato
     let mut inputs = Inputs::default();
     let (cases, _) = load(&manifest, &mut inputs).unwrap();
     assert_eq!(
-        cases[0]
-            .project
-            .resolve_path(cases[0].spec.source, &cases[0].project_path)
-            .unwrap(),
+        cases[0].capture_path().unwrap(),
         aliases.join("unavailable.ARW")
     );
     fs::copy(

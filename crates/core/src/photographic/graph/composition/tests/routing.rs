@@ -96,8 +96,10 @@ fn graded_native_and_proxy_views_return_ap1_without_display_targets() {
     let transforms = raw.info().transforms;
     let (mut project, id) = project(InputSettings::Digital {});
     let photo = project.photo_mut(id).unwrap();
-    photo.path = file.path().into();
-    photo.starting_ev = Some(0.);
+    photo.source = crate::project::Source::Capture(crate::project::Capture {
+        path: file.path().into(),
+        starting_ev: Some(0.),
+    });
     photo.adjustment_layers = Some(
         crate::project::AdjustmentLayers::with_global(crate::grade::GradeSettings {
             exposure: 1.,
@@ -192,13 +194,12 @@ fn an_effect_reaches_every_photograph_before_the_lut_without_changing_measuremen
     project.rendering.lut = Some(lut.clone());
     let id = project
         .add_photo(Photo {
-            id: PhotoId(0),
-            path: file.path().into(),
-            starting_ev: Some(0.),
             orientation: Some(Default::default()),
-            crop: None,
-            repairs: Default::default(),
             adjustment_layers: None,
+            ..Photo::new(crate::project::Source::Capture(crate::project::Capture {
+                path: file.path().into(),
+                starting_ev: Some(0.),
+            }))
         })
         .unwrap();
     project.photo_mut(id).unwrap().adjustment_layers = Some(

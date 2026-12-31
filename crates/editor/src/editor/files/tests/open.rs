@@ -91,8 +91,8 @@ fn open_reserves_input_through_cancellation_then_allows_a_retry() {
 fn all_missing_photos_open_with_intact_metadata_and_a_clean_history() {
     let directory = tempfile::tempdir().unwrap();
     let saved = saved(directory.path());
-    for source in &saved.project.photos {
-        std::fs::remove_file(&source.path).unwrap();
+    for capture in saved.project.captures() {
+        std::fs::remove_file(&capture.path).unwrap();
     }
     let loader = capture_loading::CaptureLoader::new();
     let mut editor = editor(loader.clone(), Default::default());
@@ -201,7 +201,7 @@ fn unreadable_malformed_and_unsupported_projects_preserve_the_current_document_a
     std::fs::write(&unsupported, serde_json::to_vec(&invalid).unwrap()).unwrap();
     let invalid_baseline = directory.path().join("invalid-baseline.antitone");
     invalid["schema"] = crate::project::SCHEMA_VERSION.into();
-    invalid["sources"][0]["starting_ev"] = "not a number".into();
+    invalid["photos"][0]["source"]["starting_ev"] = "not a number".into();
     std::fs::write(&invalid_baseline, serde_json::to_vec(&invalid).unwrap()).unwrap();
     let accepted = editor.document.accepted().project.clone();
     let visit = editor.visit_lifetime();
@@ -462,13 +462,15 @@ fn correction_resource_failure_keeps_the_enabled_map_visible_and_saveable() {
         )
         .unwrap(),
     );
-    let settings = crate::flat_field::FlatFieldSettings::new(record.path.clone(), map);
+    let settings =
+        crate::flat_field::FlatFieldSettings::new(record.source.file_name().unwrap(), map);
     *saved.project.input.flat_field_mut().unwrap() = Some(settings.clone());
     saved.project.remove_from_filmstrip(reference).unwrap();
     saved = saved
         .save(saved.path.as_ref().unwrap(), Save::Replace)
         .unwrap();
-    std::fs::remove_file(&record.path).unwrap();
+    let crate::project::Source::Capture(capture) = &record.source;
+    std::fs::remove_file(&capture.path).unwrap();
     let loader = capture_loading::CaptureLoader::new();
     let editor = editor(
         loader.clone(),

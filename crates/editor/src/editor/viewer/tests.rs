@@ -75,7 +75,7 @@ fn navigation_replaces_only_the_active_visit_and_restart_keeps_selection() {
     let mut document = Document::default();
     let [a, b] = ["a.dng", "b.dng"].map(|name| {
         document
-            .register_fixture(Photo::new(name.into()), [0, 0, 900, 600])
+            .register_fixture(Photo::from_capture(name.into()), [0, 0, 900, 600])
             .unwrap()
     });
     let editing = Editing::new(document).unwrap();
@@ -460,7 +460,7 @@ fn only_the_current_visit_can_deliver_an_acquisition_failure() {
     let mut document = Document::default();
     let id = document
         .register_fixture(
-            crate::project::Photo::new("negative.dng".into()),
+            crate::project::Photo::from_capture("negative.dng".into()),
             [0, 0, 900, 600],
         )
         .unwrap();

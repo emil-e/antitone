@@ -45,7 +45,9 @@ fn two_photographs_share_a_display_but_move_and_zoom_independently() {
     let photos = [8000, 32000].map(|level| {
         let file = crate::raw_fixture::bayer_dng_with_as_shot_samples([1; 3], |_, _| [level; 3]);
         let source = LoadedCapture::open(file.path()).unwrap();
-        let id = project.add_photo(Photo::new(file.path().into())).unwrap();
+        let id = project
+            .add_photo(Photo::from_capture(file.path().into()))
+            .unwrap();
         let recipe = project
             .image_recipe_for_capture(id, &source, Some(ReferenceExposure::Recorded(0.)))
             .unwrap();

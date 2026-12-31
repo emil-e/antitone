@@ -174,7 +174,7 @@ fn cold_loading_and_failed_selected_raw_retain_selection_and_filename() {
                 .project
                 .photo_mut(selected)
                 .unwrap()
-                .path = name.into();
+                .source = crate::project::Source::capture(name.into());
             editor.browse_photo(selected, cx);
             assert!(editor.document.view().loading());
             assert!(

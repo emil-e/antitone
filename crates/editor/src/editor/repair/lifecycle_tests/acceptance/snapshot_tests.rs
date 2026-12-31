@@ -12,8 +12,9 @@ fn authored_editor() -> Editor {
         let mut document = editor.document.fixture();
         let path = document.capture_path(source).unwrap();
         document.path = Some(path.with_extension("antitone"));
-        document.project.photo_mut(source).unwrap().path = path.file_name().unwrap().into();
-        document.register_capture_files().unwrap();
+        document.project.photo_mut(source).unwrap().source =
+            crate::project::Source::capture(path.file_name().unwrap().into());
+        document.register_photos();
         document
             .ids
             .repair(document.project.photo(source).unwrap())
@@ -50,7 +51,7 @@ fn save_as_during_a_real_search_writes_only_capture_and_preserves_publication_on
                     .project
                     .photo(stroke.photo.id)
                     .unwrap()
-                    .path
+                    .source
                     .clone()
             });
             let hold = crate::background::testing::pause();
@@ -119,7 +120,7 @@ fn save_as_during_a_real_search_writes_only_capture_and_preserves_publication_on
                         .project
                         .photo(stroke.photo.id)
                         .unwrap()
-                        .path,
+                        .source,
                     locator
                 );
                 let document = editor.document.accepted();

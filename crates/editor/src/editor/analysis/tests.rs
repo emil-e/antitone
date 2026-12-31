@@ -131,13 +131,13 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
         );
         assert_eq!(editor.document.accepted().project, sparse);
         let unvisited = editor.document.accepted().project.photos[1].id;
-        let original_path = editor
+        let original_source = editor
             .document
             .accepted()
             .project
             .photo(unvisited)
             .unwrap()
-            .path
+            .source
             .clone();
         // The review needs real geometry. Lose the file only after review, before fitting.
         let missing = directory.path().join("unavailable.dng");
@@ -148,7 +148,7 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
             .project
             .photo_mut(unvisited)
             .unwrap()
-            .path = missing.clone();
+            .source = crate::project::Source::capture(missing.clone());
         let reviewed = capture_request(&editor);
         std::fs::remove_file(missing).unwrap();
         let incompatible = editor.document.accepted().project.clone();
@@ -164,7 +164,7 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
             .project
             .photo_mut(unvisited)
             .unwrap()
-            .path = original_path;
+            .source = original_source;
         let before_cancel = editor.document.accepted().project.clone();
         editor = wait_with_limit(editor, Duration::from_secs(60), |e, cx| {
             e.begin_analysis(cx);
@@ -186,15 +186,8 @@ fn state() -> Editor {
         .fixture()
         .register_fixture(
             Photo {
-                starting_ev: None,
-
-                id: PhotoId(0),
-                path: "scene.ARW".into(),
-
-                adjustment_layers: Some(crate::project::AdjustmentLayers::with_default_global()),
-                repairs: Default::default(),
                 orientation: Some(Default::default()),
-                crop: None,
+                ..Photo::from_capture("scene.ARW".into())
             },
             [12, 12, 800, 600],
         )
@@ -319,7 +312,7 @@ fn partial_shared_wb_contribution_is_reported_without_omitting_the_photo() {
     let mut editor = state();
     let mut second = editor.document.accepted().project.photos[0].clone();
     second.id = PhotoId(0);
-    second.path = "second.ARW".into();
+    second.source = crate::project::Source::capture("second.ARW".into());
     editor
         .document
         .fixture()
@@ -425,7 +418,7 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
         .exposure = 2.1;
     let mut second = editor.document.accepted().project.photos[0].clone();
     second.id = PhotoId(0);
-    second.path = "second.ARW".into();
+    second.source = crate::project::Source::capture("second.ARW".into());
     let layers = second.adjustment_layers.as_mut().unwrap();
     layers
         .edit(layers.records()[0].id, |layer| layer.grade.exposure = 0.)
@@ -718,7 +711,7 @@ fn nominal_picture_without_an_opening_uses_normal_inset_and_masks_film_samples()
     let regions = SourceRegions {
         input: Input {
             photo: source.id,
-            capture_path: source.path.clone(),
+            capture_path: request.document.capture_path(source.id).unwrap(),
             area: request.document.fixture_area(source.id),
             correction: None,
         },

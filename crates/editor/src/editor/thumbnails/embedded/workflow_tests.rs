@@ -126,7 +126,9 @@ fn visible_authored_previews_advance_and_install_without_another_paint() {
 fn authored_preview_installs_on_source_axes_before_project_orientation_is_known() {
     let mut document = Document::default();
     let path = authored_preview_path();
-    let id = document.register(Photo::new(path.clone())).unwrap();
+    let id = document
+        .register(Photo::from_capture(path.clone()))
+        .unwrap();
     let header = crate::raw::capture::inspect(&path).unwrap();
     document.record_info(id, crate::capture::CaptureInfo::from(&header));
     let editor = editor(document, None);

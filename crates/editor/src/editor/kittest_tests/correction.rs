@@ -51,7 +51,10 @@ fn reopened_correction_resource_failure_shows_its_error_and_a_source_fallback() 
                 )
                 .unwrap(),
             );
-            let settings = crate::flat_field::FlatFieldSettings::new(reference.path.clone(), map);
+            let settings = crate::flat_field::FlatFieldSettings::new(
+                reference.source.file_name().unwrap(),
+                map,
+            );
             *document.project.input.flat_field_mut().unwrap() = Some(settings);
             document
                 .save(
@@ -211,19 +214,20 @@ fn reopened_photographic_overflow_allows_an_uncorrected_preview_without_changing
         let directory = tempfile::tempdir().unwrap();
         let saved = harness.read(|editor| {
             let mut document = editor.document.capture();
-            let source = document
+            let photo = document
                 .project
                 .photo(document.project.photos[0].id)
                 .unwrap();
             let map = Arc::new(
                 crate::flat_field::FlatField::from_nodes(
-                    editor.document.accepted().fixture_area(source.id),
+                    editor.document.accepted().fixture_area(photo.id),
                     [2, 2],
                     vec![DVec3::splat(1e37); 4],
                 )
                 .unwrap(),
             );
-            let settings = crate::flat_field::FlatFieldSettings::new(source.path.clone(), map);
+            let settings =
+                crate::flat_field::FlatFieldSettings::new(photo.source.file_name().unwrap(), map);
             *document.project.input.flat_field_mut().unwrap() = Some(settings);
             document
                 .save(

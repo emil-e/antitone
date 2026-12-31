@@ -91,7 +91,11 @@ fn automatic_regions_stay_in_memory_and_reopen_without_evidence_or_precision_fie
     let payload: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     assert!(payload.get("spatial_metadata").is_none());
-    assert!(payload["sources"][0].get("precision_floor").is_none());
+    assert!(
+        payload["photos"][0]["source"]
+            .get("precision_floor")
+            .is_none()
+    );
     assert!(reopened.spatial_metadata.roll.is_none());
     assert_eq!(*scope.spatial.ready(), regions);
     assert!(!reopened.dirty());
@@ -168,8 +172,8 @@ fn save_as_rebases_paths_without_rebinding_region_identity_or_replacing_publicat
     let mut document = document
         .save(&old.join("original.antitone"), Save::New)
         .unwrap();
-    document.project.photos[0].path = "input.dng".into();
-    document.register_capture_files().unwrap();
+    document.project.photos[0].source = crate::project::Source::capture("input.dng".into());
+    document.register_photos();
     let mut scope: DocumentScope = document.into();
     let regions = metadata(&scope.capture(), 8.);
     publish(&mut scope, regions.clone());
@@ -177,11 +181,9 @@ fn save_as_rebases_paths_without_rebinding_region_identity_or_replacing_publicat
     let pending = scope.spatial.store().begin().unwrap();
     scope.accept_save(scope.capture().save(&path, Save::New).unwrap());
     let document = scope.accepted();
-    assert!(document.project.photos[0].path.is_relative());
-    assert_ne!(
-        document.project.photos[0].path,
-        std::path::Path::new("input.dng")
-    );
+    let crate::project::Source::Capture(capture) = &document.project.photos[0].source;
+    assert!(capture.path.is_relative());
+    assert_ne!(capture.path, std::path::Path::new("input.dng"));
     assert!(crate::editor::document::same_path(
         &document
             .capture_path(document.project.photos[0].id)

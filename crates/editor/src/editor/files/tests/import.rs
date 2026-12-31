@@ -73,7 +73,7 @@ fn failed_batch_import_reports_that_no_photos_were_added() {
     project
         .add_photo_with_id(
             PhotoId(u64::MAX - 1),
-            Photo::new(directory.path().join("existing.dng")),
+            Photo::from_capture(directory.path().join("existing.dng")),
         )
         .unwrap();
     project.save(&path, Save::New).unwrap();

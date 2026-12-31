@@ -7,7 +7,7 @@ use crate::{
     geometry::{Composition, Orientation},
     grade::GradingSnapshot,
     processing::{Calibration, FilmBaseline, FilmNoiseReduction, InputInterpretation, Negative},
-    project::{Photo, PhotoId, Project},
+    project::{Photo, PhotoId, Project, Source},
     repair::Repair,
 };
 use std::{
@@ -225,7 +225,8 @@ impl Project {
         let active_area = binding.info().area.into();
         photo.repairs.require_area(active_area)?;
         let orientation = crate::project::require_orientation(photo.orientation, orientation)?;
-        let reference = photo
+        let Source::Capture(capture) = &photo.source;
+        let reference = capture
             .starting_ev
             .map(crate::exposure_reference::ReferenceExposure::Recorded)
             .or(reference);

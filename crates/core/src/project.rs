@@ -20,8 +20,10 @@ mod json;
 pub use json::Save;
 pub(crate) use json::zero_number;
 mod lut;
+mod source;
+pub use source::{Capture, Source};
 
-pub const SCHEMA_VERSION: u32 = 55;
+pub const SCHEMA_VERSION: u32 = 56;
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct SchemaVersion;
@@ -68,24 +70,15 @@ pub struct PhotoId(pub u64);
 #[serde(deny_unknown_fields)]
 pub struct Photo {
     pub id: PhotoId,
-    pub path: PathBuf,
-
-    /// A resolved Digital brightness baseline. Zero is distinct from an unresolved baseline.
-    #[serde(default, skip_serializing_if = "starting_ev_is_missing")]
-    pub starting_ev: Option<f64>,
-
+    pub source: Source,
     pub repairs: crate::repair::RepairSet,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub adjustment_layers: Option<AdjustmentLayers>,
-    /// An uninspected photo has no orientation yet. An explicit identity is a known orientation.
+    /// When absent, use the capture orientation. An explicit identity overrides it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub orientation: Option<Orientation>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crop: Option<Crop>,
-}
-
-fn starting_ev_is_missing(ev: &Option<f64>) -> bool {
-    !ev.is_some_and(f64::is_finite)
 }
 
 /// An explicit orientation, including identity, takes precedence over the capture pose.
@@ -99,11 +92,14 @@ pub fn require_orientation(
 }
 
 impl Photo {
-    pub fn new(path: PathBuf) -> Self {
+    pub fn from_capture(path: PathBuf) -> Self {
+        Self::new(Source::capture(path))
+    }
+
+    pub fn new(source: Source) -> Self {
         Self {
             id: PhotoId(0),
-            path,
-            starting_ev: None,
+            source,
             repairs: Default::default(),
             adjustment_layers: Some(AdjustmentLayers::with_default_global()),
             orientation: None,
@@ -112,7 +108,7 @@ impl Photo {
     }
 
     fn validate(&self) -> Result<()> {
-        require(!self.path.as_os_str().is_empty(), "empty capture path")?;
+        self.source.validate()?;
 
         if let Some(crop) = self.crop {
             crop.validate()?;
@@ -174,7 +170,6 @@ pub use adjustment_layers::{AdjustmentLayerId, AdjustmentLayerRecord, Adjustment
 pub struct Project {
     pub schema: SchemaVersion,
     /// Registered photos in custom filmstrip order.
-    #[serde(rename = "sources")]
     pub photos: Vec<Photo>,
     /// Input mode and its accepted interpretation and scan settings.
     pub input: InputSettings,
@@ -267,13 +262,14 @@ impl Project {
         Ok(())
     }
 
-    pub fn resolve_path(&self, id: PhotoId, project_path: &Path) -> Result<PathBuf> {
-        let path = &self.photo(id)?.path;
-        Ok(if path.is_absolute() {
-            path.clone()
-        } else {
-            project_path.parent().unwrap_or(Path::new(".")).join(path)
-        })
+    pub fn captures(&self) -> impl Iterator<Item = &Capture> {
+        self.photos.iter().flat_map(|photo| photo.source.captures())
+    }
+
+    pub fn captures_mut(&mut self) -> impl Iterator<Item = &mut Capture> {
+        self.photos
+            .iter_mut()
+            .flat_map(|photo| photo.source.captures_mut())
     }
 
     pub fn calibration(&self) -> Result<Option<Calibration>> {

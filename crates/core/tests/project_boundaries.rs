@@ -10,19 +10,52 @@ fn project() -> Project {
     for path in ["one.dng", "two.dng"] {
         project
             .add_photo(Photo {
-                id: PhotoId(0),
-                path: path.into(),
-
-                starting_ev: None,
-
-                repairs: Default::default(),
                 adjustment_layers: None,
                 orientation: Some(Default::default()),
-                crop: None,
+                ..Photo::from_capture(path.into())
             })
             .unwrap();
     }
     project
+}
+
+#[test]
+fn photo_edits_and_capture_data_have_distinct_owners() {
+    use serde_json::json;
+
+    let project = project();
+    let encoded = serde_json::to_value(&project).unwrap();
+    let photo = &encoded["photos"][0];
+    assert_eq!(photo["id"], 1);
+    assert!(photo.get("orientation").is_some());
+    assert_eq!(
+        photo["source"],
+        json!({"kind": "capture", "path": "one.dng"})
+    );
+    assert!(photo.get("path").is_none());
+
+    for source in [
+        json!({"path": "one.dng"}),
+        json!({"kind": "unknown", "path": "one.dng"}),
+        json!({"kind": "capture"}),
+        json!({"kind": "capture", "path": "one.dng", "orientation": photo["orientation"]}),
+    ] {
+        let mut malformed = encoded.clone();
+        malformed["photos"][0]["source"] = source.clone();
+        assert!(
+            serde_json::from_value::<Project>(malformed).is_err(),
+            "{source}"
+        );
+    }
+
+    for (field, value) in [("path", json!("two.dng")), ("starting_ev", json!(1.))] {
+        let mut malformed = encoded.clone();
+        malformed["photos"][0][field] = value;
+        assert!(
+            serde_json::from_value::<Project>(malformed).is_err(),
+            "{field}"
+        );
+    }
 }
 
 #[test]
@@ -55,8 +88,8 @@ fn loading_validates_records_and_cross_record_identity() {
             serde_json::json!(4.1),
         ),
         ("/input/baseline/exposure", serde_json::json!("many stops")),
-        ("/sources/0/path", serde_json::json!("")),
-        ("/sources/1/id", serde_json::json!(1)),
+        ("/photos/0/source/path", serde_json::json!("")),
+        ("/photos/1/id", serde_json::json!(1)),
     ] {
         let mut malformed = encoded.clone();
         *malformed.pointer_mut(pointer).unwrap() = value;
@@ -69,7 +102,7 @@ fn loading_validates_records_and_cross_record_identity() {
     assert!(Project::load(&path).is_err());
 
     let mut obsolete = encoded;
-    obsolete["sources"][0]["active_area"] = serde_json::json!([0, 0, 64, 48]);
+    obsolete["photos"][0]["active_area"] = serde_json::json!([0, 0, 64, 48]);
     std::fs::write(&path, serde_json::to_vec(&obsolete).unwrap()).unwrap();
     assert!(
         Project::load(&path)
@@ -147,7 +180,7 @@ fn null_adjustments_load_as_zero_and_nonfinite_adjustments_save_as_zero() {
         "/input/baseline/exposure",
         "/input/baseline/wb/warmth",
         "/input/interpretation/material/gamma_balance/warmth",
-        "/sources/0/adjustment_layers/0/adjustment/grade/wb/tint",
+        "/photos/0/adjustment_layers/0/adjustment/grade/wb/tint",
         "/input/noise_reduction/luminance",
         "/rendering/halation/strength",
         "/rendering/grain/amount",
@@ -183,13 +216,13 @@ fn the_project_stores_records_without_an_allocator() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("roll.antitone");
     let mut live = project();
-    let source = live.photos[1].clone();
-    live.remove_from_filmstrip(source.id).unwrap();
+    let photo = live.photos[1].clone();
+    live.remove_from_filmstrip(photo.id).unwrap();
     live.save(&path, Save::New).unwrap();
     let mut reopened = Project::load(&path).unwrap();
     assert_eq!(live, reopened);
 
-    assert_eq!(reopened.add_photo(source).unwrap(), PhotoId(2));
+    assert_eq!(reopened.add_photo(photo).unwrap(), PhotoId(2));
 
     let mut wire: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
@@ -256,7 +289,7 @@ fn invalid_records_cannot_replace_a_saved_project() {
         },
         {
             let mut p = project.clone();
-            p.photos[0].path.clear();
+            p.photos[0].source = antitone::project::Source::capture(Default::default());
             p
         },
         {

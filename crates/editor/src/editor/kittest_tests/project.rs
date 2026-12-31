@@ -72,7 +72,7 @@ fn unsupported_project_open_requires_acknowledgement_without_discarding_edits() 
     let unsupported = directory.path().join("unsupported.antitone");
     let mut project = crate::project::Project::default();
     let selected = project
-        .add_photo(crate::project::Photo::new(fixture("patches.dng")))
+        .add_photo(crate::project::Photo::from_capture(fixture("patches.dng")))
         .unwrap();
     project.save(&current, crate::project::Save::New).unwrap();
     let mut candidate = serde_json::to_value(crate::project::Project::default()).unwrap();

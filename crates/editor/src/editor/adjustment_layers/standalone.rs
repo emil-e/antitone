@@ -58,7 +58,7 @@ fn pointer_button(h: &mut Harness<'_, Surface>, point: egui::Pos2, pressed: bool
 fn replacing_the_stack_retires_the_old_selection_and_its_private_state() {
     let mut document = Document::default();
     let photo = document
-        .register(crate::project::Photo::new("one.dng".into()))
+        .register(crate::project::Photo::from_capture("one.dng".into()))
         .unwrap();
     let editing = Editing::new(document).unwrap();
     let mut viewer = Browser::new(editing.writer(), Default::default(), None);

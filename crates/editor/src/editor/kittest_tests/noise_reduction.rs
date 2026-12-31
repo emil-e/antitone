@@ -30,7 +30,7 @@ fn noise_reduction_follows_the_negative_roll_and_input_history() {
             let project = &e.document.accepted().project;
             let first = e.document.view().id().unwrap();
             let second = project.photo_ids().find(|&source| source != first).unwrap();
-            let label = project.photo(second).unwrap().path.file_name().unwrap();
+            let label = project.photo(second).unwrap().source.file_name().unwrap();
             (first, second, label.to_string_lossy().into_owned())
         });
         stage(&mut h, "Photo");
@@ -137,7 +137,7 @@ fn out_of_range_roll_and_noise_controls_reopen_render_and_remain_editable() {
         ..Default::default()
     };
     project
-        .add_photo(Photo::new(fixture("roll-0.dng")))
+        .add_photo(Photo::from_capture(fixture("roll-0.dng")))
         .unwrap();
     project.input.film_baseline_mut().unwrap().exposure = -17.;
     project.input.film_baseline_mut().unwrap().wb = Balance {

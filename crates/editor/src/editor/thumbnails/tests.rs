@@ -177,15 +177,8 @@ pub(super) fn fixture() -> Document {
         document
             .register_fixture(
                 Photo {
-                    starting_ev: None,
-                    id: PhotoId(0),
-                    path,
-                    adjustment_layers: Some(
-                        crate::project::AdjustmentLayers::with_default_global(),
-                    ),
-                    repairs: Default::default(),
                     orientation: Some(Default::default()),
-                    crop: None,
+                    ..Photo::from_capture(path)
                 },
                 [0, 0, 900, 600],
             )
@@ -233,7 +226,8 @@ fn queued_thumbnail_results_do_not_install_after_the_source_file_changes() {
     let id = document.project.photos[0].id;
     let (mut thumbnails, _requests) = controlled();
     let (ticket, key) = typed_ticket(&mut thumbnails, key(&document, id));
-    document.project.photo_mut(id).unwrap().path = "replacement.ARW".into();
+    document.project.photo_mut(id).unwrap().source =
+        crate::project::Source::capture("replacement.ARW".into());
     thumbnails.complete(
         Outcome {
             ticket,
@@ -309,7 +303,8 @@ fn thumbnail_source_key_excludes_grading_but_checks_source_facts_for_pixel_reuse
     }));
     // Composition is applied on paint, so source/processed textures remain reusable.
     assert_eq!(key(&document, id).source, original.source);
-    document.project.photo_mut(id).unwrap().path = "moved.ARW".into();
+    document.project.photo_mut(id).unwrap().source =
+        crate::project::Source::capture("moved.ARW".into());
     assert_ne!(key(&document, id), original);
     let mut candidate = original.clone();
     let mut info = original.source.facts.info().unwrap().clone();
@@ -377,12 +372,13 @@ fn correction_changes_image_identity_without_invalidating_unconverted_raw_proxie
     document.project.set_dmin(Some([0.8; 3]));
     let id = document.project.photos[0].id;
     let plain = key(&document, id);
-    let source = document.project.photo(id).unwrap();
+    let photo = document.project.photo(id).unwrap();
     let a = document.fixture_area(id);
     let map = Arc::new(
         crate::flat_field::FlatField::from_nodes(a, [2, 2], vec![DVec3::splat(1.1); 4]).unwrap(),
     );
-    let settings = crate::flat_field::FlatFieldSettings::new(source.path.clone(), map);
+    let settings =
+        crate::flat_field::FlatFieldSettings::new(photo.source.file_name().unwrap(), map);
     *document.project.input.flat_field_mut().unwrap() = Some(settings);
     let corrected = key(&document, id);
     assert_ne!(corrected, plain);
@@ -1101,7 +1097,7 @@ fn digital_source_inspection_and_positive_apply_as_shot_exactly_once() {
             .set(crate::exposure_reference::ReferenceExposure::Recorded(0.))
             .unwrap();
         let source = document.project.photo(id).unwrap().clone();
-        let header = crate::raw::capture::inspect(&source.path).unwrap();
+        let header = crate::raw::capture::inspect(&document.capture_path(id).unwrap()).unwrap();
         assert_eq!(
             matches!(header.colour, crate::raw::capture::Colour::Profile(_)),
             uses_sdk
@@ -2268,10 +2264,10 @@ fn disk_worker_reuses_camera_pixels_for_resident_and_graded_cards() {
         let path = directory.path().join("not-a-raw.ARW");
         std::fs::write(&path, b"These bytes cannot be decoded by LibRaw").unwrap();
         let mut document = Document::default();
-        let mut source = fixture().project.photos.remove(0);
-        source.path = path.clone();
+        let mut photo = fixture().project.photos.remove(0);
+        photo.source = crate::project::Source::capture(path.clone());
 
-        let id = document.register_fixture(source, [0, 0, 2, 1]).unwrap();
+        let id = document.register_fixture(photo, [0, 0, 2, 1]).unwrap();
         document.project.input = crate::processing::InputSettings::default();
         let disk = disk::DiskCache::at(directory.path().join("cache"));
         disk.store(

@@ -10,7 +10,7 @@ fn recipe(scan: &LoadedCapture, input: InputSettings) -> crate::image_recipe::Im
         ..Default::default()
     };
     let id = project
-        .add_photo(crate::project::Photo::new(scan.path().into()))
+        .add_photo(crate::project::Photo::from_capture(scan.path().into()))
         .unwrap();
     let reference = (!project.input.is_negative())
         .then_some(crate::exposure_reference::ReferenceExposure::Recorded(0.));

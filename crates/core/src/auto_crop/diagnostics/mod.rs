@@ -74,6 +74,14 @@ struct CaseInput {
     project: Project,
 }
 
+impl CaseInput {
+    fn capture_path(&self) -> Result<PathBuf> {
+        let crate::project::Source::Capture(capture) =
+            &self.project.photo(self.spec.source)?.source;
+        Ok(capture.resolve(Some(&self.project_path)))
+    }
+}
+
 #[derive(Serialize)]
 struct Revision {
     locator: PathBuf,

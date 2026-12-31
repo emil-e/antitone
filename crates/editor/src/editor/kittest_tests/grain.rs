@@ -47,7 +47,7 @@ fn out_of_range_grain_controls_reopen_render_and_remain_editable() {
         ..Default::default()
     };
     project
-        .add_photo(Photo::new(fixture("roll-0.dng")))
+        .add_photo(Photo::from_capture(fixture("roll-0.dng")))
         .unwrap();
     project.rendering.grain = GrainSettings {
         enabled: true,

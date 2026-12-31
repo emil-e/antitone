@@ -6,7 +6,7 @@ fn cold_authored_dng_preview_installs_and_releases_the_visible_placeholder_witho
     let path = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
         .join("tests/fixtures/raw/preview.dng");
     let mut document = Document::default();
-    document.register(Photo::new(path)).unwrap();
+    document.register(Photo::from_capture(path)).unwrap();
     let visible = vec![wanted(&document, 0)];
     assert!(visible[0].store_key().is_none());
     let context = egui::Context::default();
@@ -322,8 +322,9 @@ fn preview_completion_survives_interpretation_edits_but_not_retirement() {
         let path = directory.path().join("photo.ARW");
         std::fs::write(&path, b"initial").unwrap();
         let id = scope.accepted().project.photos[0].id;
-        scope.fixture().project.photo_mut(id).unwrap().path = path;
-        scope.fixture().register_capture_files().unwrap();
+        scope.fixture().project.photo_mut(id).unwrap().source =
+            crate::project::Source::capture(path);
+        scope.fixture().register_photos();
         let document = scope.accepted();
         let wanted = vec![wanted(&document, 0)];
         let mut previews = state();
@@ -905,7 +906,7 @@ fn filmstrip_camera_preview_replaces_loading_only_and_cannot_become_selected_rea
             .project
             .photo(editor.document.view().id().unwrap())
             .unwrap()
-            .path
+            .source
             .file_name()
             .unwrap()
             .to_string_lossy();

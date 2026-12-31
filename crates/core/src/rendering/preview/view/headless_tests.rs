@@ -1,7 +1,7 @@
 use super::{FrameRaster, OutputTarget, PhotographRequest, rendering};
 use crate::photographic::{camera, parameters::ProcessingParameters};
 use crate::processing::InputSettings;
-use crate::project::{Photo, PhotoId, Project};
+use crate::project::{Photo, Project};
 use crate::rendering::preview::{GpuCaptureProxy, PreviewRenderer, readback::image_pixels};
 use crate::scan::{CaptureProxy, LoadedCapture};
 use futures_util::FutureExt;
@@ -24,14 +24,12 @@ fn preview_paths_reject_a_different_file_with_the_same_camera_facts() {
     project.rendering.halation.enabled = false;
     let id = project
         .add_photo(Photo {
-            id: PhotoId(0),
-            path: original.path().into(),
-            starting_ev: Some(0.),
-
             orientation: Some(Default::default()),
-            crop: None,
-            repairs: Default::default(),
             adjustment_layers: None,
+            ..Photo::new(crate::project::Source::Capture(crate::project::Capture {
+                path: original.path().into(),
+                starting_ev: Some(0.),
+            }))
         })
         .unwrap();
     let recipe = Arc::new(project.image_recipe_for_capture(id, &source, None).unwrap());
@@ -100,13 +98,12 @@ fn captured_preview_submits_completes_and_reads_back_without_a_painter() {
     project.rendering.halation.enabled = false;
     let id = project
         .add_photo(Photo {
-            id: PhotoId(0),
-            path: file.path().into(),
-            starting_ev: Some(0.),
             orientation: Some(Default::default()),
-            crop: None,
-            repairs: Default::default(),
             adjustment_layers: None,
+            ..Photo::new(crate::project::Source::Capture(crate::project::Capture {
+                path: file.path().into(),
+                starting_ev: Some(0.),
+            }))
         })
         .unwrap();
 
@@ -206,13 +203,9 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
     project.rendering.halation.enabled = false;
     let id = project
         .add_photo(Photo {
-            id: PhotoId(0),
-            path: file.path().into(),
-            starting_ev: None,
             orientation: Some(Default::default()),
-            crop: None,
-            repairs: Default::default(),
             adjustment_layers: None,
+            ..Photo::from_capture(file.path().into())
         })
         .unwrap();
 

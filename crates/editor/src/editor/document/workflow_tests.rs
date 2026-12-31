@@ -238,19 +238,19 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
             e.document.view().set_source(false);
 
             let mut candidate = e.document.capture();
-            let source = candidate
+            let photo = candidate
                 .project
                 .photo(e.document.view().id().unwrap())
                 .unwrap();
             let map = Arc::new(
                 FlatField::from_nodes(
-                    candidate.fixture_area(source.id),
+                    candidate.fixture_area(photo.id),
                     [2, 2],
                     vec![glam::DVec3::splat(2.); 4],
                 )
                 .unwrap(),
             );
-            let field = FlatFieldSettings::new(source.path.clone(), map);
+            let field = FlatFieldSettings::new(photo.source.file_name().unwrap(), map);
             *candidate.project.input.flat_field_mut().unwrap() = Some(field);
             e.start_correction(candidate, cx);
         });

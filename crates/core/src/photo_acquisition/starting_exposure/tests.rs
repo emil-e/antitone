@@ -147,17 +147,10 @@ fn binding_acquired_exposure_preserves_the_recipe_and_prefers_its_supplied_value
         ..Default::default()
     };
     let record = crate::project::Photo {
-        starting_ev: None,
-
-        id: crate::project::PhotoId(0),
-        path: file.path().to_owned(),
-
-        adjustment_layers: Some(crate::project::AdjustmentLayers::with_default_global()),
-        repairs: Default::default(),
         orientation: Some(
             crate::raw::photo_orientation_from_libraw_flip(source.capture_flip().unwrap()).unwrap(),
         ),
-        crop: None,
+        ..crate::project::Photo::from_capture(file.path().to_owned())
     };
     let id = project.add_photo(record).unwrap();
 

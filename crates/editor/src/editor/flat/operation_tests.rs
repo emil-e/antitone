@@ -61,7 +61,7 @@ fn flat_reuses_the_capture_without_initializing_a_registered_photo() {
             e.finish_flat_edit();
             e.document
                 .fixture()
-                .register(Photo::new(path.clone()))
+                .register(Photo::from_capture(path.clone()))
                 .unwrap()
         });
         let registered = open(app);
@@ -1073,7 +1073,7 @@ fn correction_estimation_toggle_and_removal_do_not_load_an_unavailable_selected_
             let selected = e
                 .document
                 .fixture()
-                .register(crate::project::Photo::new(missing))
+                .register(crate::project::Photo::from_capture(missing))
                 .unwrap();
             e.browse_photo(selected, cx);
             (selected, e.visit_lifetime())

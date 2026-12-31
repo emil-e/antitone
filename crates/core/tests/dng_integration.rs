@@ -54,9 +54,9 @@ mod render_fixture;
 mod exports;
 
 fn record(path: &Path) -> Photo {
-    let mut source = Photo::new(path.into());
-    source.orientation = Some(Default::default());
-    source
+    let mut photo = Photo::from_capture(path.into());
+    photo.orientation = Some(Default::default());
+    photo
 }
 
 fn gpu() -> (Context, Queue) {
@@ -266,19 +266,20 @@ fn sdk_project_roundtrip_reacquires_as_shot_transform_and_rejects_stale_bindings
     let viewed = transforms.as_shot.unwrap() * DVec3::new(0.5, 1., 2. / 3.);
     assert!((viewed - DVec3::splat(viewed.y)).abs().max_element() < 2e-6);
     assert_ne!(transforms.as_shot.unwrap(), transforms.unity);
-    let source = record(file.path());
+    let photo = record(file.path());
     let mut project = Project {
         input: InputSettings::Digital {},
         ..Project::default()
     };
-    let id = project.add_photo(source).unwrap();
+    let id = project.add_photo(photo).unwrap();
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("sdk.antitone");
     project.save(&path, Save::New).unwrap();
     let loaded = Project::load(&path).unwrap();
-    let source = loaded.photo(id).unwrap();
+    let photo = loaded.photo(id).unwrap();
 
-    let reopened = LoadedCapture::open(&source.path).unwrap();
+    let antitone::project::Source::Capture(capture) = &photo.source;
+    let reopened = LoadedCapture::open(&capture.path).unwrap();
     assert_eq!(reopened.info(), scan.info());
     let key = CaptureKey::new(file.path(), reopened.info());
     let store = PixelCache::new(u64::MAX);
@@ -425,11 +426,12 @@ fn camera_roundtrip(path: &Path) {
     drop(scan);
     let loaded = Project::load(&destination).unwrap();
     serde_json::to_value(&loaded).unwrap();
-    let source = loaded.photo(id).unwrap();
-    let reopened = LoadedCapture::open(&source.path).unwrap();
+    let photo = loaded.photo(id).unwrap();
+    let antitone::project::Source::Capture(capture) = &photo.source;
+    let reopened = LoadedCapture::open(&capture.path).unwrap();
     assert_eq!(reopened.info(), &info);
     assert_eq!(sample(&reopened), before);
-    let key = CaptureKey::new(&source.path, &info);
+    let key = CaptureKey::new(&capture.path, &info);
     let store = PixelCache::new(u64::MAX);
     store
         .publish_capture(key.clone(), reopened.clone())

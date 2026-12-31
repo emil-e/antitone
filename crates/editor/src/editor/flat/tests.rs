@@ -3,15 +3,8 @@ use crate::application::test_support::with_application;
 
 fn record(path: &str) -> Photo {
     Photo {
-        starting_ev: None,
-
-        id: PhotoId(0),
-        path: path.into(),
-
-        adjustment_layers: Some(crate::project::AdjustmentLayers::with_default_global()),
-        repairs: Default::default(),
         orientation: Some(Default::default()),
-        crop: None,
+        ..Photo::from_capture(path.into())
     }
 }
 
@@ -26,7 +19,7 @@ fn document_replacement_retires_unpolled_correction_resources_without_a_late_err
             .unwrap();
 
         let document = editor.document.accepted();
-        let source = document.project.photo(id).unwrap();
+        let photo = document.project.photo(id).unwrap();
         let map = Arc::new(
             crate::flat_field::FlatField::from_nodes(
                 [12, 12, 800, 600],
@@ -35,7 +28,8 @@ fn document_replacement_retires_unpolled_correction_resources_without_a_late_err
             )
             .unwrap(),
         );
-        let settings = crate::flat_field::FlatFieldSettings::new(source.path.clone(), map);
+        let settings =
+            crate::flat_field::FlatFieldSettings::new(photo.source.file_name().unwrap(), map);
         *editor
             .document
             .fixture()

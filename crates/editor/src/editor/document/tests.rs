@@ -124,17 +124,8 @@ fn fixture(directory: &Path) -> Document {
         document
             .register_fixture(
                 Photo {
-                    starting_ev: None,
-
-                    id: PhotoId(0),
-                    path,
-
-                    adjustment_layers: Some(
-                        crate::project::AdjustmentLayers::with_default_global(),
-                    ),
-                    repairs: Default::default(),
                     orientation: Some(Default::default()),
-                    crop: None,
+                    ..Photo::from_capture(path)
                 },
                 [0, 0, 900, 600],
             )
@@ -249,7 +240,8 @@ fn source_viewing_metadata_is_rebuilt_lazily_after_open_and_save_as() {
     let path = project_directory.join("first.antitone");
     let mut saved = document.capture().save(&path, Save::New).unwrap();
     // Exercise a loaded project's relative locator, not just imported absolute paths.
-    saved.project.photo_mut(id).unwrap().path = PathBuf::from("../red.dng");
+    saved.project.photo_mut(id).unwrap().source =
+        crate::project::Source::capture(PathBuf::from("../red.dng"));
     saved.save(&path, Save::Replace).unwrap();
     let opened = Document::open(&path).unwrap();
     let other_directory = directory.path().join("elsewhere");
@@ -312,7 +304,7 @@ fn mixed_as_shot_wb_preserves_negative_and_a_common_unity_basis() {
 }
 
 #[test]
-fn switching_stage_keeps_ordered_sources_and_reimport_registers_new_records() {
+fn switching_stage_keeps_ordered_photos_and_reimport_registers_new_records() {
     let original = std::fs::read(
         Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("tests/fixtures/raw/patches.dng"),
@@ -472,7 +464,11 @@ fn cold_reopen_acquires_wb_for_the_saved_input() {
         let json = std::fs::read_to_string(&path).unwrap();
         assert!(!json.contains("pre_applied_wb"));
         let payload: serde_json::Value = serde_json::from_str(&json).unwrap();
-        assert!(payload["sources"][0].get("white_balance").is_none());
+        assert!(
+            payload["photos"][0]["source"]
+                .get("white_balance")
+                .is_none()
+        );
         let opened = Document::open(&path).unwrap();
         assert_eq!(opened.project, saved.project);
         assert_eq!(opened.project.input, input);
@@ -560,7 +556,8 @@ fn stable_identity_keeps_photo_edits_independent_of_order_and_locator() {
     document.project.photos.reverse();
     let moved = directory.path().join("renamed.ARW");
     std::fs::rename(directory.path().join("one.ARW"), &moved).unwrap();
-    document.project.photo_mut(one).unwrap().path = moved.clone();
+    document.project.photo_mut(one).unwrap().source =
+        crate::project::Source::capture(moved.clone());
     assert_eq!(document.find_photo(&moved), Some(one));
     assert_eq!(
         document
@@ -612,7 +609,8 @@ fn saved_snapshot_and_save_as_preserve_exact_settings_and_relative_locators() {
     let first = directory.path().join("first.antitone");
     let mut saved = document.save(&first, Save::New).unwrap();
     assert!(!saved.dirty());
-    saved.project.photo_mut(one).unwrap().path = "one.ARW".into();
+    saved.project.photo_mut(one).unwrap().source =
+        crate::project::Source::capture("one.ARW".into());
     std::fs::create_dir(directory.path().join("other")).unwrap();
     let second = directory.path().join("other/second.antitone");
     let second_saved = saved.save(&second, Save::New).unwrap();
@@ -625,8 +623,8 @@ fn saved_snapshot_and_save_as_preserve_exact_settings_and_relative_locators() {
         directory.path().join("one.ARW").canonicalize().unwrap()
     );
     assert_eq!(
-        second_saved.project.photo(one).unwrap().path,
-        Path::new("../one.ARW")
+        second_saved.project.photo(one).unwrap().source,
+        crate::project::Source::capture("../one.ARW".into())
     );
     assert_eq!(Project::load(&second).unwrap(), second_saved.project);
     assert!(!second_saved.dirty());
@@ -667,7 +665,7 @@ fn input_source_collision_guard_rejects_even_an_antitone_named_raw() {
     let id = document.project.photos[0].id;
     let path = directory.path().join("source.antitone");
     std::fs::rename(directory.path().join("one.ARW"), &path).unwrap();
-    document.project.photo_mut(id).unwrap().path = path.clone();
+    document.project.photo_mut(id).unwrap().source = crate::project::Source::capture(path.clone());
     let before = std::fs::read(&path).unwrap();
     let error = document.save(&path, Save::Replace).err().unwrap();
     assert!(error.to_string().contains("input RAW"));
@@ -687,7 +685,8 @@ fn relative_save_as_uses_physical_directory_bases_without_requiring_sources_to_e
     )
     .unwrap();
     document.path = Some(directory.path().join("original.antitone.json"));
-    document.project.photo_mut(id).unwrap().path = "one.ARW".into();
+    document.project.photo_mut(id).unwrap().source =
+        crate::project::Source::capture("one.ARW".into());
     std::fs::remove_file(directory.path().join("one.ARW")).unwrap();
     let saved = document
         .save(
@@ -696,8 +695,8 @@ fn relative_save_as_uses_physical_directory_bases_without_requiring_sources_to_e
         )
         .unwrap();
     assert_eq!(
-        saved.project.photo(id).unwrap().path,
-        Path::new("../one.ARW")
+        saved.project.photo(id).unwrap().source,
+        crate::project::Source::capture("../one.ARW".into())
     );
     assert!(saved.capture_path(id).unwrap().ends_with("../one.ARW"));
 }
@@ -716,7 +715,7 @@ fn open_empty_document_with_unavailable_flat_field_reference_checks_runtime_and_
         .unwrap(),
     );
     *document.project.input.flat_field_mut().unwrap() = Some(
-        crate::flat_field::FlatFieldSettings::new(reference.path.clone(), map),
+        crate::flat_field::FlatFieldSettings::new(reference.source.file_name().unwrap(), map),
     );
     let ordered = document.project.photos[0].id;
     document.project.remove_from_filmstrip(ordered).unwrap();
@@ -894,16 +893,17 @@ fn mixed_import_preserves_negative_and_unity_transforms_independently_of_batchin
         .import(std::slice::from_ref(&other_camera))
         .unwrap();
     assert!(existing.project.input.is_negative());
-    for source in &existing.project.photos {
+    for photo in &existing.project.photos {
+        let crate::project::Source::Capture(capture) = &photo.source;
         assert_eq!(
-            existing.fixture_area(source.id),
-            LoadedCapture::open(&source.path).unwrap().info().area,
+            existing.fixture_area(photo.id),
+            LoadedCapture::open(&capture.path).unwrap().info().area,
             "{}",
-            source.path.display()
+            capture.path.display()
         );
     }
 
-    // Re-importing a removed source registers a fresh record.
+    // Reimporting the same capture creates a new photo.
     let mut readded = Document::default();
     readded.import(std::slice::from_ref(&first)).unwrap();
     let first_id = readded.project.photos[0].id;
@@ -915,12 +915,13 @@ fn mixed_import_preserves_negative_and_unity_transforms_independently_of_batchin
     let readded_id = readded.find_photo(&first).unwrap();
     assert_ne!(readded_id, first_id);
     assert!(readded.project.input.is_negative());
-    for source in &readded.project.photos {
+    for photo in &readded.project.photos {
+        let crate::project::Source::Capture(capture) = &photo.source;
         assert_eq!(
-            readded.fixture_area(source.id),
-            LoadedCapture::open(&source.path).unwrap().info().area,
+            readded.fixture_area(photo.id),
+            LoadedCapture::open(&capture.path).unwrap().info().area,
             "{}",
-            source.path.display()
+            capture.path.display()
         );
     }
 
@@ -1006,10 +1007,11 @@ fn mixed_matrix_import_preserves_authored_settings_in_each_batch_order() {
                     .transforms
                     .unity
             );
-            for source in &document.project.photos {
+            for photo in &document.project.photos {
+                let crate::project::Source::Capture(capture) = &photo.source;
                 assert_eq!(
-                    document.fixture_area(source.id),
-                    LoadedCapture::open(&source.path).unwrap().info().area
+                    document.fixture_area(photo.id),
+                    LoadedCapture::open(&capture.path).unwrap().info().area
                 );
             }
         }
@@ -1031,7 +1033,7 @@ fn save_as_keeps_the_reference_filename_and_adopts_the_written_baseline() {
     );
     let mut document = document;
     *document.project.input.flat_field_mut().unwrap() = Some(
-        crate::flat_field::FlatFieldSettings::new(reference.path.clone(), map),
+        crate::flat_field::FlatFieldSettings::new(reference.source.file_name().unwrap(), map),
     );
     let other = document.project.photos[1].id;
     document.project.remove_from_filmstrip(other).unwrap();

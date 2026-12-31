@@ -27,15 +27,9 @@ fn photo() -> (Arc<LoadedCapture>, Project, PhotoId, FrameRaster) {
     };
     let id = project
         .add_photo(Photo {
-            id: PhotoId(0),
-            path,
-
-            starting_ev: None,
-
             orientation: Some(Default::default()),
-            crop: None,
-            repairs: Default::default(),
             adjustment_layers: None,
+            ..Photo::from_capture(path)
         })
         .unwrap();
     let composition = Composition::new(raw.area(), Default::default(), Default::default()).unwrap();
@@ -672,15 +666,9 @@ fn deferred_proxy_produces_the_bound_capture_without_an_egui_painter() {
     };
     let id = project
         .add_photo(Photo {
-            id: PhotoId(0),
-            path: file.path().into(),
-
-            starting_ev: None,
-
             orientation: Some(Default::default()),
-            crop: None,
-            repairs: Default::default(),
             adjustment_layers: None,
+            ..Photo::from_capture(file.path().into())
         })
         .unwrap();
     project.rendering.grain.enabled = true;

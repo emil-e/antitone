@@ -233,7 +233,7 @@ fn authored_bare_light_corrects_known_illumination_and_persists_the_measured_map
         use antitone::{
             flat_field::FlatFieldSettings,
             processing::InputSettings,
-            project::{Photo, PhotoId, Project, Save},
+            project::{Photo, Project, Save},
         };
         let mut project = Project {
             input: InputSettings::negative(calibration),
@@ -244,15 +244,8 @@ fn authored_bare_light_corrects_known_illumination_and_persists_the_measured_map
             let is_reference = name == "bare-light.dng";
             let id = project
                 .add_photo(Photo {
-                    starting_ev: None,
-                    id: PhotoId(0),
-                    path: fixture(name),
-                    adjustment_layers: Some(
-                        antitone::project::AdjustmentLayers::with_default_global(),
-                    ),
-                    repairs: Default::default(),
                     orientation: Some(Default::default()),
-                    crop: None,
+                    ..Photo::from_capture(fixture(name))
                 })
                 .unwrap();
             if is_reference {
@@ -261,7 +254,7 @@ fn authored_bare_light_corrects_known_illumination_and_persists_the_measured_map
         }
         let reference_id = reference_id.unwrap();
         *project.input.flat_field_mut().unwrap() = Some(FlatFieldSettings::new(
-            project.photo(reference_id).unwrap().path.clone(),
+            fixture("bare-light.dng"),
             map.clone(),
         ));
         project.remove_from_filmstrip(reference_id).unwrap();

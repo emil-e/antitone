@@ -155,7 +155,9 @@ mod tests {
     #[test]
     fn standalone_panel_routes_layer_and_grade_gestures_and_holds_the_pick_target() {
         let mut document = Document::default();
-        let photo = document.register(Photo::new("photo.dng".into())).unwrap();
+        let photo = document
+            .register(Photo::from_capture("photo.dng".into()))
+            .unwrap();
         let editing = Editing::new(document).unwrap();
         let mut viewer = Browser::new(editing.writer(), Default::default(), None);
         viewer.reset(Some(photo));

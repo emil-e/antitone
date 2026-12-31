@@ -42,7 +42,8 @@ fn a_completed_reply_cannot_publish_after_a_peer_changes_or_the_roll_grows() {
                         .photo(peer)
                         .unwrap()
                         .clone();
-                    new_peer.path = new_peer.path.with_file_name("patches.dng");
+                    let crate::project::Source::Capture(capture) = &mut new_peer.source;
+                    capture.path = capture.path.with_file_name("patches.dng");
                     editor
                         .document
                         .fixture()
@@ -58,7 +59,7 @@ fn a_completed_reply_cannot_publish_after_a_peer_changes_or_the_roll_grows() {
                         .project
                         .photo_mut(peer)
                         .unwrap()
-                        .path = "unavailable.dng".into();
+                        .source = crate::project::Source::capture("unavailable.dng".into());
                 }
             });
             reply.send(Ok(Some(metadata))).unwrap();
@@ -126,7 +127,8 @@ fn analysis_verification_checks_offscreen_supporting_geometry_before_review() {
     });
     assert_ne!(editor.document.view().id(), Some(peer));
     assert!(analysis::verify(&request).is_ok());
-    request.document.project.photo_mut(peer).unwrap().path = "unavailable.dng".into();
+    request.document.project.photo_mut(peer).unwrap().source =
+        crate::project::Source::capture("unavailable.dng".into());
     assert!(matches!(
         analysis::verify(&request),
         Err(crate::Error::UnusableSample(
@@ -155,10 +157,10 @@ fn save_as_rebased_relative_locators_do_not_retire_a_completed_shared_result() {
     {
         let mut document = editor.document.fixture();
         document.path = Some(root.join("origin.antitone"));
-        for source in &mut document.project.photos {
-            source.path = source.path.file_name().unwrap().into();
+        for capture in document.project.captures_mut() {
+            capture.path = capture.path.file_name().unwrap().into();
         }
-        document.register_capture_files().unwrap();
+        document.register_photos();
     }
 
     let metadata = supplied(&mut editor);
@@ -188,9 +190,8 @@ fn save_as_rebased_relative_locators_do_not_retire_a_completed_shared_result() {
                     .document
                     .accepted()
                     .project
-                    .photos
-                    .iter()
-                    .all(|source| source.path.is_relative())
+                    .captures()
+                    .all(|capture| capture.path.is_relative())
             );
         });
         reply.send(Ok(Some(metadata.clone()))).unwrap();

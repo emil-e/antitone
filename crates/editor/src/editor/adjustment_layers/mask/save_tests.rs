@@ -27,8 +27,9 @@ fn relative_editor() -> (Editor, tempfile::TempDir, PathBuf) {
     {
         let mut document = editor.document.fixture();
         document.path = Some(old.join("grade.antitone"));
-        document.project.photo_mut(source).unwrap().path = "scans/frame.dng".into();
-        document.register_capture_files().unwrap();
+        document.project.photo_mut(source).unwrap().source =
+            crate::project::Source::capture("scans/frame.dng".into());
+        document.register_photos();
     }
     (editor, directory, new.join("grade.antitone"))
 }
@@ -131,8 +132,8 @@ fn save_as_preserves_private_mask_intent_and_release_keeps_rebased_paths_and_lat
                     assert!(!editor.document.dirty());
                     let document = editor.document.accepted();
                     assert_ne!(
-                        document.project.photo(source).unwrap().path,
-                        accepted.photo(source).unwrap().path
+                        document.project.photo(source).unwrap().source,
+                        accepted.photo(source).unwrap().source
                     );
                     let path = document.capture_path(source).unwrap();
                     assert_eq!(document.file_key(&path), file);
@@ -169,7 +170,7 @@ fn save_as_preserves_private_mask_intent_and_release_keeps_rebased_paths_and_lat
                     assert!(editor.document.dirty());
                     let document = editor.document.accepted();
                     let current = document.project.photo(source).unwrap();
-                    assert_eq!(current.path, saved.photo(source).unwrap().path);
+                    assert_eq!(current.source, saved.photo(source).unwrap().source);
                     let layers = current.adjustment_layers.as_ref().unwrap();
                     assert_eq!(layers.records()[0].adjustment.grade.exposure, 0.75);
                     assert_eq!(layers.records()[0].name, "Later name");

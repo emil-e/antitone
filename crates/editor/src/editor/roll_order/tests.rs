@@ -206,7 +206,7 @@ fn file_dates_from_inspection_are_reused_across_input_modes_without_orientation(
         let id = editor
             .document
             .fixture()
-            .register(crate::project::Photo::new(path.clone()))
+            .register(crate::project::Photo::from_capture(path.clone()))
             .unwrap();
         let document = editor.document.accepted();
         let source = document.project.photo(id).unwrap();
@@ -253,7 +253,7 @@ fn header_completion_does_not_change_order_without_a_sort_command() {
     let last = editor
         .document
         .fixture()
-        .register(crate::project::Photo::new(path.clone()))
+        .register(crate::project::Photo::from_capture(path.clone()))
         .unwrap();
     let cache = editor.document.cache.clone();
     let captured = editor.document.capture();

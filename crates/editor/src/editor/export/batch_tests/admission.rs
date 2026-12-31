@@ -342,7 +342,8 @@ fn selected_cold_export_ignores_unselected_render_failure_and_all_scope_reports_
             let bad = document.project.photos[0].id;
             let unavailable = document.project.photo_mut(bad).unwrap();
             if missing {
-                unavailable.path = directory.path().join("unavailable.dng");
+                unavailable.source =
+                    crate::project::Source::capture(directory.path().join("unavailable.dng"));
             } else {
                 // A saved crop can outlive the source geometry it was authored against.
                 unavailable.crop = Some(crate::crop::Crop::from_region(
@@ -403,8 +404,10 @@ fn cold_digital_export_reports_a_bad_recorded_baseline_and_continues() {
     {
         let project = &mut editor.document.fixture().project;
         project.input = crate::processing::InputSettings::Digital {};
-        project.photos[0].starting_ev = Some(1000.);
-        project.photos[1].starting_ev = Some(0.);
+        let crate::project::Source::Capture(capture) = &mut project.photos[0].source;
+        capture.starting_ev = Some(1000.);
+        let crate::project::Source::Capture(capture) = &mut project.photos[1].source;
+        capture.starting_ev = Some(0.);
     }
 
     let bad = directory.path().join("roll-0.exr");

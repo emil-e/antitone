@@ -32,15 +32,8 @@ fn fixture() -> (Project, PhotoId) {
     let mut project = Project::default();
     let id = project
         .add_photo(Photo {
-            id: PhotoId(0),
-
-            starting_ev: None,
-            path: "one.ARW".into(),
-
-            adjustment_layers: Some(antitone::project::AdjustmentLayers::with_default_global()),
-            repairs: Default::default(),
             orientation: Some(Default::default()),
-            crop: None,
+            ..Photo::from_capture("one.ARW".into())
         })
         .unwrap();
     (project, id)
@@ -81,9 +74,9 @@ fn initial_global_layer_is_serialized_as_an_ordinary_layer_and_empty_stacks_roun
     let (mut project, id) = fixture();
     let json = serde_json::to_value(&project).unwrap();
     assert_eq!(json["schema"], antitone::project::SCHEMA_VERSION);
-    assert!(json["sources"][0].get("photo").is_none());
+    assert!(json["photos"][0].get("photo").is_none());
     let mut malformed = json.clone();
-    malformed["sources"][0]["adjustment_layers"][0]["adjustment"]["mask"]["center"] =
+    malformed["photos"][0]["adjustment_layers"][0]["adjustment"]["mask"]["center"] =
         serde_json::json!([0., 0.]);
     assert!(
         serde_json::from_value::<Project>(malformed).is_err(),
@@ -118,7 +111,7 @@ fn initial_global_layer_is_serialized_as_an_ordinary_layer_and_empty_stacks_roun
 fn source_owned_local_records_roundtrip_exactly_without_recomputing_masks() {
     let (mut project, id) = with_locals();
     let mut other = project.photo(id).unwrap().clone();
-    other.path = "two.ARW".into();
+    other.source = antitone::project::Source::capture("two.ARW".into());
     other.adjustment_layers = None;
     let other_id = project.add_photo(other).unwrap();
     project.photos.reverse();
@@ -149,13 +142,13 @@ fn source_owned_local_records_roundtrip_exactly_without_recomputing_masks() {
             .is_empty()
     );
     let json = serde_json::to_value(&loaded).unwrap();
-    let source = json["sources"]
+    let photo = json["photos"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|source| source["id"] == id.0)
+        .find(|photo| photo["id"] == id.0)
         .unwrap();
-    let layers = source["adjustment_layers"].as_array().unwrap();
+    let layers = photo["adjustment_layers"].as_array().unwrap();
     assert_eq!(layers[0]["adjustment"]["mask"]["type"], "radial");
 }
 
@@ -235,26 +228,26 @@ fn malformed_layer_records_fail_to_parse() {
     let directory = tempfile::tempdir().unwrap();
     let malformed = directory.path().join("malformed-layer.antitone");
     for (pointer, bad) in [
-        ("/sources/0/adjustment_layers/0/id", serde_json::json!(0)),
-        ("/sources/0/adjustment_layers/1/id", serde_json::json!(1)),
+        ("/photos/0/adjustment_layers/0/id", serde_json::json!(0)),
+        ("/photos/0/adjustment_layers/1/id", serde_json::json!(1)),
         (
-            "/sources/0/adjustment_layers/0/adjustment/strength",
+            "/photos/0/adjustment_layers/0/adjustment/strength",
             serde_json::json!(-0.1),
         ),
         (
-            "/sources/0/adjustment_layers/0/adjustment/grade/tone/contrast",
+            "/photos/0/adjustment_layers/0/adjustment/grade/tone/contrast",
             serde_json::json!(2.1),
         ),
         (
-            "/sources/0/adjustment_layers/0/adjustment/mask/end",
+            "/photos/0/adjustment_layers/0/adjustment/mask/end",
             serde_json::json!([-10.25, 20.125]),
         ),
         (
-            "/sources/0/adjustment_layers/1/adjustment/mask/radii",
+            "/photos/0/adjustment_layers/1/adjustment/mask/radii",
             serde_json::json!([0., 1.]),
         ),
         (
-            "/sources/0/adjustment_layers/1/adjustment/mask/feather",
+            "/photos/0/adjustment_layers/1/adjustment/mask/feather",
             serde_json::json!(2.),
         ),
     ] {
@@ -268,10 +261,10 @@ fn malformed_layer_records_fail_to_parse() {
         );
     }
     for pointer in [
-        "/sources/0/adjustment_layers/0",
-        "/sources/0/adjustment_layers/0/adjustment",
-        "/sources/0/adjustment_layers/0/adjustment/mask",
-        "/sources/0/adjustment_layers/0/adjustment/grade",
+        "/photos/0/adjustment_layers/0",
+        "/photos/0/adjustment_layers/0/adjustment",
+        "/photos/0/adjustment_layers/0/adjustment/mask",
+        "/photos/0/adjustment_layers/0/adjustment/grade",
     ] {
         let mut json = original.clone();
         json.pointer_mut(pointer)
@@ -285,9 +278,9 @@ fn malformed_layer_records_fail_to_parse() {
         );
     }
     let mut obsolete = original.clone();
-    obsolete["sources"][0]["adjustment_layers"] = serde_json::json!({
+    obsolete["photos"][0]["adjustment_layers"] = serde_json::json!({
         "next_id": 3,
-        "layers": original["sources"][0]["adjustment_layers"],
+        "layers": original["photos"][0]["adjustment_layers"],
     });
     assert!(serde_json::from_value::<Project>(obsolete).is_err());
 }
@@ -297,8 +290,8 @@ fn blank_names_roundtrip_and_processing_ignores_record_metadata() {
     let (project, id) = with_locals();
     let snapshot = project.photo(id).unwrap().grade_snapshot();
     let mut external = serde_json::to_value(project).unwrap();
-    external["sources"][0]["adjustment_layers"][0]["name"] = " ".into();
-    external["sources"][0]["adjustment_layers"][0]["id"] = 3.into();
+    external["photos"][0]["adjustment_layers"][0]["name"] = " ".into();
+    external["photos"][0]["adjustment_layers"][0]["id"] = 3.into();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("blank-label.antitone");
     std::fs::write(&path, serde_json::to_vec(&external).unwrap()).unwrap();
@@ -307,13 +300,13 @@ fn blank_names_roundtrip_and_processing_ignores_record_metadata() {
     assert_eq!(Project::load(&path).unwrap(), opened);
     assert_eq!(serde_json::to_value(&opened).unwrap(), external);
 
-    let source = opened.photo_mut(id).unwrap();
-    assert_eq!(source.grade_snapshot(), snapshot);
-    let layers = source.adjustment_layers.as_mut().unwrap();
+    let photo = opened.photo_mut(id).unwrap();
+    assert_eq!(photo.grade_snapshot(), snapshot);
+    let layers = photo.adjustment_layers.as_mut().unwrap();
     layers
         .move_relative(AdjustmentLayerId(2), AdjustmentLayerId(3), false)
         .unwrap();
-    assert_ne!(snapshot, source.grade_snapshot());
+    assert_ne!(snapshot, photo.grade_snapshot());
     assert_eq!(snapshot.layers()[0], adjustment());
 }
 

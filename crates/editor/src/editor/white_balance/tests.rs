@@ -11,7 +11,7 @@ fn film_balance_publishes_to_the_live_photograph_without_a_workspace() {
     let mut document = Document::default();
     let id = document
         .register_fixture(
-            crate::project::Photo::new("negative.dng".into()),
+            crate::project::Photo::from_capture("negative.dng".into()),
             [0, 0, 900, 600],
         )
         .unwrap();

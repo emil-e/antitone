@@ -4,7 +4,7 @@ mod recipe_fixture;
 use antitone::{
     flat_field::{FlatField, FlatFieldSettings},
     processing::{Characteristic, InputSettings, NegativeInput},
-    project::{Photo, PhotoId, Project, Save},
+    project::{Photo, Project, Save},
 };
 use glam::DVec3;
 use recipe_fixture::RecipeFixture;
@@ -17,18 +17,11 @@ fn fixture() -> Project {
         }),
         ..Project::default()
     };
-    let source = Photo {
-        starting_ev: None,
-
-        id: PhotoId(0),
-        path: "photo.ARW".into(),
-
-        adjustment_layers: Some(antitone::project::AdjustmentLayers::with_default_global()),
-        repairs: Default::default(),
+    let photo = Photo {
         orientation: Some(Default::default()),
-        crop: None,
+        ..Photo::from_capture("photo.ARW".into())
     };
-    let id = project.add_photo(source).unwrap();
+    project.add_photo(photo).unwrap();
     let map = Arc::new(
         FlatField::from_nodes(
             [30, 30, 760, 550],
@@ -42,10 +35,7 @@ fn fixture() -> Project {
         )
         .unwrap(),
     );
-    *project.input.flat_field_mut().unwrap() = Some(FlatFieldSettings::new(
-        project.photo(id).unwrap().path.clone(),
-        map,
-    ));
+    *project.input.flat_field_mut().unwrap() = Some(FlatFieldSettings::new("photo.ARW", map));
     project
 }
 
@@ -160,7 +150,7 @@ fn map_survives_changes_to_source_records() {
     changed = project.clone();
     let mut other = changed.photos[0].clone();
 
-    other.path = "other.ARW".into();
+    other.source = antitone::project::Source::capture("other.ARW".into());
     changed.add_photo(other).unwrap();
     changed.save(&path, Save::Replace).unwrap();
     let mut json = serde_json::to_value(&project).unwrap();
@@ -196,7 +186,7 @@ fn project_correction_does_not_change_the_saved_film_base_or_response() {
                     .unwrap(),
             );
             *project.input.flat_field_mut().unwrap() =
-                Some(FlatFieldSettings::new(project.photos[0].path.clone(), map));
+                Some(FlatFieldSettings::new("photo.ARW", map));
         }
 
         let InputSettings::Film { interpretation, .. } = &mut project.input else {
@@ -221,10 +211,10 @@ fn project_correction_does_not_change_the_saved_film_base_or_response() {
         assert!(dark.rgb.is_finite() && dark.rgb.min_element() > 1.);
 
         if flat_gain.is_none() {
-            let mut native_source = project.photos[0].clone();
-            native_source.path = "native.ARW".into();
+            let mut native_photo = project.photos[0].clone();
+            native_photo.source = antitone::project::Source::capture("native.ARW".into());
             let mut mixed = project.clone();
-            mixed.add_photo(native_source).unwrap();
+            mixed.add_photo(native_photo).unwrap();
             serde_json::to_value(&mixed).unwrap();
             assert_eq!(mixed.input, project.input);
             project.photos.clear();
@@ -265,7 +255,7 @@ fn digital_roundtrips_without_correction_and_rejects_a_flat_field_key() {
 fn film_recipes_capture_the_same_map_for_independent_active_areas() {
     let mut project = fixture();
     let mut other = project.photos[0].clone();
-    other.path = "larger-same-camera.ARW".into();
+    other.source = antitone::project::Source::capture("larger-same-camera.ARW".into());
 
     project.add_photo(other).unwrap();
 

@@ -77,15 +77,8 @@ fn add_photo(editor: &mut Editor, path: PathBuf) -> PhotoId {
         .fixture()
         .register_fixture(
             Photo {
-                starting_ev: None,
-
-                id: PhotoId(0),
-                path: path.clone(),
-
-                adjustment_layers: Some(crate::project::AdjustmentLayers::with_default_global()),
-                repairs: Default::default(),
                 orientation: Some(Default::default()),
-                crop: None,
+                ..Photo::from_capture(path.clone())
             },
             [12, 7, 864, 576],
         )
@@ -480,7 +473,7 @@ fn incompatible_cached_sources_keep_the_loading_placeholder() {
                     .project
                     .photo_mut(id)
                     .unwrap()
-                    .path = changed.clone();
+                    .source = crate::project::Source::capture(changed.clone());
                 serde_json::to_value(&editor.document.accepted().project).unwrap();
                 assert!(editor.document.view().pending_proxy().is_none());
                 assert!(editor.document.view().drawable_area().is_none());
@@ -521,7 +514,7 @@ fn project_correction_changes_preserve_pending_camera_samples() {
                 .with_captures(editor.document.cache.clone());
                 let path = directory.path().join("corrected.ARW");
                 let id = add_photo(editor, path.clone());
-                let source = editor
+                let photo = editor
                     .document
                     .accepted()
                     .project
@@ -535,7 +528,7 @@ fn project_correction_changes_preserve_pending_camera_samples() {
                     .input
                     .flat_field_mut()
                     .unwrap() = Some(crate::flat_field::FlatFieldSettings::new(
-                    source.path.clone(),
+                    photo.source.file_name().unwrap(),
                     Arc::new(
                         crate::flat_field::FlatField::from_nodes(
                             [12, 7, 864, 576],

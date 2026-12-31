@@ -132,7 +132,7 @@ fn calibration_uses_captured_ready_pixels_without_source_loading_services() {
         let id = editor
             .document
             .fixture()
-            .register(crate::project::Photo::new(path.clone()))
+            .register(crate::project::Photo::from_capture(path.clone()))
             .unwrap();
         let ready = crate::editor::prepare_photo(
             &editor.document.accepted(),
@@ -315,7 +315,7 @@ fn cancelling_or_replacing_a_queued_measurement_does_not_finish_new_work() {
         let replacement = editor
             .document
             .fixture()
-            .register(crate::project::Photo::new(fixture("patches.dng")))
+            .register(crate::project::Photo::from_capture(fixture("patches.dng")))
             .unwrap();
         let hold = crate::background::testing::pause();
         crate::application::test_support::with_application(editor, |app| {

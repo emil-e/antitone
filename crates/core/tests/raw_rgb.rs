@@ -175,21 +175,22 @@ fn prebalanced_source_save_open_and_cold_decode_preserve_one_camera_basis_for_bo
             input,
             ..Default::default()
         };
-        let mut source = antitone::project::Photo::new(path.into());
-        source.orientation = Some(
+        let mut photo = antitone::project::Photo::from_capture(path.into());
+        photo.orientation = Some(
             antitone::raw::photo_orientation_from_libraw_flip(scan.capture_flip().unwrap())
                 .unwrap(),
         );
-        source.adjustment_layers = None;
-        let id = project.add_photo(source).unwrap();
+        photo.adjustment_layers = None;
+        let id = project.add_photo(photo).unwrap();
         let recipe = project.image_recipe_for_capture(id, &scan, None).unwrap();
         let saved = directory.path().join("prebalanced.antitone");
         project.save(&saved, Save::Replace).unwrap();
         drop(scan);
         let loaded = Project::load(&saved).unwrap();
-        let source = loaded.photo(id).unwrap();
-        assert_eq!(source, project.photo(id).unwrap());
-        let cold = LoadedCapture::open(&source.path).unwrap();
+        let photo = loaded.photo(id).unwrap();
+        assert_eq!(photo, project.photo(id).unwrap());
+        let antitone::project::Source::Capture(capture) = &photo.source;
+        let cold = LoadedCapture::open(&capture.path).unwrap();
         assert_eq!(
             loaded.image_recipe_for_capture(id, &cold, None).unwrap(),
             recipe

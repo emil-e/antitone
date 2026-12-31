@@ -165,14 +165,8 @@ pub(super) fn with_registered_photo(editor: &mut Editor) {
         .fixture()
         .register_fixture(
             crate::project::Photo {
-                starting_ev: None,
-                id: PhotoId(0),
-                path: "fixture.ARW".into(),
-
-                adjustment_layers: Some(crate::project::AdjustmentLayers::with_default_global()),
-                repairs: Default::default(),
                 orientation: Some(Default::default()),
-                crop: None,
+                ..crate::project::Photo::from_capture("fixture.ARW".into())
             },
             [0, 0, 900, 600],
         )
@@ -706,16 +700,12 @@ pub(super) fn add_ready_fixture(editor: &mut Editor) {
         glam::DMat3::IDENTITY.to_cols_array_2d(),
     );
     let registration = Photo {
-        starting_ev: None,
-        id: PhotoId(0),
-        path: "current.ARW".into(),
-
         adjustment_layers: Some(
             crate::project::AdjustmentLayers::with_global(editor.photo_settings()).unwrap(),
         ),
-        repairs: Default::default(),
         orientation: Some(editor.photo_orientation()),
         crop: editor.photo_crop(),
+        ..Photo::from_capture("current.ARW".into())
     };
     let id = editor
         .document
@@ -764,7 +754,7 @@ fn startup_typography_preserves_an_already_completed_source_failure() {
             let id = editor
                 .document
                 .fixture()
-                .register(Photo::new("unavailable.ARW".into()))
+                .register(Photo::from_capture("unavailable.ARW".into()))
                 .unwrap();
             editor.browse_photo(id, cx);
             crate::editor::source::testing::complete(editor, Err("Source unavailable".into()));
@@ -2244,20 +2234,12 @@ fn repicking_uses_current_selection_and_starts_without_a_rectangle() {
     let mut editor = fixture();
     for path in ["previous.arw", "current.arw"] {
         editor
-            .document.fixture()
+            .document
+            .fixture()
             .register_fixture(
                 Photo {
-                    starting_ev: None,
-
-                    id: PhotoId(0),
-                    path: path.into(),
-
-                    adjustment_layers: Some(
-                        crate::project::AdjustmentLayers::with_default_global(),
-                    ),
-                    repairs: Default::default(),
                     orientation: Some(Default::default()),
-                    crop: None,
+                    ..Photo::from_capture(path.into())
                 },
                 [0, 0, 900, 600],
             )

@@ -64,7 +64,7 @@ impl Viewer {
         cx.status(
             roll.photo(id)
                 .ok()
-                .and_then(|source| source.path.file_name())
+                .and_then(|photo| photo.source.file_name())
                 .map_or_else(String::new, |name| name.to_string_lossy().into_owned()),
         );
         self.restart(cx);

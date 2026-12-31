@@ -270,11 +270,11 @@ fn opening_a_saved_project_rejects_requested_sources_outside_its_roll() {
     let project = directory.path().join("roll.antitone");
     let mut editor = crate::editor::tests::fixture();
     crate::editor::tests::with_registered_photo(&mut editor);
-    let mut source = editor.document.accepted().project.photos[0].clone();
+    let mut photo = editor.document.accepted().project.photos[0].clone();
     let mut document = Document::default();
     for name in ["a.ARW", "b.ARW", "c.ARW"] {
-        source.path = directory.path().join(name);
-        document.register(source.clone()).unwrap();
+        photo.source = crate::project::Source::capture(directory.path().join(name));
+        document.register(photo.clone()).unwrap();
     }
     document.save(&project, crate::project::Save::New).unwrap();
     let before = std::fs::read(&project).unwrap();
@@ -318,20 +318,25 @@ fn locating_a_moved_project_preserves_relative_originals_and_saved_grading() {
     let originals = [old_folder.join("a.ARW"), old_folder.join("b.ARW")];
     let mut editor = crate::editor::tests::fixture();
     crate::editor::tests::with_registered_photo(&mut editor);
-    let mut source = editor.document.accepted().project.photos[0].clone();
+    let mut photo = editor.document.accepted().project.photos[0].clone();
     let mut document = Document::default();
     document.path = Some(old.clone());
     for (index, path) in originals.iter().enumerate() {
         std::fs::write(path, "original").unwrap();
-        source.path = PathBuf::from(if index == 0 { "a.ARW" } else { "b.ARW" });
-        document.register(source.clone()).unwrap();
+        photo.source = crate::project::Source::capture(PathBuf::from(if index == 0 {
+            "a.ARW"
+        } else {
+            "b.ARW"
+        }));
+        document.register(photo.clone()).unwrap();
     }
     document.project.input.film_baseline_mut().unwrap().exposure = 0.75;
     document.save(&old, crate::project::Save::New).unwrap();
     assert!(
-        crate::project::Project::load(&old).unwrap().photos[0]
-            .path
-            .is_relative()
+        crate::project::Project::load(&old)
+            .unwrap()
+            .captures()
+            .all(|capture| capture.path.is_relative())
     );
     std::fs::rename(&old, &moved).unwrap();
     let receipt = directory.path().join("result.json");
@@ -495,12 +500,12 @@ fn send_receipts_are_independent_and_project_receipt_preserves_lossless_source_i
     let directory = tempfile::tempdir().unwrap();
     let mut editor = crate::editor::tests::fixture();
     crate::editor::tests::with_registered_photo(&mut editor);
-    let mut source = editor.document.accepted().project.photos[0].clone();
+    let mut photo = editor.document.accepted().project.photos[0].clone();
     let mut document = Document::default();
-    source.path = directory.path().join("a.ARW");
-    let a = document.register(source.clone()).unwrap();
-    source.path = directory.path().join("b.ARW");
-    let b = document.register(source).unwrap();
+    photo.source = crate::project::Source::capture(directory.path().join("a.ARW"));
+    let a = document.register(photo.clone()).unwrap();
+    photo.source = crate::project::Source::capture(directory.path().join("b.ARW"));
+    let b = document.register(photo).unwrap();
     let large = crate::project::PhotoId(u64::MAX);
     document.project.photo_mut(b).unwrap().id = large;
     let b = large;

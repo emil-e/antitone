@@ -7,20 +7,12 @@ fn fixture(index: usize) -> Editor {
     let mut editor = crate::editor::tests::fixture();
     for index in 0..5 {
         editor
-            .document.fixture()
+            .document
+            .fixture()
             .register_fixture(
                 Photo {
-                    starting_ev: None,
-
-                    id: PhotoId(0),
-                    path: format!("photo-{index}.ARW").into(),
-
-                    adjustment_layers: Some(
-                        crate::project::AdjustmentLayers::with_default_global(),
-                    ),
-                    repairs: Default::default(),
                     orientation: Some(Default::default()),
-                    crop: None,
+                    ..Photo::from_capture(format!("photo-{index}.ARW").into())
                 },
                 [0, 0, 900, 600],
             )

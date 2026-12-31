@@ -655,7 +655,8 @@ fn graph_completion_keeps_photo_basis_and_does_not_invalidate_an_independent_ref
         )
         .unwrap(),
     );
-    let settings = crate::flat_field::FlatFieldSettings::new(record.path.clone(), field);
+    let settings =
+        crate::flat_field::FlatFieldSettings::new(record.source.file_name().unwrap(), field);
     *e.document.fixture().project.input.flat_field_mut().unwrap() = Some(settings);
     pollster::block_on(e.correction().wait_until_ready()).unwrap();
     for origin in [[50, 50], [100, 80]] {

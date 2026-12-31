@@ -360,7 +360,7 @@ mod tests {
     ))]
     #[test]
     fn one_recipe_captures_film_interpretation_baseline_layers_crop_seed_and_look() {
-        use crate::project::{Photo, PhotoId, Project};
+        use crate::project::{Photo, Project};
         let mut project = Project {
             input: crate::processing::InputSettings::negative(crate::processing::Calibration {
                 dmin: DVec3::splat(0.8),
@@ -369,18 +369,12 @@ mod tests {
         };
         let id = project
             .add_photo(Photo {
-                starting_ev: None,
-
-                id: PhotoId(0),
-                path: "authored.dng".into(),
-
                 orientation: Some(Default::default()),
                 crop: Some(crate::crop::Crop {
                     center: [312., 212.],
                     size: [300, 200],
                     angle: 0.19,
                 }),
-                repairs: Default::default(),
                 adjustment_layers: Some(
                     crate::project::AdjustmentLayers::with_global(crate::grade::GradeSettings {
                         exposure: 0.2,
@@ -392,6 +386,7 @@ mod tests {
                     })
                     .unwrap(),
                 ),
+                ..Photo::from_capture("authored.dng".into())
             })
             .unwrap();
         project.input.film_baseline_mut().unwrap().exposure = 0.35;

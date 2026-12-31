@@ -33,8 +33,7 @@ fn range_stack(document: &mut Document, id: crate::project::PhotoId) {
             .unwrap();
     }
     let area = document.fixture_area(id);
-    let source = document.project.photo_mut(id).unwrap();
-    source.adjustment_layers = Some(layers);
+    document.project.photo_mut(id).unwrap().adjustment_layers = Some(layers);
     // Isolate packed conversion admission from the bounded shader's exposure arithmetic.
     let info = crate::capture::CaptureInfo::synthetic(
         area,
@@ -128,14 +127,72 @@ fn reopening_and_saving_again_keep_the_source_baseline() {
         });
     });
     let restored = crate::project::Project::load(&saved_again).unwrap();
-    assert_eq!(restored.photo(id).unwrap().starting_ev, Some(baseline.ev()));
+    let crate::project::Source::Capture(capture) = &restored.photo(id).unwrap().source;
+    assert_eq!(capture.starting_ev, Some(baseline.ev()));
     loader.close();
 }
 
 fn assert_zero_baseline_admits(document: &Document, id: crate::project::PhotoId) {
     let mut control = document.clone();
-    control.project.photo_mut(id).unwrap().starting_ev = Some(0.);
+    control.freeze_for_save();
+    control
+        .exposure_slot(id)
+        .set(ReferenceExposure::Recorded(0.))
+        .unwrap();
     crate::editor::tests::photograph(&control, id, &Default::default()).unwrap();
+}
+
+#[test]
+fn shared_raw_references_keep_independent_exposures_across_save_as() {
+    use crate::project::{Capture, Photo, Project, Save, Source};
+
+    let dir = tempfile::tempdir().unwrap();
+    let original = dir.path().join("original.antitone");
+    let nested = dir.path().join("nested");
+    std::fs::create_dir(&nested).unwrap();
+    let destination = nested.join("copy.antitone");
+    let mut project = Project::default();
+    for starting_ev in [Some(0.), None] {
+        project
+            .add_photo(Photo::new(Source::Capture(Capture {
+                path: "frame.dng".into(),
+                starting_ev,
+            })))
+            .unwrap();
+    }
+    project.save(&original, Save::New).unwrap();
+    let document = Document::open(&original).unwrap();
+    let first = document.project.photos[0].id;
+    let second = document.project.photos[1].id;
+    assert_eq!(
+        document.exposure_slot(first).get(),
+        Some(&ReferenceExposure::Recorded(0.))
+    );
+    assert!(document.exposure_slot(second).get().is_none());
+    document.exposure_slot(second).set(reference(1.5)).unwrap();
+    assert!(!document.dirty());
+
+    document.save(&destination, Save::New).unwrap();
+    let saved = Project::load(&destination).unwrap();
+    assert_eq!(
+        saved
+            .captures()
+            .map(|capture| capture.starting_ev)
+            .collect::<Vec<_>>(),
+        [Some(0.), Some(1.5)]
+    );
+    for capture in saved.captures() {
+        assert_eq!(capture.path, std::path::Path::new("../frame.dng"));
+    }
+    let reopened = Document::open(&destination).unwrap();
+    assert_eq!(
+        reopened.exposure_slot(first).get(),
+        Some(&ReferenceExposure::Recorded(0.))
+    );
+    assert_eq!(
+        reopened.exposure_slot(second).get(),
+        Some(&ReferenceExposure::Recorded(1.5))
+    );
 }
 
 #[test]
@@ -147,8 +204,9 @@ fn relative_save_as_preserves_recorded_normalization_without_render_admission() 
     let mut document = digital(&[raw.path().to_owned()]);
     let id = document.project.photos[0].id;
     document.path = Some(old.clone());
-    document.project.photo_mut(id).unwrap().path = raw.path().file_name().unwrap().into();
-    document.register_capture_files().unwrap();
+    document.project.photo_mut(id).unwrap().source =
+        crate::project::Source::capture(raw.path().file_name().unwrap().into());
+    document.register_photos();
     range_stack(&mut document, id);
     assert_zero_baseline_admits(&document, id);
     let scope: crate::editor::document_scope::DocumentScope = document.into();
@@ -207,7 +265,8 @@ fn history_and_persistence_preserve_settings_while_known_normalization_guards_re
     let mut target = editor.document.capture();
     assert!(!target.project.contains_photo(offscreen));
     target.project = historical;
-    assert_eq!(target.project.photo(offscreen).unwrap().starting_ev, None);
+    let crate::project::Source::Capture(capture) = &target.project.photo(offscreen).unwrap().source;
+    assert_eq!(capture.starting_ev, None);
     assert_eq!(target.exposure_slot(offscreen).get(), Some(&reference(3.)));
     editor.document.viewer.reset(Some(selected));
     *editor.document.editing.history_mut() = Default::default();

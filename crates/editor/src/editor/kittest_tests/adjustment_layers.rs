@@ -969,7 +969,7 @@ fn source_switch_keeps_completed_edits_on_the_outgoing_layer_and_retires_private
                 let other = project
                     .photo_ids()
                     .find(|id| {
-                        project.photo(*id).unwrap().path.file_name().unwrap() == "patches.dng"
+                        project.photo(*id).unwrap().source.file_name().unwrap() == "patches.dng"
                     })
                     .unwrap();
                 (
