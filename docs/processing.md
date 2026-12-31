@@ -7,8 +7,9 @@ Read the sequence first at original resolution:
 ```text
 decoded sensor measurements + calibration and embedded corrections
   → GPU development → unbalanced linear camera RGB
+  → source measurements, including optional scan flat-field correction
   → interpretation
-      Negative: optional flat-field correction, then
+      Negative:
         Colour: scanner densities → balanced records → exposures → AP1
         B&W: combined transmission → one density → neutral AP1
       Digital: as-shot camera-to-AP1 transform with fixed starting exposure
@@ -204,9 +205,11 @@ Both Gaussians filter the same input with separately normalized, separable four-
 
 ### One complete image recipe
 
-An [image recipe](../crates/core/src/image_recipe.rs) captures what to make, independently of resolution and output target. Its `SourceRecipe` binds the file, frame and camera transforms to either Digital starting exposure or scan correction and negative interpretation. The rest holds repair instructions, noise reduction, Film baseline, grading, composition, emulation and colour treatments. Export captures accepted edits before waiting for a capture. The live editor can instead capture working edits and unfinished repair instructions.
+A [source recipe](../crates/core/src/source_recipe.rs) binds the inspected capture and any scan correction. It exposes the original grid and camera transforms without loading pixels. [Source construction](../crates/core/src/photographic/graph/source.rs) checks the available pixels and correction against that recipe and returns a linear measurement `Value`. RAW development is independently reusable: changing the flat field leaves it intact. On the proxy path, construction starts with already averaged light.
 
-Accepting edits and producing pixels have different prerequisites. The [project](projects.md#source-interpretation-and-identity) can hold an input choice without an available file. At composition, a file-bound recipe requires a matching file and `CaptureInfo`. Digital needs an as-shot transform and a [resolved starting exposure](#digital-starting-brightness). Negative needs a valid film base to produce a positive. Inspection can show an uncalibrated scan.
+The [image recipe](../crates/core/src/image_recipe.rs) pairs the source with its interpretation in `NeutralRecipe`, the input to donor search and grading. Digital needs an as-shot transform and a [resolved starting exposure](#digital-starting-brightness). Negative needs a film base to produce a positive. Inspection and calibration can use the source before either positive is ready. Changing scan light changes the interpretation, not the measurements.
+
+The rest of the recipe holds repairs, noise reduction, Film baseline, grading, composition, emulation and colour treatments. Export captures accepted edits before waiting for pixels. The live editor can instead capture working edits and unfinished repair instructions.
 
 ### Input and grading have separate contracts
 
@@ -218,7 +221,7 @@ Accepting edits and producing pixels have different prerequisites. The [project]
 
 Tools call the composition function for the result they need:
 
-- [Analyze](roll-analysis.md) can measure corrected camera light or scanner densities. Changing the film characteristic cannot change the measured densities.
+- [Analyze](roll-analysis.md) samples an uncorrected source so its grids survive flat-field edits. The fit applies the selected correction at the original sites before computing densities.
 - [Donor matching](../crates/core/src/repair/image_source.rs), healing and both WB measurements share the original, unrepaired positive. The measurement functions apply just the Film baseline or the requested grade directly to it, bypassing repairs and noise reduction. A baseline query needs no adjustment layers.
 - [Find dust review patches](editor.md#repair-and-find-dust) use the graded positive so they can adjust local exposure before colour treatments without adding film effects.
 
@@ -226,7 +229,7 @@ Each [stage](../crates/core/src/photographic/stages.rs) owns its mathematics and
 
 ### Physical-view processing is an approximation
 
-Original-sample processing defines the result for export. [Composition](../crates/core/src/photographic/graph/composition.rs) makes two independent quality choices: which camera samples to start from (`Camera`), and whether to finish on their grid or a presentation grid (`Finish`). Follow the point where samples are averaged:
+Original-sample processing defines the result for export. [Composition](../crates/core/src/photographic/graph/composition.rs) makes two independent quality choices: whether the [source measurements](../crates/core/src/photographic/graph/source.rs) are original or reduced, and whether to finish on their grid or a presentation grid (`Finish`). Follow the point where samples are averaged:
 
 | Consumer | Camera light | Where reconstruction happens |
 | --- | --- | --- |

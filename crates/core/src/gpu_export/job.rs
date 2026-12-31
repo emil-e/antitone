@@ -29,7 +29,11 @@ async fn calculation(
     recipe: &ImageRecipe,
     render: Render<'_>,
 ) -> Result<Request, Error> {
-    let scene = renderer.export_scene(source, recipe).await?;
+    let field = renderer
+        .corrections()
+        .gpu(recipe.neutral.source.correction())?;
+    let light = recipe.neutral.source.original(source, field.clone())?;
+    let scene = renderer.export_scene(light, field, recipe).await?;
     let definition = match render.display {
         Some(target) => target.apply(scene)?,
         None => scene,

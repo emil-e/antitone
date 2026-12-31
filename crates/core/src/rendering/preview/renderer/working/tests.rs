@@ -365,7 +365,9 @@ fn smaller_effect_support_draws_from_the_larger_acquired_neighbourhood() {
         recipe.halation.size = size;
         let view = pollster::block_on(composition::photograph(
             &device.limits(),
-            composition::Camera::Capture(&raw),
+            composition::Measurements::Original(
+                recipe.neutral.source.original(&raw, None).unwrap(),
+            ),
             None,
             &recipe,
             composition::Finish::View(frame),

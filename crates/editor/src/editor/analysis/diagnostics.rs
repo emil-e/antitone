@@ -61,17 +61,18 @@ fn render_roll(
             record.id,
             loader.provider(None),
         )?)?;
-        let source = &photo.capture;
+        let source = crate::source_recipe::SourceRecipe::from_capture(&photo.capture, None);
         let gpu = editor.gpu.as_ref().ok_or("GPU resources unavailable")?;
         let correction = project.input.flat_field().map(|field| field.map.as_ref());
         let pipeline = crate::adjustment_layers::AdjustmentLayerPipeline::new(
             project.input.with_calibration((calibration).validate()?),
             project.input.film_baseline(),
             record.grade_snapshot(),
-            source.info().transforms.unity,
+            source.transforms().unity,
         )?;
         let (_, grid) = crate::scan::AnalysisInput::capture_with_photo_grid(
-            source,
+            &source,
+            source.original(&photo.capture, None)?,
             &gpu.evaluation,
             &gpu.queue,
             || false,
@@ -122,8 +123,8 @@ fn render_roll(
         let support = crate::flat_field::reference::suggest_from_light(
             &gpu.evaluation,
             &gpu.queue,
-            crate::photographic::camera::camera_source(source)?,
-            source.info().transforms.unity,
+            source.original(&photo.capture, None)?,
+            source.transforms().unity,
             || false,
         )?;
         frames.push(json!({

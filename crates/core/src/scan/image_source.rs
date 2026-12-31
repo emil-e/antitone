@@ -127,17 +127,17 @@ impl<'a> ImageSource<'a> {
     #[cfg(feature = "project")]
     pub fn from_recipe(
         source: &LoadedCapture,
-        recipe: &crate::image_recipe::SourceRecipe,
+        recipe: &crate::image_recipe::NeutralRecipe,
         context: &'a Context,
         queue: &'a Queue,
     ) -> Result<Self> {
-        recipe.require_capture(source)?;
+        recipe.source.require_capture(source)?;
         let (input, matrix) = recipe.processing_transform()?;
         Self::with_transform(
             source,
             input,
             matrix,
-            recipe.correction().cloned(),
+            recipe.source.correction().cloned(),
             context,
             queue,
         )

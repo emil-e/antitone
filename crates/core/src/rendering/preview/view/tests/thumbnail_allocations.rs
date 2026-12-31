@@ -32,8 +32,8 @@ fn compare_thumbnail_delivery(corrected: bool) -> Vec<[f32; 4]> {
     project.rendering.grain.enabled = true;
     project.rendering.grain.amount = 0.;
     project.rendering.halation.enabled = true;
+    let area = info.area;
     let mut recipe = project.image_recipe(id, info.into()).unwrap();
-    let area = recipe.neutral.binding.info().area;
     if corrected {
         let field = crate::flat_field::FlatField::from_nodes(
             area,
@@ -41,14 +41,14 @@ fn compare_thumbnail_delivery(corrected: bool) -> Vec<[f32; 4]> {
             vec![DVec3::new(1.15, 0.9, 1.05); 4],
         )
         .unwrap();
-        recipe.neutral.set_correction(Some(Arc::new(field)));
+        recipe.neutral.source.set_correction(Some(Arc::new(field)));
     }
     let recipe = Arc::new(recipe);
     let size = [128_u32, 96_u32];
     let proxy = crate::scan::CaptureProxy::from_cached(
         size,
         vec![[0.3, 0.45, 0.6, 0.]; (size[0] * size[1]) as usize],
-        recipe.neutral.binding.info().transforms.unity,
+        recipe.neutral.source.transforms().unity,
     )
     .unwrap();
     let mut expected = None;

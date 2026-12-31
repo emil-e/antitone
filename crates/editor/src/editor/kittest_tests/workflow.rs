@@ -124,7 +124,7 @@ pub(super) fn wait_settled(harness: &mut Harness<'_, Editor>) {
             } else {
                 let mut recipe = e.expected_preview().unwrap();
                 if e.document.flat.preview_bypassed() {
-                    recipe.neutral.set_correction(None);
+                    recipe.neutral.source.set_correction(None);
                 }
                 PhotographRequest::Recipe(Arc::new(recipe))
             };
@@ -662,9 +662,19 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
         harness.enter(|editor, cx| {
             let mut bad = editor.document.view().photograph().unwrap();
             // A capture for a different camera basis must never publish over live detail.
-            let mut incompatible = bad.neutral.binding.info().clone();
+            let mut incompatible = editor
+                .document
+                .view()
+                .loaded()
+                .unwrap()
+                .capture
+                .info()
+                .clone();
             incompatible.transforms.unity.x_axis.x *= 1.01;
-            bad.neutral.binding = incompatible.into();
+            bad.neutral.source = crate::source_recipe::SourceRecipe::capture(
+                incompatible.into(),
+                bad.neutral.source.correction().cloned(),
+            );
             let bad = PhotographRequest::Recipe(Arc::new(bad));
             let (layout, _) = editor.canvas_layout().unwrap();
             let viewer = editor.document.view();

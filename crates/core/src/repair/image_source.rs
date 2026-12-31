@@ -34,8 +34,9 @@ impl<'a> Source<'a> {
         capture: &LoadedCapture,
         recipe: &crate::image_recipe::ImageRecipe,
     ) -> Result<Self, Error> {
+        let light = recipe.neutral.source.original(capture, field.clone())?;
         let unrepaired =
-            crate::photographic::graph::composition::donor_input(capture, field, recipe)?;
+            crate::photographic::graph::composition::original_positive(light, field, recipe)?;
         Self::from_image(context, gpu, unrepaired)
     }
 

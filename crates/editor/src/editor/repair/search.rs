@@ -204,7 +204,7 @@ async fn search(input: SearchInput) -> Result<SearchOutcome, String> {
             .find_donor(
                 &input.mask,
                 input.previous_offset,
-                input.context.capture.area(),
+                input.recipe.neutral.source.area(),
                 &|| cancelled.is_cancelled(),
             )
             .map_err(|error| error.to_string())

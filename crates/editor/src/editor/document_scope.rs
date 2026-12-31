@@ -151,7 +151,7 @@ impl DocumentScope {
 
     #[cfg(test)]
     pub(super) fn source_area(&self, id: PhotoId) -> Result<crate::raw::Rect, crate::Error> {
-        Ok(self.accepted().known_info(id)?.area.into())
+        Ok(self.accepted().uncorrected_source(id)?.area())
     }
 
     #[cfg(test)]
@@ -179,10 +179,10 @@ impl DocumentScope {
 
     #[cfg(test)]
     pub fn source_preview(&self, photo: &crate::project::Photo) -> crate::raw::SourcePreview {
-        let Ok(key) = self.accepted().capture_key(photo.id) else {
-            return Default::default();
-        };
-        key.info().viewing()
+        self.accepted()
+            .uncorrected_source(photo.id)
+            .map(|source| source.transforms().viewing())
+            .unwrap_or_default()
     }
 }
 

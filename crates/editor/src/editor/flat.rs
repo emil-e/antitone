@@ -107,7 +107,7 @@ impl FlatField {
         if self.bypasses(request.correction_map()) {
             match request {
                 PhotographRequest::Recipe(recipe) => {
-                    Arc::make_mut(recipe).neutral.set_correction(None)
+                    Arc::make_mut(recipe).neutral.source.set_correction(None)
                 }
                 PhotographRequest::Inspection(_, correction) => *correction = None,
             }
@@ -418,7 +418,11 @@ impl tool::Tool for FlatTool {
         let viewing = self.settings.get();
         let request = crate::photographic::parameters::ProcessingParameters::source_preview(
             viewing.exposure,
-            capture.info().viewing().transform(viewing.white_balance),
+            capture
+                .info()
+                .transforms
+                .viewing()
+                .transform(viewing.white_balance),
         )
         .and_then(PhotographRequest::inspection);
         let pixels = Pixels {

@@ -4,7 +4,7 @@ use crate::{
     capture::{CaptureInfo, CaptureKey, FileKey, InspectedHeader},
     exposure_reference::ReferenceExposure,
     geometry::Orientation,
-    image_recipe::CaptureBinding,
+    source_recipe::CaptureBinding,
 };
 use std::{
     path::Path,
@@ -65,6 +65,13 @@ impl PhotoFacts {
         Ok(CaptureBinding::from_file(
             self.info()?.clone(),
             self.file.path(),
+        ))
+    }
+
+    pub fn uncorrected_source(&self) -> Result<crate::source_recipe::SourceRecipe, Error> {
+        Ok(crate::source_recipe::SourceRecipe::capture(
+            self.binding()?,
+            None,
         ))
     }
 

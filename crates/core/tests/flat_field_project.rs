@@ -238,6 +238,7 @@ fn digital_roundtrips_without_correction_and_rejects_a_flat_field_key() {
             .fixture_recipe(reopened.photos[0].id, [12, 12, 800, 600].into())
             .unwrap()
             .neutral
+            .source
             .correction()
             .is_none()
     );
@@ -268,6 +269,7 @@ fn film_recipes_capture_the_same_map_for_independent_active_areas() {
             .fixture_recipe(id, area.into())
             .unwrap()
             .neutral
+            .source
             .correction()
             .cloned()
             .unwrap();

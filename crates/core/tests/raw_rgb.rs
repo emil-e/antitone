@@ -195,7 +195,7 @@ fn prebalanced_source_save_open_and_cold_decode_preserve_one_camera_basis_for_bo
             loaded.image_recipe_for_capture(id, &cold, None).unwrap(),
             recipe
         );
-        recipe.neutral.require_capture(&cold).unwrap();
+        recipe.neutral.source.require_capture(&cold).unwrap();
         assert_eq!(samples(&cold), pixels);
         assert!(
             !fs::read_to_string(&saved)

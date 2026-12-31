@@ -1520,7 +1520,7 @@ pub(super) struct PendingStroke {
     photo: Photo,
     pub mask: RepairMask,
     previous: Option<Repair>,
-    neutral: crate::image_recipe::SourceRecipe,
+    neutral: crate::image_recipe::NeutralRecipe,
     released: std::time::Instant,
     select: Cell<bool>,
 }

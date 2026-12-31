@@ -410,7 +410,7 @@ fn cold_preparation_and_export_acquire_captures_on_both_backends() {
                 context.reference.as_ref()
             );
             assert_eq!(
-                prepared_recipe.neutral.correction(),
+                prepared_recipe.neutral.source.correction(),
                 context.correction.map()
             );
             assert!(prepared_recipe.repairs.is_empty());

@@ -95,8 +95,7 @@ impl ProxyRequest<'_> {
     }
 
     fn check_binding(&self, recipe: &ImageRecipe) -> Result<(), Error> {
-        let binding = &recipe.neutral.binding;
-        if !binding.matches_file(self.key.file().path()) || binding.info() != self.key.info() {
+        if !recipe.neutral.source.matches_key(&self.key) {
             return Err(Error::Raw(
                 "proxy request differs from the photographic recipe".into(),
             ));

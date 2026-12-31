@@ -224,7 +224,7 @@ fn calibrated_neutral_readout_matches_an_ordinary_finite_source_sample() {
     }
     project.input.film_baseline_mut().unwrap().exposure = 0.5;
     let mut recipe = project.image_recipe_for_capture(id, &scan, None).unwrap();
-    recipe.neutral.set_correction(scan_field.clone());
+    recipe.neutral.source.set_correction(scan_field.clone());
     let input = recipe.neutral.input();
     let matrix = input.camera_matrix(&scan.info().transforms, None).unwrap();
     assert!(
@@ -285,15 +285,16 @@ fn repair_demand(
 ) -> Vec<crate::evaluation::CellRegion> {
     use crate::evaluation::{CellRegion, Domain, Grid, Tiling};
     use crate::photographic::graph::composition::{
-        Camera, Fidelity, Finish, donor_input, photograph,
+        Fidelity, Finish, Measurements, original_positive, photograph,
     };
-    let unrepaired = donor_input(scan, None, recipe).unwrap();
+    let light = recipe.neutral.source.original(scan, None).unwrap();
+    let unrepaired = original_positive(light.clone(), None, recipe).unwrap();
     let scene = pollster::block_on(photograph(
         &device.limits(),
-        Camera::Capture(scan),
+        Measurements::Original(light),
         None,
         recipe,
-        Finish::CameraGrid,
+        Finish::SampleGrid,
         &crate::photographic::stages::look::Looks::new(device),
         Fidelity::RequireAll,
     ))
@@ -460,7 +461,10 @@ fn immutable_worker_job_resolves_cold_repairs_skips_irrelevant_failures_and_hono
     let mut wrong = scan.info().clone();
     wrong.transforms.unity.x_axis *= 2.;
     let mut stale = project.image_recipe_for_capture(id, &scan, None).unwrap();
-    stale.neutral.binding = crate::image_recipe::CaptureBinding::from_file(wrong, scan.path());
+    stale.neutral.source = crate::source_recipe::SourceRecipe::capture(
+        crate::source_recipe::CaptureBinding::from_file(wrong, scan.path()),
+        stale.neutral.source.correction().cloned(),
+    );
     assert!(
         write(
             &graph_renderer(&queue, &renderer),

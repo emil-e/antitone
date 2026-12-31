@@ -8,6 +8,7 @@ use crate::{
     photo_acquisition::{PhotoFacts, Photos},
     project::PhotoId,
     scan::{AnalysisInput, LoadedCapture},
+    source_recipe::SourceRecipe,
 };
 use futures_util::{
     FutureExt,
@@ -21,6 +22,7 @@ use std::{
 #[derive(Clone)]
 pub(super) struct SourceSamples {
     pub key: CaptureKey,
+    pub camera_to_ap1: glam::DMat3,
     pub grid: Arc<AnalysisInput>,
     pub photo_grid: Arc<AnalysisInput>,
     /// Capture pose, independent of the current crop or edited orientation.
@@ -144,10 +146,13 @@ impl SamplingInputs {
 
     #[cfg(test)]
     pub fn insert(&self, id: PhotoId, key: CaptureKey, grid: Arc<AnalysisInput>) {
+        let source = SourceRecipe::from_key(&key);
+        assert_eq!(grid.area(), source.area());
         self.access().record(
             id,
             SourceSamples {
                 key,
+                camera_to_ap1: source.transforms().unity,
                 photo_grid: grid.clone(),
                 grid,
                 capture_orientation: None,
@@ -235,11 +240,6 @@ impl Sampler {
         let flight = if let Some(retained) = self.retained.upgrade() {
             let mut state = retained.lock().unwrap();
             if let Some(samples) = state.get(id, &key) {
-                if samples.grid.area() != key.info().area.into() {
-                    return Err(Error::InvalidParameter(
-                        "captured sample grid differs from source",
-                    ));
-                }
                 return Ok((!cancelled.is_cancelled()).then(|| SourceSamples {
                     key,
                     ..samples.clone()
@@ -303,11 +303,6 @@ async fn load_samples(
     let native = provider
         .load_capture(key.clone(), Priority::Foreground)
         .await?;
-    if !key.matches(&native) {
-        return Err(Error::Project(
-            "sample source differs from requested capture".into(),
-        ));
-    }
     capture_grids(
         key,
         native,
@@ -327,15 +322,24 @@ async fn capture_grids(
     background::run(move |stop| {
         #[cfg(test)]
         entering(&stop);
-        let Some((grid, photo_grid)) =
-            AnalysisInput::capture_with_photo_grid(&native, &gpu.evaluation, &gpu.queue, || {
-                stop.is_cancelled()
-            })?
+        if stop.is_cancelled() {
+            return Ok(None);
+        }
+        let source = SourceRecipe::from_key(&key);
+        let light = source.original(&native, None)?;
+        let Some((grid, photo_grid)) = AnalysisInput::capture_with_photo_grid(
+            &source,
+            light,
+            &gpu.evaluation,
+            &gpu.queue,
+            || stop.is_cancelled(),
+        )?
         else {
             return Ok(None);
         };
         Ok(Some(SourceSamples {
             key,
+            camera_to_ap1: source.transforms().unity,
             grid,
             photo_grid,
             capture_orientation: native

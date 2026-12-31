@@ -139,6 +139,7 @@ pub mod scan;
 pub mod scan_regions;
 
 pub mod capture;
+pub mod source_recipe;
 
 #[cfg(feature = "project")]
 pub mod spatial_metadata;

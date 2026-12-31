@@ -177,10 +177,11 @@ async fn capture_source(
     else {
         return Ok(None);
     };
+    let area = samples.grid.area();
     let input = crate::spatial_metadata::Input {
         photo,
         capture_path: samples.key.file().path().to_path_buf(),
-        area: samples.key.info().area,
+        area: [area.x, area.y, area.width, area.height],
         correction: None,
     };
     Ok(Some(CapturedFrame {

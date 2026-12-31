@@ -257,7 +257,7 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
             .image_recipe_for_capture(id, &raw, exposure.clone())
             .unwrap(),
     );
-    recipe.neutral.require_capture(&raw).unwrap();
+    recipe.neutral.source.require_capture(&raw).unwrap();
     let baseline = renderer
         .render_thumbnail(
             pollster::block_on(renderer.thumbnail(proxy.clone(), recipe, target)).unwrap(),
@@ -282,7 +282,7 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
             .image_recipe_for_capture(id, &raw, exposure.clone())
             .unwrap(),
     );
-    recipe.neutral.require_capture(&raw).unwrap();
+    recipe.neutral.source.require_capture(&raw).unwrap();
     evaluation.set_retention_limit(0);
     let changed = renderer
         .render_thumbnail(

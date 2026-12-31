@@ -1,5 +1,6 @@
 use super::*;
 use crate::geometry::SourceRaster;
+use crate::source_recipe::SourceRecipe;
 
 /// Bounded original sample sites shared by statistical and spatial analysis.
 /// Native RGB remains uncorrected; positions follow the full active-source grid.
@@ -12,7 +13,8 @@ pub(crate) const ANALYSIS_LONG_EDGE: u32 = 1024;
 const PHOTO_ANALYSIS_LONG_EDGE: u32 = 384;
 
 impl AnalysisInput {
-    /// Evaluate bounded original sites without averaging across film and holder boundaries.
+    /// Physical capture fixture for single-grid measurements without a project.
+    #[cfg(any(test, feature = "test-fixtures"))]
     pub fn capture(
         source: &LoadedCapture,
         context: &Context,
@@ -22,10 +24,10 @@ impl AnalysisInput {
         if cancelled() {
             return Ok(None);
         }
-        let light = crate::photographic::camera::camera_source(source)?;
+        let recipe = SourceRecipe::from_capture(source, None);
         Self::capture_at(
-            light,
-            source.area(),
+            recipe.original(source, None)?,
+            recipe.area(),
             context,
             queue,
             ANALYSIS_LONG_EDGE,
@@ -33,9 +35,11 @@ impl AnalysisInput {
         )
     }
 
-    /// The two grids independently select original camera sites, never each other's samples.
+    /// Independently select original sites for statistics and photo inference.
+    /// Use a source without a roll flat field; fits apply their own correction to the sites.
     pub fn capture_with_photo_grid(
-        source: &LoadedCapture,
+        source: &SourceRecipe,
+        light: crate::evaluation::Value,
         context: &Context,
         queue: &Queue,
         cancelled: impl Fn() -> bool,
@@ -43,7 +47,7 @@ impl AnalysisInput {
         if cancelled() {
             return Ok(None);
         }
-        let light = crate::photographic::camera::camera_source(source)?;
+        source.require_original(&light, None)?;
         let capture = |maximum| {
             Self::capture_at(
                 light.clone(),

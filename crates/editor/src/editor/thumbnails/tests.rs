@@ -386,6 +386,7 @@ fn correction_changes_image_identity_without_invalidating_unconverted_raw_proxie
     let mut recreated = corrected.clone();
     Arc::make_mut(recreated.version.recipe_mut().unwrap())
         .neutral
+        .source
         .set_correction(Some(Arc::new((**corrected.field().unwrap()).clone())));
     assert_eq!(corrected, recreated);
     *document.project.input.flat_field_mut().unwrap() = None;
@@ -1033,7 +1034,10 @@ fn negative_source_preview_routes_libraw_and_sdk_viewing_white_to_canvas_and_car
             .project
             .photo(editor.document.view().id().unwrap())
             .unwrap();
-        let as_shot = info.viewing().transform(SourceWhiteBalance::AsShot);
+        let as_shot = info
+            .transforms
+            .viewing()
+            .transform(SourceWhiteBalance::AsShot);
         let actual = as_shot * unbalanced * display_gain;
         assert!(
             (actual - expected).abs().max_element() < 1e-12,

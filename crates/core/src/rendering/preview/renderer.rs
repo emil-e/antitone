@@ -79,12 +79,14 @@ impl PreviewRenderer {
         source: &Arc<crate::scan::LoadedCapture>,
         recipe: &crate::image_recipe::ImageRecipe,
     ) -> Result<crate::evaluation::Value, Error> {
+        let field = self.corrections.gpu(recipe.neutral.source.correction())?;
+        let light = recipe.neutral.source.original(source, field.clone())?;
         composition::graded(
             &self.limits,
-            composition::Camera::Capture(source),
-            self.corrections.gpu(recipe.neutral.correction())?,
+            composition::Measurements::Original(light),
+            field,
             recipe,
-            composition::Finish::CameraGrid,
+            composition::Finish::SampleGrid,
         )
     }
 
@@ -93,15 +95,16 @@ impl PreviewRenderer {
     #[cfg(feature = "export")]
     pub(crate) async fn export_scene(
         &self,
-        source: &Arc<crate::scan::LoadedCapture>,
+        light: crate::evaluation::Value,
+        field: Option<Arc<crate::photographic::stages::flat_field::GpuFlatField>>,
         recipe: &crate::image_recipe::ImageRecipe,
     ) -> Result<crate::evaluation::Value, Error> {
         composition::photograph(
             &self.limits,
-            composition::Camera::Capture(source),
-            self.corrections.gpu(recipe.neutral.correction())?,
+            composition::Measurements::Original(light),
+            field,
             recipe,
-            composition::Finish::CameraGrid,
+            composition::Finish::SampleGrid,
             &self.looks,
             Fidelity::RequireAll,
         )

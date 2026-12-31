@@ -202,8 +202,8 @@ fn headroom_measurements_compose_with_residual_flat_field() {
         (base).validate().unwrap(),
         recipe.neutral.input().calibration().unwrap()
     );
-    recipe.neutral.require_capture(&scan).unwrap();
-    assert_eq!(recipe.neutral.correction(), Some(&field));
+    recipe.neutral.source.require_capture(&scan).unwrap();
+    assert_eq!(recipe.neutral.source.correction(), Some(&field));
     let directory = tempfile::tempdir().unwrap();
     let saved = directory.path().join("shaded.antitone");
     project.save(&saved, Save::New).unwrap();
@@ -219,10 +219,11 @@ fn headroom_measurements_compose_with_residual_flat_field() {
             .image_recipe_for_capture(id, &scan, None)
             .unwrap()
             .neutral
+            .source
             .correction()
             .is_none()
     );
-    assert_eq!(recipe.neutral.correction(), Some(&field));
+    assert_eq!(recipe.neutral.source.correction(), Some(&field));
     let mut low_light = reopened;
     if let InputSettings::Film {
         interpretation: antitone::processing::FilmInterpretation::Negative { dmin, .. },

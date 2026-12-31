@@ -16,10 +16,9 @@ pub(super) fn recipe(
     let input = input.into();
 
     crate::image_recipe::ImageRecipe {
-        neutral: crate::image_recipe::SourceRecipe::new(
-            pixels.info().clone().into(),
+        neutral: crate::image_recipe::NeutralRecipe::new(
+            crate::source_recipe::SourceRecipe::capture(pixels.info().clone().into(), None),
             input.interpretation(),
-            None,
             None,
         ),
         denoise: input.noise_reduction(),

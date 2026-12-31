@@ -40,9 +40,9 @@ fn cold_fit_acquires_capture_facts_before_computation_and_needs_no_loader_afterw
                 .image_recipe(id)
                 .unwrap()
                 .neutral
-                .binding
-                .info(),
-            &expected.known_info(id).unwrap()
+                .source
+                .transforms(),
+            &expected.known_info(id).unwrap().transforms
         );
     }
     loader.close();

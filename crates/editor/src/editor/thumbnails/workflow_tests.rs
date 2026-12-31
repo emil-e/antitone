@@ -307,7 +307,7 @@ fn digital_draft_reuses_the_negative_proxy_and_meters_only_for_a_grade() {
     assert!(memo.get().is_none());
 
     let recipe = digital.version.recipe_mut().unwrap();
-    assert_eq!(recipe.neutral.binding.info(), cache_key.info());
+    assert!(recipe.neutral.source.matches_key(&cache_key));
     assert_eq!(
         recipe.neutral.input(),
         InputSettings::Digital {}.interpretation()

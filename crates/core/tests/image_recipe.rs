@@ -135,7 +135,7 @@ fn saved_negative_noise_reduction_is_roll_wide_and_leaves_the_neutral_prefix_unc
 }
 
 #[test]
-fn source_identity_includes_only_active_interpretation_controls() {
+fn changing_interpretation_preserves_the_resolved_source() {
     use antitone::processing::{Illumination, Material};
 
     let (mut project, id) = project();
@@ -147,7 +147,8 @@ fn source_identity_includes_only_active_interpretation_controls() {
     let white = capture(&project);
     project.input.scan_mut().unwrap().illumination = Illumination::NarrowbandRgb {};
     let rgb = capture(&project);
-    assert_ne!(white.neutral, rgb.neutral);
+    assert_eq!(white.neutral.source, rgb.neutral.source);
+    assert_ne!(white.neutral.interpretation, rgb.neutral.interpretation);
     project.input.film_baseline_mut().unwrap().exposure = -1.5;
     project.input.film_baseline_mut().unwrap().wb.tint = 0.45;
     let InputSettings::Film {
@@ -163,7 +164,8 @@ fn source_identity_includes_only_active_interpretation_controls() {
     assert_ne!(rgb.baseline, graded.baseline);
     project.input.set_material(Material::BlackAndWhite {});
     let silver = capture(&project);
-    assert_ne!(rgb.neutral, silver.neutral);
+    assert_eq!(rgb.neutral.source, silver.neutral.source);
+    assert_ne!(rgb.neutral.interpretation, silver.neutral.interpretation);
     assert_eq!(silver.baseline.exposure, -1.5);
     assert_eq!(silver.baseline.wb, Default::default());
     assert_eq!(silver.denoise.unwrap().chroma, 0.);
@@ -180,8 +182,9 @@ fn source_identity_includes_only_active_interpretation_controls() {
     assert_eq!(colour.baseline.wb.tint, -0.5);
     project.input = InputSettings::Digital {};
     let digital = capture(&project);
+    assert_eq!(digital.neutral.source, white.neutral.source);
     assert_eq!(digital.neutral.starting_exposure().unwrap().ev(), 2.);
-    assert!(digital.neutral.correction().is_none());
+    assert!(digital.neutral.source.correction().is_none());
     assert_eq!(digital.baseline, Default::default());
 }
 

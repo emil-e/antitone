@@ -66,10 +66,10 @@ fn changed_looks_request_a_new_photograph_but_reuse_the_upstream_gpu_product() {
     let display = |recipe| {
         let scene = pollster::block_on(photograph(
             &device.limits(),
-            Camera::OriginalLight(light.clone()),
+            Measurements::Original(light.clone()),
             None,
             recipe,
-            Finish::CameraGrid,
+            Finish::SampleGrid,
             renderer.looks(),
             Fidelity::AllowOmissions,
         ))

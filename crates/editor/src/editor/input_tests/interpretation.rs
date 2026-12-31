@@ -119,17 +119,15 @@ fn undo_and_reopen_restore_calibration_while_every_camera_can_acquire() {
             .image_recipe(first.id)
             .unwrap()
             .neutral
-            .binding
-            .info()
-            .transforms
+            .source
+            .transforms()
             .as_shot,
         document
             .image_recipe(second.id)
             .unwrap()
             .neutral
-            .binding
-            .info()
-            .transforms
+            .source
+            .transforms()
             .as_shot
     );
     let loader = capture_loading::CaptureLoader::new();

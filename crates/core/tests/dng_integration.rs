@@ -288,15 +288,18 @@ fn sdk_project_roundtrip_reacquires_as_shot_transform_and_rejects_stale_bindings
     let mut recipe = loaded
         .image_recipe_for_capture(id, &reopened, None)
         .unwrap();
-    recipe.neutral.require_capture(&reopened).unwrap();
+    recipe.neutral.source.require_capture(&reopened).unwrap();
     let mut wrong = reopened.info().clone();
     wrong.transforms.as_shot = Some(transforms.unity);
     let stale = CaptureKey::new(file.path(), &wrong);
     assert_ne!(stale, key);
     assert!(store.get(&stale).is_none());
     assert!(store.publish_capture(stale, scan.clone()).is_err());
-    recipe.neutral.binding = wrong.into();
-    assert!(recipe.neutral.require_capture(&reopened).is_err());
+    recipe.neutral.source = antitone::source_recipe::SourceRecipe::capture(
+        wrong.into(),
+        recipe.neutral.source.correction().cloned(),
+    );
+    assert!(recipe.neutral.source.require_capture(&reopened).is_err());
 }
 
 #[test]

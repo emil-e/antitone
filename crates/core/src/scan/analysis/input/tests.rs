@@ -7,8 +7,10 @@ fn capture_owns_one_original_rgb_raster_without_a_native_lease() {
     let context = Context::new(&device, Default::default());
     let scan = LoadedCapture::open(file.path()).unwrap();
     let native = Arc::downgrade(&scan);
+    let source = SourceRecipe::from_capture(&scan, None);
+    let light = source.original(&scan, None).unwrap();
     let (input, photo_grid) =
-        AnalysisInput::capture_with_photo_grid(&scan, &context, &queue, || false)
+        AnalysisInput::capture_with_photo_grid(&source, light, &context, &queue, || false)
             .unwrap()
             .unwrap();
     assert!(
@@ -53,6 +55,16 @@ fn capture_owns_one_original_rgb_raster_without_a_native_lease() {
         })
         .collect();
     assert_eq!(selected, expected);
+}
+
+#[test]
+fn original_measurements_require_matching_camera_properties() {
+    let file = crate::raw::fixture::bayer_dng();
+    let scan = LoadedCapture::open(file.path()).unwrap();
+    let mut info = scan.info().clone();
+    info.transforms.unity *= 2.;
+    let source = SourceRecipe::capture(info.into(), None);
+    assert!(matches!(source.original(&scan, None), Err(Error::Raw(_))));
 }
 
 #[test]
@@ -105,9 +117,20 @@ fn analysis_gathers_signed_sites_across_tiles_in_the_original_coordinate_system(
     .unwrap();
     assert!(stopped.is_none(), "never publish a partially captured grid");
     let interrupted = ramp.reads.swap(0, Ordering::Relaxed);
-    let input = AnalysisInput::capture_at(light, area, &context, &queue, 1024, || false)
-        .unwrap()
-        .unwrap();
+    let info = crate::capture::CaptureInfo::synthetic(
+        [area.x, area.y, area.width, area.height],
+        glam::DMat3::IDENTITY.to_cols_array_2d(),
+    );
+    let source = SourceRecipe::capture(info.into(), None);
+    let sample = |cancelled| {
+        AnalysisInput::capture_with_photo_grid(&source, light.clone(), &context, &queue, || {
+            cancelled
+        })
+    };
+    assert!(sample(true).unwrap().is_none());
+    let (input, photo) = sample(false).unwrap().unwrap();
+    assert_eq!(photo.area(), area);
+    assert_eq!(photo.size(), [384, 12]);
     assert!(interrupted > 0 && interrupted < ramp.reads.load(Ordering::Relaxed));
     // Exactly six source pixels across: on a tie the centre selects the later pixel.
     assert_eq!(input.size(), [1024, 32]);
@@ -133,10 +156,16 @@ fn direct_grids_and_regional_selection_keep_original_source_positions() {
     let (device, queue) = crate::gpu::test_device();
     let context = Context::new(&device, Default::default());
     let scan = LoadedCapture::open(file.path()).unwrap();
-    let (input, photo_grid) =
-        AnalysisInput::capture_with_photo_grid(&scan, &context, &queue, || false)
-            .unwrap()
-            .unwrap();
+    let source = SourceRecipe::from_capture(&scan, None);
+    let (input, photo_grid) = AnalysisInput::capture_with_photo_grid(
+        &source,
+        source.original(&scan, None).unwrap(),
+        &context,
+        &queue,
+        || false,
+    )
+    .unwrap()
+    .unwrap();
     let active = scan.area();
     let extent = [active.width, active.height].map(u64::from);
     let maximum = extent[0].max(extent[1]);

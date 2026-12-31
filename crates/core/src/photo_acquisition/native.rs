@@ -21,7 +21,7 @@ pub struct NativePhoto {
 
 impl NativePhoto {
     pub fn area(&self) -> crate::raw::Rect {
-        self.key.info().area.into()
+        crate::source_recipe::SourceRecipe::from_key(&self.key).area()
     }
 
     pub async fn ensure_reference(

@@ -379,7 +379,7 @@ fn loading_completion_before_import_publication_keeps_matching_viewing_metadata(
     let ready = e.document.view().take_loaded().unwrap();
     let id = e.document.view().id().unwrap();
     let white = crate::raw::SourceWhiteBalance::AsShot;
-    let expected = ready.capture.info().viewing().transform(white);
+    let expected = ready.capture.info().transforms.viewing().transform(white);
     assert_ne!(
         expected,
         glam::DMat3::IDENTITY,

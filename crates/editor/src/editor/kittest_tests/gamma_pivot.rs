@@ -234,22 +234,24 @@ fn roll_colour(h: &Harness<'_, Editor>, patch: Rect) -> DVec3 {
     h.read(|editor| {
         let ready = editor.document.view().loaded().unwrap();
         let coverage = crate::coverage::Coverage::rectangle(patch);
-        let source = editor
+        let photo = editor
             .document
             .accepted()
             .find_photo(ready.key.path())
             .unwrap();
         let capture = &ready.capture;
-        let recipe = editor.document.photograph_for(source).unwrap();
+        let recipe = editor.document.photograph_for(photo).unwrap();
+        let source = &recipe.neutral.source;
         let samples = crate::editor::measurement::query::Samples::new(
             editor.gpu.as_ref().unwrap(),
-            capture,
-            editor.correction().gpu().unwrap(),
+            source,
             coverage,
             &|| false,
         )
         .unwrap();
-        let roll = samples.baseline(&recipe).unwrap();
+        let field = editor.correction().gpu().unwrap();
+        let light = source.original(capture, field.clone()).unwrap();
+        let roll = crate::photographic::graph::measured_baseline(light, field, &recipe).unwrap();
         let mean = samples.mean(roll, &|| false).unwrap();
         let cones = crate::color::ap1_to_cones() * mean;
         cones / cones.y

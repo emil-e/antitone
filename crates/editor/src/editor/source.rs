@@ -27,6 +27,13 @@ pub(super) struct Context {
 }
 
 impl Context {
+    pub(super) fn source(&self) -> crate::source_recipe::SourceRecipe {
+        crate::source_recipe::SourceRecipe::from_capture(
+            &self.capture,
+            self.correction.map().cloned(),
+        )
+    }
+
     /// Manual strokes and checked suggestions both search the unrepaired photograph.
     pub(super) fn repair_source<'a>(
         &self,

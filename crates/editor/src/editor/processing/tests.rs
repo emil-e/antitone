@@ -319,22 +319,22 @@ fn correction_leaves_inversion_parameters_and_captured_layer_stacks_unchanged() 
         pollster::block_on(editor.correction().wait_until_ready()).unwrap();
         let accepted = editor.document.capture();
         let mut corrected = positive(&editor);
-        assert_eq!(corrected.neutral.correction(), Some(&field));
-        corrected.neutral.set_correction(None);
+        assert_eq!(corrected.neutral.source.correction(), Some(&field));
+        corrected.neutral.source.set_correction(None);
         assert_eq!(
             first, corrected,
             "correction acts on source pixels, not on the inversion or layer controls"
         );
         let mut repeated = positive(&editor);
-        assert!(repeated.neutral.correction().is_some());
-        repeated.neutral.set_correction(None);
+        assert!(repeated.neutral.source.correction().is_some());
+        repeated.neutral.source.set_correction(None);
         assert_eq!(corrected, repeated);
 
         let mut digital = editor.document.capture();
         digital.project.input = InputSettings::Digital {};
         let digital = digital.image_recipe(id).unwrap();
-        assert_eq!(digital.neutral.binding, first.neutral.binding);
-        assert!(digital.neutral.correction().is_none());
+        assert_eq!(digital.neutral.source, first.neutral.source);
+        assert!(digital.neutral.source.correction().is_none());
 
         *editor
             .document
@@ -350,7 +350,7 @@ fn correction_leaves_inversion_parameters_and_captured_layer_stacks_unchanged() 
             .publish(Default::default());
         assert_eq!(positive(&editor), first);
         let captured = accepted.image_recipe(id).unwrap();
-        assert_eq!(captured.neutral.correction(), Some(&field));
+        assert_eq!(captured.neutral.source.correction(), Some(&field));
         edit_fixture_layers(&mut editor, id, |layers| layers.clear());
         let empty = positive(&editor);
         assert!(empty.grade.layers().is_empty());

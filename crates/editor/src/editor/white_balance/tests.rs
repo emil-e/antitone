@@ -67,7 +67,7 @@ fn warm_layer() -> crate::adjustment_layers::AdjustmentLayer {
 
 #[test]
 fn film_wb_feature_measures_before_its_existing_balance_and_adjustment_layers() {
-    let file = crate::raw_fixture::bayer_dng_with_rgb([350, 600, 450]);
+    let file = crate::raw_fixture::bayer_dng_with_rgb([1800, 2000, 2200]);
     let mut editor = crate::editor::tests::authored_fixture(&[file.path().to_str().unwrap()]);
     editor.set_dmin(Some(DVec3::splat(0.25)));
     editor
@@ -916,7 +916,7 @@ fn photo_wb_pick_uses_its_captured_baseline_before_upstream_contrast() {
     let captured_image = editor.source_context().unwrap();
     let zero_image = editor.source_context().unwrap().capture;
     let mut control = LayerInput::capture(&editor).unwrap();
-    control.recipe.neutral.input = crate::image_recipe::SourceInput::Digital {
+    control.recipe.neutral.interpretation = crate::image_recipe::Interpretation::Digital {
         reference: Some(ReferenceExposure::Unavailable(
             crate::exposure_reference::UnavailableReference::NoUsablePreview,
         )),

@@ -85,8 +85,9 @@ fn cold_grids_and_capture_pose_come_from_one_native_lease_without_a_metering_pre
             .unwrap()
     };
     let sample = acquire();
-    let transforms = &sample.key.info().transforms;
+    let transforms = &facts.info().unwrap().transforms;
     assert_ne!(transforms.as_shot.unwrap(), transforms.unity);
+    assert_eq!(sample.camera_to_ap1, transforms.unity);
     assert!(facts.initial_orientation().is_none());
     assert_eq!(
         sample.capture_orientation,
@@ -123,6 +124,59 @@ fn cold_grids_and_capture_pose_come_from_one_native_lease_without_a_metering_pre
     assert!(Arc::ptr_eq(&sample.grid, &changed.grid));
     assert!(Arc::ptr_eq(&sample.photo_grid, &changed.photo_grid));
     provider.loader.close();
+}
+
+#[test]
+fn a_cold_grid_ignores_the_roll_flat_field_and_survives_its_removal() {
+    use crate::flat_field::{FlatField, FlatFieldSettings};
+
+    let codes = [8000, 16000, 24000];
+    let raw = crate::raw_fixture::bayer_dng_with_rgb(codes);
+    let mut document = Document::default();
+    document.import(&[raw.path().into()]).unwrap();
+    let id = document.project.photos[0].id;
+    let field = FlatField::from_nodes(
+        document.fixture_area(id),
+        [2, 2],
+        vec![glam::DVec3::splat(2.); 4],
+    )
+    .unwrap();
+    *document.project.input.flat_field_mut().unwrap() =
+        Some(FlatFieldSettings::new("reference.dng", Arc::new(field)));
+
+    let retained = SamplingInputs::fixture(&document);
+    let provider = Arc::new(NativeOnly::default());
+    let sampler = retained.access();
+    let acquire = |document: &Document| {
+        block_on(sampler.acquire(document, id, provider.clone(), &Cancellation::default()))
+            .unwrap()
+            .unwrap()
+    };
+    let samples = acquire(&document);
+    let measured = samples.grid.source_light(0).unwrap();
+    assert_eq!((measured * 65535.).round().to_array(), codes.map(f64::from));
+
+    *document.project.input.flat_field_mut().unwrap() = None;
+    retained.retain(&document);
+    let reused = acquire(&document);
+    assert!(Arc::ptr_eq(&samples.grid, &reused.grid));
+    assert!(Arc::ptr_eq(&samples.photo_grid, &reused.photo_grid));
+    assert_eq!(provider.loads.load(Ordering::Relaxed), 1);
+    provider.loader.close();
+}
+
+#[test]
+fn a_matching_locator_cannot_substitute_for_the_registered_file() {
+    let requested = crate::raw_fixture::bayer_dng();
+    let other = crate::raw_fixture::bayer_dng();
+    let native = LoadedCapture::open(other.path()).unwrap();
+    let key = CaptureKey::for_load(
+        native.path(),
+        capture::FileKey::new(requested.path()),
+        native.info(),
+    );
+    let result = block_on(capture_grids(key, native, fixture_gpu(), |_| {}));
+    assert!(matches!(result, Err(Error::Raw(_))));
 }
 
 #[test]

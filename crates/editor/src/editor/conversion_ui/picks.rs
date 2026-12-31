@@ -5,11 +5,10 @@ use crate::{
     Error,
     application::Task,
     color::Balance,
-    coverage::Coverage,
-    editor::{GpuHandles, context::Context, editing::ProjectEdit, measurement::Visit, source},
+    editor::{context::Context, editing::ProjectEdit, measurement::Visit},
     processing::{FilmInterpretation, Material},
 };
-use glam::{DMat3, DVec3};
+use glam::DVec3;
 use std::rc::Rc;
 
 pub(in crate::editor) struct Picks {
@@ -36,10 +35,11 @@ impl Picks {
             let Some(patch) = pick.await else {
                 return;
             };
-            let Some(((value, _), edit)) = visit.measure(&cx, DMIN, patch, reference).await else {
+            let Some((sample, edit)) = visit.measure(&cx, DMIN, patch, query::reference).await
+            else {
                 return;
             };
-            match apply_dmin(&visit, edit, value) {
+            match apply_dmin(&visit, edit, sample.mean) {
                 Ok(()) => cx.status("Dmin measured"),
                 Err(error) => cx.status(error.to_string()),
             }
@@ -62,12 +62,14 @@ impl Picks {
                 cx.status("Gamma balance requires a colour negative");
                 return;
             };
-            let Some(((patch, matrix), edit)) =
-                visit.measure(&cx, GAMMA, (region, edit), reference).await
+            let Some((sample, edit)) = visit
+                .measure(&cx, GAMMA, (region, edit), query::reference)
+                .await
             else {
                 return;
             };
-            let result = query::span_balance(patch, negative.calibration, light, matrix)
+            let result = sample
+                .span_balance(negative.calibration, light)
                 .and_then(|balance| apply_gamma_balance(&visit, edit, balance));
             match result {
                 Ok(()) => cx.status("Gamma balance set"),
@@ -97,17 +99,6 @@ fn replace(slot: &mut Option<Task<()>>, task: Option<Task<()>>, cx: &Context<'_>
         cx.status_handle().set("Application stopped");
     }
     *slot = task;
-}
-
-fn reference(
-    gpu: &GpuHandles,
-    context: &source::Context,
-    region: Coverage,
-    cancelled: &dyn Fn() -> bool,
-) -> Result<(DVec3, DMat3), Error> {
-    let source = &context.capture;
-    let sample = query::reference(gpu, source, context.correction.gpu()?, region, cancelled)?;
-    Ok((sample, source.info().transforms.unity))
 }
 
 fn apply_dmin(visit: &Visit, mut edit: ProjectEdit, value: DVec3) -> Result<(), Error> {

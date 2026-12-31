@@ -442,7 +442,8 @@ fn one_developed_capture_supplies_as_shot_digital_and_unbalanced_scan_light() {
         None,
         colour.unity,
         crate::photographic::stages::interpretation::InspectionView::new(
-            info.viewing()
+            info.transforms
+                .viewing()
                 .transform(crate::capture::SourceWhiteBalance::AsShot),
             0.,
         )
@@ -504,7 +505,7 @@ fn scanner_without_white_can_invert_but_cannot_claim_as_shot_colour() {
         dmin: DVec3::splat(0.75),
     });
     InputTransform::from_camera(negative, &camera, None).unwrap();
-    let preview = info.viewing();
+    let preview = info.transforms.viewing();
     assert!(camera.as_shot.is_none());
     assert!(camera.daylight.is_some());
     assert_eq!(
@@ -560,14 +561,20 @@ fn camera_light_uses_original_coordinates_and_shared_correction_before_interpret
         .unwrap(),
     );
     let region = SourceRegion::from([12, 18, 10, 7]);
-    let root = camera_light(
-        source(Arc::new(CameraLight {
-            area,
-            pixels: pixels.clone(),
-        })),
-        Some(Arc::new(GpuFlatField::new(&device, field.clone()).unwrap())),
-    )
-    .unwrap();
+    let binding = crate::capture::CaptureInfo::synthetic(
+        [area.x, area.y, area.width, area.height],
+        DMat3::IDENTITY.to_cols_array_2d(),
+    );
+    let recipe = crate::source_recipe::SourceRecipe::capture(binding.into(), Some(field.clone()));
+    let root = recipe
+        .developed(
+            source(Arc::new(CameraLight {
+                area,
+                pixels: pixels.clone(),
+            })),
+            Some(Arc::new(GpuFlatField::new(&device, field.clone()).unwrap())),
+        )
+        .unwrap();
     let evaluation = renderer
         .evaluation()
         .request(

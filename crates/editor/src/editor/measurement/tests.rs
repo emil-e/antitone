@@ -2,6 +2,7 @@ use super::*;
 use crate::{
     editor::{PickerCase, source::provider_fixture::ProviderFixture},
     raw::Rect,
+    source_recipe::SourceRecipe,
 };
 use std::{
     sync::Arc,
@@ -55,8 +56,7 @@ fn captured_measurement_keeps_the_shared_gpu_copy_after_correction_replacement_a
     let shared = pollster::block_on(captured.acquire()).unwrap().unwrap();
     assert!(Arc::ptr_eq(field.as_ref().unwrap(), &shared));
     assert!(Arc::ptr_eq(context.correction.map().unwrap(), &map));
-    let scan = context.capture.clone();
-    let scan_field = Some(map);
+    let source = SourceRecipe::from_capture(&context.capture, context.correction.map().cloned());
     let coverage = Coverage::rectangle(Rect {
         x: area.x + 8,
         y: area.y + 8,
@@ -64,17 +64,16 @@ fn captured_measurement_keeps_the_shared_gpu_copy_after_correction_replacement_a
         height: 32,
     });
     let expected = crate::sampling::camera::reference_coverage(
-        &scan,
-        scan_field.as_deref(),
+        &context.capture,
+        Some(&map),
         coverage,
         &gpu.evaluation,
         &gpu.queue,
     )
     .unwrap();
-    let samples = query::Samples::new(&gpu, &context.capture, field, coverage, &|| false).unwrap();
-    let actual = samples
-        .mean(samples.camera_light().unwrap(), &|| false)
-        .unwrap();
+    let samples = query::Samples::new(&gpu, &source, coverage, &|| false).unwrap();
+    let light = source.original(&context.capture, field).unwrap();
+    let actual = samples.mean(light, &|| false).unwrap();
     assert!((actual - expected).abs().max_element() / expected.abs().max_element() < 2e-6);
 }
 
@@ -95,9 +94,10 @@ fn original_grid_measurement_does_not_require_display_initialization() {
         queue,
     };
 
+    let source = SourceRecipe::from_capture(&scan, None);
     let coverage = Coverage::rectangle(Rect {
-        x: scan.area().x + 8,
-        y: scan.area().y + 8,
+        x: source.area().x + 8,
+        y: source.area().y + 8,
         width: 32,
         height: 32,
     });
@@ -109,10 +109,9 @@ fn original_grid_measurement_does_not_require_display_initialization() {
         &gpu.queue,
     )
     .unwrap();
-    let samples = query::Samples::new(&gpu, &scan, None, coverage, &|| false).unwrap();
-    let actual = samples
-        .mean(samples.camera_light().unwrap(), &|| false)
-        .unwrap();
+    let samples = query::Samples::new(&gpu, &source, coverage, &|| false).unwrap();
+    let light = source.original(&scan, None).unwrap();
+    let actual = samples.mean(light, &|| false).unwrap();
     assert!((actual - expected).abs().max_element() / expected.abs().max_element() < 2e-6);
 }
 
@@ -576,14 +575,14 @@ fn pending_source_acquisition_does_not_block_independent_work() {
                 run(&ui, "Cold source sample", async {
                     let context = source.await?;
                     query(None, move |cancelled| {
-                        let samples = query::Samples::new(
-                            &gpu,
+                        let source = SourceRecipe::from_capture(
                             &context.capture,
-                            context.correction.gpu()?,
-                            region,
-                            &|| cancelled.is_cancelled(),
-                        )?;
-                        samples.mean(samples.camera_light()?, &|| cancelled.is_cancelled())
+                            context.correction.map().cloned(),
+                        );
+                        let stopped = || cancelled.is_cancelled();
+                        let samples = query::Samples::new(&gpu, &source, region, &stopped)?;
+                        let light = source.original(&context.capture, context.correction.gpu()?)?;
+                        samples.mean(light, &stopped)
                     })
                     .await
                 })

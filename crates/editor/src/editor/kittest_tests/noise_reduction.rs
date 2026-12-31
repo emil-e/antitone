@@ -211,10 +211,10 @@ fn out_of_range_roll_and_noise_controls_reopen_render_and_remain_editable() {
 }
 
 fn shows_settings(editor: &Editor, source: PhotoId, settings: Option<FilmNoiseReduction>) -> bool {
-    let Ok(path) = editor.document.accepted().capture_path(source) else {
+    let Ok(key) = editor.document.accepted().capture_key(source) else {
         return false;
     };
-    let file = editor.document.accepted().file_key(&path);
+
     editor.document.view().id() == Some(source)
         && editor
             .document
@@ -225,6 +225,6 @@ fn shows_settings(editor: &Editor, source: PhotoId, settings: Option<FilmNoiseRe
             .as_ref()
             .and_then(|view| view.capture().recipe())
             .is_some_and(|recipe| {
-                recipe.neutral.binding.matches_file(file.path()) && recipe.denoise == settings
+                recipe.neutral.source.matches_key(&key) && recipe.denoise == settings
             })
 }

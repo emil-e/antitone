@@ -1,5 +1,5 @@
 //! Capture a roll's inputs and coordinate shared Film fit and prediction work.
-use super::correction::GpuFlatField;
+use super::{correction::GpuFlatField, source_sampling::SourceSamples};
 use crate::{
     Error, background,
     cancellation::Cancellation,
@@ -144,20 +144,10 @@ pub(super) struct Resources {
     pub sampling_inputs: super::source_sampling::Sampler,
 }
 
-struct FitFrame {
-    key: CaptureKey,
-    grid: Arc<AnalysisInput>,
-    photo_grid: Arc<AnalysisInput>,
-    camera_to_ap1: glam::DMat3,
-    capture_pose: Option<Orientation>,
-}
-
-impl FitFrame {
-    fn domain(&self) -> FrameDomain {
-        FrameDomain {
-            area: self.grid.area(),
-            camera_to_ap1: self.camera_to_ap1,
-        }
+fn frame_domain(samples: &SourceSamples) -> FrameDomain {
+    FrameDomain {
+        area: samples.grid.area(),
+        camera_to_ap1: samples.camera_to_ap1,
     }
 }
 
@@ -166,7 +156,7 @@ pub(super) struct CapturedRoll {
     queue: crate::gpu::submission::Queue,
     request: Arc<Request>,
     correction: Option<Arc<GpuFlatField>>,
-    frames: Vec<FitFrame>,
+    frames: Vec<SourceSamples>,
 }
 
 impl CapturedRoll {
@@ -220,13 +210,7 @@ impl CapturedRoll {
             else {
                 return Ok(None);
             };
-            frames.push(FitFrame {
-                camera_to_ap1: samples.key.info().transforms.unity,
-                key: samples.key,
-                grid: samples.grid,
-                photo_grid: samples.photo_grid,
-                capture_pose: samples.capture_orientation,
-            });
+            frames.push(samples);
         }
 
         verify(&request)?;
@@ -278,7 +262,7 @@ impl CapturedRoll {
                 capture: frame.key.clone(),
                 negative,
                 scan,
-                capture_pose: frame.capture_pose,
+                capture_pose: frame.capture_orientation,
                 picture,
                 field: self
                     .correction
@@ -294,7 +278,7 @@ impl CapturedRoll {
                         grid: &frame.photo_grid,
                         camera_to_ap1: frame.camera_to_ap1,
                         scan,
-                        capture_pose: frame.capture_pose,
+                        capture_pose: frame.capture_orientation,
                         picture,
                         negative,
                     },
@@ -377,7 +361,7 @@ impl Fit {
     fn sample_input(
         &mut self,
         index: usize,
-        input: Arc<crate::scan::AnalysisInput>,
+        input: Arc<AnalysisInput>,
         cancelled: impl Fn() -> bool,
     ) -> Result<bool, Error> {
         if cancelled() {
@@ -492,7 +476,7 @@ impl Fit {
                 .photo_ids()
                 .zip(self.capture.frames.iter().zip(self.owned))
                 .map(|(id, (frame, measured))| BaselineFrame {
-                    domain: frame.domain(),
+                    domain: frame_domain(frame),
                     picture: measured.picture,
                     photo_balance: photos.balances.get(&id).copied(),
                 })
@@ -515,7 +499,7 @@ impl Fit {
         fit::check_proposal(
             &self.capture.evaluation,
             self.capture.correction.as_deref(),
-            self.capture.frames.iter().map(FitFrame::domain),
+            self.capture.frames.iter().map(frame_domain),
             proposal,
             cancelled,
         )

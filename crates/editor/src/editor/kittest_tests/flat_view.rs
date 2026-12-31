@@ -24,6 +24,7 @@ fn reference_viewing_white_follows_the_scanning_pixels_not_the_photo_input() {
             let source = &state.reference.as_ref().unwrap().capture;
             let transform = source
                 .info()
+                .transforms
                 .viewing()
                 .transform(crate::capture::SourceWhiteBalance::AsShot);
             assert_ne!(transform, glam::DMat3::IDENTITY);
@@ -196,7 +197,7 @@ fn standalone_reference_supplies_the_painted_canvas_and_scopes_at_both_layouts()
                 assert_eq!(input.frame(), view.frame());
                 assert_eq!(input.visible(), painted.size());
                 assert_eq!(input.target(), view.target());
-                let preview = reference.info().viewing();
+                let preview = reference.info().transforms.viewing();
                 let expected =
                     crate::photographic::parameters::ProcessingParameters::source_preview(
                         editor.document.view().viewing().exposure,

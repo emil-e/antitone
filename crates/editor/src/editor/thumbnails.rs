@@ -486,8 +486,8 @@ impl Roll {
         let preview = key
             .source
             .facts
-            .info()
-            .map(|info| info.viewing())
+            .uncorrected_source()
+            .map(|source| source.transforms().viewing())
             .unwrap_or_default();
         viewing
             .parameters(&self.project.input, preview)
@@ -757,11 +757,11 @@ impl Pass<'_> {
     pub(super) fn lookup(&mut self, photo: &Photo) -> CardImage<'_> {
         let images = self.owner.images.borrow();
         let key = self.roll.key(photo, &images.preview);
-        let composition = key.source.facts.info().and_then(|info| {
-            images
-                .preview
-                .composition(&self.roll, photo, info.area.into())
-        });
+        let composition = key
+            .source
+            .facts
+            .uncorrected_source()
+            .and_then(|source| images.preview.composition(&self.roll, photo, source.area()));
         let camera_preview = images
             .embedded
             .get(&key.source)

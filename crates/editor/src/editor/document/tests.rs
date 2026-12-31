@@ -157,7 +157,7 @@ fn a_working_project_captures_the_requested_photo_without_selection_or_a_viewer(
     assert_eq!(recipe.baseline.exposure, 0.5);
     assert_eq!(recipe.grade.layers()[0].grade.exposure, 1.25);
     let accepted = document.image_recipe(id).unwrap();
-    assert_eq!(recipe.neutral.binding, accepted.neutral.binding);
+    assert_eq!(recipe.neutral.source, accepted.neutral.source);
     assert_eq!(accepted.baseline.exposure, 0.);
     assert_eq!(accepted.grade.layers()[0].grade.exposure, 0.);
 }
@@ -994,17 +994,15 @@ fn mixed_matrix_import_preserves_authored_settings_in_each_batch_order() {
                     .image_recipe(document.project.photos[0].id)
                     .unwrap()
                     .neutral
-                    .binding
-                    .info()
-                    .transforms
+                    .source
+                    .transforms()
                     .unity,
                 document
                     .image_recipe(document.project.photos[1].id)
                     .unwrap()
                     .neutral
-                    .binding
-                    .info()
-                    .transforms
+                    .source
+                    .transforms()
                     .unity
             );
             for photo in &document.project.photos {

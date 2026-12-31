@@ -115,10 +115,9 @@ pub(super) struct SelectedPhoto {
 impl SelectedPhoto {
     pub(super) fn area(&self, document: &Document) -> Option<Rect> {
         let area = match &self.loaded {
-            Some(key) => key.info().area,
-            None => document.known_info(self.id).ok()?.area,
-        }
-        .into();
+            Some(key) => crate::source_recipe::SourceRecipe::from_key(key).area(),
+            None => document.uncorrected_source(self.id).ok()?.area(),
+        };
         Composition::with_crop(
             area,
             document.project.input.scan_orientation(),
@@ -326,7 +325,7 @@ impl PhotoView {
     pub(super) fn composition(&self) -> Option<Composition> {
         let area = self.native_area().or_else(|| {
             let document = self.0.shared.reader.accepted().ok()?;
-            Some(document.known_info(self.id()?).ok()?.area.into())
+            Some(document.uncorrected_source(self.id()?).ok()?.area())
         })?;
         self.framing(area).ok()
     }
@@ -524,15 +523,17 @@ impl PhotoHandle {
         let input = state.shared.reader.effective()?.input.clone();
         let visit = state.visit.borrow();
         let preview = if let Some(photo) = visit.source.loaded() {
-            photo.key.info().viewing()
+            crate::source_recipe::SourceRecipe::from_key(&photo.key)
+                .transforms()
+                .viewing()
         } else {
             let document = state.shared.reader.accepted()?;
             visit
                 .id()
                 .and_then(|id| document.project.photo(id).ok())
                 .or_else(|| document.project.photos.first())
-                .and_then(|source| document.known_info(source.id).ok())
-                .map(|info| info.viewing())
+                .and_then(|photo| document.uncorrected_source(photo.id).ok())
+                .map(|source| source.transforms().viewing())
                 .unwrap_or_default()
         };
         Ok((input, preview))

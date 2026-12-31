@@ -371,7 +371,7 @@ pub(super) fn edit_photo_geometry(
     if let Some(candidate) = crop {
         let area =
             match &photo.loaded {
-                Some(key) => key.info().area.into(),
+                Some(key) => crate::source_recipe::SourceRecipe::from_key(key).area(),
                 None => photo.area(writer.reader().accepted()?.as_ref()).ok_or(
                     Error::InvalidParameter("Photo geometry source is unavailable"),
                 )?,

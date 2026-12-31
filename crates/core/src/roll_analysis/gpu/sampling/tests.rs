@@ -143,14 +143,20 @@ fn direct_photo_grid_readback_matches_the_ungraded_scalar_positive() {
     ));
     let capture = LoadedCapture::open(path).unwrap();
     let raw = crate::scan::CameraReference::new(&capture, renderer.evaluation(), &queue).unwrap();
-    let (statistical, photo) =
-        AnalysisInput::capture_with_photo_grid(&capture, renderer.evaluation(), &queue, || false)
-            .unwrap()
-            .unwrap();
+    let source = crate::source_recipe::SourceRecipe::from_capture(&capture, None);
+    let (statistical, photo) = AnalysisInput::capture_with_photo_grid(
+        &source,
+        source.original(&capture, None).unwrap(),
+        renderer.evaluation(),
+        &queue,
+        || false,
+    )
+    .unwrap()
+    .unwrap();
     assert_eq!(photo.size().into_iter().max(), Some(384));
     assert_ne!(photo.size(), statistical.size());
     let field = variable_field(capture.area());
-    let matrix = capture.info().transforms.unity;
+    let matrix = source.transforms().unity;
     let mut negative = NegativeInput::from(crate::processing::Calibration {
         dmin: DVec3::new(0.82, 0.86, 0.85),
     });

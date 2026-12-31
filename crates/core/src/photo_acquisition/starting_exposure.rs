@@ -106,17 +106,14 @@ fn measure(
     queue: &Queue,
     cancelled: impl Fn() -> bool,
 ) -> Result<ReferenceExposure, Error> {
-    let matrix = source
-        .info()
-        .transforms
-        .as_shot
-        .ok_or(Error::UnusableSample(
-            "Digital requires an as-shot camera white",
-        ))?;
+    let recipe = crate::source_recipe::SourceRecipe::from_capture(source, None);
+    let matrix = recipe.transforms().as_shot.ok_or(Error::UnusableSample(
+        "Digital requires an as-shot camera white",
+    ))?;
     measure_digital(
         context,
         queue,
-        crate::photographic::camera::camera_source(source)?,
+        recipe.original(source, None)?,
         matrix,
         preview,
         cancelled,

@@ -52,7 +52,7 @@ impl PhotographRequest {
 
     pub fn correction_map(&self) -> Option<&Arc<crate::flat_field::FlatField>> {
         match self {
-            Self::Recipe(recipe) => recipe.neutral.correction(),
+            Self::Recipe(recipe) => recipe.neutral.source.correction(),
             Self::Inspection(_, map) => map.as_ref(),
             #[cfg(test)]
             Self::Fixture(input) => input.field.as_ref().map(|field| field.field()),
@@ -75,6 +75,7 @@ impl PhotographRequest {
         }
     }
 
+    #[cfg(test)]
     fn neutral(
         &self,
         source: Value,
@@ -87,7 +88,8 @@ impl PhotographRequest {
             Self::Recipe(recipe) => match mapping {
                 Mapping::Originals => composition::original_repaired(source, field, recipe),
                 Mapping::Resident(_) => {
-                    composition::interpret(source, field, recipe, mapping, continuous)
+                    let light = camera_image(source, field.clone(), mapping)?;
+                    composition::interpret(light, field.as_deref(), recipe, continuous)
                 }
             },
             Self::Inspection(_, _) => composition::inspection(
@@ -117,6 +119,7 @@ impl PhotographRequest {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn original_neutral(
         &self,
         source: Value,
@@ -131,6 +134,7 @@ impl PhotographRequest {
         self.neutral(source, field, Mapping::Originals, matrix, true)
     }
 
+    #[cfg(test)]
     pub(crate) fn proxy_prefix(
         &self,
         source: &ProcessingSource,
@@ -141,6 +145,7 @@ impl PhotographRequest {
         reconstruct_view_input(root, frame)
     }
 
+    #[cfg(test)]
     fn proxy_neutral(
         &self,
         source: &ProcessingSource,
@@ -180,29 +185,8 @@ impl PhotographRequest {
         identity: Option<&crate::photographic::camera::identity::Identity>,
     ) -> Result<(), Error> {
         if let (Some(recipe), Some(identity)) = (self.recipe(), identity) {
-            Self::require_sampled_source(recipe, identity)?;
+            recipe.neutral.source.require_sampled(identity)?;
             recipe.neutral.require_starting_exposure()?;
-        }
-        Ok(())
-    }
-
-    fn require_sampled_source(
-        recipe: &ImageRecipe,
-        identity: &crate::photographic::camera::identity::Identity,
-    ) -> Result<(), Error> {
-        let expected = &recipe.neutral.binding;
-        if identity
-            .file()
-            .is_some_and(|file| !expected.matches_file(file))
-        {
-            return Err(Error::Raw(
-                "captured recipe belongs to a different source file".into(),
-            ));
-        }
-        if !identity.matches_info(expected.info()) {
-            return Err(Error::Raw(
-                "captured recipe differs from proxy source".into(),
-            ));
         }
         Ok(())
     }

@@ -4,7 +4,7 @@ use crate::cancellation::Cancellation;
 
 #[derive(PartialEq)]
 struct Request {
-    neutral: crate::image_recipe::SourceRecipe,
+    neutral: crate::image_recipe::NeutralRecipe,
     repairs: Vec<Repair>,
 }
 
@@ -180,8 +180,8 @@ mod tests {
         .unwrap();
         assert!(state.repair(&changed, &changed.repairs[0]) == RepairFeedback::Pending);
         let mut changed = recipe.clone();
-        let crate::image_recipe::SourceInput::Scan { interpretation, .. } =
-            &mut changed.neutral.input
+        let crate::image_recipe::Interpretation::Negative(interpretation) =
+            &mut changed.neutral.interpretation
         else {
             panic!("fixture must supply a negative interpretation");
         };

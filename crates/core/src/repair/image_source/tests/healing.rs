@@ -21,6 +21,7 @@ fn pixels(
 ) -> Vec<([u32; 2], [f32; 3])> {
     let field = recipe
         .neutral
+        .source
         .correction()
         .cloned()
         .map(|map| Arc::new(GpuFlatField::new(device, map).unwrap()));
@@ -102,7 +103,7 @@ fn corrected_repair_evaluation_uses_the_ungraded_positive_with_black_and_hdr() {
         ..calibration.into()
     };
     let mut recipe = super::recipe(&scan, negative.into());
-    recipe.neutral.set_correction(scan_field.clone());
+    recipe.neutral.source.set_correction(scan_field.clone());
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let pixels = |recipe| {
         pixels(
@@ -122,8 +123,8 @@ fn corrected_repair_evaluation_uses_the_ungraded_positive_with_black_and_hdr() {
     graded.grade = GradingSnapshot::new(layers).unwrap();
     assert_eq!(result, pixels(&graded));
     let mut interpreted = recipe.clone();
-    let crate::image_recipe::SourceInput::Scan { interpretation, .. } =
-        &mut interpreted.neutral.input
+    let crate::image_recipe::Interpretation::Negative(interpretation) =
+        &mut interpreted.neutral.interpretation
     else {
         panic!("negative fixture")
     };

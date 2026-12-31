@@ -300,7 +300,7 @@ fn a_late_patch_uses_the_correction_captured_before_undo() {
         };
         let expected = render(&recipe);
         let mut uncorrected = recipe;
-        uncorrected.neutral.set_correction(None);
+        uncorrected.neutral.source.set_correction(None);
         assert_ne!(expected.pixels, render(&uncorrected).pixels);
         assert!(
             actual.pixels == expected.pixels,

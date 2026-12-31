@@ -109,7 +109,7 @@ pub(super) async fn render(
     let graded = renderer.graded_positive(capture, recipe)?;
     let target = OutputTarget::Srgb;
     let mut graphs = std::collections::BTreeMap::new();
-    let area = capture.area();
+    let area = recipe.neutral.source.area();
     let mut output = Vec::new();
     for [x, y] in proposals {
         if x < area.x || y < area.y || x >= area.right() || y >= area.bottom() {

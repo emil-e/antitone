@@ -34,9 +34,9 @@ fn lookup(
         let (facts, crop) = source?;
         let locator = locator?;
         let key = acquisition.photos.capture_key(&locator, &facts).await?;
-        let area = key.info().area;
+        let area = crate::source_recipe::SourceRecipe::from_key(&key).area();
         if let Some(crop) = crop {
-            crop.region(area.into())?;
+            crop.region(area)?;
         }
         #[cfg(test)]
         if acquisition.proxies.samples().resident(&key).is_none() {
@@ -145,7 +145,7 @@ impl PhotoView {
         let visit = self.0.visit.borrow();
         visit.source.loaded().map(NativePhoto::area).or_else(|| {
             let hit = visit.camera.current(&self.0.shared.reader, visit.id())?;
-            Some(hit.key.info().area.into())
+            Some(crate::source_recipe::SourceRecipe::from_key(&hit.key).area())
         })
     }
 

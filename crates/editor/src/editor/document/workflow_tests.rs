@@ -429,7 +429,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
         let recipe = project
             .image_recipe_with_reference(
                 source,
-                crate::image_recipe::CaptureBinding::from_file(
+                crate::source_recipe::CaptureBinding::from_file(
                     ready.key.info().clone(),
                     ready.capture.path(),
                 ),

@@ -163,7 +163,7 @@ impl AuthoredPhotograph {
             recipe.baseline,
             recipe.grade.clone(),
             matrix,
-            recipe.neutral.binding.info().area.into(),
+            recipe.neutral.source.area(),
         )?
         .with_luts(recipe.treatments.lut.clone())
         .with_definition({

@@ -444,12 +444,15 @@ fn save_open_preserves_the_grade_and_uses_current_lens_development() {
         recipe,
         project.image_recipe_for_capture(id, &scan, None).unwrap()
     );
-    recipe.neutral.require_capture(&scan).unwrap();
-    assert!(recipe.neutral.require_capture(&other).is_err());
-    let mut different = recipe.neutral.clone();
-    let mut info = different.binding.info().clone();
+    recipe.neutral.source.require_capture(&scan).unwrap();
+    assert!(recipe.neutral.source.require_capture(&other).is_err());
+
+    let mut info = scan.info().clone();
     info.transforms.unity *= 2.;
-    different.binding = antitone::image_recipe::CaptureBinding::from_file(info, file.path());
+    let different = antitone::source_recipe::SourceRecipe::capture(
+        antitone::source_recipe::CaptureBinding::from_file(info, file.path()),
+        recipe.neutral.source.correction().cloned(),
+    );
     assert!(different.require_capture(&scan).is_err());
 }
 

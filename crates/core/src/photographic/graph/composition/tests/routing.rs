@@ -210,7 +210,7 @@ fn an_effect_reaches_every_photograph_before_the_lut_without_changing_measuremen
         .unwrap(),
     );
     let recipe = project.image_recipe_for_capture(id, &scan, None).unwrap();
-    recipe.neutral.require_capture(&scan).unwrap();
+    recipe.neutral.source.require_capture(&scan).unwrap();
     let recipe = Arc::new(recipe);
     let capture = PhotographRequest::Recipe(recipe.clone());
     let light = crate::photographic::camera::camera_source(&scan).unwrap();
@@ -244,14 +244,20 @@ fn an_effect_reaches_every_photograph_before_the_lut_without_changing_measuremen
         ))
         .unwrap()
     };
-    let original = baseline(Camera::Capture(&scan), Finish::CameraGrid);
+    let original = baseline(Measurements::Original(light.clone()), Finish::SampleGrid);
     let corrections =
         Arc::new(crate::photographic::stages::flat_field::resources::Cache::new(&device));
-    let physical = baseline(Camera::Capture(&scan), Finish::View(view));
-    let sampled = || Camera::Proxy(&camera.source, proxy.dimensions());
+    let physical = baseline(Measurements::Original(light.clone()), Finish::View(view));
+    let sampled = || {
+        recipe
+            .neutral
+            .source
+            .sampled(&camera.source, proxy.dimensions(), None)
+            .unwrap()
+    };
     let thumbnail = baseline(sampled(), Finish::View(frame));
     let navigation = baseline(sampled(), Finish::View(view));
-    let resident = baseline(sampled(), Finish::CameraGrid);
+    let resident = baseline(sampled(), Finish::SampleGrid);
     let target = OutputTarget::Srgb;
     let display = Some(target);
     let output = super::super::preview::Preview {
@@ -265,10 +271,10 @@ fn an_effect_reaches_every_photograph_before_the_lut_without_changing_measuremen
             assert!(roll_before.same_definition(&roll().unwrap()));
             let scene = pollster::block_on(photograph(
                 &limits,
-                Camera::Capture(&scan),
+                Measurements::Original(light.clone()),
                 None,
                 &recipe,
-                Finish::CameraGrid,
+                Finish::SampleGrid,
                 renderer.looks(),
                 Fidelity::RequireAll,
             ))
@@ -571,8 +577,10 @@ fn reduced_negative_detail_denoises_after_reconstruction_and_export_before_it() 
     let light = evaluation::source(Arc::new(NoisyLight(area.try_into().unwrap())));
     let recipe = |project: &Project| {
         let mut recipe = project.fixture_recipe(id, area.into()).unwrap();
-        recipe.neutral.binding =
-            crate::capture::CaptureInfo::synthetic(area, DMat3::IDENTITY.to_cols_array_2d()).into();
+        recipe.neutral.source = crate::source_recipe::SourceRecipe::capture(
+            crate::capture::CaptureInfo::synthetic(area, DMat3::IDENTITY.to_cols_array_2d()).into(),
+            recipe.neutral.source.correction().cloned(),
+        );
         recipe
     };
     for input in [

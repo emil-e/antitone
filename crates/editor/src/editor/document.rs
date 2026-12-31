@@ -243,6 +243,14 @@ impl Document {
         self.photo_facts(self.project.photo(id)?).info().cloned()
     }
 
+    pub(super) fn uncorrected_source(
+        &self,
+        id: PhotoId,
+    ) -> Result<crate::source_recipe::SourceRecipe> {
+        self.photo_facts(self.project.photo(id)?)
+            .uncorrected_source()
+    }
+
     pub(super) fn capture_key(&self, id: PhotoId) -> Result<CaptureKey> {
         let facts = self.photo_facts(self.project.photo(id)?);
         facts.known_key(&self.capture_path(id)?)
@@ -307,10 +315,11 @@ impl Document {
             .iter()
             .filter_map(|photo| {
                 let facts = self.photo_facts(photo);
+                let area = facts.uncorrected_source().ok()?.area();
                 Some(crate::spatial_metadata::Input {
                     photo: photo.id,
                     capture_path: facts.file.path().to_path_buf(),
-                    area: facts.info().ok()?.area,
+                    area: [area.x, area.y, area.width, area.height],
                     correction: None,
                 })
             })

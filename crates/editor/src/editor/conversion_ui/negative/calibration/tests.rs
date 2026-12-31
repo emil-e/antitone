@@ -59,7 +59,7 @@ fn patch(editor: &Editor) -> crate::coverage::Coverage {
     })
 }
 
-fn measured_reference(editor: &Editor, region: crate::coverage::Coverage) -> DVec3 {
+fn measured_reference(editor: &Editor, region: crate::coverage::Coverage) -> query::Reference {
     let context = editor.source_context().unwrap();
     let gpu = measurement::query_gpu(editor.gpu.as_ref()).unwrap();
     let reference = crate::sampling::camera::reference_coverage(
@@ -70,15 +70,8 @@ fn measured_reference(editor: &Editor, region: crate::coverage::Coverage) -> DVe
         &gpu.queue,
     )
     .unwrap();
-    let actual = query::reference(
-        gpu,
-        &editor.document.view().loaded().unwrap().capture,
-        None,
-        region,
-        &|| false,
-    )
-    .unwrap();
-    assert!((actual - reference).abs().max_element() / reference.abs().max_element() < 2e-6);
+    let actual = query::reference(gpu, &context, region, &|| false).unwrap();
+    assert!((actual.mean - reference).abs().max_element() / reference.abs().max_element() < 2e-6);
     actual
 }
 
@@ -99,8 +92,8 @@ fn reference_accepts_positive_camera_light_below_one_code_but_not_zero() {
         let file = crate::raw_fixture::bayer_dng_with_rgb([code; 3]);
         let editor = setup(file.path().to_str().unwrap());
         let gpu = editor.gpu.as_ref().unwrap();
-        let source = &editor.document.view().loaded().unwrap().capture;
-        let area = source.area();
+        let mut context = editor.source_context().unwrap();
+        let area = context.capture.area();
         let map = crate::flat_field::FlatField::from_nodes(
             [area.x, area.y, area.width, area.height],
             [2, 2],
@@ -112,18 +105,13 @@ fn reference_accepts_positive_camera_light_below_one_code_but_not_zero() {
             std::sync::Arc::new(map),
         )
         .unwrap();
-        let measured = query::reference(
-            gpu,
-            source,
-            Some(std::sync::Arc::new(field)),
-            patch(&editor),
-            &|| false,
-        );
+        context.correction = Some(std::sync::Arc::new(field)).into();
+        let measured = query::reference(gpu, &context, patch(&editor), &|| false);
         if code == 0 {
             assert!(matches!(measured, Err(crate::Error::UnusableSample(_))));
         } else {
             let expected = DVec3::splat(0.25 / 65535.);
-            assert!((measured.unwrap() - expected).abs().max_element() < 1e-11);
+            assert!((measured.unwrap().mean - expected).abs().max_element() < 1e-11);
         }
     }
 }
@@ -144,7 +132,7 @@ fn film_base_pick_enables_negative_and_is_the_only_edit() {
     let measured = measured_reference(&editor, region);
     let before = editor.document.accepted().project.clone();
     let mut expected = before.as_ref().clone();
-    expected.set_dmin(Some(measured.to_array()));
+    expected.set_dmin(Some(measured.mean.to_array()));
 
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.begin_test_picker(PickerCase::Dmin, cx));
@@ -197,7 +185,7 @@ fn gamma_picker_uses_film_base_at_submit_and_edits_only_gamma_balance() {
     });
     let mut editor = setup(file.path().to_str().unwrap());
     let region = patch(&editor);
-    let camera = measured_reference(&editor, region);
+    let camera = measured_reference(&editor, region).mean;
     let raw = DVec3::new(0.8, 1., 1.25);
     let dmin = camera * raw.exp();
     editor.load_input(Calibration { dmin }.into());
@@ -294,24 +282,13 @@ fn another_edit_supersedes_submitted_calibration_before_resume_or_after_measurem
             let mut editor = setup(file.path().to_str().unwrap());
             let region = patch(&editor);
             if case == PickerCase::Gamma {
-                let camera = measured_reference(&editor, region);
-                let dmin = camera * DVec3::new(0.8, 1., 1.25).exp();
+                let sample = measured_reference(&editor, region);
+                let dmin = sample.mean * DVec3::new(0.8, 1., 1.25).exp();
                 editor.set_dmin(Some(dmin));
                 let negative = editor.input().negative_input().unwrap();
-                let matrix = editor
-                    .source_context()
-                    .unwrap()
-                    .capture
-                    .info()
-                    .transforms
-                    .unity;
-                let balance = query::span_balance(
-                    camera,
-                    negative.calibration,
-                    negative.illumination().unwrap(),
-                    matrix,
-                )
-                .unwrap();
+                let balance = sample
+                    .span_balance(negative.calibration, negative.illumination().unwrap())
+                    .unwrap();
                 assert_ne!(balance, editor.gamma_balance());
             } else {
                 editor.set_dmin(None);
@@ -369,7 +346,7 @@ fn gamma_picker_rejects_lighter_patches_and_out_of_range_balance_without_editing
     ] {
         let mut editor = setup(file.path().to_str().unwrap());
         let region = patch(&editor);
-        let dmin = measured_reference(&editor, region) * spans.exp();
+        let dmin = measured_reference(&editor, region).mean * spans.exp();
         editor.load_input(Calibration { dmin }.into());
         editor
             .document

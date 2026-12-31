@@ -152,7 +152,7 @@ fn reopened_correction_resource_failure_shows_its_error_and_a_source_fallback() 
                 .photograph_for(saved.project.photos[1].id)
                 .unwrap();
             assert_eq!(
-                recipe.neutral.correction().cloned(),
+                recipe.neutral.source.correction().cloned(),
                 saved
                     .project
                     .input
@@ -358,7 +358,7 @@ fn preview_bypass_does_not_change_picks_exports_or_saved_correction() {
                 .capture_output_photo(id, directory.path().join("photo.tif"))
                 .unwrap();
             assert_eq!(
-                output.test_recipe().unwrap().neutral.correction(),
+                output.test_recipe().unwrap().neutral.source.correction(),
                 Some(&map)
             );
         });
