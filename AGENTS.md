@@ -1,59 +1,33 @@
 # Working on Antitone
 
-## Mandatory reading before application code
+**Read [architecture](docs/architecture.md) in full before writing or modifying application code, even for small edits.** Consult [development](docs/development.md) and the [topic guides](docs/README.md) as needed.
 
-**Before writing or modifying any application code, read [architecture](docs/architecture.md) and [development](docs/development.md) in full. This is mandatory for every task, including small edits. Do not produce application code until you have read both.** Refresh your understanding when the guidance changes.
+## Design
 
-Most application code is written by agents. **Existing code—including recently merged code—is not an endorsed design pattern.** Its presence, passing tests or consistency with neighboring code does not excuse a conflict with the architectural principles. Apply the principles; do not reproduce a conflicting pattern or silently weaken the guidance to justify it. Surface material conflicts for clarification.
+Most application code is agent-written. Even recently merged code is not an endorsed design pattern. Apply the architectural principles, raise material conflicts and question inherited conclusions, including your own.
 
-Recognizing a design defect does not authorize an unrelated rewrite. Address what is necessary within the agreed scope and report the rest.
+**Keep the task focused, not the diff small.** Within the agreed scope, feel free to replace a feature’s implementation entirely. Remove obsolete layers and coordination, including in its callers.
 
-Then use [docs/README.md](docs/README.md) to find the topic guides relevant to your task; you do not need to read every topic guide.
+Think beyond the change you’re authorized to make. Investigate opportunities to improve shared infrastructure, but discuss fundamental changes before making them unless already delegated.
 
-## Requirements and design choices
+## Requirements
 
-Only an explicit requirement from the user establishes a requirement. Suggestions, illustrative examples, passing agreement, existing code, tests, documentation and previous agent decisions do not establish one. Do not describe a choice as user-required without that provenance.
+Only attribute a requirement to the user if they explicitly established it. Suggestions invite judgment. Plans don’t authorize work. In code and documentation, distinguish current choices and their consequences from standing requirements.
 
-Distinguish product intent, current implementation and technical constraints. A product goal does not by itself require a particular algorithm, precision, library or architecture. Explain constraints in terms of the design they depend on, not as user mandates. A documented or tested implementation is not frozen: reconsider it when its drawbacks warrant, within the delegated scope, and explain the tradeoffs rather than invoking “policy” as a veto.
+Ask before weakening or removing a product commitment, value or guiding principle, even if its origin is unclear. Preserve the commitment, not necessarily the algorithm, representation or library.
 
-Ask before removing or weakening a product-, value- or philosophy-level commitment, including one whose user provenance is uncertain. Preserve it pending clarification; uncertainty is not permission to delete it. This does not make implementation prescriptions such as a numeric representation or fixed algorithm into product requirements.
+## Working in this repository
 
-When writing docs and comments, describe current choices and their rationale as such. Do not turn proposals, experimental settings or task-local restrictions into standing requirements. Tests and decision records are evidence about the current design, not independent authority for it.
+For substantive changes, resume the task’s worktree or fetch and create a worktree under `.worktrees/` with a new branch from the latest `origin/main`. Keep edits and verification artifacts there. At major milestones and before integration, refresh guidance and check what changed on main.
 
-## Work independently, within scope
+Use the [contributor build workflow](docs/build-and-run.md#build-and-run), including shared native setup. Use available hardware within scope, allowing for concurrent use. Keep disposable dependencies, experiments and outputs in `.cache/`; maintained tools belong in `scripts/` or `native/`.
 
-Follow the global collaboration instructions. Roadmaps and plans provide context, not additional authorization.
+Samples are private, read-only, ignored and never committed. System installations and automation of other applications require explicit authorization. Respect setup and download approvals.
 
-For substantive changes, fetch first and branch from the latest `origin/main` — merges happen on GitHub, so a local `main` ref may be behind — and work in a separate worktree under `.worktrees`, or resume the existing worktree for that task. Keep task edits and verification artifacts in that worktree, isolated from other agents, and preserve unrelated changes. Small one-off edits and read-only investigations do not require a new worktree.
+For editor work, use the [shared UI components](crates/editor/src/editor/ui.rs). Prefer clearer controls to explanatory prose. Verify both the component and the composed feature.
 
-Use Pi session notes for context needed to resume work. Record decisions others need in the relevant issue or pull request. Keep local scratch notes out of commits. Document lasting implementation knowledge in the owning contributor guide.
+Keep scratch notes out of commits. Record shared decisions in the issue or PR. Keep agent instructions out of `docs/`. Read and follow the [documentation guidelines](.pi/skills/documentation/SKILL.md) before editing any guide or README.
 
-At substantial milestones and before integration, refresh current guidance and inspect relevant changes on main.
+## Delivery
 
-Within delegated work, continue through routine implementation and verification checkpoints. Stop when you need a decision or have meaningful results to demonstrate—not merely because a batch finished.
-
-Tie experiments to the requested outcome. Prefer a simple useful baseline, and add sophistication only when observed failures justify it.
-
-Use available hardware autonomously within agreed work; the machine may be in concurrent use. Diagnostic resource caps are implementation choices, not standing restrictions on agents.
-
-## Follow contributor guidance
-
-Follow the [development guide](docs/development.md) for engineering standards, including [validation and failure handling](docs/development.md#validation-and-failure-handling), documentation conventions and proportionate checks before handoff. Use the relevant [processing](docs/processing.md), [colour/output](docs/colour-and-output.md) and [project compatibility](docs/projects.md) guides to understand the boundaries being changed, not to treat their implementation choices as immutable requirements.
-
-Before editing any guide or README, including the root `README.md`, follow the [documentation skill](.pi/skills/documentation/SKILL.md) — including documentation updates made while finishing a coding task.
-
-For editor work, follow [shared presentation](docs/editor.md#build-ui-from-shared-presentation) and the [tooltip/contextual-help guidance](docs/editor.md#tooltips-and-contextual-help). Verify the component and its composed feature.
-
-Write `docs/` for human contributors. Keep agent-only execution instructions here, in skills or in the [review policy](.pi/REVIEW.md).
-
-## Build and deliver
-
-Use the normal [contributor build workflow](docs/build-and-run.md#build-and-run), including shared native setup. Do not maintain an agent-only bootstrap or Cargo wrapper.
-
-Use `.cache/` for disposable experiments, dependencies and generated outputs. Maintained tools belong in `scripts/` or `native/`. Do not automatically promote downloaded material into maintained source.
-
-Samples are private, read-only, ignored and never committed. System installations and automation of other applications require explicit authorization; respect environment approval requirements for setup and downloads.
-
-An independent, fresh-context agent review is required before integrating substantial changes. Give the reviewer the intended outcome, target checkout/base, scope and relevant context or uncertainties. The reviewer discovers and follows its own review guidance; the request supplies context rather than repeating that guidance. Keep review depth proportionate to the change's breadth and risk. Review supplements verification; assess findings with evidence rather than treating the review as an approval gate.
-
-An explicit wrap-up/integration request authorizes delivery of agreed work as a pull request: push the rebased task branch, open or update the PR, and watch [CI](docs/build-and-delivery.md#continuous-integration) to green. The Metal-dependent suites are agent/local checks and still run before delivery; hosted CI cannot gate them. Merging the PR is the user's action on GitHub, and pushing `origin/main` directly remains a separate request.
+An explicit “wrap up” or “integrate” request authorizes PR delivery. Read and follow the [integration procedure](.pi/skills/integrate/SKILL.md), including independent fresh-context review for substantial changes, local Metal checks and watching CI to green. The user merges. Pushing directly to `origin/main` requires a separate request.

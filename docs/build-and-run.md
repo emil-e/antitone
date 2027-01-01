@@ -64,7 +64,15 @@ cargo run --locked --release --package antitone-editor --bin antitone -- /path/t
 
 The root `Cargo.toml` defines the workspace. Its default member is [`antitone`](../crates/core/Cargo.toml), so plain `cargo build --locked` builds the lightweight numerical core without Burn. The shipping executable belongs to [`antitone-editor`](../crates/editor/Cargo.toml), which enables core features for RAW acquisition, rendering, export and photo inference.
 
-For an existing compatible native build or a separate worktree, see [reusing native builds](native-development.md#reusing-native-builds).
+### Reusing native builds
+
+In a second worktree you can reuse compatible builds. Check the [LibRaw source](../crates/raw/native/libraw/source.txt), [RawSpeed revision](../crates/raw/native/rawspeed/pins.txt) and [LLVM OpenMP version](../native/openmp/pins.txt) first. Rerun setup after changing pins or adapters.
+
+- Point `LIBRAW_SOURCE` at the absolute LibRaw build directory containing `lib/libraw_r.a` on macOS or `lib/libraw_static.lib` on Windows.
+- RawSpeed, pugixml and OpenMP still need their checkout-local prefixes. Links to matching installations under `.cache/native-deps/` work. Use the same LLVM OpenMP runtime for all RAW libraries; mixing runtimes defeats thread limits.
+- On macOS, set `OCIO_PREFIX` to an absolute installation prefix containing `include/` and `lib/`. Use Cargo to run reference tools and tests so the loader finds the library.
+
+These overrides affect Cargo builds, not the setup script.
 
 ### Local delivery on Windows
 

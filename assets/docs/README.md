@@ -24,7 +24,7 @@ and their `SOURCES.txt` record.
 3. Inspect the PNGs before replacing the files here. The test checks that the states are
    reachable and the views are settled, not that the photographs look right. Captures are
    1440×900 at 1× with an sRGB preview; check the README hero at GitHub width too.
-4. Copy the PNGs and `SOURCES.txt` here, then run `python3 scripts/check-docs.py --base HEAD`.
+4. Copy the PNGs and `SOURCES.txt` here, then run `python3 scripts/check-docs.py`.
 
 Without `ANTITONE_DOC_PROJECT`, the harness exercises the walkthrough on synthetic RAW
 fixtures and omits the hero. Keep those test-pattern shots under `.cache/`.

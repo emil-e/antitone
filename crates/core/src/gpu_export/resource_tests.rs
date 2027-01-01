@@ -37,7 +37,10 @@ fn exercise(
         Ok("reference") => &[Backend::Reference],
         #[cfg(feature = "ocio-reference")]
         Ok("compare") => &[Backend::Reference, Backend::Gpu],
-        _ => return Err("unsupported export diagnostic backend; see docs/diagnostics.md".into()),
+        _ => return Err(
+            "ANTITONE_EXPORT_RESOURCE_BACKEND must be gpu (or reference or compare with ocio-reference)"
+                .into(),
+        ),
     };
     println!("export_resources backends={backends:?} note=reference_is_not_a_production_fallback");
     let root = std::path::PathBuf::from(
