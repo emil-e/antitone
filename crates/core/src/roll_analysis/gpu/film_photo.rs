@@ -49,7 +49,7 @@ pub fn predict_photo(
         negative,
     } = evidence;
     let coverage = Areas::coverage(picture)?;
-    let [width, height] = grid.size();
+    let ([width, height], sites) = grid.photo_sites();
     let source = SourceOrientation::new(
         SourceRegion {
             x: 0,
@@ -62,8 +62,8 @@ pub fn predict_photo(
     )?;
     let size = source.size().map(|n| n as usize);
     let mut support = vec![false; size[0] * size[1]];
-    let mut sites = Vec::with_capacity(support.len());
-    for i in 0..support.len() {
+    let mut indices = vec![0; support.len()];
+    for (i, site) in sites.enumerate() {
         let [x, y] = source
             .source_to_oriented(SourcePoint([
                 (i % width as usize) as f64 + 0.5,
@@ -71,21 +71,19 @@ pub fn predict_photo(
             ]))
             .0;
         let index = y as usize * size[0] + x as usize;
-        support[index] = coverage.weight(grid.position(i)?) > 0.999;
-        sites.push(index);
+        indices[index] = site;
+        support[index] = coverage.weight(grid.position(site)?) > 0.999;
     }
     if !support.iter().any(|&inside| inside) {
         return Ok(Some(Ok(None)));
     }
 
     let sampler = CameraSampler::captured(evaluation, queue, grid.clone(), correction)?;
-    let Some(rgb) = sampler.photo_positive(negative, scan_basis, &mut || cancelled())? else {
+    let Some(rgb) = sampler.photo_positive(indices, negative, scan_basis, &mut || cancelled())?
+    else {
         return Ok(None);
     };
-    let mut picture = vec![Vec3::ZERO; support.len()];
-    for (index, positive) in sites.into_iter().zip(rgb) {
-        picture[index] = positive.as_vec3();
-    }
+    let picture: Vec<_> = rgb.into_iter().map(|pixel| pixel.as_vec3()).collect();
     if cancelled() {
         return Ok(None);
     }

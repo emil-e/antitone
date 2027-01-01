@@ -39,7 +39,7 @@ fn write_preview(
     )?;
     image.encoder().write_tag(
         tiff::tags::Tag::Software,
-        "Antitone diagnostic nearest-centre preview",
+        "Antitone diagnostic analysis-site preview",
     )?;
     image.write_data(&rgb.iter().flatten().copied().collect::<Vec<_>>())?;
     Ok(())
@@ -72,37 +72,34 @@ fn render_roll(
             record.grade_snapshot(),
             source.scan_basis(),
         )?;
-        let (_, grid) = crate::scan::AnalysisInput::capture_with_photo_grid(
+        let grid = crate::scan::AnalysisInput::from_source(
             &source,
-            source.original(&photo, None)?,
+            &photo,
             &gpu.evaluation,
             &gpu.queue,
             || false,
         )?
         .ok_or(crate::Error::Cancelled)?;
-        let [w, h] = grid.size();
+        let ([w, h], sites) = grid.photo_sites();
         let mut working = Vec::with_capacity((w * h) as usize);
         let mut luminances = Vec::new();
         let mut camera_picture = Vec::new();
-        for y in 0..h {
-            for x in 0..w {
-                let i = (y * w + x) as usize;
-                let point @ [sx, sy] = grid.position(i)?;
-                let mut camera = grid.source_light(i)?;
-                if let Some(field) = correction {
-                    camera *= field.gain(point.map(|n| f64::from(n) + 0.5))?;
-                }
-                let rgb = pipeline.apply(camera, point)?.rgb;
-                if sx >= picture.x
-                    && sx < picture.x + picture.width
-                    && sy >= picture.y
-                    && sy < picture.y + picture.height
-                {
-                    camera_picture.push(camera);
-                    luminances.push(crate::color::AP1_TO_XYZ.row(1).dot(rgb));
-                }
-                working.push(rgb);
+        for i in sites {
+            let point @ [sx, sy] = grid.position(i)?;
+            let mut camera = grid.source_light(i)?;
+            if let Some(field) = correction {
+                camera *= field.gain(point.map(|n| f64::from(n) + 0.5))?;
             }
+            let rgb = pipeline.apply(camera, point)?.rgb;
+            if sx >= picture.x
+                && sx < picture.x + picture.width
+                && sy >= picture.y
+                && sy < picture.y + picture.height
+            {
+                camera_picture.push(camera);
+                luminances.push(crate::color::AP1_TO_XYZ.row(1).dot(rgb));
+            }
+            working.push(rgb);
         }
         let rendered = renderer.render(&working)?;
         let encoded = OutputTarget::Srgb.encode_u16(&rendered)?;
@@ -292,7 +289,7 @@ fn diagnose_sample_rolls() {
                 "explicit_area": case.area, "status": editor.status.get(), "installed": installed,
                 "seconds_analysis_and_render": started.elapsed().as_secs_f64(),
                 "project": editor.document.accepted().project, "frames": frames, "render_error": render_error,
-                "preview_contract": "384px original nearest-centres; actual InputPipeline and CPU ACES 100-nit sRGB; not area-averaged settled/export acceptance",
+                "preview_contract": "384px subset of original analysis sites; actual InputPipeline and CPU ACES 100-nit sRGB; not area-averaged settled/export acceptance",
             });
             fs::write(
                 directory.join("report.json"),

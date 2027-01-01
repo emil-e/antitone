@@ -277,7 +277,7 @@ impl CapturedRoll {
                     &self.queue,
                     self.correction.clone(),
                     PhotoEvidence {
-                        grid: &frame.photo_grid,
+                        grid: &frame.grid,
                         scan_basis: frame.scan_basis,
                         scan,
                         capture_pose: frame.capture_orientation,

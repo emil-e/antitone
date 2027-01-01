@@ -1,6 +1,6 @@
 use super::*;
 use crate::geometry::SourceRaster;
-use crate::source_recipe::SourceRecipe;
+use crate::source_recipe::{SourcePixels, SourceRecipe};
 
 /// Bounded original sample sites shared by statistical and spatial analysis.
 /// Native RGB remains uncorrected; positions follow the full active-source grid.
@@ -10,11 +10,18 @@ pub struct AnalysisInput {
     source_gain: f64,
 }
 
-pub(crate) const ANALYSIS_LONG_EDGE: u32 = 1024;
-const PHOTO_ANALYSIS_LONG_EDGE: u32 = 384;
+fn bounded_size(size: [u32; 2], maximum: u32) -> [u32; 2] {
+    let scale = (f64::from(maximum) / f64::from(size[0].max(size[1]))).min(1.);
+    size.map(|n| (f64::from(n) * scale).round().max(1.) as u32)
+}
+
+// Nearest centres within the bounded analysis grid. Ties select the later site.
+fn centres(extent: usize, count: usize) -> impl Iterator<Item = usize> {
+    (0..count).map(move |i| (2 * i + 1) * extent / (2 * count))
+}
 
 impl AnalysisInput {
-    /// Physical capture fixture for single-grid measurements without a project.
+    /// Physical capture fixture for measurements without a project.
     #[cfg(any(test, feature = "test-fixtures"))]
     pub fn capture(
         source: &LoadedCapture,
@@ -22,83 +29,53 @@ impl AnalysisInput {
         queue: &Queue,
         cancelled: impl Fn() -> bool,
     ) -> Result<Option<Self>> {
+        let recipe = SourceRecipe::from_capture(source, None);
+        Self::from_source(&recipe, source, context, queue, cancelled)
+    }
+
+    /// Gather original sites without a roll flat field; fits apply their own correction.
+    pub fn from_source(
+        source: &SourceRecipe,
+        pixels: &impl SourcePixels,
+        context: &Context,
+        queue: &Queue,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<Option<Self>> {
         if cancelled() {
             return Ok(None);
         }
-        let recipe = SourceRecipe::from_capture(source, None);
-        Self::capture_at(
-            recipe.original(source, None)?,
-            recipe.area(),
-            recipe.source_gain(),
-            context,
-            queue,
-            ANALYSIS_LONG_EDGE,
-            cancelled,
-        )
+        let light = source.original(pixels, None)?;
+        Self::gather(source, light, context, queue, cancelled)
     }
 
-    /// Independently select original sites for statistics and photo inference.
-    /// Use a source without a roll flat field; fits apply their own correction to the sites.
-    pub fn capture_with_photo_grid(
+    fn gather(
         source: &SourceRecipe,
         light: crate::evaluation::Value,
         context: &Context,
         queue: &Queue,
         cancelled: impl Fn() -> bool,
-    ) -> Result<Option<(Arc<Self>, Arc<Self>)>> {
-        if cancelled() {
-            return Ok(None);
-        }
-        source.require_original(&light, None)?;
-        let capture = |maximum| {
-            Self::capture_at(
-                light.clone(),
-                source.area(),
-                source.source_gain(),
-                context,
-                queue,
-                maximum,
-                &cancelled,
-            )
-        };
-        let Some(grid) = capture(ANALYSIS_LONG_EDGE)? else {
-            return Ok(None);
-        };
-        let grid = Arc::new(grid);
-        let photo_grid = if grid
-            .size()
-            .into_iter()
-            .all(|edge| edge <= PHOTO_ANALYSIS_LONG_EDGE)
-        {
-            grid.clone()
-        } else {
-            let Some(photo_grid) = capture(PHOTO_ANALYSIS_LONG_EDGE)? else {
-                return Ok(None);
-            };
-            Arc::new(photo_grid)
-        };
-        Ok(Some((grid, photo_grid)))
-    }
-
-    fn capture_at(
-        light: crate::evaluation::Value,
-        area: Rect,
-        source_gain: f64,
-        context: &Context,
-        queue: &Queue,
-        maximum: u32,
-        cancelled: impl Fn() -> bool,
     ) -> Result<Option<Self>> {
-        let scale = (f64::from(maximum) / f64::from(area.width.max(area.height))).min(1.);
-        let size = [area.width, area.height].map(|n| (f64::from(n) * scale).round().max(1.) as u32);
+        let area = source.area();
+        let size = bounded_size([area.width, area.height], 1024);
         let grid = SourceRaster::new(area, size)?;
         Ok(
             sites::read(context, queue, light, grid, cancelled)?.map(|rgb| Self {
                 grid,
                 rgb,
-                source_gain,
+                source_gain: source.source_gain(),
             }),
         )
+    }
+
+    /// Photo inference dimensions and row-major indices into this grid. Use the
+    /// selected sites' original positions for both picture support and correction.
+    pub fn photo_sites(&self) -> ([u32; 2], impl Iterator<Item = usize>) {
+        let size = bounded_size(self.size(), 384);
+        let [columns, rows] = size.map(|n| n as usize);
+        let [width, height] = self.size().map(|n| n as usize);
+        let indices = centres(height, rows)
+            .flat_map(move |y| centres(width, columns).map(move |x| y * width + x));
+        (size, indices)
     }
 
     pub fn source_gain(&self) -> f64 {
@@ -198,14 +175,12 @@ impl AnalysisInput {
             .min(width);
         let rows = (budget / columns).min(height);
         let mut selected = Vec::with_capacity(columns * rows);
-        for y in 0..rows {
+        for y in centres(height, rows) {
             if cancelled() {
                 return Ok(None);
             }
-            let sy = (2 * y + 1) * height / (2 * rows);
-            for x in 0..columns {
-                let sx = (2 * x + 1) * width / (2 * columns);
-                let index = sy * width + sx;
+            for x in centres(width, columns) {
+                let index = y * width + x;
                 let cell = self.sample_cell(index)?;
                 if area.contains_region(cell) && inside(cell) {
                     selected.push(index);

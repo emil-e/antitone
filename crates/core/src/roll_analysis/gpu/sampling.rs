@@ -140,9 +140,11 @@ impl<'a> CameraSampler<'a> {
         Ok(Some(samples.collect()))
     }
 
-    /// Interpret every site of the direct photo raster, preserving source row order.
-    pub fn photo_positive(
+    /// Interpret the selected sites in the order requested by the photo heads.
+    #[cfg(any(test, feature = "photo-inference"))]
+    pub(super) fn photo_positive(
         &self,
+        indices: Vec<usize>,
         negative: NegativeInput,
         scan_basis: crate::processing::InputBasis,
         cancelled: &mut impl FnMut() -> bool,
@@ -150,8 +152,7 @@ impl<'a> CameraSampler<'a> {
         if cancelled() {
             return Ok(None);
         }
-        let [width, height] = self.input.size().map(|n| n as usize);
-        let camera = self.gathered((0..width * height).collect())?;
+        let camera = self.gathered(indices)?;
         let positive =
             crate::photographic::graph::camera_response::positive(camera, negative, scan_basis)?;
         self.model.read_rgb(positive, cancelled)

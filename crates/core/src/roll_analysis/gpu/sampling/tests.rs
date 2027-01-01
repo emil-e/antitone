@@ -135,7 +135,7 @@ fn rebate_sampling_uses_corrected_original_sites_in_order() {
 }
 
 #[test]
-fn direct_photo_grid_readback_matches_the_ungraded_scalar_positive() {
+fn photo_subset_readback_matches_the_ungraded_scalar_positive() {
     let (_device, queue, renderer) = crate::photographic::test_support::render_context();
     let path = std::path::Path::new(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -144,17 +144,14 @@ fn direct_photo_grid_readback_matches_the_ungraded_scalar_positive() {
     let capture = LoadedCapture::open(path).unwrap();
     let raw = crate::scan::CameraReference::new(&capture, renderer.evaluation(), &queue).unwrap();
     let source = crate::source_recipe::SourceRecipe::from_capture(&capture, None);
-    let (statistical, photo) = AnalysisInput::capture_with_photo_grid(
-        &source,
-        source.original(&capture, None).unwrap(),
-        renderer.evaluation(),
-        &queue,
-        || false,
-    )
-    .unwrap()
-    .unwrap();
-    assert_eq!(photo.size().into_iter().max(), Some(384));
-    assert_ne!(photo.size(), statistical.size());
+    let grid =
+        AnalysisInput::from_source(&source, &capture, renderer.evaluation(), &queue, || false)
+            .unwrap()
+            .unwrap();
+    let grid = Arc::new(grid);
+    let (size, sites) = grid.photo_sites();
+    assert_eq!(size.into_iter().max(), Some(384));
+    assert_ne!(size, grid.size());
     let field = variable_field(capture.area());
     let matrix = source.transforms().unity;
     let mut negative = NegativeInput::from(crate::processing::Calibration {
@@ -179,18 +176,18 @@ fn direct_photo_grid_readback_matches_the_ungraded_scalar_positive() {
     let sampler = CameraSampler::retained(
         renderer.evaluation(),
         &queue,
-        photo.clone(),
+        grid.clone(),
         Some(field.clone()),
     )
     .unwrap();
     let actual = sampler
-        .photo_positive(negative, matrix.into(), &mut || false)
+        .photo_positive(sites.collect(), negative, matrix.into(), &mut || false)
         .unwrap()
         .unwrap();
-    let [width, height] = photo.size();
+    let [width, height] = size;
     assert_eq!(actual.len(), (width * height) as usize);
-    for (i, &pixel) in actual.iter().enumerate().step_by(131) {
-        let point = photo.position(i).unwrap();
+    for (i, &pixel) in grid.photo_sites().1.zip(&actual).step_by(131) {
+        let point = grid.position(i).unwrap();
         let camera = raw.corrected(Some(&field), point).unwrap();
         let expected = reference.apply(camera, point).unwrap().rgb;
         assert!(
