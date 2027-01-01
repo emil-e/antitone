@@ -10,10 +10,9 @@ clear film is visible, Analyze estimates the film base from picture shadows.
 Check the darkest parts of the positives: if the original scene had no deep
 shadows, the estimate can leave too little shadow detail.
 
-> **Analyze replaces the calibration and Photo grading.** If you have edited a
-> photo, Antitone asks before replacing the layers and masks on every photo with
-> one global layer each. Orientation, crop and noise reduction are kept.
-> **Undo** restores the previous grade and masks.
+You can run Analyze again without losing your Photo layers or masks. The new
+roll settings change the starting point for those edits, so check the result
+on frames you’ve already graded. **Undo** restores the previous roll settings.
 
 ## Choose a picture area
 

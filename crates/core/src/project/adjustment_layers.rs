@@ -64,12 +64,6 @@ impl AdjustmentLayers {
         ))
     }
 
-    /// A fresh identity is not an edit. Renaming or removing the initial layer is.
-    pub fn is_default_global(&self) -> bool {
-        matches!(self.records(), [record] if record.name == Self::GLOBAL_NAME
-            && record.adjustment == AdjustmentLayer::global(GradeSettings::default()))
-    }
-
     fn global_record(id: AdjustmentLayerId, adjustment: AdjustmentLayer) -> Self {
         Self {
             records: vec![AdjustmentLayerRecord {
@@ -206,16 +200,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn default_global_depends_on_content_not_document_identity() {
+    fn global_layer_requires_and_retains_a_valid_identity() {
         let id = AdjustmentLayerId(42);
-        let mut layers = AdjustmentLayers::with_global_id(id, GradeSettings::default()).unwrap();
+        let layers = AdjustmentLayers::with_global_id(id, GradeSettings::default()).unwrap();
         assert_eq!(layers.records()[0].id, id);
-        assert!(layers.is_default_global());
-        assert!(AdjustmentLayers::with_default_global().is_default_global());
-        layers.rename(id, "Portrait".into()).unwrap();
-        assert!(!layers.is_default_global());
-        layers.remove(id).unwrap();
-        assert!(!layers.is_default_global());
         assert!(
             AdjustmentLayers::with_global_id(AdjustmentLayerId(0), GradeSettings::default())
                 .is_err()

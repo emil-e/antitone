@@ -68,32 +68,7 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
             editor.document.accepted().project.input.scan_orientation(),
             before.input.scan_orientation()
         );
-        for (source, prior) in editor
-            .document
-            .accepted()
-            .project
-            .photos
-            .iter()
-            .zip(&before.photos)
-        {
-            assert_eq!(source.orientation, prior.orientation);
-            assert_eq!(source.crop, prior.crop);
-            if Some(prior.id) == selected {
-                assert_eq!(
-                    prior.adjustment_layers.as_ref().unwrap().records()[0]
-                        .adjustment
-                        .grade
-                        .exposure,
-                    0.75
-                );
-            }
-            assert_eq!(
-                source.adjustment_layers.as_ref().unwrap().records()[0]
-                    .adjustment
-                    .grade,
-                GradeSettings::default()
-            );
-        }
+        assert_eq!(editor.document.accepted().project.photos, before.photos);
         let expected = 3000. / 4031.;
         assert!(
             editor
@@ -253,23 +228,6 @@ fn captured_fit(editor: &Editor) -> (ProjectEdit, Outcome) {
 
 pub(super) fn outcome(document: &Document) -> Outcome {
     let project = &document.project;
-    let layers = project
-        .photos
-        .iter()
-        .enumerate()
-        .map(|(index, source)| {
-            let mut layers = source.adjustment_layers.clone().unwrap();
-            layers
-                .edit(layers.records()[0].id, |layer| {
-                    layer.grade = GradeSettings {
-                        exposure: if index == 0 { 0.4 } else { -0.4 },
-                        ..Default::default()
-                    }
-                })
-                .unwrap();
-            layers
-        })
-        .collect();
     Outcome {
         grade: Grade {
             calibration: crate::processing::Calibration {
@@ -286,7 +244,6 @@ pub(super) fn outcome(document: &Document) -> Outcome {
                 },
                 exposure: 0.6,
             },
-            layers,
         },
         frames: project.photos.len(),
         base_source: BaseSource::Rebate,
@@ -406,7 +363,7 @@ fn manual_confirmation_separates_review_edits_from_edits_that_supersede_the_fit(
 }
 
 #[test]
-fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preserving_geometry() {
+fn analyze_updates_the_film_baseline_without_touching_photo_grades_or_geometry() {
     let mut editor = state();
     editor
         .document
@@ -469,68 +426,8 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
         editor.document.accepted().project.input.film_baseline().wb,
         expected.input.film_baseline().wb
     );
-    assert_eq!(
-        editor.photo_settings(),
-        expected.photos[0]
-            .adjustment_layers
-            .as_ref()
-            .unwrap()
-            .records()[0]
-            .adjustment
-            .grade
-    );
-    assert_ne!(
-        editor.photo_settings(),
-        before.photos[0]
-            .adjustment_layers
-            .as_ref()
-            .unwrap()
-            .records()[0]
-            .adjustment
-            .grade
-    );
-    assert_eq!(
-        editor.document.accepted().project.photos[1]
-            .adjustment_layers
-            .as_ref()
-            .unwrap()
-            .records()[0]
-            .adjustment
-            .grade
-            .exposure,
-        -0.4
-    );
-    for (mut after, prior) in editor
-        .document
-        .accepted()
-        .project
-        .photos
-        .clone()
-        .into_iter()
-        .zip(&before.photos)
-    {
-        assert_eq!(
-            after.adjustment_layers.as_ref().unwrap().records()[0]
-                .adjustment
-                .grade,
-            GradeSettings {
-                exposure: after.adjustment_layers.as_ref().unwrap().records()[0]
-                    .adjustment
-                    .grade
-                    .exposure,
-                ..GradeSettings::default()
-            }
-        );
-        let layers = after.adjustment_layers.as_mut().unwrap();
-        layers
-            .edit(layers.records()[0].id, |layer| {
-                layer.grade = prior.adjustment_layers.as_ref().unwrap().records()[0]
-                    .adjustment
-                    .grade
-            })
-            .unwrap();
-        assert_eq!(&after, prior);
-    }
+    assert_eq!(editor.document.accepted().project.photos, before.photos);
+    assert_eq!(editor.photo_settings().exposure, 1.23456789);
 
     assert_eq!(editor.document.view().viewport().zoom, Some(1.7));
     assert!(!editor.document.view().showing_source());
@@ -816,32 +713,7 @@ fn real_ambiguous_first_frame_uses_roll_opening_instead_of_holder() {
             Some(editor.characteristic()),
             Editor::characteristic_of(&before.input)
         );
-        for (mut after, prior) in editor
-            .document
-            .accepted()
-            .project
-            .photos
-            .clone()
-            .into_iter()
-            .zip(&before.photos)
-        {
-            let layers = after.adjustment_layers.as_ref().unwrap().records();
-            assert_eq!(layers.len(), 1);
-            assert!(
-                prior
-                    .adjustment_layers
-                    .as_ref()
-                    .unwrap()
-                    .get(layers[0].id)
-                    .is_none()
-            );
-            assert_eq!(
-                layers[0].adjustment,
-                crate::adjustment_layers::AdjustmentLayer::global(GradeSettings::default())
-            );
-            after.adjustment_layers = prior.adjustment_layers.clone();
-            assert_eq!(&after, prior);
-        }
+        assert_eq!(editor.document.accepted().project.photos, before.photos);
         let document = editor.document.capture();
         let approved = assemble_review(&document, || false, |_, _| {})
             .unwrap()
@@ -1048,8 +920,7 @@ fn analysis_area_preparation_captures_accepted_photo_exposure() {
         );
         click_label(app, &ctx, "Conversion");
         click_label(app, &ctx, "Analyze roll…");
-        app.read(|e| assert!(e.dialogs.is_open() && !e.document.spatial.preparing()));
-        click_label(app, &ctx, "Analyze roll");
+        app.read(|e| assert!(!e.dialogs.is_open()));
         app.run_until(Duration::from_secs(10), |e| e.document.spatial.preparing());
         reply.send(Ok(Some(metadata))).unwrap();
         let snapshot = analysis::testing::request(app, &mut numerical);

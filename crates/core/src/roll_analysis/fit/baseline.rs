@@ -2,15 +2,14 @@
 use super::supported_frames;
 use crate::{
     Error,
-    adjustment_layers::AdjustmentLayer,
     color::Balance,
     evaluation,
     gpu::submission::Queue,
-    grade::GradingSnapshot,
     photographic::{
         camera::SourceGeometry,
         graph::camera_response,
-        stages::{flat_field::GpuFlatField, grading::Grading, interpretation::InputTransform},
+        parameters::ProcessingParameters,
+        stages::{flat_field::GpuFlatField, interpretation::InputTransform},
     },
     raw::Rect,
     roll_analysis::{
@@ -95,7 +94,6 @@ impl BaselineEvidence {
             require_balance(&proposal.frames)?;
         }
         if !check_proposal(
-            &self.evaluation,
             self.field.as_deref(),
             self.frames.iter().map(|frame| frame.domain),
             &proposal,
@@ -156,30 +154,23 @@ pub struct FrameDomain {
 
 /// Admit a proposed baseline against each captured source's numerical domain.
 pub fn check_proposal(
-    evaluation: &evaluation::Context,
     field: Option<&GpuFlatField>,
     domains: impl ExactSizeIterator<Item = FrameDomain>,
     proposal: &Proposal,
     cancelled: &impl Fn() -> bool,
 ) -> Result<bool, Error> {
-    if proposal.frames.len() != domains.len() || proposal.photos.len() != domains.len() {
+    if proposal.frames.len() != domains.len() {
         return Err(Error::UnusableSample("analysis statistics count changed"));
     }
     require_exposure(&proposal.frames)?;
-    for (frame, photo) in domains.zip(&proposal.photos) {
+    ProcessingParameters::photographic(proposal.baseline)?;
+    for frame in domains {
         if cancelled() {
             return Ok(false);
         }
-        let area = frame.area;
+        let area = frame.area.validate()?;
         InputTransform::new(proposal.negative, frame.scan_basis)?
             .validate_source_range(field, frame.source_gain)?;
-        let layers = GradingSnapshot::new(vec![AdjustmentLayer::global(*photo)])?;
-        Grading::new(
-            &evaluation.device().limits(),
-            proposal.baseline,
-            layers,
-            area,
-        )?;
         if field.is_some() {
             SourceGeometry::new([area.x, area.y, area.width, area.height], [1, 1])?;
         }
@@ -311,7 +302,6 @@ mod tests {
                 .rgb;
             let y = (AP1_TO_XYZ * wb_matrix(wb).unwrap() * median).y;
             assert!((y * proposal.baseline.exposure.exp2() - 0.18).abs() < 2e-6);
-            assert!(proposal.photos.iter().all(|photo| photo.exposure == 0.));
         }
     }
 

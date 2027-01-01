@@ -30,9 +30,6 @@ If you photographed a bare-light reference to correct uneven lighting, set up
 In **Calibration**, click **Analyze roll…** to develop the positives. If Antitone
 can't locate the picture, [draw one picture area for the roll](analyze.md#choose-a-picture-area).
 
-**Run Analyze before grading by hand.** It replaces the calibration and Photo
-adjustment layers. Antitone asks before replacing existing Photo edits.
-
 ## 4. Adjust a photograph
 
 Select a frame in the filmstrip and open **Photo**. Try **Exposure** on that frame,

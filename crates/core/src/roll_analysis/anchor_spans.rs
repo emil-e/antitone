@@ -128,7 +128,6 @@ pub(super) fn baseline(
     Ok((!cancelled()).then(|| Proposal {
         negative,
         baseline: FilmBaseline { wb, exposure },
-        photos: vec![GradeSettings::default(); positives.len()],
         frames,
     }))
 }

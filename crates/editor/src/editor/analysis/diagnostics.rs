@@ -254,21 +254,7 @@ fn diagnose_sample_rolls() {
                         Balance::default()
                     );
                 }
-                for (mut after, prior) in accepted
-                    .project
-                    .photos
-                    .clone()
-                    .into_iter()
-                    .zip(&before.photos)
-                {
-                    let layers = after.adjustment_layers.as_ref().unwrap();
-                    assert_eq!(layers.records().len(), 1);
-                    let photo = layers.records()[0].adjustment.grade;
-                    assert_eq!(photo.wb, Balance::default());
-                    assert_eq!(photo.exposure, 0.);
-                    after.adjustment_layers = prior.adjustment_layers.clone();
-                    assert_eq!(&after, prior);
-                }
+                assert_eq!(accepted.project.photos, before.photos);
             } else {
                 assert_eq!(editor.document.accepted().project, before);
             }
