@@ -128,8 +128,8 @@ fn exercise(
         let adjusted = (calibration).validate().map_err(|e| e.to_string())?;
         let roll = FilmBaseline::default();
         let photo = GradeSettings {
-            tone: crate::grade::ToneSettings {
-                contrast: 0.8,
+            contrast: crate::grade::ContrastSettings {
+                amount: 0.8,
                 ..Default::default()
             },
             saturation: crate::grade::SaturationSettings {
@@ -473,8 +473,8 @@ pub(super) fn resource_locals(
             },
             grade: GradeSettings {
                 exposure: -0.25,
-                tone: crate::grade::ToneSettings {
-                    contrast: 1.05,
+                contrast: crate::grade::ContrastSettings {
+                    amount: 1.05,
                     ..Default::default()
                 },
                 saturation: crate::grade::SaturationSettings {

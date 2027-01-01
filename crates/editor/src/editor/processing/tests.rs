@@ -66,8 +66,8 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
                     feather: 0.65,
                 },
                 grade: GradeSettings {
-                    tone: crate::grade::ToneSettings {
-                        contrast: 1.2,
+                    contrast: crate::grade::ContrastSettings {
+                        amount: 1.2,
                         ..Default::default()
                     },
                     saturation: crate::grade::SaturationSettings {

@@ -155,8 +155,9 @@ fn snapshot(area: SourceRegion, case: &str, edit: usize) -> GradingSnapshot {
                 warmth: 0.005 + edit as f64 * 0.001,
                 tint: -0.003,
             },
-            tone: crate::grade::ToneSettings {
-                contrast: 1.01,
+            dynamic_range: Default::default(),
+            contrast: crate::grade::ContrastSettings {
+                amount: 1.01,
                 preserve_colour: 0.25,
                 ..Default::default()
             },
@@ -177,8 +178,8 @@ fn snapshot(area: SourceRegion, case: &str, edit: usize) -> GradingSnapshot {
                 },
                 grade: GradeSettings {
                     exposure: 1.,
-                    tone: crate::grade::ToneSettings {
-                        contrast: 1.01,
+                    contrast: crate::grade::ContrastSettings {
+                        amount: 1.01,
                         ..Default::default()
                     },
                     saturation: crate::grade::SaturationSettings {

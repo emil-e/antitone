@@ -259,8 +259,8 @@ fn authored_gpu_export_worker_preserves_snapshots_files_and_operation_identity_w
             .unwrap() = FilmBaseline::default();
         editor.set_test_photo_settings(|photo| {
             *photo = GradeSettings {
-                tone: crate::grade::ToneSettings {
-                    contrast: 0.8,
+                contrast: crate::grade::ContrastSettings {
+                    amount: 0.8,
                     ..Default::default()
                 },
                 saturation: crate::grade::SaturationSettings {

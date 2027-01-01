@@ -153,14 +153,20 @@ fn delete_selected(harness: &mut Harness<'_, Editor>) {
 #[test]
 fn photographic_rows_keep_their_ranges_and_reset_only_the_edited_value() {
     type SetValue = fn(&mut GradeSettings, f64);
-    let cases: [(&str, [f64; 2], f64, SetValue); 7] = [
-        ("Contrast", [0.4, 2.], 1., |p, v| p.tone.contrast = v),
-        ("Pivot", [0.01, 1.], 0.18, |p, v| p.tone.pivot = v),
-        ("Shadows", [-3., 3.], 0., |p, v| p.tone.shadows = v),
-        ("Highlights", [-3., 3.], 0., |p, v| p.tone.highlights = v),
-        ("Preserve", [0., 1.], 0., |p, v| p.tone.preserve_colour = v),
+    let cases: [(&str, [f64; 2], f64, SetValue); 9] = [
+        ("Contrast", [0.4, 2.], 1., |p, v| p.contrast.amount = v),
+        ("Pivot", [0.01, 1.], 0.18, |p, v| p.contrast.pivot = v),
+        ("Toe", [-1., 1.], 0., |p, v| p.contrast.toe = v),
+        ("Shoulder", [-1., 1.], 0., |p, v| p.contrast.shoulder = v),
+        ("Preserve", [0., 1.], 0., |p, v| {
+            p.contrast.preserve_colour = v
+        }),
         ("Saturation", [0., 2.], 1., |p, v| p.saturation.amount = v),
         ("Vibrance", [-1., 1.], 0., |p, v| p.saturation.vibrance = v),
+        ("Shadows", [-1., 1.], 0., |p, v| p.dynamic_range.shadows = v),
+        ("Highlights", [-1., 1.], 0., |p, v| {
+            p.dynamic_range.highlights = v
+        }),
     ];
     workflow::calibrated_workflow(|mut harness, _, _directory| {
         show_layers(&mut harness);
@@ -191,6 +197,105 @@ fn photographic_rows_keep_their_ranges_and_reset_only_the_edited_value() {
         harness.event(egui::Event::PointerGone);
         workflow::wait_settled(&mut harness);
         save_capture(&harness.render().unwrap(), "photo-colourfulness");
+    });
+}
+
+#[test]
+fn dynamic_range_edits_and_resets_stay_with_their_layer_or_project() {
+    use crate::grade::DynamicRange;
+    use workflow::{enter_numeric, wait_settled};
+
+    workflow::calibrated_workflow(|mut harness, _, _directory| {
+        harness.update(install_layers);
+        harness.step();
+        show_layers(&mut harness);
+        click(&mut harness, "Sky");
+
+        enter_numeric(&mut harness, "Shadows", "0.1875");
+        enter_numeric(&mut harness, "Highlights", "-0.28125");
+        enter_numeric(&mut harness, "Exposure", "-0.5");
+        wait_settled(&mut harness);
+        let sky = harness.read(|editor| {
+            let layers = layers(editor);
+            let sky = layers.records()[0].adjustment.grade;
+            assert_eq!(
+                sky.dynamic_range,
+                DynamicRange {
+                    shadows: 0.1875,
+                    highlights: -0.28125
+                }
+            );
+            assert_eq!(sky.exposure, -0.5);
+            assert_eq!(sky.contrast, Default::default());
+            assert_eq!(
+                layers.records()[1].adjustment.grade,
+                GradeSettings::default()
+            );
+            assert_eq!(
+                editor.document.accepted().project.grade.dynamic_range,
+                DynamicRange::default()
+            );
+            sky
+        });
+
+        let highlights = harness.get_by_role_and_label(egui::accesskit::Role::Slider, "Highlights");
+        assert_eq!(highlights.accesskit_node().numeric_value(), Some(-0.28125));
+        click(&mut harness, "Dynamic Range");
+        stage(&mut harness, "Project");
+        enter_numeric(&mut harness, "Shadows", "-0.15625");
+        enter_numeric(&mut harness, "Highlights", "0.09375");
+        enter_numeric(&mut harness, "Exposure", "-0.25");
+        wait_settled(&mut harness);
+        let project = harness.read(|editor| {
+            let grade = editor.document.accepted().project.grade;
+            assert_eq!(
+                grade.dynamic_range,
+                DynamicRange {
+                    shadows: -0.15625,
+                    highlights: 0.09375
+                }
+            );
+            assert_eq!(grade.exposure, -0.25);
+            assert_eq!(grade.contrast, Default::default());
+            assert_eq!(layers(editor).records()[0].adjustment.grade, sky);
+            grade
+        });
+        click(&mut harness, "Reset Tone");
+        harness.read(|editor| {
+            assert_eq!(
+                editor.document.accepted().project.grade,
+                GradeSettings {
+                    exposure: 0.,
+                    ..project
+                }
+            );
+        });
+
+        stage(&mut harness, "Photo");
+        assert!(
+            harness
+                .query_by_role_and_label(egui::accesskit::Role::SpinButton, "Shadows")
+                .is_none()
+        );
+        click(&mut harness, "Reset Dynamic Range");
+        harness.read(|editor| {
+            let layers = layers(editor);
+            assert_eq!(
+                layers.records()[0].adjustment.grade,
+                GradeSettings {
+                    dynamic_range: Default::default(),
+                    ..sky
+                }
+            );
+            assert_eq!(
+                layers.records()[1].adjustment.grade,
+                GradeSettings::default()
+            );
+            assert_eq!(
+                editor.document.accepted().project.grade.dynamic_range,
+                project.dynamic_range
+            );
+        });
     });
 }
 
@@ -286,7 +391,7 @@ fn selected_layer_controls_and_resets_preserve_other_layers() {
             });
             click(&mut harness, "Invert mask");
             workflow::enter_numeric(&mut harness, "Exposure", "-0.75");
-            click(&mut harness, "Reset Exposure");
+            click(&mut harness, "Reset Tone");
             harness.read(|editor| {
                 let layers = layers(editor);
                 assert_eq!(layers.records()[1].adjustment.grade.exposure, 0.);
@@ -328,7 +433,7 @@ fn selected_layer_controls_and_resets_preserve_other_layers() {
                     .is_disabled()
             );
             click(&mut harness, "Sky");
-            click(&mut harness, "Reset Exposure");
+            click(&mut harness, "Reset Tone");
             harness.get_by_label(&header_label(&harness)).scroll_to_me();
             harness.try_run_realtime().unwrap();
             workflow::wait_settled(&mut harness);
@@ -478,7 +583,16 @@ fn zero_strength_greys_out_ineffective_controls_but_can_be_restored() {
         let settings = harness.read(|editor| editor.photo_settings());
         workflow::enter_numeric(&mut harness, "Strength", "0");
         harness.try_run_realtime().unwrap();
-        for name in ["Exposure", "Contrast", "Saturation", "Feather"] {
+        for name in [
+            "Exposure",
+            "Shadows",
+            "Highlights",
+            "Contrast",
+            "Toe",
+            "Shoulder",
+            "Saturation",
+            "Feather",
+        ] {
             assert!(
                 harness
                     .get_by_role_and_label(egui::accesskit::Role::SpinButton, name)

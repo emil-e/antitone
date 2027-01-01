@@ -15,10 +15,38 @@ fn project_controls_edit_the_shared_grade_without_retargeting_photo_controls() {
         for absent in [picker, "Add global", "Strength"] {
             assert!(harness.query_by_label(absent).is_none(), "{absent}");
         }
+        let rows = [
+            "Exposure",
+            "Contrast",
+            "Pivot",
+            "Toe",
+            "Shoulder",
+            "Preserve",
+            "Warmth",
+            "Tint",
+            "Saturation",
+            "Vibrance",
+            "Shadows",
+            "Highlights",
+        ];
+        let positions = rows.map(|name| {
+            harness
+                .get_by_role_and_label(egui::accesskit::Role::SpinButton, name)
+                .rect()
+                .center()
+                .y
+        });
+        assert!(
+            positions.windows(2).all(|pair| pair[0] < pair[1]),
+            "{positions:?}"
+        );
+
         enter_numeric(&mut harness, "Exposure", "-0.25");
         enter_numeric(&mut harness, "Warmth", "0.2");
         enter_numeric(&mut harness, "Contrast", "1.25");
-        enter_numeric(&mut harness, "Shadows", "0.5");
+        enter_numeric(&mut harness, "Toe", "-0.24625");
+        enter_numeric(&mut harness, "Shoulder", "0.12375");
+        enter_numeric(&mut harness, "Preserve", "0.5");
         enter_numeric(&mut harness, "Saturation", "0.75");
         let graded = harness.read(|editor| {
             let project = &editor.document.accepted().project;
@@ -26,8 +54,10 @@ fn project_controls_edit_the_shared_grade_without_retargeting_photo_controls() {
             assert_eq!(project.input, before.input);
             assert_eq!(project.grade.exposure, -0.25);
             assert_eq!(project.grade.wb.warmth, 0.2);
-            assert_eq!(project.grade.tone.contrast, 1.25);
-            assert_eq!(project.grade.tone.shadows, 0.5);
+            assert_eq!(project.grade.contrast.amount, 1.25);
+            assert_eq!(project.grade.contrast.toe, -0.24625);
+            assert_eq!(project.grade.contrast.shoulder, 0.12375);
+            assert_eq!(project.grade.contrast.preserve_colour, 0.5);
             assert_eq!(project.grade.saturation.amount, 0.75);
             project.grade
         });
@@ -47,7 +77,8 @@ fn project_controls_edit_the_shared_grade_without_retargeting_photo_controls() {
             assert_eq!(
                 editor.document.accepted().project.grade,
                 GradeSettings {
-                    tone: Default::default(),
+                    exposure: 0.,
+                    contrast: Default::default(),
                     ..graded
                 }
             );
@@ -59,7 +90,7 @@ fn project_controls_edit_the_shared_grade_without_retargeting_photo_controls() {
         harness.get_by_label(picker);
         enter_numeric(&mut harness, "Contrast", "0.8");
         harness.read(|editor| {
-            assert_eq!(editor.photo_settings().tone.contrast, 0.8);
+            assert_eq!(editor.photo_settings().contrast.amount, 0.8);
             assert_eq!(editor.document.accepted().project.grade, graded);
         });
     });

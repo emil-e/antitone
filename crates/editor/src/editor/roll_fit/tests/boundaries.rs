@@ -95,7 +95,7 @@ fn malformed_proposals_fail_at_the_fitting_boundary_without_modifying_captured_s
                 proposal.frames.pop();
             }
             4 => {
-                proposal.photos.last_mut().unwrap().tone.contrast = f64::NAN;
+                proposal.photos.last_mut().unwrap().contrast.amount = f64::NAN;
             }
             5 => proposal.negative.calibration.dmin = DVec3::splat(f64::NAN),
             _ => unreachable!(),

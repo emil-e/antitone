@@ -503,8 +503,8 @@ fn complete_ordered_grade_precedes_image_mtf_and_unblurred_grain() {
                 ..Default::default()
             }),
             AdjustmentLayer::global(GradeSettings {
-                tone: crate::grade::ToneSettings {
-                    contrast: 1.4,
+                contrast: crate::grade::ContrastSettings {
+                    amount: 1.4,
                     ..Default::default()
                 },
                 saturation: crate::grade::SaturationSettings {

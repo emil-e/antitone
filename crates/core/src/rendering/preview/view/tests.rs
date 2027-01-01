@@ -366,8 +366,9 @@ fn physical_view_acquisition_and_publication_preserve_original_reference_and_tar
                     warmth: 0.2,
                     tint: -0.1,
                 },
-                tone: crate::grade::ToneSettings {
-                    contrast: 1.2,
+                dynamic_range: Default::default(),
+                contrast: crate::grade::ContrastSettings {
+                    amount: 1.2,
                     ..Default::default()
                 },
                 saturation: crate::grade::SaturationSettings {

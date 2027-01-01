@@ -185,8 +185,8 @@ fn working_positive_applies_roll_and_layer_grading_once_for_every_input_stage() 
                                     warmth: -0.12,
                                     tint: 0.06,
                                 },
-                                tone: crate::grade::ToneSettings {
-                                    contrast: 1.1,
+                                contrast: crate::grade::ContrastSettings {
+                                    amount: 1.1,
                                     ..Default::default()
                                 },
                                 saturation: crate::grade::SaturationSettings {

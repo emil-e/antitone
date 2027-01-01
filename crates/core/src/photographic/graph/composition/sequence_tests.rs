@@ -191,7 +191,7 @@ fn close(actual: DVec3, expected: DVec3) {
 #[test]
 fn project_contrast_follows_photo_exposure_even_when_the_photo_stack_is_empty_or_masked() {
     use crate::{
-        adjustment_layers::AdjustmentLayerCoverage, geometry::SourcePoint, grade::ToneSettings,
+        adjustment_layers::AdjustmentLayerCoverage, geometry::SourcePoint, grade::ContrastSettings,
     };
 
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
@@ -215,8 +215,8 @@ fn project_contrast_follows_photo_exposure_even_when_the_photo_stack_is_empty_or
         })
     };
     let project = GradeSettings {
-        tone: ToneSettings {
-            contrast: 2.,
+        contrast: ContrastSettings {
+            amount: 2.,
             pivot: grey,
             ..Default::default()
         },

@@ -50,8 +50,8 @@ fn packed_and_continuous_camera_cells_share_conversion_grade_and_repair_boundari
         let gpu_field = Arc::new(GpuFlatField::new(&device, field.clone()).unwrap());
         let mut local = AdjustmentLayer::global(GradeSettings {
             exposure: 1.5,
-            tone: crate::grade::ToneSettings {
-                contrast: 1.1,
+            contrast: crate::grade::ContrastSettings {
+                amount: 1.1,
                 ..Default::default()
             },
             ..Default::default()
@@ -322,7 +322,7 @@ fn resident_camera_execution_resources() {
                     ..Default::default()
                 },
                 GradingSnapshot::new(vec![AdjustmentLayer::global(
-                    GradeSettings { tone: crate::grade::ToneSettings { contrast: 1.1, ..Default::default() }, saturation: crate::grade::SaturationSettings { amount: 0.9, ..Default::default() }, ..Default::default() },
+                    GradeSettings { contrast: crate::grade::ContrastSettings { amount: 1.1, ..Default::default() }, saturation: crate::grade::SaturationSettings { amount: 0.9, ..Default::default() }, ..Default::default() },
                 )])
                 .unwrap(),
                 matrix,

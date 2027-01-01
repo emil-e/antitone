@@ -125,8 +125,8 @@ fn navigation_reuses_retained_camera_arguments_for_native_and_downstream_edits()
         .edit(layers.records()[0].id, |layer| {
             layer.grade = GradeSettings {
                 exposure: 0.4,
-                tone: crate::grade::ToneSettings {
-                    contrast: 1.15,
+                contrast: crate::grade::ContrastSettings {
+                    amount: 1.15,
                     ..Default::default()
                 },
                 saturation: crate::grade::SaturationSettings {

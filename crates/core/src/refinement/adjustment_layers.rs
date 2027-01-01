@@ -57,8 +57,9 @@ fn layers(area: SourceRegion, count: usize, photographic: bool) -> Vec<Adjustmen
                         warmth: 0.005,
                         tint: -0.003,
                     },
-                    tone: crate::grade::ToneSettings {
-                        contrast: 1.01,
+                    dynamic_range: Default::default(),
+                    contrast: crate::grade::ContrastSettings {
+                        amount: 1.01,
                         preserve_colour: 0.25,
                         ..Default::default()
                     },
@@ -181,8 +182,8 @@ fn real_raw_adjustment_layer_preview_tiles_and_refinement() {
     let roll = FilmBaseline::default();
     let graded_global = GradeSettings {
         exposure: -2.,
-        tone: crate::grade::ToneSettings {
-            contrast: 1.05,
+        contrast: crate::grade::ContrastSettings {
+            amount: 1.05,
             ..Default::default()
         },
         saturation: crate::grade::SaturationSettings {

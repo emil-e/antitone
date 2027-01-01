@@ -21,7 +21,7 @@ fn frontier_density_choices_render_export_and_reopen_without_regrading() {
                                 warmth: -0.03,
                                 tint: 0.02,
                             };
-                            layer.grade.tone.contrast = 1.12;
+                            layer.grade.contrast.amount = 1.12;
                             layer.grade.saturation.amount = 0.89;
                         })
                         .unwrap();

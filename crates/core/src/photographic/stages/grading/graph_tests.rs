@@ -3,7 +3,7 @@ use crate::photographic::reference::oklab;
 use crate::{
     adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage},
     geometry::{SourcePoint, SourceRegion},
-    grade::{GradeSettings, GradingSnapshot},
+    grade::{ContrastSettings, GradeSettings, GradingSnapshot},
     photographic::stages::grading::Grading,
     processing::FilmBaseline,
 };
@@ -11,6 +11,8 @@ use glam::DVec3;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use wgpu::util::DeviceExt;
+
+mod dynamic_range;
 
 #[test]
 fn grading_stages_follow_branches_and_count_each_shared_definition_once() {
@@ -299,7 +301,7 @@ fn standalone_vibrance_precedes_film_paper_and_both_display_targets() {
 }
 
 #[test]
-fn tonal_ranges_grade_before_display_and_respect_feathered_exposure() {
+fn feathered_contrast_scales_distance_from_grey_before_display() {
     use crate::rendering::OutputTarget;
 
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
@@ -318,9 +320,8 @@ fn tonal_ranges_grade_before_display_and_respect_feathered_exposure() {
             end: SourcePoint([2.5, 0.5]),
         },
         ..AdjustmentLayer::global(GradeSettings {
-            tone: crate::grade::ToneSettings {
-                shadows: 3.,
-                highlights: -3.,
+            contrast: crate::grade::ContrastSettings {
+                amount: 0.6,
                 ..Default::default()
             },
             ..Default::default()
@@ -338,17 +339,15 @@ fn tonal_ranges_grade_before_display_and_respect_feathered_exposure() {
     let input = buffer(&device, &pixels);
     let (working, _) = record(&device, &queue, &renderer, graded.clone(), region, &input);
 
-    // At +/-5 stops the remapped distance squared is 1/2, so smoothstep
-    // at full +/-3 EV gives magnitude 1.5 * (3 - sqrt(2)), even with both sliders active.
-    // The second bright sample has half coverage.
-    let ev = 1.5 * (3. - 2_f32.sqrt());
+    // Half and full coverage scale the five-stop span by 0.8 and 0.6.
+    // Encoded black starts at −16 stops and lifts into the log branch.
     let expected = [
         bright,
-        bright * (-ev / 2.).exp2(),
-        bright * (-ev).exp2(),
+        grey * 16.,
+        grey * 8.,
         grey,
-        dark * ev.exp2(),
-        0.,
+        grey / 8.,
+        (0.4 * grey.log2() - 0.6 * 16.).exp2(),
     ]
     .map(|y| [y, y, y, 0.]);
     for (actual, expected) in working.iter().zip(expected) {
@@ -386,7 +385,112 @@ fn tonal_ranges_grade_before_display_and_respect_feathered_exposure() {
 }
 
 #[test]
-fn preserve_operates_on_gpu_tone_even_with_neutral_contrast() {
+fn toe_and_shoulder_follow_weighted_contrast_but_not_its_pivot() {
+    let (device, queue, renderer) = crate::photographic::test_support::render_context();
+    let region = CellRegion::new([0, 0], [1, 1]);
+    let domain = Domain {
+        bounds: Some(region),
+        grid: Grid::axis_aligned([0.; 2], [1.; 2]),
+    };
+    let render = |stops: [f32; 3], snapshot| {
+        let values = stops.map(|s| 0.18 * s.exp2());
+        let input = buffer(&device, &[[values[0], values[1], values[2], 7.]]);
+        let graph = Grading::new(
+            &device.limits(),
+            FilmBaseline::default(),
+            snapshot,
+            [0, 0, 1, 1].into(),
+        )
+        .unwrap()
+        .compose(borrowed_input(domain))
+        .unwrap();
+        let pixel = record(&device, &queue, &renderer, graph, region, &input).0[0];
+        assert_eq!(pixel[3], 7.);
+        DVec3::from_array([pixel[0], pixel[1], pixel[2]].map(|v| f64::from(v / 0.18).log2()))
+    };
+
+    // Half strength gives 1.5× contrast around +1 stop: −7/3, 1/3 and 3
+    // land at −4, 0 and +4. The bends then move the outer channels independently.
+    let layer = AdjustmentLayer {
+        strength: 0.5,
+        ..AdjustmentLayer::global(GradeSettings {
+            contrast: ContrastSettings {
+                amount: 2.,
+                pivot: 0.36,
+                toe: 1.,
+                shoulder: -0.5,
+                ..Default::default()
+            },
+            ..Default::default()
+        })
+    };
+    let photo = GradingSnapshot::new(vec![layer]).unwrap();
+    let actual = render([-7. / 3., 1. / 3., 3.], photo);
+    assert!(
+        (actual - DVec3::new(-3.2, 0., 3.6)).abs().max_element() < 1e-5,
+        "{actual}"
+    );
+
+    // A bend alone must activate Project grading even with neutral Contrast.
+    for (toe, shoulder, expected) in [
+        (-0.25, 0., DVec3::new(-4.425, 0., 4.)),
+        (0., 1., DVec3::new(-4., 0., 7.2)),
+        (-1., 1., DVec3::new(-7.2, 0., 7.2)),
+        (1., -1., DVec3::new(-2.4, 0., 2.4)),
+        (-0.001, 0.001, DVec3::new(-4.0016, 0., 4.0016)),
+    ] {
+        let project = GradingSnapshot::new(vec![])
+            .unwrap()
+            .with_project_grade(GradeSettings {
+                contrast: ContrastSettings {
+                    toe,
+                    shoulder,
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+            .unwrap();
+        let actual = render([-4., 0., 4.], project);
+        assert!((actual - expected).abs().max_element() < 1e-5, "{actual}");
+    }
+
+    // Half strength selects ±0.5 (one stop), not half of the full 3.2-stop shift.
+    let expansion = AdjustmentLayer {
+        strength: 0.5,
+        ..AdjustmentLayer::global(GradeSettings {
+            contrast: ContrastSettings {
+                toe: -1.,
+                shoulder: 1.,
+                ..Default::default()
+            },
+            ..Default::default()
+        })
+    };
+    let photo = GradingSnapshot::new(vec![expansion]).unwrap();
+    let actual = render([-4., 0., 4.], photo);
+    assert!(
+        (actual - DVec3::new(-5., 0., 5.)).abs().max_element() < 1e-5,
+        "{actual}"
+    );
+
+    // Neutral ramp from the Broad comparison: matching at four stops alone
+    // cannot distinguish the chosen shape from a more concentrated bend.
+    let broad = GradingSnapshot::new(vec![AdjustmentLayer::global(GradeSettings {
+        contrast: ContrastSettings {
+            toe: 0.625,
+            shoulder: -0.625,
+            ..Default::default()
+        },
+        ..Default::default()
+    })])
+    .unwrap();
+    let actual = render([-2., 1., 8.], broad);
+    let expected = DVec3::new(-1.824417, 0.986183, 5.030450);
+    assert!((actual - expected).abs().max_element() < 1e-5, "{actual}");
+}
+
+#[test]
+fn preserve_restores_gpu_chroma_at_the_toned_lightness() {
     use crate::color::oklab::{AP1_TO_LMS, LIGHTNESS};
 
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
@@ -397,13 +501,15 @@ fn preserve_operates_on_gpu_tone_even_with_neutral_contrast() {
         bounds: Some(region),
         grid: Grid::axis_aligned([0.; 2], [1.; 2]),
     };
-    let render = |preserve| {
+    let render = |amount, toe, shoulder, preserve| {
         let graded = Grading::new(
             &device.limits(),
             FilmBaseline::default(),
             GradingSnapshot::new(vec![AdjustmentLayer::global(GradeSettings {
-                tone: crate::grade::ToneSettings {
-                    highlights: -1.5,
+                contrast: crate::grade::ContrastSettings {
+                    amount,
+                    toe,
+                    shoulder,
                     preserve_colour: preserve,
                     ..Default::default()
                 },
@@ -421,20 +527,22 @@ fn preserve_operates_on_gpu_tone_even_with_neutral_contrast() {
         (*AP1_TO_LMS * DVec3::new(pixel[0].into(), pixel[1].into(), pixel[2].into())).map(f64::cbrt)
     };
     let before = roots(pixels[0]);
-    let toned = roots(render(0.));
-    let preserved = roots(render(1.));
-    assert!(
-        LIGHTNESS.dot(before - toned) > 0.01,
-        "Highlights lowers lightness"
-    );
-    assert!(LIGHTNESS.dot(preserved - toned).abs() < 2e-6);
-    // Equal differences in cube-root cone coordinates leave both opponents unchanged.
-    let delta = preserved - before;
-    assert!((delta.max_element() - delta.min_element()).abs() < 2e-6);
-    assert!(
-        (preserved - toned).abs().max_element() > 0.01,
-        "Preserve changes chroma"
-    );
+    for (amount, toe, shoulder) in [(0.7, 0., 0.), (1., 0.4, -0.75), (1.2, 0.4, -1.)] {
+        let toned = roots(render(amount, toe, shoulder, 0.));
+        let preserved = roots(render(amount, toe, shoulder, 1.));
+        assert!(
+            LIGHTNESS.dot(before - toned) > 0.01,
+            "Tone must darken this bright sample"
+        );
+        assert!(LIGHTNESS.dot(preserved - toned).abs() < 2e-6);
+        // Equal differences in cube-root cone coordinates leave both opponents unchanged.
+        let delta = preserved - before;
+        assert!((delta.max_element() - delta.min_element()).abs() < 2e-6);
+        assert!(
+            (preserved - toned).abs().max_element() > 0.01,
+            "Preserve changes chroma"
+        );
+    }
 }
 
 #[test]
@@ -457,8 +565,8 @@ fn photographic_grading_keeps_signed_hdr_and_saturates_only_extreme_arithmetic()
         for colour in [0., 0.5, 1.] {
             let layer = AdjustmentLayer::global(GradeSettings {
                 exposure: 16.,
-                tone: crate::grade::ToneSettings {
-                    contrast,
+                contrast: crate::grade::ContrastSettings {
+                    amount: contrast,
                     preserve_colour: colour,
                     ..Default::default()
                 },

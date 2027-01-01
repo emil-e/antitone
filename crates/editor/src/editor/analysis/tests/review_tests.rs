@@ -187,65 +187,32 @@ fn drawing_a_missing_picture_does_not_invent_an_opening() {
 
 #[test]
 fn manual_analysis_warns_before_replacing_edits_on_any_photo() {
-    for field in 0..7 {
+    type Edit = fn(&mut GradeSettings);
+    let edits: &[(&str, Edit)] = &[
+        ("Exposure", |g| g.exposure = 0.1),
+        ("Contrast", |g| g.contrast.amount = 1.1),
+        ("Pivot", |g| g.contrast.pivot = 0.3),
+        ("Toe", |g| g.contrast.toe = 0.1),
+        ("Shoulder", |g| g.contrast.shoulder = -0.1),
+        ("Preserve", |g| g.contrast.preserve_colour = 0.4),
+        ("Warmth", |g| g.wb.warmth = 0.1),
+        ("Tint", |g| g.wb.tint = -0.1),
+        ("Saturation", |g| g.saturation.amount = 1.1),
+        ("Vibrance", |g| g.saturation.vibrance = 0.4),
+        ("Shadows", |g| g.dynamic_range.shadows = 0.25),
+        ("Highlights", |g| g.dynamic_range.highlights = -0.25),
+    ];
+    for &(field, edit) in edits {
         let editor = ready_state();
         crate::application::test_support::with_application(editor, |app| {
             app.enter(|editor, cx| {
                 let mut other = editor.document.accepted().project.photos[0].clone();
                 other.id = PhotoId(0);
                 other.source = crate::project::Source::capture("other.ARW".into());
-                match field {
-                    0 => {
-                        let layers = other.adjustment_layers.as_mut().unwrap();
-                        layers
-                            .edit(layers.records()[0].id, |layer| layer.grade.exposure = 0.1)
-                            .unwrap()
-                    }
-                    1 => {
-                        let layers = other.adjustment_layers.as_mut().unwrap();
-                        layers
-                            .edit(layers.records()[0].id, |layer| layer.grade.wb.warmth = 0.1)
-                            .unwrap()
-                    }
-                    2 => {
-                        let layers = other.adjustment_layers.as_mut().unwrap();
-                        layers
-                            .edit(layers.records()[0].id, |layer| {
-                                layer.grade.tone.contrast = 1.1
-                            })
-                            .unwrap()
-                    }
-                    3 => {
-                        let layers = other.adjustment_layers.as_mut().unwrap();
-                        layers
-                            .edit(layers.records()[0].id, |layer| layer.grade.tone.pivot = 0.3)
-                            .unwrap()
-                    }
-                    4 => {
-                        let layers = other.adjustment_layers.as_mut().unwrap();
-                        layers
-                            .edit(layers.records()[0].id, |layer| {
-                                layer.grade.tone.preserve_colour = 0.4
-                            })
-                            .unwrap()
-                    }
-                    5 => {
-                        let layers = other.adjustment_layers.as_mut().unwrap();
-                        layers
-                            .edit(layers.records()[0].id, |layer| {
-                                layer.grade.saturation.amount = 1.1
-                            })
-                            .unwrap()
-                    }
-                    _ => {
-                        let layers = other.adjustment_layers.as_mut().unwrap();
-                        layers
-                            .edit(layers.records()[0].id, |layer| {
-                                layer.grade.saturation.vibrance = 0.4
-                            })
-                            .unwrap()
-                    }
-                }
+                let layers = other.adjustment_layers.as_mut().unwrap();
+                layers
+                    .edit(layers.records()[0].id, |layer| edit(&mut layer.grade))
+                    .unwrap();
                 add_review_photo(editor, other);
 
                 let before = editor.document.accepted().project.clone();
@@ -327,7 +294,7 @@ fn retired_grades_do_not_trigger_the_photo_reset_warning() {
             let layers = retired.adjustment_layers.as_mut().unwrap();
             layers
                 .edit(layers.records()[0].id, |layer| {
-                    layer.grade.tone.contrast = 1.3
+                    layer.grade.contrast.amount = 1.3
                 })
                 .unwrap();
             let retired = {
@@ -571,7 +538,7 @@ fn valid_sampling_exceptions_have_no_inspect_badge_or_extra_photo_warning() {
 fn composed_review_shows_reset_consequence_and_has_one_analyze_or_cancel_action() {
     for accept in [false, true] {
         let mut editor = ready_state();
-        editor.set_test_photo_settings(|photo| photo.tone.pivot = 0.3);
+        editor.set_test_photo_settings(|photo| photo.contrast.pivot = 0.3);
         let ctx = egui::Context::default();
         crate::application::test_support::with_application(editor, |app| {
             app.enter(prepared);

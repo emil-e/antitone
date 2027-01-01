@@ -39,8 +39,8 @@ fn source<'a>(
     };
     calibration.validate().unwrap();
     let grade = GradingSnapshot::new(vec![AdjustmentLayer::global(GradeSettings {
-        tone: crate::grade::ToneSettings {
-            contrast: 0.8,
+        contrast: crate::grade::ContrastSettings {
+            amount: 0.8,
             ..Default::default()
         },
         saturation: crate::grade::SaturationSettings {
@@ -77,8 +77,8 @@ fn local_grade(base: &GradingSnapshot) -> GradingSnapshot {
                 feather: 0.65,
             },
             grade: GradeSettings {
-                tone: crate::grade::ToneSettings {
-                    contrast: 1.02,
+                contrast: crate::grade::ContrastSettings {
+                    amount: 1.02,
                     ..Default::default()
                 },
                 saturation: crate::grade::SaturationSettings {

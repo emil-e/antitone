@@ -121,12 +121,14 @@ pub(crate) fn graded(
             "frame belongs to a different source grid",
         ));
     }
-    let (positive, mapping) = match measurements {
+    let (samples, mapping, noise) = match measurements {
         Measurements::Original(light) => {
             let positive = original_positive(light, field, recipe)?;
+            let repaired = healing::compose(positive, &recipe.repairs)?;
             (
-                original_samples(positive, recipe, finish)?,
+                repaired,
                 Mapping::Originals,
+                recipe.noise_reduction().filter(|n| n.enabled()),
             )
         }
         Measurements::Proxy {
@@ -140,24 +142,49 @@ pub(crate) fn graded(
                 require_nonspatial_effects(recipe)?;
             }
             let positive = interpret(light, field.as_deref(), recipe, source_gain)?;
-            match finish {
-                Finish::SampleGrid => (positive, Mapping::Resident(geometry)),
-                #[cfg(feature = "raw")]
-                Finish::View(frame) => (
-                    request::reconstruct_view_input(positive, frame)?,
-                    Mapping::Originals,
-                ),
-            }
+            (positive, Mapping::Resident(geometry), None)
         }
     };
-    let grading = match finish {
-        Finish::SampleGrid => recipe_grading(limits, recipe, mapping)?,
+    let clean = |image| match noise {
+        Some(settings) => denoise::apply(image, settings),
+        None => Ok(image),
+    };
+    let grade_samples = |mut grading: Grading, input| {
+        if let Mapping::Resident(geometry) = mapping {
+            grading.require_geometry(geometry)?;
+            grading = grading.with_camera_coordinates(geometry);
+        }
+        grading.compose(clean(input)?)
+    };
+    match finish {
+        Finish::SampleGrid => grade_samples(recipe_grading(limits, recipe)?, samples),
         #[cfg(feature = "raw")]
         Finish::View(frame) => {
-            view_grading(limits, recipe, frame, positive.domain().grid.coverage)?
+            let grading = view_grading(limits, recipe, frame)?;
+            let reconstruct = |image| match mapping {
+                Mapping::Originals => reconstruct_neutral(image, frame),
+                Mapping::Resident(_) => request::reconstruct_view_input(image, frame),
+            };
+
+            // At 1:1 even a flip can change the pyramid's decimation phase.
+            // Keep the original or proxy lattice unless the view is reduced.
+            let [x, y] = frame.cell_pitch();
+            let [sx, sy] = samples.domain().grid.pitch;
+            let spatial = grading.has_dynamic_range();
+            if spatial && x * y <= sx * sy {
+                return reconstruct(grade_samples(grading, samples)?);
+            }
+            let view = if x * y < sx * sy {
+                // Enlarging before denoising would turn grain into correlated blocks.
+                reconstruct(clean(samples)?)?
+            } else if spatial || noise.is_some() {
+                clean(reconstruct_for_spatial(samples, frame)?)?
+            } else {
+                reconstruct(samples)?
+            };
+            grading.for_grid(view.domain().grid.coverage).compose(view)
         }
-    };
-    grading.compose(positive)
+    }
 }
 
 #[cfg(all(feature = "render", feature = "project", any(feature = "raw", test)))]
@@ -199,33 +226,6 @@ pub(crate) async fn apply_treatments(
         }
     }
     Ok(image)
-}
-
-#[cfg(all(feature = "render", feature = "project", any(feature = "raw", test)))]
-fn original_samples(positive: Value, recipe: &ImageRecipe, finish: Finish) -> Result<Value, Error> {
-    let repaired = healing::compose(positive, &recipe.repairs)?;
-    let noise = recipe.noise_reduction().filter(|n| n.enabled());
-    #[cfg(feature = "raw")]
-    if let Finish::View(frame) = finish
-        && let Some(settings) = noise
-    {
-        let [x, y] = frame.cell_pitch();
-        if x * y >= 1. {
-            // Reduced views estimate noise on the smaller grid. Enlarging first
-            // would turn grain into correlated blocks, changing the noise spectrum.
-            let sampled = reconstruct_for_denoise(repaired, frame)?;
-            return denoise::apply(sampled, settings);
-        }
-    }
-    let clean = match noise {
-        Some(settings) => denoise::apply(repaired, settings)?,
-        None => repaired,
-    };
-    match finish {
-        Finish::SampleGrid => Ok(clean),
-        #[cfg(feature = "raw")]
-        Finish::View(frame) => reconstruct_neutral(clean, frame),
-    }
 }
 
 #[cfg(all(feature = "render", feature = "project", any(feature = "raw", test)))]
@@ -287,22 +287,17 @@ pub fn measured_grade(
     recipe: &ImageRecipe,
 ) -> Result<Value, Error> {
     let positive = original_positive(light, field, recipe)?;
-    recipe_grading(limits, recipe, Mapping::Originals)?.compose(positive)
+    recipe_grading(limits, recipe)?.compose(positive)
 }
 
 #[cfg(all(feature = "project", feature = "render", any(feature = "raw", test)))]
-fn recipe_grading(
-    limits: &wgpu::Limits,
-    recipe: &ImageRecipe,
-    mapping: Mapping,
-) -> Result<Grading, Error> {
-    let area = recipe.neutral.source.area();
-    let mut grading = Grading::new(limits, recipe.baseline, recipe.grade.clone(), area)?;
-    if let Mapping::Resident(geometry) = mapping {
-        grading.require_geometry(geometry)?;
-        grading = grading.with_camera_coordinates(geometry);
-    }
-    Ok(grading)
+fn recipe_grading(limits: &wgpu::Limits, recipe: &ImageRecipe) -> Result<Grading, Error> {
+    Grading::new(
+        limits,
+        recipe.baseline,
+        recipe.grade.clone(),
+        recipe.neutral.source.area(),
+    )
 }
 
 #[cfg(all(feature = "render", feature = "project", any(feature = "raw", test)))]
@@ -329,11 +324,12 @@ pub(crate) fn reconstruct_neutral(neutral: Value, working: FrameRaster) -> Resul
 }
 
 #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
-fn reconstruct_for_denoise(repaired: Value, frame: FrameRaster) -> Result<Value, Error> {
+fn reconstruct_for_spatial(samples: Value, frame: FrameRaster) -> Result<Value, Error> {
     use crate::{evaluation::CellRegion, geometry::SourcePoint};
 
     let pitch = frame.cell_pitch();
-    let source = repaired.domain().finite()?;
+    // Proxy bounds are local cell indices; project the exact source area for both routes.
+    let source = crate::geometry::cell_region(frame.composition.area())?;
     let [left, right] = [source.x, source.right()].map(f64::from);
     let [top, bottom] = [source.y, source.bottom()].map(f64::from);
     let points = [[left, top], [right, top], [left, bottom], [right, bottom]]
@@ -364,7 +360,7 @@ fn reconstruct_for_denoise(repaired: Value, frame: FrameRaster) -> Result<Value,
     });
     if (0..2).any(|i| low[i] < f64::from(i32::MIN) || high[i] > f64::from(i32::MAX)) {
         return Err(Error::InvalidParameter(
-            "denoise view exceeds source projection limits",
+            "view exceeds source projection limits",
         ));
     }
     let bounds = CellRegion::new(
@@ -372,7 +368,7 @@ fn reconstruct_for_denoise(repaired: Value, frame: FrameRaster) -> Result<Value,
         std::array::from_fn(|i| (high[i] - low[i]) as u32),
     );
     bounds.validate()?;
-    reconstruct_positive(repaired, frame, Some(bounds))
+    reconstruct_positive(samples, frame, Some(bounds))
 }
 
 #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
@@ -487,9 +483,8 @@ fn view_grading(
     limits: &wgpu::Limits,
     recipe: &ImageRecipe,
     frame: FrameRaster,
-    coverage: u32,
 ) -> Result<Grading, Error> {
-    let grading = recipe_grading(limits, recipe, Mapping::Originals)?.for_grid(coverage);
+    let grading = recipe_grading(limits, recipe)?;
     grading.require_extent(frame.composition.area())?;
     Ok(grading)
 }

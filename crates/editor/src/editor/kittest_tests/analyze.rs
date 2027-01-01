@@ -265,7 +265,7 @@ fn exercise_analyze(
                 tint: -0.05,
             }
         });
-        editor.set_test_photo_settings(|photo| photo.tone.contrast = 1.2);
+        editor.set_test_photo_settings(|photo| photo.contrast.amount = 1.2);
         let ids = adjustment_layers::install_layers(editor);
         let mut layers = editor
             .document
@@ -918,7 +918,7 @@ fn recovery_shares_one_editable_outline_across_layouts_and_photo_visits() {
             }
             let mut resets = 0;
             for reset in
-                harness.get_all_by_role_and_label(egui::accesskit::Role::Button, "Reset Exposure")
+                harness.get_all_by_role_and_label(egui::accesskit::Role::Button, "Reset Tone")
             {
                 assert!(!reset.accesskit_node().is_disabled());
                 resets += 1;

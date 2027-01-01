@@ -49,7 +49,7 @@ fn gradient_layers_then_global_finish_survive_save_open_source_return_and_gpu_ex
             snapshot.layers()[3].mask,
             AdjustmentLayerCoverage::Global {}
         );
-        assert_eq!(snapshot.layers()[3].grade.tone.contrast, 0.75);
+        assert_eq!(snapshot.layers()[3].grade.contrast.amount, 0.75);
         assert_eq!(snapshot.layers()[1].grade.exposure, 0.35);
         assert_eq!(snapshot.layers()[2].grade.exposure, -0.125);
         assert!(matches!(

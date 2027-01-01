@@ -209,8 +209,8 @@ fn scrolled_thumbnail_edges_match_crops_of_the_unclipped_gpu_image() {
                             layers
                                 .edit(layers.records()[0].id, |layer| {
                                     layer.grade = GradeSettings {
-                                        tone: crate::grade::ToneSettings {
-                                            contrast,
+                                        contrast: crate::grade::ContrastSettings {
+                                            amount: contrast,
                                             preserve_colour: 0.5,
                                             ..Default::default()
                                         },

@@ -550,7 +550,11 @@ fn photo_widget_accepts_exposure_edits_without_discarding_authored_repairs() {
                 e.set_gamma(gamma);
                 let source = e.document.view().id().unwrap();
                 let repair = e.document.accepted().repairs(source).unwrap().repairs()[0].clone();
-                for section in ["photo-white-balance", "photo-contrast", "photo-saturation"] {
+                for section in [
+                    "photo-white-balance",
+                    "photo-saturation",
+                    "photo-dynamic-range",
+                ] {
                     e.preferences.sections.insert(section.into(), false);
                 }
                 let ctx = egui::Context::default();
@@ -691,8 +695,9 @@ fn repair_identity_excludes_roll_photo_grades_but_tracks_negative_interpretation
                 warmth: -0.1,
                 tint: 0.1,
             },
-            tone: crate::grade::ToneSettings {
-                contrast: 1.2,
+            dynamic_range: Default::default(),
+            contrast: crate::grade::ContrastSettings {
+                amount: 1.2,
                 ..Default::default()
             },
             saturation: crate::grade::SaturationSettings {

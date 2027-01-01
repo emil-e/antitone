@@ -9,11 +9,10 @@ struct AdjustmentLayerParameters {
     strength: f32,
     contrast: f32,
     encoded_pivot: f32,
+    bends: vec2f,
     preserve: f32,
     saturation: f32,
     vibrance: f32,
-    shadows_ev: f32,
-    highlights_ev: f32,
     mask_kind: u32,
     invert_mask: u32,
     has_wb: u32,
@@ -25,12 +24,9 @@ struct AdjustmentLayerContext {
     ap1_to_oklab_lms: CameraMatrix,
     oklab_lms_to_ap1: CameraMatrix,
     oklab_lightness: vec3f,
-    inverse_tonal_width: f32,
-    ap1_luminance: vec3f,
-    encoded_middle_grey: f32,
+    layer_count: u32,
     source_origin: vec2u,
     source_extent: vec2u,
-    layer_count: u32,
 }
 @group(0) @binding(6)
 var<storage, read> adjustment_layer_stages: array<AdjustmentLayerParameters>;

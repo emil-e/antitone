@@ -386,8 +386,8 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
                         "Finishing".into(),
                         crate::adjustment_layers::AdjustmentLayer::global(GradeSettings {
                             exposure: -0.4,
-                            tone: crate::grade::ToneSettings {
-                                contrast: 0.8,
+                            contrast: crate::grade::ContrastSettings {
+                                amount: 0.8,
                                 ..Default::default()
                             },
                             ..GradeSettings::default()

@@ -38,8 +38,8 @@ fn case(device: &wgpu::Device, scan: Arc<crate::scan::LoadedCapture>, size: [u32
     };
     let snapshot = GradingSnapshot::new(vec![crate::adjustment_layers::AdjustmentLayer::global(
         crate::grade::GradeSettings {
-            tone: crate::grade::ToneSettings {
-                contrast: 1.2,
+            contrast: crate::grade::ContrastSettings {
+                amount: 1.2,
                 ..Default::default()
             },
             saturation: crate::grade::SaturationSettings {

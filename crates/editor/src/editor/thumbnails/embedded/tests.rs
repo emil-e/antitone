@@ -1029,8 +1029,8 @@ fn filmstrip_camera_preview_replaces_loading_only_and_cannot_become_selected_rea
         layers
             .edit(layers.records()[0].id, |layer| {
                 layer.grade = GradeSettings {
-                    tone: crate::grade::ToneSettings {
-                        contrast: 1.2,
+                    contrast: crate::grade::ContrastSettings {
+                        amount: 1.2,
                         pivot: 0.25,
                         preserve_colour: 0.5,
                         ..Default::default()

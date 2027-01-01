@@ -41,31 +41,32 @@ fn colour_decode(z: f32) -> f32 {
     return photographic_exp2(fma(z, COLOUR_SCALE, -16.0));
 }
 
-fn colour_tone(x: f32, da: f32, pivot: f32) -> f32 {
-    let shift = -da * pivot;
-    if x < -PHOTOGRAPHIC_LIMIT / COLOUR_SLOPE {
-        // Stay in the negative linear continuation without overflowing its coordinate.
-        return photographic_finite(fma(da, x, x) + shift / COLOUR_SLOPE);
+fn colour_tone(x: f32, da: f32, pivot: f32, bends: vec2f) -> f32 {
+    if x < -1e5 {
+        // Only the combined slope survives f32 rounding this far down the
+        // negative tangent. Avoid overflowing the fourth power below.
+        return photographic_finite(x * ((1.0 + da) * (1.0 - bends.x)));
     }
+
+    let shift = -da * pivot;
     let delta = colour_encode(x);
     let z = fma(da, delta, delta) + shift;
+    let d = z - colour_encode(0.18);
+    let bend = select(bends.y, bends.x, d < 0.0);
+    if bend != 0.0 {
+        // Same broad bend as contrast::tone, in encoded rather than stop units.
+        const WIDTH = 2.069848223477641 / COLOUR_SCALE;
+        let squared = d * d;
+        let offset = sqrt(sqrt(squared * squared + WIDTH * WIDTH * WIDTH * WIDTH)) - WIDTH;
+        return colour_decode(fma(bend, offset, z));
+    }
+    if da == 0.0 {
+        return x;
+    }
     if x <= 0.0 && z <= 0.0 {
         return photographic_finite(fma(da, x, x) + shift / COLOUR_SLOPE);
     }
     return colour_decode(z);
-}
-
-fn tonal_exposure(rgb: array<f32, 3>, shadows_ev: f32, highlights_ev: f32) -> f32 {
-    if shadows_ev == 0.0 && highlights_ev == 0.0 {
-        return 0.0;
-    }
-    let y = dot(adjustment_layer_context.ap1_luminance, vec3f(rgb[0], rgb[1], rgb[2]));
-    let distance =
-        (colour_encode(max(y, 0.0)) - adjustment_layer_context.encoded_middle_grey) * COLOUR_SCALE
-        * adjustment_layer_context.inverse_tonal_width;
-    let amount = select(highlights_ev, shadows_ev, distance < 0.0);
-    let t = abs(distance) * inverseSqrt(1.0 + distance * distance);
-    return amount * (t * t * (3.0 - 2.0 * t));
 }
 
 fn colour_oklab_roots(rgb: array<f32, 3>) -> vec3f {
@@ -83,26 +84,21 @@ fn colour_preserve(original: array<f32, 3>, after: vec3f, amount: f32) -> vec3f 
 
 fn colour_apply(
     input: array<f32, 3>,
-    tonal_ev: f32,
     da: f32,
     pivot: f32,
+    bends: vec2f,
     colour: f32,
     ds: f32,
     vibrance: f32,
 ) -> array<f32, 3> {
     var rgb = input;
-    if tonal_ev != 0.0 {
-        let gain = exp2(tonal_ev);
+    let tone = da != 0.0 || any(bends != vec2f(0.0));
+    if tone {
         for(var c = 0u; c < 3u; c++) {
-            rgb[c] = photographic_finite(rgb[c] * gain);
+            rgb[c] = colour_tone(rgb[c], da, pivot, bends);
         }
     }
-    if da != 0.0 {
-        for(var c = 0u; c < 3u; c++) {
-            rgb[c] = colour_tone(rgb[c], da, pivot);
-        }
-    }
-    let preserve = (tonal_ev != 0.0 || da != 0.0) && colour != 0.0;
+    let preserve = tone && colour != 0.0;
     if (!preserve && ds == 0.0 && vibrance == 0.0)
         || (input[0] == input[1] && input[1] == input[2]) {
         return rgb;

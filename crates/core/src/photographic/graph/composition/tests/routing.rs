@@ -417,11 +417,16 @@ const INTERPOLATED: FilmNoiseReduction = FilmNoiseReduction {
 };
 
 fn noisy_negative() -> (Value, ImageRecipe) {
+    noisy_negative_with_range(Default::default())
+}
+
+fn noisy_negative_with_range(range: crate::grade::DynamicRange) -> (Value, ImageRecipe) {
     let area = [0, 0, 320, 128];
     let (mut project, id) = project(InputSettings::negative(crate::processing::Calibration {
         dmin: DVec3::splat(0.8),
     }));
     project.grade.exposure = 0.37;
+    project.grade.dynamic_range = range;
     let mut recipe = fixture_recipe_in(&project, id, area);
     recipe.denoise = Some(INTERPOLATED);
     let light = evaluation::source(Arc::new(NoisyLight(area.try_into().unwrap())));
@@ -514,7 +519,7 @@ fn denoised_view_pixels_are_independent_of_cache_state() {
     let (light, recipe) = noisy_negative();
     let frame = FrameRaster::full(recipe.composition).unwrap();
     let neutral = original_repaired(light.clone(), None, &recipe).unwrap();
-    let input = reconstruct_for_denoise(neutral, frame).unwrap();
+    let input = reconstruct_for_spatial(neutral, frame).unwrap();
     let view = physical_view(&device.limits(), light, None, &recipe, frame).unwrap();
     let scope = renderer.evaluation().materializations();
     let bounds = view.domain().finite().unwrap();
@@ -643,7 +648,7 @@ fn reduced_negative_detail_denoises_after_reconstruction_and_export_before_it() 
         assert!(contrast(&noisy) > 1e-4);
         assert!(contrast(&clean) < 0.5 * contrast(&noisy));
 
-        let reconstructed = reconstruct_for_denoise(repaired, frame).unwrap();
+        let reconstructed = reconstruct_for_spatial(repaired, frame).unwrap();
         let view_denoise = denoise::apply(reconstructed, settings).unwrap();
         let sharp_view = view(&on);
         assert!(
@@ -774,7 +779,7 @@ fn detail_denoise_keeps_its_source_lattice_across_effect_edits_and_integer_pans(
         physical_view(&device.limits(), light.clone(), None, recipe, frame).unwrap()
     };
     let repaired = original_repaired(light.clone(), None, &recipe).unwrap();
-    let reconstructed = reconstruct_for_denoise(repaired.clone(), at(0.)).unwrap();
+    let reconstructed = reconstruct_for_spatial(repaired.clone(), at(0.)).unwrap();
     assert_eq!(
         reconstructed.domain().finite().unwrap(),
         CellRegion::new([0; 2], [96, 32])
@@ -793,7 +798,7 @@ fn detail_denoise_keeps_its_source_lattice_across_effect_edits_and_integer_pans(
             .any(|v| v.same_definition(&corrected))
     );
 
-    let panned = reconstruct_for_denoise(repaired, at(1.)).unwrap();
+    let panned = reconstruct_for_spatial(repaired, at(1.)).unwrap();
     assert_eq!(
         panned.domain().finite().unwrap(),
         CellRegion::new([-1; 2], [96, 32])
@@ -810,5 +815,311 @@ fn detail_denoise_keeps_its_source_lattice_across_effect_edits_and_integer_pans(
     );
     for (a, b) in before.into_iter().zip(after) {
         assert!(a.into_iter().zip(b).all(|(a, b)| (a - b).abs() < 5e-7));
+    }
+}
+
+const RANGE: crate::grade::DynamicRange = crate::grade::DynamicRange {
+    shadows: 0.1,
+    highlights: 0.0875,
+};
+
+#[test]
+fn an_unrepresentable_dynamic_range_mask_keeps_pointwise_grading_after_enlargement() {
+    use crate::adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage};
+    use crate::geometry::SourcePoint;
+    use crate::grade::{ContrastSettings, GradeSettings, GradingSnapshot};
+
+    let limits = wgpu::Limits::default();
+    let (project, id) = project(InputSettings::Digital {});
+    let mut recipe = fixture_recipe(&project, id);
+    let tiny = AdjustmentLayer {
+        mask: AdjustmentLayerCoverage::Radial {
+            center: SourcePoint([1.5, 0.5]),
+            radii: [f64::MIN_POSITIVE, 1.],
+            angle: 0.,
+            feather: 0.,
+        },
+        invert: true,
+        ..AdjustmentLayer::global(Default::default())
+    };
+    let with_layer = |layer| {
+        GradingSnapshot::new(vec![layer])
+            .unwrap()
+            .with_project_grade(GradeSettings {
+                contrast: ContrastSettings {
+                    amount: 1.4,
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+            .unwrap()
+    };
+    recipe.grade = with_layer(tiny);
+    let frame = FrameRaster {
+        output: [5, 2],
+        ..FrameRaster::full(recipe.composition).unwrap()
+    };
+    let light = evaluation::source(Arc::new(CameraLight));
+    let view =
+        |recipe: &ImageRecipe| physical_view(&limits, light.clone(), None, recipe, frame).unwrap();
+    let plain = view(&recipe);
+    let neutral = original_repaired(light.clone(), None, &recipe).unwrap();
+    let input = reconstruct_neutral(neutral, frame).unwrap();
+    assert!(plain.ancestors().any(|v| v.same_definition(&input)));
+    let mut spatial = tiny;
+    spatial.grade.dynamic_range = RANGE;
+    recipe.grade = with_layer(spatial);
+    assert!(view(&recipe).same_definition(&plain));
+}
+
+fn proxy_view(
+    limits: &wgpu::Limits,
+    proxy: &ProcessingSource,
+    recipe: &ImageRecipe,
+    frame: FrameRaster,
+) -> Value {
+    let measurements = recipe
+        .neutral
+        .source
+        .sampled(proxy, proxy.geometry().unwrap().size(), None)
+        .unwrap();
+    let finish = Finish::View(frame);
+    let image = graded(limits, measurements, None, recipe, finish).unwrap();
+    film_texture(image, recipe, finish).unwrap()
+}
+
+fn range_scene(device: &wgpu::Device) -> (ImageRecipe, Value, ProcessingSource) {
+    use crate::adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage};
+    use crate::geometry::{Orientation, QuarterTurns, SourcePoint};
+    use crate::grade::GradingSnapshot;
+    use crate::photographic::camera::SourceGeometry;
+
+    let (mut project, id) = project(InputSettings::Digital {});
+    project.photo_mut(id).unwrap().orientation = Some(Orientation {
+        turns: QuarterTurns::One,
+        ..Default::default()
+    });
+    let area = [11, 17, 192, 128];
+    let mut recipe = project.fixture_recipe(id, area.into()).unwrap();
+    let layer = AdjustmentLayer {
+        mask: AdjustmentLayerCoverage::Radial {
+            center: SourcePoint([107., 81.]),
+            radii: [40., 28.],
+            angle: 0.,
+            feather: 0.,
+        },
+        ..AdjustmentLayer::global(crate::grade::GradeSettings {
+            dynamic_range: RANGE,
+            ..Default::default()
+        })
+    };
+    recipe.grade = GradingSnapshot::new(vec![layer]).unwrap();
+    let scene = |pitch: u32| {
+        (0..128 / pitch)
+            .flat_map(|y| {
+                (0..192 / pitch).map(move |x| {
+                    let light = if x * pitch < 96 { 0.017 } else { 1.45 };
+                    let code = light + (y * pitch) as f32 * 0.00006;
+                    [code, code, code, 0.]
+                })
+            })
+            .collect::<Vec<_>>()
+    };
+    let light = evaluation::source(Arc::new(Pixels(
+        Domain {
+            bounds: Some(area.try_into().unwrap()),
+            grid: Grid::axis_aligned([0.; 2], [1.; 2]),
+        },
+        scene(1),
+    )));
+    let proxy = ProcessingSource::new_continuous(
+        device,
+        &scene(2),
+        recipe.neutral.source.transforms().unity,
+        Some(SourceGeometry::new(area, [96, 64]).unwrap()),
+    )
+    .unwrap();
+
+    (recipe, light, proxy)
+}
+
+#[test]
+fn dynamic_range_projects_the_whole_photo_through_crop_pan_and_proxy_reduction() {
+    use crate::geometry::FramePoint;
+
+    let (device, queue, renderer) = crate::photographic::test_support::render_context();
+    let limits = device.limits();
+    let (recipe, light, proxy) = range_scene(&device);
+    let composition = recipe.composition;
+    let full = FrameRaster {
+        output: [32, 48],
+        ..FrameRaster::full(composition).unwrap()
+    };
+    let crop = composition.crop_from_frame(FramePoint([16., 24.]), FramePoint([112., 164.]));
+    let panned = FrameRaster::new(
+        composition.cropped(crop).unwrap(),
+        FramePoint([4., 4.]),
+        FramePoint([84., 116.]),
+        [20, 28],
+    )
+    .unwrap();
+    for proxy_input in [false, true] {
+        let view = |recipe: &ImageRecipe, frame| {
+            if proxy_input {
+                proxy_view(&limits, &proxy, recipe, frame)
+            } else {
+                physical_view(&limits, light.clone(), None, recipe, frame).unwrap()
+            }
+        };
+        let cropped = ImageRecipe {
+            composition: panned.composition,
+            ..recipe.clone()
+        };
+        let detail = view(&cropped, panned);
+        assert_eq!(detail.domain(), view_domain(panned, 8));
+        // Crop and pan shift the quarter-turned photograph by five and seven
+        // cells. Both offsets change the phase of a viewport-relative pyramid.
+        assert!(
+            detail
+                .ancestors()
+                .any(|v| v.domain().grid == detail.domain().grid
+                    && v.domain().bounds == Some(CellRegion::new([-5, -7], full.output)))
+        );
+        let whole = pixels(&renderer, &queue, view(&recipe, full));
+        let actual = pixels(&renderer, &queue, detail);
+        let mut off = cropped;
+        let mut layer = off.grade.layers()[0];
+        layer.grade.dynamic_range = Default::default();
+        off.grade = crate::grade::GradingSnapshot::new(vec![layer]).unwrap();
+        let plain = pixels(&renderer, &queue, view(&off, panned));
+        assert!(
+            actual
+                .iter()
+                .zip(&plain)
+                .any(|(a, b)| (a[0] - b[0]).abs() > 1e-3)
+        );
+        assert!(
+            (actual[0][0] - plain[0][0]).abs() < 1e-6,
+            "outside the radial mask"
+        );
+        assert!(actual.last().unwrap()[0] > 1., "unmasked HDR was clipped");
+        for (i, a) in actual.iter().enumerate() {
+            let b = whole[(i / 20 + 7) * 32 + i % 20 + 5];
+            assert_eq!(a[3] as u32 & 8, 8);
+            assert!(
+                a.iter().zip(b).all(|(a, b)| (a - b).abs() < 2e-6),
+                "proxy={proxy_input}, pixel {i}: {a:?} != {b:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn native_dynamic_range_keeps_the_source_pyramid_phase_through_a_quarter_turn() {
+    let (device, queue, renderer) = crate::photographic::test_support::render_context();
+    let limits = device.limits();
+    let (recipe, light, _) = range_scene(&device);
+    let frame = FrameRaster::full(recipe.composition).unwrap();
+    let originals = original_grid_from_light(&limits, light.clone(), None, &recipe).unwrap();
+    let view = physical_view(&limits, light, None, &recipe, frame).unwrap();
+    let expected = reconstruct_neutral(originals, frame).unwrap();
+    let expected = window(expected, CellRegion::new([0; 2], frame.output)).unwrap();
+    let actual = pixels(&renderer, &queue, view);
+    for (a, b) in actual.iter().zip(pixels(&renderer, &queue, expected)) {
+        assert!(
+            a.iter().zip(b).all(|(a, b)| (a - b).abs() < 2e-6),
+            "{a:?} != {b:?}"
+        );
+    }
+}
+
+#[test]
+fn magnified_dynamic_range_rotates_and_enlarges_graded_proxy_cells() {
+    use crate::geometry::{FramePoint, SourcePoint};
+
+    let (device, queue, renderer) = crate::photographic::test_support::render_context();
+    let limits = device.limits();
+    let (mut recipe, _, proxy) = range_scene(&device);
+    // Column 46 has its footprint centre at x=104 but samples the original
+    // cell centred at x=104.5. The mask distinguishes those positions.
+    let mut layer = recipe.grade.layers()[0];
+    layer.mask = crate::adjustment_layers::AdjustmentLayerCoverage::Linear {
+        start: SourcePoint([104., 81.]),
+        end: SourcePoint([104.5, 81.]),
+    };
+    recipe.grade = crate::grade::GradingSnapshot::new(vec![layer]).unwrap();
+    let composition = recipe.composition;
+    // At native 1:1 the proxy is already enlarged 2×. Rotation and a
+    // regional view must reproduce its graded cells, not analyse duplicates.
+    let native = FrameRaster::new(
+        composition,
+        FramePoint([40., 76.]),
+        FramePoint([88., 116.]),
+        [48, 40],
+    )
+    .unwrap();
+    let detail = proxy_view(&limits, &proxy, &recipe, native);
+    let measurements = recipe
+        .neutral
+        .source
+        .sampled(&proxy, [96, 64], None)
+        .unwrap();
+    let card = graded(&limits, measurements, None, &recipe, Finish::SampleGrid).unwrap();
+    let region = CellRegion::new([38, 20], [20, 24]);
+    let card = pixels(&renderer, &queue, window(card, region).unwrap());
+    for (i, a) in pixels(&renderer, &queue, detail).iter().enumerate() {
+        let [x, y] = [i % 48 / 2, i / 48 / 2];
+        let mut b = card[(23 - x) * 20 + y];
+        b[3] = 8.; // Reconstruction marks coverage on the view, not the sampled input.
+        assert!(
+            a.iter().zip(b).all(|(a, b)| (a - b).abs() < 2e-6),
+            "enlarged proxy, pixel {i}: {a:?} != {b:?}"
+        );
+    }
+}
+
+#[test]
+fn magnification_keeps_denoise_and_dynamic_range_native_and_halation_on_the_view() {
+    use crate::geometry::FramePoint;
+
+    let (device, queue, renderer) = crate::photographic::test_support::render_context();
+    let limits = device.limits();
+    let (light, recipe) = noisy_negative_with_range(RANGE);
+    let originals = original_grid_from_light(&limits, light.clone(), None, &recipe).unwrap();
+    let mut film = recipe.clone();
+    film.halation.enabled = true;
+    film.halation.size = 0.5;
+    let halo = film
+        .halation
+        .parameters(film.composition.size())
+        .unwrap()
+        .unwrap();
+    for side in [16, 24, 32] {
+        let frame = FrameRaster::new(
+            recipe.composition,
+            FramePoint([3., 1.]),
+            FramePoint([19., 17.]),
+            [side; 2],
+        )
+        .unwrap();
+        let view = physical_view(&limits, light.clone(), None, &film, frame).unwrap();
+        let expected = halo
+            .compose(reconstruct_neutral(originals.clone(), frame).unwrap())
+            .unwrap();
+        let expected = window(expected, CellRegion::new([0; 2], frame.output)).unwrap();
+        if side > 16 {
+            assert!(
+                view.same_definition(&expected),
+                "film must follow enlargement"
+            );
+        }
+        let expected = pixels(&renderer, &queue, expected);
+        let actual = pixels(&renderer, &queue, view);
+        for (a, b) in actual.iter().zip(&expected) {
+            assert!(
+                a.iter().zip(b).all(|(a, b)| (a - b).abs() < 2e-6),
+                "side {side}: {a:?} != {b:?}"
+            );
+        }
     }
 }

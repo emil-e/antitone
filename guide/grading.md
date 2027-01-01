@@ -12,16 +12,26 @@ which one is selected even when collapsed. New photos start with one **Global** 
 
 In **Project**, the same controls apply to every photograph after its layers and before
 [Rendering](rendering-and-export.md). For example, if a paper look makes the whole roll
-too contrasty, lower **Project → Contrast** and compare several frames in Lightbox.
+too contrasty, lower **Project → Tone → Contrast** and compare several frames in Lightbox.
 
 Hold **Shift** for finer adjustments. Double-click a control's name to reset it, or
 use the section reset to restore that group of controls.
 
-### Exposure
+### Tone
 
-**Exposure** scales scene light in stops. +1 EV doubles it before display rendering.
-The slider covers ±3 EV; you can type values up to ±16 EV. For film scans this adds to
-the shared exposure set in Conversion.
+- **Exposure** scales scene light in stops. +1 EV doubles it before display rendering.
+  The slider covers ±3 EV; you can type values up to ±16 EV. For film scans this adds
+  to the shared exposure set in Conversion.
+- **Contrast** separates tones around the **Pivot**. Lower it to bring them closer.
+  Set Pivot to the brightness you want Contrast to hold steady.
+- **Toe** adjusts tones below middle grey and **Shoulder** those above it, after
+  Contrast. Pivot doesn't move this dividing line. Both sliders run from −1 to +1
+  (strength, not stops). Positive values brighten; negative values darken.
+  They change the spacing between tones rather than setting black or white points.
+  For example, lower Shoulder to bring bright tones closer together.
+- **Preserve** restores colour affected by Contrast, Toe and Shoulder while keeping
+  the adjusted lightness. Try raising it if lifting the shadows with Toe washes out
+  the colours.
 
 ### White balance
 
@@ -34,21 +44,22 @@ below, before any adjustments on the selected layer. It sets the white balance
 that would neutralize that colour at full strength. The mask and **Strength**
 still control where and how much of the correction you see.
 
-### Tone
-
-- **Shadows / Highlights** change exposure chiefly below or above middle grey,
-  respectively.
-- **Contrast** scales tones around the **Pivot** in log space. Raise it to separate
-  tones on either side of the pivot; lower it to bring them closer.
-- **Preserve** restores hue and colour strength affected by the tone adjustments
-  while keeping the adjusted lightness.
-
 ### Saturation
 
 - **Saturation** scales colour strength in OKLab without changing lightness or hue.
   Zero makes the image grey; one leaves colour strength unchanged.
 - **Vibrance** boosts or reduces weaker colours more than strong ones. Zero leaves
   them unchanged.
+
+### Dynamic Range
+
+Raise **Shadows** to lighten dark areas or lower **Highlights** to darken bright
+areas. Unlike Toe and Shoulder, these adjustments use neighbouring pixels to
+retain local detail. For example, try lowering Highlights to darken a bright sky
+while keeping the texture in the clouds.
+
+Both sliders run from −1 to +1. Zero leaves the image unchanged. The numbers
+indicate strength, not stops of exposure.
 
 ## Adjustment layers
 

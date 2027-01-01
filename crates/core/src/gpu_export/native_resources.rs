@@ -46,8 +46,8 @@ fn native_output_resources() {
     let grade = crate::grade::GradingSnapshot::new(vec![
         crate::adjustment_layers::AdjustmentLayer::global(crate::grade::GradeSettings {
             exposure: -0.7,
-            tone: crate::grade::ToneSettings {
-                contrast: 1.1,
+            contrast: crate::grade::ContrastSettings {
+                amount: 1.1,
                 ..Default::default()
             },
             ..Default::default()

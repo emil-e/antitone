@@ -1,6 +1,8 @@
 //! ACEScc contrast coordinate relative to encoded zero, with a signed tangent extension.
 //! Positive branches follow https://docs.acescentral.com/encodings/acescc/.
 
+use crate::grade::ContrastSettings;
+
 pub(super) const FOOT: f64 = 1. / 32768.;
 pub(super) const SCALE: f64 = 17.52;
 const LOG_SCALE: f64 = SCALE * std::f64::consts::LN_2;
@@ -27,12 +29,42 @@ fn decode(q: f64) -> f64 {
     }
 }
 
-pub(super) fn tone(x: f64, amount: f64, pivot: f64, qp: f64) -> f64 {
-    if x == pivot {
-        x
-    } else {
-        decode(qp + amount * (encode(x) - qp))
+/// Linear part of the bend, before the extra reach for expansion.
+pub(super) fn linear_bends(settings: ContrastSettings) -> [f64; 2] {
+    [settings.toe * 0.8, settings.shoulder * 0.8]
+}
+
+pub(super) fn tone(x: f64, settings: ContrastSettings, qp: f64) -> f64 {
+    let [toe, shoulder] = linear_bends(settings);
+    // A cubic term doubles full expansion without changing sensitivity at zero.
+    // Compression stays linear so its limiting slope never drops below 0.2.
+    let toe = toe * (1. + (toe.min(0.) / 0.8).powi(2));
+    let shoulder = shoulder * (1. + (shoulder.max(0.) / 0.8).powi(2));
+
+    // In the far negative tangent only the combined slope survives rounding.
+    // Avoid overflowing the encoded coordinate or its fourth power.
+    if x < -1e60 {
+        return x * (settings.amount * (1. - toe));
     }
+
+    let q = encode(x);
+    let unchanged = settings.amount == 1. || x == settings.pivot;
+    let z = if unchanged {
+        q
+    } else {
+        qp + settings.amount * (q - qp)
+    };
+    let d = z - encode(0.18);
+    let bend = if d < 0. { toe } else { shoulder };
+    if bend == 0. {
+        return if unchanged { x } else { decode(z) };
+    }
+
+    // Broad fourth-order departure from middle grey. This width makes the
+    // unscaled offset two stops at four stops, without a knee at either point.
+    const WIDTH: f64 = 2.069848223477641 / SCALE;
+    let offset = (d.powi(4) + WIDTH.powi(4)).sqrt().sqrt() - WIDTH;
+    decode(bend.mul_add(offset, z))
 }
 
 #[cfg(test)]

@@ -94,7 +94,7 @@ mod tests {
 
         enabled.set(false);
         h.step();
-        let reset = h.get_by_label("Reset Exposure");
+        let reset = h.get_by_label("Reset Tone");
         assert!(reset.accesskit_node().is_disabled());
         reset.click();
         h.step();

@@ -238,8 +238,9 @@ fn physical_view_underlay_chart_fills_only_missing_detail_with_one_coherent_targ
                     warmth: 0.1,
                     tint: -0.05,
                 },
-                tone: crate::grade::ToneSettings {
-                    contrast: 1.1,
+                dynamic_range: Default::default(),
+                contrast: crate::grade::ContrastSettings {
+                    amount: 1.1,
                     ..Default::default()
                 },
                 saturation: crate::grade::SaturationSettings {
@@ -459,8 +460,9 @@ fn physical_view_underlay_constant_signed_hdr_charts_have_no_tone_or_colour_seam
                 warmth: -0.1,
                 tint: 0.1,
             },
-            tone: crate::grade::ToneSettings {
-                contrast: 0.7,
+            dynamic_range: Default::default(),
+            contrast: crate::grade::ContrastSettings {
+                amount: 0.7,
                 ..Default::default()
             },
             saturation: crate::grade::SaturationSettings {

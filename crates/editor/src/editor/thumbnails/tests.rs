@@ -803,11 +803,12 @@ fn thumbnail_grades_follow_roll_and_layers_without_inspection_gain_or_redecode()
     let mut adjustment = record.adjustment;
     adjustment.grade = GradeSettings {
         exposure: 1.25,
-        tone: crate::grade::ToneSettings {
-            contrast: 1.2,
+        contrast: crate::grade::ContrastSettings {
+            amount: 1.2,
             pivot: 0.25,
+            toe: -0.15,
+            shoulder: 0.2,
             preserve_colour: 0.75,
-            ..Default::default()
         },
         saturation: crate::grade::SaturationSettings {
             amount: 1.3,
