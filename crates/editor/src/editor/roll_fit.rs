@@ -148,7 +148,7 @@ pub(super) struct Resources {
 fn frame_domain(samples: &SourceSamples) -> FrameDomain {
     FrameDomain {
         area: samples.grid.area(),
-        camera_to_ap1: samples.camera_to_ap1,
+        scan_basis: samples.scan_basis,
         source_gain: samples.grid.source_gain(),
     }
 }
@@ -278,7 +278,7 @@ impl CapturedRoll {
                     self.correction.clone(),
                     PhotoEvidence {
                         grid: &frame.photo_grid,
-                        camera_to_ap1: frame.camera_to_ap1,
+                        scan_basis: frame.scan_basis,
                         scan,
                         capture_pose: frame.capture_orientation,
                         picture,
@@ -383,7 +383,7 @@ impl Fit {
         let Some(measured) = fit::sample_frame(
             &sampler,
             active,
-            frame.camera_to_ap1,
+            frame.scan_basis,
             self.capture.reviewed_areas(index),
             self.capture.regions(index),
             &cancelled,
@@ -411,7 +411,7 @@ impl Fit {
     #[cfg(test)]
     fn frame_samples(&self) -> Result<Vec<FrameSamples<'_>>, Error> {
         fit::supported_frames(self.owned.iter().map(|frame| FrameSamples {
-            camera_to_ap1: frame.camera_to_ap1,
+            scan_basis: frame.scan_basis,
             picture: &frame.picture,
         }))
     }

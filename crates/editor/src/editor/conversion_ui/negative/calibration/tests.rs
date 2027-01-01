@@ -175,6 +175,51 @@ fn film_base_pick_enables_negative_and_is_the_only_edit() {
 }
 
 #[test]
+fn gamma_reference_on_an_ordered_source_uses_the_summed_response() {
+    use crate::{
+        editor::tests::{authored_fixture, complete_document_operation},
+        processing::{Illumination, InputSettings},
+        project::{Photo, Project, Save, Source},
+    };
+    let codes = [5000, 7000, 9000];
+    let captures = codes.map(|code| crate::raw_fixture::bayer_dng_with_rgb([code; 3]));
+    let inputs = captures
+        .each_ref()
+        .map(|file| Source::capture(file.path().into()));
+    // Forward transmission of the independently fitted APD patch in the
+    // camera_response test. Each developed exposure contributes three channels.
+    let transmission = DVec3::new(0.32500329307643744, 0.38048905701043784, 0.5205856387104351);
+    let sum = DVec3::from_array(codes.map(|code| 3. * f64::from(code) / 65535.));
+    let calibration = Calibration {
+        dmin: sum / transmission,
+    };
+    let mut project = Project {
+        input: InputSettings::negative(calibration),
+        ..Default::default()
+    };
+    project
+        .add_photo(Photo::new(Source::Rgb {
+            inputs: Box::new(inputs),
+        }))
+        .unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("ordered.antitone");
+    project.save(&path, Save::New).unwrap();
+    let editor =
+        complete_document_operation(authored_fixture(&[]), Duration::from_secs(30), |e, cx| {
+            e.open_project(path, cx);
+        });
+    let reference = measured_reference(&editor, patch(&editor));
+    let spans = DVec3::new(0.57, 0.44, 0.28);
+    let expected = spans / (spans.x * spans.y * spans.z).cbrt();
+    for light in [Illumination::default(), Illumination::NarrowbandRgb {}] {
+        let balance = reference.span_balance(calibration, light).unwrap();
+        let actual = balance.offsets().unwrap().exp();
+        assert!(actual.abs_diff_eq(expected, 2e-5), "{actual:?}");
+    }
+}
+
+#[test]
 fn gamma_picker_uses_film_base_at_submit_and_edits_only_gamma_balance() {
     let file = crate::raw_fixture::bayer_dng_with_as_shot_samples([1; 3], |x, _| {
         if x < 24 {

@@ -176,10 +176,10 @@ fn binding_acquired_exposure_preserves_the_recipe_and_prefers_its_supplied_value
             .with_acquired_reference(&source, Some(&available))
             .unwrap();
         assert_eq!(bound.neutral.starting_exposure().unwrap().ev(), expected_ev);
-        let (input, matrix) = bound.neutral.processing_transform().unwrap();
+        let (input, basis) = bound.neutral.processing_transform().unwrap();
         assert_eq!(input, InputInterpretation::Digital);
         assert_eq!(
-            matrix,
+            basis.matrix(),
             source.info().transforms.as_shot.unwrap() * expected_ev.exp2()
         );
         assert_eq!(authored.neutral.starting_exposure().cloned(), recorded);

@@ -187,7 +187,8 @@ fn one_capture_supports_unity_for_negative_and_as_shot_for_digital() {
             .neutral
             .processing_transform()
             .unwrap()
-            .1,
+            .1
+            .matrix(),
         transforms.unity
     );
 
@@ -201,7 +202,7 @@ fn one_capture_supports_unity_for_negative_and_as_shot_for_digital() {
     let digital = document.image_recipe(id).unwrap();
     let gain = digital.neutral.starting_exposure().unwrap().ev().exp2();
     assert_eq!(
-        digital.neutral.processing_transform().unwrap().1,
+        digital.neutral.processing_transform().unwrap().1.matrix(),
         shot * gain
     );
 }
@@ -481,7 +482,10 @@ fn cold_reopen_acquires_wb_for_the_saved_input() {
         } else {
             transforms.as_shot.unwrap() * recipe.neutral.starting_exposure().unwrap().ev().exp2()
         };
-        assert_eq!(recipe.neutral.processing_transform().unwrap().1, expected);
+        assert_eq!(
+            recipe.neutral.processing_transform().unwrap().1.matrix(),
+            expected
+        );
     }
 }
 

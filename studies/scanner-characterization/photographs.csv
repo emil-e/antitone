@@ -1,0 +1,51 @@
+lamp,stock,capture,model,frames,rms,p95_abs,held_rms,held_wins_vs_gfx,held_wins_vs_srgb
+SCANLIGHT,Fuji 200,summed,separated,4,0.0037793,0.0091550,0.0016004,,4
+SCANLIGHT,Fuji 200,summed,separated-srgb,4,0.0059311,0.0144896,0.0021278,0,
+SCANLIGHT,Fuji 200,summed,summed,4,0.0099589,0.0237942,0.0017459,0,4
+SCANLIGHT,Fuji 200,simultaneous,separated,4,0.0214245,0.0453022,0.0196521,,
+SCANLIGHT,Fuji 200,simultaneous,simultaneous,4,0.0139722,0.0312684,0.0053627,4,
+SCANLIGHT,Kodak ColorPlus 200,summed,separated,6,0.0054538,0.0129843,0.0020442,,6
+SCANLIGHT,Kodak ColorPlus 200,summed,separated-srgb,6,0.0085969,0.0197619,0.0025289,0,
+SCANLIGHT,Kodak ColorPlus 200,summed,summed,6,0.0135446,0.0313612,0.0019609,5,6
+SCANLIGHT,Kodak ColorPlus 200,simultaneous,separated,6,0.0235420,0.0506012,0.0241710,,
+SCANLIGHT,Kodak ColorPlus 200,simultaneous,simultaneous,6,0.0180447,0.0386451,0.0072037,6,
+SCANLIGHT,Kodak Gold 200,summed,separated,7,0.0070740,0.0149081,0.0023656,,7
+SCANLIGHT,Kodak Gold 200,summed,separated-srgb,7,0.0115111,0.0250528,0.0030717,0,
+SCANLIGHT,Kodak Gold 200,summed,summed,7,0.0141070,0.0305343,0.0026605,0,7
+SCANLIGHT,Kodak Gold 200,simultaneous,separated,7,0.0265639,0.0611964,0.0244013,,
+SCANLIGHT,Kodak Gold 200,simultaneous,simultaneous,7,0.0186462,0.0364253,0.0067133,7,
+SCANLIGHT,Kodak Portra 800,summed,separated,6,0.0062567,0.0147259,0.0028402,,6
+SCANLIGHT,Kodak Portra 800,summed,separated-srgb,6,0.0103981,0.0257156,0.0034523,0,
+SCANLIGHT,Kodak Portra 800,summed,summed,6,0.0126982,0.0312009,0.0031378,1,6
+SCANLIGHT,Kodak Portra 800,simultaneous,separated,6,0.0365996,0.0789939,0.0304306,,
+SCANLIGHT,Kodak Portra 800,simultaneous,simultaneous,6,0.0194620,0.0435950,0.0095251,6,
+SCANLIGHT,Kodak Vision3 500T,summed,separated,5,0.0126034,0.0275204,0.0043931,,5
+SCANLIGHT,Kodak Vision3 500T,summed,separated-srgb,5,0.0182182,0.0310632,0.0059078,0,
+SCANLIGHT,Kodak Vision3 500T,summed,summed,5,0.0165709,0.0374534,0.0044696,2,5
+SCANLIGHT,Kodak Vision3 500T,simultaneous,separated,5,0.0539303,0.1414302,0.0393443,,
+SCANLIGHT,Kodak Vision3 500T,simultaneous,simultaneous,5,0.0341907,0.0757107,0.0178308,5,
+CUTE-NEW-DESIGN,Fuji 200,summed,separated,4,0.0098638,0.0252145,0.0033288,,4
+CUTE-NEW-DESIGN,Fuji 200,summed,separated-srgb,4,0.0121787,0.0309361,0.0038977,0,
+CUTE-NEW-DESIGN,Fuji 200,summed,summed,4,0.0126337,0.0272696,0.0037432,0,3
+CUTE-NEW-DESIGN,Fuji 200,simultaneous,separated,4,0.0195362,0.0368256,0.0165451,,
+CUTE-NEW-DESIGN,Fuji 200,simultaneous,simultaneous,4,0.0162801,0.0388004,0.0044656,4,
+CUTE-NEW-DESIGN,Kodak ColorPlus 200,summed,separated,6,0.0155843,0.0403674,0.0040525,,6
+CUTE-NEW-DESIGN,Kodak ColorPlus 200,summed,separated-srgb,6,0.0187417,0.0478734,0.0046090,0,
+CUTE-NEW-DESIGN,Kodak ColorPlus 200,summed,summed,6,0.0192863,0.0400397,0.0048419,0,0
+CUTE-NEW-DESIGN,Kodak ColorPlus 200,simultaneous,separated,6,0.0216770,0.0402701,0.0198875,,
+CUTE-NEW-DESIGN,Kodak ColorPlus 200,simultaneous,simultaneous,6,0.0226370,0.0512056,0.0059826,6,
+CUTE-NEW-DESIGN,Kodak Gold 200,summed,separated,7,0.0210343,0.0486552,0.0033034,,7
+CUTE-NEW-DESIGN,Kodak Gold 200,summed,separated-srgb,7,0.0254582,0.0583894,0.0040561,0,
+CUTE-NEW-DESIGN,Kodak Gold 200,summed,summed,7,0.0230453,0.0453669,0.0037577,0,5
+CUTE-NEW-DESIGN,Kodak Gold 200,simultaneous,separated,7,0.0284867,0.0628319,0.0213867,,
+CUTE-NEW-DESIGN,Kodak Gold 200,simultaneous,simultaneous,7,0.0221160,0.0482207,0.0047310,7,
+CUTE-NEW-DESIGN,Kodak Portra 800,summed,separated,6,0.0149567,0.0370317,0.0038795,,6
+CUTE-NEW-DESIGN,Kodak Portra 800,summed,separated-srgb,6,0.0193600,0.0480064,0.0046246,0,
+CUTE-NEW-DESIGN,Kodak Portra 800,summed,summed,6,0.0172766,0.0401458,0.0050328,0,1
+CUTE-NEW-DESIGN,Kodak Portra 800,simultaneous,separated,6,0.0356882,0.0716404,0.0259972,,
+CUTE-NEW-DESIGN,Kodak Portra 800,simultaneous,simultaneous,6,0.0193713,0.0475397,0.0065423,6,
+CUTE-NEW-DESIGN,Kodak Vision3 500T,summed,separated,5,0.0298734,0.0579215,0.0076438,,5
+CUTE-NEW-DESIGN,Kodak Vision3 500T,summed,separated-srgb,5,0.0354125,0.0689436,0.0090267,0,
+CUTE-NEW-DESIGN,Kodak Vision3 500T,summed,summed,5,0.0313234,0.0570405,0.0082762,0,4
+CUTE-NEW-DESIGN,Kodak Vision3 500T,simultaneous,separated,5,0.0499716,0.1238089,0.0313045,,
+CUTE-NEW-DESIGN,Kodak Vision3 500T,simultaneous,simultaneous,5,0.0276987,0.0531001,0.0092760,5,

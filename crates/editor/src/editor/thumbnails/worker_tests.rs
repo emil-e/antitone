@@ -179,7 +179,7 @@ fn cold_positive_captures_resolved_starting_exposure_before_authoring_its_graph(
             .expect("captured photographic recipe");
         assert_eq!(recipe.neutral.starting_exposure(), Some(&reference));
         assert_eq!(
-            recipe.neutral.processing_transform().unwrap().1,
+            recipe.neutral.processing_transform().unwrap().1.matrix(),
             as_shot * ev.exp2(),
         );
         (

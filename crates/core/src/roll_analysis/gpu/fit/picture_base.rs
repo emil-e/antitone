@@ -141,7 +141,7 @@ mod tests {
         areas.edit_picture(Coverage::rectangle(area));
         let measure = |areas: &Areas| {
             let matrix = scan.info().transforms.unity;
-            sample_frame(&sampler, area, matrix, areas, None, &|| false)
+            sample_frame(&sampler, area, matrix.into(), areas, None, &|| false)
                 .unwrap()
                 .unwrap()
         };

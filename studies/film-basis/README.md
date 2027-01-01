@@ -12,21 +12,23 @@ Use Python 3.12 and the [pinned film environment](../../scripts/film/requirement
 - LibRaw 0.22.3 `src/tables/colordata.cpp`, for the Sony ILCE-7M4 camera matrix.
 - The [Academy ADX10 input transform](https://github.com/aces-aswf/aces-core/blob/ed0c686a2067ee1daf60178fecc88633a0af26dc/transforms/ctl/csc/ADX/ACEScsc.ADX10_to_ACES.ctl). Preparation reads `CDD_TO_CID` and transposes it to put channel-independent densities in output rows. Expected SHA-256 of the transposed matrix as row-major little-endian float64 values: `06396c57a96099bdaa6216c03ce8e1d72a8389a90856125f68709ea6f5720314`.
 
-Run from the checkout root with a fresh output directory:
+Use the archived scanners for the baseline, not the current [scanner fit](../../assets/scan/README.md). Run from the checkout root with a fresh output directory:
 
 ```sh
 mkdir -p .cache/chart-study
 git show ce63977c:assets/scan/characterization.f64 > .cache/chart-study/screen.f64
+git show 4bc21615:assets/scan/characterization.f64 > .cache/chart-study/scanner.f64
 python -m scripts.film.chart_inputs /path/to/athanor \
   --libraw /path/to/LibRaw/src/tables/colordata.cpp --academy /path/to/ACEScsc.ADX10_to_ACES.ctl \
-  --legacy .cache/chart-study/screen.f64 --output .cache/chart-study/charts.npz
+  --legacy .cache/chart-study/screen.f64 --scanner .cache/chart-study/scanner.f64 \
+  --output .cache/chart-study/charts.npz
 python -m scripts.film.basis --charts .cache/chart-study/charts.npz \
   --output .cache/chart-study/result
 python -m scripts.film.benchmarks.basis .cache/chart-study/charts.npz > .cache/chart-study/scores.csv
 diff -u studies/film-basis/baseline.csv .cache/chart-study/scores.csv
 ```
 
-[Preparation](../../scripts/film/chart_inputs.py) reports series, frames and supported observations. The baseline has **6,759 supported frame–patch observations**. Compare `result/film-basis.json` in row order with the [installed pair](../../crates/core/src/processing/film_basis.rs) constructed from **columns**. The largest absolute coefficient difference in the pinned environment was 1.2 × 10⁻⁹. Compare numbers rather than archive hashes: this replay uses the [installed scanner fit](../../assets/scan/README.md), whose coefficients differ slightly from the [original chart scanner](../../assets/scan/provenance.json).
+[Preparation](../../scripts/film/chart_inputs.py) reports series, frames and supported observations. The baseline has **6,759 supported frame–patch observations**. Compare `result/film-basis.json` in row order with the [installed pair](../../crates/core/src/processing/film_basis.rs) constructed from **columns**. The largest absolute coefficient difference in the pinned environment was 1.2 × 10⁻⁹. Compare numbers rather than archive hashes: the `4bc21615` coefficients differ from the [original chart scanner](../../assets/scan/provenance.json) by at most 3 × 10⁻¹³.
 
 ### Does the refinement transfer?
 
@@ -39,7 +41,9 @@ In the [baseline](baseline.csv), even the excluded fits improve both colour and 
 
 ### Why two scanners?
 
-The historical screen fixes which patches contribute to accuracy; replacing it would change both the observations and the objective. Apply the `ce63977c` inverse at 4890 K, then require all three Academy records above 0.08 and peak balanced density below 1.55. For the actual fit invert the installed camera polynomial at the same temperature. Both paths balance each frame by the relative channel slopes on grey patches above 5% luminance. For a new fit, pass `--scanner /path/to/characterization.f64` to `chart_inputs`. This replaces only the fitted densities, keeping the screen and benchmark population fixed.
+The historical screen fixes which patches contribute to accuracy; replacing it would change both the observations and the objective. Apply the `ce63977c` inverse at 4890 K, then require all three Academy records above 0.08 and peak balanced density below 1.55. For the fitted densities, invert the `--scanner` polynomial at the same temperature. Both paths balance each frame by the relative channel slopes on grey patches above 5% luminance.
+
+To test the current scanner, repeat the fit in a fresh directory with `--scanner assets/scan/characterization.f64`. Keep `--legacy` fixed so the comparison uses the same patches. This produces a candidate matrix pair, not a replay of the installed pair.
 
 Targets integrate chart reflectance under the measured LED or tungsten light, or D55 for daylight. The [CIE 1931 2° observer](https://doi.org/10.25039/CIE.DS.xvudnb9b) and [D65](https://doi.org/10.25039/CIE.DS.hjfjmt59) samples come from the pinned Colour package at 380:5:780 nm. Use D65 Lab chroma ≥ 4 for colour, and the remaining HR-1 patches or the six SG grey steps for neutral references. Place the average of greys with 10–45% luminance at neutral 18% in Bradford coordinates. Supported colours also need luminance above 2.5% and coverage by the binned grey trajectory. Other colour pairs guard against drift across exposures.
 
@@ -51,6 +55,6 @@ The [simulation optimizer](../../scripts/film/README.md#film-basis-moments) need
 
 The simulation used random seed 941612 and 250 synthetic spectra per Gaussian smoothing width (4, 8 and 15 samples). It normalized each to 18% luminance under D65, then exposed at −1, 0 and +1 EV. An additional white patch set Bradford balance separately per camera and exposure and was excluded from scoring. The nine-stock fit compared direct APD, white-light scans and RGB scans. Its held-out scanner corrections exclude the tested stock and camera brand and depend on an earlier empirical dye correction from private observations.
 
-The scanner simulations used camera positions 22, 37, 44 and 63 in the zero-based [camera order](../scanner-characterization/cameras.csv): Fujifilm GFX 100, Sony DSC-RX100M4, Sony ILCE-7RM4 and Pentax K-5. White light used the measured [Aputure STORM 700x at 5600 K](https://www.newsshooter.com/2026/04/02/aputure-storm-700x-review/) (`fixture-15-5600-spd`, index 7 in `ssi-fixtures.json`, SHA-256 `15b48a8c0785ce4e5587c401a730c305cc6f98ed4c2cca7efa7c5ba486f87a19`), not a blackbody. RGB used the first of two fitted scanner lights.
+The scanner simulations used camera positions 22, 37, 44 and 63 in the zero-based camera order from `4bc21615:studies/scanner-characterization/cameras.csv`: Fujifilm GFX 100, Sony DSC-RX100M4, Sony ILCE-7RM4 and Pentax K-5. White light used the measured [Aputure STORM 700x at 5600 K](https://www.newsshooter.com/2026/04/02/aputure-storm-700x-review/) (`fixture-15-5600-spd`, index 7 in `ssi-fixtures.json`, SHA-256 `15b48a8c0785ce4e5587c401a730c305cc6f98ed4c2cca7efa7c5ba486f87a19`), not a blackbody. RGB used the first of two fitted scanner lights.
 
 Keep external observations and generated chart archives local. Athanor measurements © 2024–2026 Paulo Cunha Martins – Alchemy Color, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). See the [Academy notice](../../assets/spektrafilm/NOTICE-Academy-APD.txt) and [Spektrafilm credits](../../assets/spektrafilm/README.md).

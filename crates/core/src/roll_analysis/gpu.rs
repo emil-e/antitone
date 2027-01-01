@@ -2,7 +2,7 @@
 
 use super::{FrameSamples, MAX_SAMPLES_PER_FRAME};
 use crate::{Error, evaluation, processing::NegativeInput};
-use glam::{DMat3, DVec3};
+use glam::DVec3;
 use std::{
     cell::{Cell, RefCell},
     sync::Arc,
@@ -78,7 +78,10 @@ impl<'a> ResponseModel<'a> {
         &self,
         frames: &[FrameSamples<'_>],
         cancelled: &impl Fn() -> bool,
-        response: impl Fn(evaluation::Value, DMat3) -> Result<evaluation::Value, Error>,
+        response: impl Fn(
+            evaluation::Value,
+            crate::processing::InputBasis,
+        ) -> Result<evaluation::Value, Error>,
     ) -> Result<Option<Vec<Vec<DVec3>>>, Error> {
         let mut measured = Vec::with_capacity(frames.len());
         for frame in frames {
@@ -98,7 +101,7 @@ impl<'a> ResponseModel<'a> {
                 domain: site_domain(frame.picture.len())?,
                 points: frame.picture.to_vec(),
             }));
-            let image = response(camera, frame.camera_to_ap1)?;
+            let image = response(camera, frame.scan_basis)?;
             let Some(values) = self.read_rgb(image, &mut || cancelled())? else {
                 return Ok(None);
             };

@@ -68,7 +68,7 @@ fn render_roll(
             project.input.with_calibration((calibration).validate()?),
             project.input.film_baseline(),
             record.grade_snapshot(),
-            source.transforms().unity,
+            source.scan_basis(),
         )?;
         let (_, grid) = crate::scan::AnalysisInput::capture_with_photo_grid(
             &source,

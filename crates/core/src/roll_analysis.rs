@@ -5,7 +5,7 @@ use crate::{
     grade::GradeSettings,
     processing::{FilmBaseline, NegativeInput},
 };
-use glam::{DMat2, DMat3, DVec3};
+use glam::{DMat2, DVec3};
 
 mod anchor_spans;
 mod density_plane;
@@ -26,7 +26,7 @@ pub const MAX_SAMPLES_PER_FRAME: usize = 8192;
 /// Frames may have no picture samples; estimators declare their support needs.
 #[derive(Debug, Clone, Copy)]
 pub struct FrameSamples<'a> {
-    pub camera_to_ap1: DMat3,
+    pub scan_basis: crate::processing::InputBasis,
     pub picture: &'a [DVec3],
 }
 

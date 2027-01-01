@@ -14,7 +14,7 @@ import zlib
 
 import numpy as np
 
-from .fit import STOCK_SEEDS, WAVELENGTH, Film, printing_observer, scanner
+from .fit import STOCK_SEEDS, WAVELENGTH, Film, printing_observer, rgb_scanners, scanner
 from .inputs import archive, array, read_apd
 from .optics import donors
 from .spectra import load_catalogue, sample_xyz
@@ -76,16 +76,32 @@ def candidates(args):
         add("positive.json", positive_input(args, apd, bands[:, 1:], correction))
         return files
 
-    with archive(args.bank) as bank:
-        camera = array(bank, "camera", (66, 3, 3))
-        css = array(bank, "css", (66, 81, 3))
+    with archive(args.rgb_bank or args.bank) as bank:
+        camera = array(bank, "camera", (48, 3, 3))
+        css = array(bank, "css", (len(camera), len(WAVELENGTH), 3))
+        # The nominal replay has the same shapes in both archives, but the
+        # white-light bank lacks the relative gains needed for both RGB fits.
+        if args.rgb_bank and "white" in bank:
+            raise ValueError("--rgb-bank requires gain-scaled rgb-bank.npz, not bank.npz")
+        count = 2 if not args.rgb_bank or bank["bands"].shape == (2, 81, 3) else 4
+        bands = array(bank, "bands", (count, 81, 3))
+        if np.any(css < 0) or np.any(bands < 0):
+            raise ValueError("camera sensitivities and RGB spectra must be nonnegative")
+        if args.rgb_bank:
+            simultaneous, summed = rgb_scanners(donors(args.optics), apd, camera, css, bands)
+            if not np.isfinite(simultaneous).all() or not np.isfinite(summed).all():
+                raise ValueError("nonfinite RGB fit")
+            return {
+                "simultaneous-rgb.f64": simultaneous.tobytes(),
+                "summed-rgb.f64": summed.tobytes(),
+            }
+
         white = array(bank, "white", (38, 81))
-        bands = array(bank, "bands", (2, 81, 3))
         if args.correction:
             delta = array(bank, "delta", (81, 3))
             target = array(bank, "target", (3, 3))
-    if any(np.min(a) < 0 for a in (css, white, bands)):
-        raise ValueError("camera sensitivities and light spectra must be nonnegative")
+    if np.any(white < 0):
+        raise ValueError("white spectra must be nonnegative")
     fit = scanner(donors(args.optics), apd, camera, css, white, bands)
     if fit.shape != (10, 7 * 9 * 3) or not np.isfinite(fit).all():
         raise ValueError("invalid scanner fit")
@@ -133,6 +149,7 @@ def main(argv=None):
     parser.add_argument("--optics", type=Path, required=True, help="still sheets and relative dyes")
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--bank", type=Path, help="camera, css, white and bands NPZ")
+    source.add_argument("--rgb-bank", type=Path, help="RGB camera, gain-scaled css and bands NPZ")
     source.add_argument(
         "--frontier", type=Path, help="refit only positive input from negative.json"
     )

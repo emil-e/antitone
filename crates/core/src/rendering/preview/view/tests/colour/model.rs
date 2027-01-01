@@ -14,7 +14,7 @@ fn resident_acquisition_inverts_before_fractional_coverage_with_rounded_proxy_di
         let size = [31, 21];
         let codes: Vec<[u16; 4]> = (0..651)
             .map(|i| {
-                let blue = if i % 31 < 15 { 52428 } else { 256 };
+                let blue = if i % 31 < 15 { 52428 } else { 3456 };
                 [52428, 52428, blue, 0]
             })
             .collect();
@@ -41,14 +41,10 @@ fn resident_acquisition_inverts_before_fractional_coverage_with_rounded_proxy_di
                 gamma_balance: Default::default(),
             },
         };
-        // With an identity camera, the offline RGB fit maps log10(52428 / 256)
-        // OD in blue to [-0.00220649, -0.11823331, 2.22384896]. Apply the K
+        // With an identity camera, the offline RGB fit maps log10(52428 / 3456)
+        // OD in blue to [-0.00460474, 0.06082106, 2.53049941]. Apply the K
         // pair with (10^D - 1) / ISO divisor on nonnegative records.
-        let dense = DVec3::new(
-            -0.036528240455667785,
-            -0.19365281089054118,
-            3.0068964495328148,
-        );
+        let dense = DVec3::new(-0.0658738447331834, -0.3530537124358481, 5.65627369374991);
         for (region, expected) in [
             (area, dense * 16. / 31.),
             ([1508, 1012, 3000, 2000].into(), dense * 8.25 / 15.5),

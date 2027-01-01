@@ -144,7 +144,7 @@ impl<'a> CameraSampler<'a> {
     pub fn photo_positive(
         &self,
         negative: NegativeInput,
-        camera_to_ap1: glam::DMat3,
+        scan_basis: crate::processing::InputBasis,
         cancelled: &mut impl FnMut() -> bool,
     ) -> Result<Option<Vec<DVec3>>, Error> {
         if cancelled() {
@@ -153,7 +153,7 @@ impl<'a> CameraSampler<'a> {
         let [width, height] = self.input.size().map(|n| n as usize);
         let camera = self.gathered((0..width * height).collect())?;
         let positive =
-            crate::photographic::graph::camera_response::positive(camera, negative, camera_to_ap1)?;
+            crate::photographic::graph::camera_response::positive(camera, negative, scan_basis)?;
         self.model.read_rgb(positive, cancelled)
     }
 

@@ -92,7 +92,7 @@ fn cold_grids_and_capture_pose_come_from_one_native_lease_without_a_metering_pre
     let sample = acquire();
     let transforms = &facts.info().unwrap().transforms;
     assert_ne!(transforms.as_shot.unwrap(), transforms.unity);
-    assert_eq!(sample.camera_to_ap1, transforms.unity);
+    assert_eq!(sample.scan_basis, transforms.unity.into());
     assert!(facts.initial_orientation().is_none());
     assert_eq!(
         sample.capture_orientation,
@@ -163,7 +163,14 @@ fn rgb_grids_sample_the_whole_source_and_reordering_a_nonfirst_input_retires_the
             .to_array(),
         codes.map(|code| 3. * f64::from(code)),
     );
-    assert_eq!(original.camera_to_ap1, original.key.info().transforms.unity);
+    assert_eq!(
+        original.scan_basis,
+        crate::processing::InputBasis::SummedRgb
+    );
+    assert_eq!(
+        original.scan_basis.matrix(),
+        original.key.info().transforms.unity
+    );
     assert_eq!(provider.loads.load(Ordering::Relaxed), 3);
     let reused = acquire(&document);
     assert!(Arc::ptr_eq(&original.grid, &reused.grid));

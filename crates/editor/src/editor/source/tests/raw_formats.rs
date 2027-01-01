@@ -58,7 +58,10 @@ fn authored_capture_balance_is_per_source_across_input_stage_switches() {
                 transforms.as_shot.unwrap()
                     * recipe.neutral.starting_exposure().unwrap().ev().exp2()
             };
-            assert_eq!(recipe.neutral.processing_transform().unwrap().1, expected);
+            assert_eq!(
+                recipe.neutral.processing_transform().unwrap().1.matrix(),
+                expected
+            );
         }
         serde_json::to_value(&document.project).unwrap();
     }

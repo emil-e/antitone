@@ -1,18 +1,30 @@
 {
   "scanner": {
-    "bank_sha256": "3b375c9a530067a7f6f603434e7b390969e620f463550c166ccd2f671404880b",
+    "bank_sha256": "c88e1d0d8b9e292c1ba221c09992fa0428c864bdefe12f31b39c6c765833fc49",
+    "rgb_bank_sha256": "ab52b09b861d6c7fc69618d972a719b2ae22aef9aaee6ed8e757de03e9beb259",
+    "simultaneous_rgb_sha256": "0062f728f008d6ef9d9af63e0088c9edd4b993f675ed34f81eaf991918391fd2",
+    "summed_rgb_sha256": "43f3d01e90b9187bc29abee51077f732d16709ba9285489d27bbae4448e3c06d",
     "optics_sha256": "9f12cf1a43afd02d35a0b13633288a3632d46b452f9560360f9496f3358c5090",
     "apd_numeric_sha256": "50bfb192b467f41a6903e44c4d4f15bb5413937f8b94b0696330019d37952f1f",
-    "characterization_sha256": "15dea3253943df5d1f9bf0c68ba1ec5955708c9f5f11a2d69575894c8c858993"
+    "characterization_sha256": "60faf988f0ece36733d9e38bf8a003cd01fa5db3c6bf95f4ec116ed21cb989d7",
+    "rawtoaces_data_revision": "e9b8503cf8a0641f40e5345d9757bde60c15f423"
+  },
+  "scanner_producer_sha256": {
+    "scripts/film/scanner_inputs.py": "3bf626eee17eead8dc61a363df0d4b713cf9af10fdc52e3e2c2d676986d2bf37",
+    "scripts/film/calibrate.py": "7c50c48e93f90d9a859b696b82e1043ce3c52b35b65c8325f0607bc830d90b52",
+    "scripts/film/fit.py": "d2c5c946767298848fc92ae00041bbc2a4e7faa9c00763eead9e9d16adf7a7cd",
+    "scripts/film/optics.py": "3620dab40c4e760f0ccdb4266d93f77a25e1cbdd0aaaf5ffb0591ed857668280",
+    "studies/scanner-characterization/cameras.csv": "5a581f05c574760d91b572f9f69c23891cda30fa79658dede6bb78d9af1ff050"
   },
   "basis": {
     "charts_sha256": "944d7655016b9d091170a2f3c2ca4e859469cb3f5328c434efb4ac44669d6925",
     "seed_numeric_sha256": "6d401b913125782e303718248c98b405517557666470f177d563cf7a25028d22",
     "chart_scanner_sha256": "8905dcd58eae199559b9235955c17568f14cf3b719925d92350e88f15de2814b",
     "chart_light_kelvin": 4890,
-    "film_basis_json_sha256": "aceedd8327280d580567ddef4abee3de0fd88cf9f7dbd873ac76867229feac1c"
+    "film_basis_json_sha256": "aceedd8327280d580567ddef4abee3de0fd88cf9f7dbd873ac76867229feac1c",
+    "replay_scanner_sha256": "15dea3253943df5d1f9bf0c68ba1ec5955708c9f5f11a2d69575894c8c858993"
   },
-  "producer_sha256": {
+  "historical_producer_sha256": {
     "scripts/film/calibrate.py": "e14cbdbaa04b2a969eaabba78ef31d5ce07f63b823ec89cdaba0d9084a650e9d",
     "scripts/film/optics.py": "3620dab40c4e760f0ccdb4266d93f77a25e1cbdd0aaaf5ffb0591ed857668280",
     "scripts/film/fit.py": "0491b646daf16f93fc3416e4075729723128a31ad76f25d4b1d35e2aa696922b",

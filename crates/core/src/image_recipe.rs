@@ -95,14 +95,16 @@ impl NeutralRecipe {
         Ok(())
     }
 
-    pub fn processing_transform(&self) -> Result<(InputInterpretation, glam::DMat3), Error> {
+    pub fn processing_transform(
+        &self,
+    ) -> Result<(InputInterpretation, crate::processing::InputBasis), Error> {
         self.require_starting_exposure()?;
         let input = self.input();
-        let matrix = input.camera_matrix(
-            self.source.transforms(),
+        let basis = self.source.input_basis(
+            input,
             self.starting_exposure().map(|reference| reference.ev()),
         )?;
-        Ok((input, matrix))
+        Ok((input, basis))
     }
 }
 

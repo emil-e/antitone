@@ -258,7 +258,7 @@ fn layer_white_balance_pick_neutralizes_the_captured_input_after_preceding_layer
     .unwrap();
     let (input, camera_to_working) = captured.recipe.neutral.processing_transform().unwrap();
     assert_eq!(input, crate::processing::InputInterpretation::Digital);
-    let working_mean = camera_to_working * camera_mean;
+    let working_mean = camera_to_working.matrix() * camera_mean;
     editor
         .edit_adjustment_layers(|layers| {
             layers

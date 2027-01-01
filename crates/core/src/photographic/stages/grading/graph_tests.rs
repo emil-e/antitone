@@ -747,11 +747,11 @@ fn gamma_pivot_holds_metered_grey_while_lower_and_higher_densities_shift_opposit
     let metered = std::f64::consts::PI * 12.5 / (4. * std::f64::consts::SQRT_2);
     let grey = 0.6 / 2.5 * (1. + (10_f64.powf(0.15 * 2.5 / 0.6) - 1.) * metered.powf(2.5)).log10();
     // Identity camera, narrowband: the offline forward fit on the neutral APD axis.
-    let linear = DVec3::new(0.8124991504936832, 0.9822265495780905, 1.0219030900759847);
+    let linear = DVec3::new(0.8509582253994828, 0.9748540004779889, 1.0108430320115733);
     let curve = DVec3::new(
-        0.0171039107080634,
-        -0.01335315435700166,
-        0.00351077047475207,
+        0.01841403302808193,
+        -0.006223667975284557,
+        -0.0020208976313552673,
     );
     let pixels = [0.5, 1., 1.5].map(|scale| {
         let d = grey * scale;

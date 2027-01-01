@@ -7,7 +7,7 @@ use crate::{
     photographic::stages::grading::Grade,
     processing::{FilmBaseline, InputPipeline, InvertedPixel, exposure_multiplier},
 };
-use glam::{DMat3, DVec2, DVec3};
+use glam::{DVec2, DVec3};
 
 /// Analytic coverage in original developed-source pixel-edge coordinates.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -282,10 +282,10 @@ impl AdjustmentLayerPipeline {
         input: impl Into<crate::processing::InputInterpretation>,
         baseline: FilmBaseline,
         grade: GradingSnapshot,
-        camera_to_ap1: DMat3,
+        basis: impl Into<crate::processing::InputBasis>,
     ) -> Result<Self, Error> {
         Ok(Self {
-            input: InputPipeline::new(input, camera_to_ap1)?,
+            input: InputPipeline::new(input, basis)?,
             grading: GradingPipeline::new(baseline, grade)?,
         })
     }

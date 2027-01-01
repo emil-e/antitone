@@ -11,6 +11,16 @@ fn click(h: &mut Harness<'_, Editor>, role: Role, name: &str) {
     h.step();
 }
 
+fn capture_scan_light(h: &mut Harness<'_, Editor>, name: &str) {
+    if std::env::var_os("ANTITONE_UI_CAPTURE").is_some() {
+        workflow::wait_settled(h);
+        scroll_to_control(h, Role::RadioButton, "Colour");
+        h.event(egui::Event::PointerGone);
+        h.step();
+        save_capture(&h.render().unwrap(), name);
+    }
+}
+
 #[test]
 fn scan_light_reinterprets_the_loaded_scan_without_recalibration() {
     tools::calibrated_harness(|mut h| {
@@ -29,15 +39,9 @@ fn scan_light_reinterprets_the_loaded_scan_without_recalibration() {
         let mut white = original.clone();
         white.input.scan_mut().unwrap().illumination = Illumination::White { temperature: 4500 };
         h.read(|e| assert_eq!(e.document.accepted().project, white));
-        if std::env::var_os("ANTITONE_UI_CAPTURE").is_some() {
-            workflow::wait_settled(&mut h);
-            scroll_to_control(&mut h, Role::RadioButton, "Colour");
-            h.event(egui::Event::PointerGone);
-            h.step();
-            save_capture(&h.render().unwrap(), "conversion-scan-light");
-        }
+        capture_scan_light(&mut h, "conversion-scan-light");
         click(&mut h, Role::ComboBox, "Light source");
-        click(&mut h, Role::Button, "Narrowband RGB");
+        click(&mut h, Role::Button, "RGB");
         workflow::wait_settled(&mut h);
         assert!(
             h.query_by_role_and_label(Role::SpinButton, "Temperature")
@@ -56,6 +60,74 @@ fn scan_light_reinterprets_the_loaded_scan_without_recalibration() {
             assert!(visit.is_live());
             assert!(!e.document.view().showing_source());
         });
+    });
+}
+
+#[test]
+fn scan_light_is_automatic_for_triples_and_editable_for_added_single_captures() {
+    use crate::project::{Photo, Project, Save, Source};
+
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("triple.antitone");
+    let captures =
+        [4000, 9000, 16000].map(|code| crate::raw_fixture::bayer_dng_with_rgb([code; 3]));
+    let inputs = captures
+        .each_ref()
+        .map(|file| Source::capture(file.path().to_owned()));
+    let mut project = Project {
+        input: InputSettings::negative(crate::processing::Calibration {
+            dmin: glam::DVec3::splat(0.8),
+        }),
+        ..Default::default()
+    };
+    project.input.scan_mut().unwrap().illumination = Illumination::White { temperature: 4500 };
+    let triple = project
+        .add_photo(Photo::new(Source::Rgb {
+            inputs: Box::new(inputs),
+        }))
+        .unwrap();
+    project.save(&path, Save::New).unwrap();
+
+    editor_harness(|mut h, _| {
+        open_project(&mut h, path);
+        wait_opened_photo(&mut h);
+        stage(&mut h, "Conversion");
+        scroll_to_control(&mut h, Role::Button, "Analyze roll…");
+        assert!(
+            h.query_by_label("RGB (automatic for three-capture scans)")
+                .is_some()
+        );
+        for (role, label) in [
+            (Role::Button, "Scan light"),
+            (Role::Button, "Reset Scan light"),
+            (Role::ComboBox, "Light source"),
+            (Role::SpinButton, "Temperature"),
+        ] {
+            assert!(h.query_by_role_and_label(role, label).is_none(), "{label}");
+        }
+        h.read(|e| {
+            assert_eq!(e.input(), project.input);
+            assert!(!e.document.dirty());
+        });
+        capture_scan_light(&mut h, "conversion-triple");
+
+        h.enter(|editor, cx| editor.add_raws(vec![fixture("patches.dng")], cx));
+        wait_for(&mut h, |e| e.document.importing.is_none());
+        click(&mut h, Role::Button, "Scan light · single captures");
+        assert!(
+            h.query_by_label("Three-capture scans use RGB automatically.")
+                .is_some()
+        );
+        scroll_to_control(&mut h, Role::SpinButton, "Temperature");
+        h.read(|e| {
+            assert_eq!(e.document.view().id(), Some(triple));
+            assert_eq!(e.input(), project.input);
+        });
+        capture_scan_light(&mut h, "conversion-mixed");
+        click(&mut h, Role::ComboBox, "Light source");
+        click(&mut h, Role::Button, "RGB");
+        project.input.scan_mut().unwrap().illumination = Illumination::NarrowbandRgb {};
+        h.read(|e| assert_eq!(e.input(), project.input));
     });
 }
 

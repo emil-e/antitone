@@ -68,7 +68,10 @@ impl Negative {
         picks: &mut picks::Picks,
         picker: &mut super::file_picker::FilePicker,
     ) {
-        let Some(input) = self.input() else { return };
+        let Ok(project) = self.writer.reader().effective() else {
+            return;
+        };
+        let input = &project.input;
         let Some(scan) = input.scan() else { return };
         if pass.input.is_blocked() {
             ui.disable();
@@ -76,7 +79,7 @@ impl Negative {
         self.material_control(ui, pass, input.is_colour_negative());
         let colour = self.input().is_some_and(|input| input.is_colour_negative());
         if colour {
-            self.scan_light_controls(ui, pass, scan.illumination);
+            self.scan_light_controls(ui, pass, scan.illumination, &project.photos);
         }
         let capabilities = input.capabilities();
         if capabilities.flat_field {

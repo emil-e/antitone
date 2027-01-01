@@ -278,7 +278,8 @@ fn offscreen_known_reference_is_captured_without_rejecting_extreme_grades_or_rea
         .neutral
         .processing_transform()
         .unwrap()
-        .1;
+        .1
+        .matrix();
     assert!(((normalized.x_axis.length() / native.x_axis.length()).log2() - 2.25).abs() < 0.03);
 
     crate::editor::tests::photograph(&candidate, id, &device.limits()).unwrap();

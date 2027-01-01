@@ -8,11 +8,11 @@ use crate::{
     processing::{Calibration, Illumination, corrected_densities},
     roll_analysis::balance_from_spans,
 };
-use glam::{DMat3, DVec3};
+use glam::DVec3;
 
 pub(in crate::editor::conversion_ui) struct Reference {
     pub(in crate::editor::conversion_ui) mean: DVec3,
-    camera_to_ap1: DMat3,
+    scan_basis: crate::processing::InputBasis,
 }
 
 pub(in crate::editor::conversion_ui) fn reference(
@@ -33,7 +33,7 @@ pub(in crate::editor::conversion_ui) fn reference(
 
     Ok(Reference {
         mean,
-        camera_to_ap1: source.transforms().unity,
+        scan_basis: source.scan_basis(),
     })
 }
 
@@ -43,7 +43,7 @@ impl Reference {
         calibration: Calibration,
         light: Illumination,
     ) -> Result<Balance, Error> {
-        let spans = corrected_densities(self.mean, calibration, light, self.camera_to_ap1)?;
+        let spans = corrected_densities(self.mean, calibration, light, self.scan_basis)?;
         balance_from_spans(spans)
             .map_err(|_| {
                 Error::UnusableSample(

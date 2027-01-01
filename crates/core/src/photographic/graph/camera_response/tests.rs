@@ -127,6 +127,75 @@ fn scanner_measurements_clip_each_channel_independently_before_characterization(
 }
 
 #[test]
+fn ordered_rgb_uses_channel_sums_even_when_the_single_capture_light_changes() {
+    use crate::{
+        image_recipe::NeutralRecipe,
+        source_recipe::{Inputs, SourceRecipe},
+    };
+
+    let (_, queue, renderer) = render_context();
+    let matrix = crate::capture::camera_basis::srgb_to_ap1();
+    let info = crate::capture::CaptureInfo::synthetic([9, 13, 1, 1], matrix.to_cols_array_2d());
+    let capture = Inputs::Capture(info.into());
+    let triple = SourceRecipe::from_bindings(Inputs::Rgb(Box::new(std::array::from_fn(|_| {
+        capture.clone()
+    }))))
+    .unwrap();
+    // The identical viewing transform must not identify a single capture as RGB sums.
+    let single = SourceRecipe::from_bindings(capture).unwrap();
+    assert_eq!(single.transforms().unity, triple.transforms().unity);
+
+    // Independent least-squares fit to the mean of the per-camera, per-band
+    // densities: net APD (.57, .44, .28) predicts these three transmissions.
+    let transmission = [0.32500329307643744, 0.38048905701043784, 0.5205856387104351];
+    let calibration = Calibration { dmin: DVec3::ONE };
+    let light = crate::photographic::graph::source::rgb(transmission.map(|v| {
+        let v = v as f32;
+        source(Arc::new(CameraLight(vec![[
+            v * 0.25,
+            v * 0.5,
+            v * 0.25,
+            0.,
+        ]])))
+    }))
+    .unwrap();
+    let render = |source: &SourceRecipe, illumination| {
+        let negative = NegativeInput {
+            calibration,
+            kind: NegativeKind::Colour {
+                illumination,
+                gamma_balance: Balance::default(),
+            },
+            characteristic: Characteristic::colour(),
+        };
+        let recipe = NeutralRecipe::new(source.clone(), negative.into(), None);
+        InputTransform::from_recipe(&recipe)
+            .unwrap()
+            .positive(light.clone())
+            .unwrap()
+    };
+    let rgb = Illumination::NarrowbandRgb {};
+    let white = Illumination::default();
+    let summed = render(&triple, white);
+    assert!(summed.same_definition(&render(&triple, rgb)));
+    assert!(!summed.same_definition(&render(&single, rgb)));
+    assert!(!render(&single, white).same_definition(&render(&single, rgb)));
+    let density = crate::processing::corrected_densities(
+        DVec3::from_array(transmission),
+        calibration,
+        rgb,
+        triple.scan_basis(),
+    )
+    .unwrap();
+    assert!(density.abs_diff_eq(DVec3::new(0.57, 0.44, 0.28), 1e-10));
+    // Apply the colour reference characteristic and the two film-basis
+    // matrices to that APD patch, independently of scanner inversion.
+    let expected = DVec3::new(0.121547120179, 0.093502798667, 0.057398346279);
+    let actual = read(renderer.evaluation(), &queue, summed)[0];
+    assert!(actual.abs_diff_eq(expected, 2e-6), "{actual:?}");
+}
+
+#[test]
 fn balanced_colour_reaches_signed_hdr_working_light_without_a_pixel_black_cutoff() {
     let (_, queue, renderer) = render_context();
     let calibration = Calibration { dmin: DVec3::ONE };

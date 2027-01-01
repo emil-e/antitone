@@ -18,7 +18,7 @@ use glam::{DMat3, DVec3};
 
 #[path = "../../../tests/support/negative_response.rs"]
 mod negative_response;
-use negative_response::{TO_AP1, scan_for_records};
+use negative_response::{SPEED_LIGHT, TO_AP1, scan_for_records};
 
 fn read(
     device: &wgpu::Device,
@@ -76,7 +76,7 @@ fn shaped_responses_recover_declared_record_exposures_before_ap1_wb_and_exposure
             .await
             .unwrap();
         let fixture = CameraFixture::new(&device).await.unwrap();
-        let positives = [
+        let wide = [
             DVec3::ZERO,
             DVec3::ONE,
             DVec3::new(0.125, 0.5, 4.),
@@ -84,6 +84,18 @@ fn shaped_responses_recover_declared_record_exposures_before_ap1_wb_and_exposure
             DVec3::new(0.25, 2., 1.),
             DVec3::new(1., 0.25, 2.),
         ];
+        // Extreme gamma balance can take the wide patches past 7 OD, where
+        // the scanner polynomial folds. Exercise those slopes around the ISO
+        // speed point instead, then lift them into the working range in grading.
+        let near_speed = [
+            DVec3::ZERO,
+            DVec3::ONE,
+            DVec3::new(1., 1.25, 2.),
+            DVec3::new(2., 1., 1.25),
+            DVec3::new(1.25, 2., 1.),
+            DVec3::new(1.5, 1., 2.),
+        ]
+        .map(|p| p * SPEED_LIGHT);
         let balances = [
             Balance::default(),
             Balance {
@@ -114,6 +126,12 @@ fn shaped_responses_recover_declared_record_exposures_before_ap1_wb_and_exposure
                     // Binary fractions keep the anchor exact through f32 transport.
                     dmin: DVec3::new(0.25, 0.1875, 0.125),
                 };
+                let gamma_balance = balances[case / 13 % 4];
+                let (positives, lift) = if gamma_balance == Balance::default() {
+                    (wide, 0.)
+                } else {
+                    (near_speed, 5.)
+                };
                 let interpretation = NegativeInput {
                     calibration,
                     characteristic: Characteristic {
@@ -123,10 +141,10 @@ fn shaped_responses_recover_declared_record_exposures_before_ap1_wb_and_exposure
                     },
                     kind: NegativeKind::Colour {
                         illumination: Illumination::NarrowbandRgb {},
-                        gamma_balance: balances[case / 13 % 4],
+                        gamma_balance,
                     },
                 };
-                let exposure = [-2., -0.731234567, 0., 2.345678901, 3., 4.][case / 7 % 6];
+                let exposure = [-2., -0.731234567, 0., 2.345678901, 3., 4.][case / 7 % 6] + lift;
                 let roll = FilmBaseline {
                     wb: balances[case / 19 % 4],
                     exposure: exposure / 2.,
@@ -224,9 +242,9 @@ fn captured_light_and_camera_characterize_density_before_balance_and_signed_ap1(
                 balance,
                 probe,
                 [
-                    0.16905399506273916,
-                    0.08651719822454264,
-                    0.07136299739590894,
+                    0.16859636363163494,
+                    0.08681555928003697,
+                    0.07072917134366734,
                 ],
             ),
             (
@@ -234,39 +252,31 @@ fn captured_light_and_camera_characterize_density_before_balance_and_signed_ap1(
                 Illumination::default(),
                 balance,
                 probe,
-                [
-                    0.19271503758964265,
-                    0.09053917484316963,
-                    0.07813804244561437,
-                ],
+                [0.1925537546964658, 0.09076704213427629, 0.07802054110290513],
             ),
             (
                 camera,
                 Illumination::White { temperature: 11000 },
                 balance,
                 probe,
-                [0.20180934301087386, 0.0929415136949002, 0.07945855291476737],
+                [0.20176697890276835, 0.093201361046068, 0.079353904479762],
             ),
             (
                 camera,
                 Illumination::NarrowbandRgb {},
                 balance,
                 probe,
-                [
-                    0.09625642006143163,
-                    0.07139699838000949,
-                    0.07507917293584208,
-                ],
+                [0.0922545875540422, 0.07015777081258995, 0.06762924098233883],
             ),
             // Mixed dense reading: every tangent is limited (initial norm
-            // 1.51). Reference uses complex-step derivatives of the forward
+            // 1.66). Reference uses complex-step derivatives of the forward
             // sensor polynomial and solves at the limited tangent points.
             (
                 DMat3::IDENTITY,
                 Illumination::default(),
                 Balance::default(),
                 DVec3::new(1.7, 0.04, 1.6),
-                [2707.1172586962057, 103.36418532921665, 1365.6848924183726],
+                [2902.8073186666957, 70.20261522069524, 2103.7054907928687],
             ),
             // Only the negative green record clips. The AP1 result itself
             // remains signed and substantially above unity.
@@ -274,11 +284,11 @@ fn captured_light_and_camera_characterize_density_before_balance_and_signed_ap1(
                 DMat3::IDENTITY,
                 Illumination::NarrowbandRgb {},
                 Balance {
-                    warmth: 0.,
+                    warmth: 0.4,
                     tint: -0.4,
                 },
-                DVec3::new(0., 0., 2.5),
-                [-0.6281574124665564, -2.8210989642338533, 43.69779944582877],
+                DVec3::new(0., 0., 0.8),
+                [-0.07520589160406192, -0.4069669708483367, 6.32080295589146],
             ),
         ] {
             let interpretation = NegativeInput {

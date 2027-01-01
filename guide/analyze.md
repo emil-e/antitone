@@ -2,8 +2,8 @@
 
 **Analyze roll…** in **Conversion → Calibration** sets a starting grade for the roll.
 It estimates film base and exposure. For colour negatives it also fits gamma balance
-and white balance using the selected [scan light](conversion.md#scan-light). The same
-settings apply across the roll, so differences between frames remain.
+and white balance using each photo’s [scan light](conversion.md#scan-light).
+The resulting calibration applies across the roll, so differences between frames remain.
 
 If possible, include clear, unexposed film around the picture. When too little
 clear film is visible, Analyze estimates the film base from picture shadows.

@@ -33,9 +33,9 @@ fn close(a: DVec3, b: DVec3) {
 }
 
 // The scanner study's chromatic probe under 6500 K white light. Projecting
-// its corrected densities [0.918311369764, 0.496238772950, 0.362546851786]
+// its corrected densities [0.917608663550, 0.497203691112, 0.361837689821]
 // through the K pair and default characteristic gives this ungraded AP1.
-const PROBE_AP1: DVec3 = DVec3::new(0.3313683417103944, 0.13434622459340262, 0.08131607182214338);
+const PROBE_AP1: DVec3 = DVec3::new(0.3310342743225577, 0.13472366529855578, 0.08122844279795029);
 
 fn probe() -> DVec3 {
     calibration().dmin * DVec3::new(0.51, 0.44, 0.38).map(|d| 10_f64.powf(-d))
@@ -91,11 +91,7 @@ fn gamma_balance_scales_corrected_densities_before_record_separation() {
     });
     // Same study probe with log-opponent offsets removed from the corrected
     // densities, then the K pair with the above non-default characteristic.
-    let expected = DVec3::new(
-        0.19271503758964265,
-        0.09053917484316963,
-        0.07813804244561437,
-    );
+    let expected = DVec3::new(0.1925537546964658, 0.09076704213427629, 0.07802054110290513);
     for gains in [DVec3::ONE, DVec3::new(2., 0.75, 0.4)] {
         let basis = matrix() * DMat3::from_diagonal(gains);
         let pipeline = InputPipeline::new(negative, basis).unwrap();
@@ -150,13 +146,13 @@ fn gamma_fit_recovers_corrected_spans_across_densities_not_camera_light_or_ap1()
     // narrowband fit: the sensor readings curve even as the balance stays fixed.
     let light = Illumination::NarrowbandRgb {};
     let cal = calibration();
-    let linear = DVec3::new(0.502690741051885, 0.4418525255786043, 0.3799595977132542);
+    let linear = DVec3::new(0.5035222487782861, 0.44245460495766525, 0.38433952873592064);
     let bend = DVec3::new(
-        0.00730925894811488,
-        -0.001852525578604337,
-        0.000040402286745812,
+        0.006477751221713901,
+        -0.0024546049576652518,
+        -0.004339528735920639,
     );
-    let corrected = DVec3::new(0.6206192206493966, 0.45592139218685174, 0.3739513951206653);
+    let corrected = DVec3::new(0.6054838407763978, 0.45003881846474153, 0.3415711011751666);
     let expected = balance_from_spans(corrected).unwrap().unwrap();
     assert_ne!(
         expected,

@@ -10,12 +10,12 @@ use crate::{
     scan::AnalysisInput,
     scan_regions::Areas,
 };
-use glam::{DMat3, Vec3};
+use glam::Vec3;
 use std::sync::Arc;
 
 pub struct PhotoEvidence<'a> {
     pub grid: &'a Arc<AnalysisInput>,
-    pub camera_to_ap1: DMat3,
+    pub scan_basis: crate::processing::InputBasis,
     pub scan: Orientation,
     pub capture_pose: Option<Orientation>,
     pub picture: [[f64; 2]; 4],
@@ -42,7 +42,7 @@ pub fn predict_photo(
 ) -> Result<Option<ModelPrediction>, Error> {
     let PhotoEvidence {
         grid,
-        camera_to_ap1,
+        scan_basis,
         scan,
         capture_pose,
         picture,
@@ -79,7 +79,7 @@ pub fn predict_photo(
     }
 
     let sampler = CameraSampler::captured(evaluation, queue, grid.clone(), correction)?;
-    let Some(rgb) = sampler.photo_positive(negative, camera_to_ap1, &mut || cancelled())? else {
+    let Some(rgb) = sampler.photo_positive(negative, scan_basis, &mut || cancelled())? else {
         return Ok(None);
     };
     let mut picture = vec![Vec3::ZERO; support.len()];

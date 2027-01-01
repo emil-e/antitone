@@ -104,6 +104,30 @@ impl std::hash::Hash for FilmBaseline {
     }
 }
 
+/// Single-capture colour basis or the three intensities of an ordered RGB source.
+/// Digital resolves its viewing matrix and starting exposure before interpretation.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum InputBasis {
+    Matrix(DMat3),
+    SummedRgb,
+}
+
+impl From<DMat3> for InputBasis {
+    fn from(matrix: DMat3) -> Self {
+        Self::Matrix(matrix)
+    }
+}
+
+impl InputBasis {
+    /// Matrix for viewing or Digital, not a sensor profile for RGB sums.
+    pub fn matrix(self) -> DMat3 {
+        match self {
+            Self::Matrix(matrix) => matrix,
+            Self::SummedRgb => crate::capture::camera_basis::srgb_to_ap1(),
+        }
+    }
+}
+
 /// Interpretation at the photographic boundary, before requiring film base.
 #[derive(Debug, Clone, Copy, PartialEq, Hash)]
 pub enum InputInterpretation {

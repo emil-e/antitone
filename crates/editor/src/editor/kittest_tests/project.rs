@@ -675,7 +675,7 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
                     .image_recipe_for_capture(source.id, &scan, None)
                     .unwrap();
                 assert_eq!(
-                    recipe.neutral.processing_transform().unwrap().1,
+                    recipe.neutral.processing_transform().unwrap().1.matrix(),
                     scan.info().transforms.unity
                 );
             }
@@ -799,7 +799,7 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
             assert!(document.exposure_slot(ids[1]).get().is_none());
             let recipe = editor.document.view().photograph().unwrap();
             assert_eq!(
-                recipe.neutral.processing_transform().unwrap().1,
+                recipe.neutral.processing_transform().unwrap().1.matrix(),
                 scan.info().transforms.unity
             );
         });
