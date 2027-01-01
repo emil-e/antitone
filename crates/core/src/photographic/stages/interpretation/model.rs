@@ -6,7 +6,7 @@ use crate::{
     capture::validate_camera_matrix,
     color::{Balance, ap1_to_cones, opponent_coordinates},
     processing::{
-        Calibration, Characteristic, Illumination, InputInterpretation, NegativeKind,
+        Calibration, Characteristic, Illumination, InputBasis, InputInterpretation, NegativeKind,
         characteristic::{Curve, MIDDLE_GREY, Reference},
         film_basis::{K_DENSITY, K_TO_AP1},
     },
@@ -113,11 +113,10 @@ pub fn corrected_densities(
     camera: DVec3,
     calibration: Calibration,
     illumination: Illumination,
-    camera_to_ap1: DMat3,
+    basis: impl Into<InputBasis>,
 ) -> Result<DVec3, Error> {
     check_sample(camera)?;
-    validate_camera_matrix(camera_to_ap1)?;
-    let scanner = Scanner::new(illumination, camera_to_ap1)?;
+    let scanner = Scanner::new(illumination, basis.into())?;
     Ok(scanner.apply(measured(camera, calibration.validate()?)))
 }
 
@@ -135,8 +134,6 @@ pub(super) enum Conversion {
     },
     Colour {
         calibration: Calibration,
-        #[cfg(feature = "gpu")]
-        illumination: Illumination,
         scanner: Box<Scanner>,
         slopes: DVec3,
         inversion: Inversion,
@@ -144,12 +141,11 @@ pub(super) enum Conversion {
 }
 
 impl Conversion {
-    pub(super) fn new(input: InputInterpretation, camera_to_ap1: DMat3) -> Result<Self, Error> {
-        if !input.is_black_and_white() {
-            validate_camera_matrix(camera_to_ap1)?;
-        }
+    pub(super) fn new(input: InputInterpretation, basis: InputBasis) -> Result<Self, Error> {
         let InputInterpretation::Negative(negative) = input else {
-            return Ok(Self::Digital(camera_to_ap1));
+            let matrix = basis.matrix();
+            validate_camera_matrix(matrix)?;
+            return Ok(Self::Digital(matrix));
         };
         let calibration = negative
             .calibration
@@ -169,9 +165,7 @@ impl Conversion {
                 gamma_balance,
             } => Self::Colour {
                 calibration,
-                #[cfg(feature = "gpu")]
-                illumination,
-                scanner: Box::new(Scanner::new(illumination, camera_to_ap1)?),
+                scanner: Box::new(Scanner::new(illumination, basis)?),
                 slopes: gamma_balance.offsets()?.exp(),
                 inversion: Inversion::new(Reference::COLOUR.with_shape(shape)),
             },
@@ -184,8 +178,11 @@ impl Conversion {
 pub struct InputPipeline(Conversion);
 
 impl InputPipeline {
-    pub fn new(input: impl Into<InputInterpretation>, camera_to_ap1: DMat3) -> Result<Self, Error> {
-        Ok(Self(Conversion::new(input.into(), camera_to_ap1)?))
+    pub fn new(
+        input: impl Into<InputInterpretation>,
+        basis: impl Into<InputBasis>,
+    ) -> Result<Self, Error> {
+        Ok(Self(Conversion::new(input.into(), basis.into())?))
     }
 
     pub fn apply(&self, scan: DVec3) -> Result<InvertedPixel, Error> {

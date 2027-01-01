@@ -204,7 +204,10 @@ fn input_stage_switch_and_history_apply_each_photographs_transform_to_one_captur
                     let reference = snapshot.exposure_slot(id).get().unwrap();
                     transforms.as_shot.unwrap() * reference.ev().exp2()
                 };
-                assert_eq!(recipe.neutral.processing_transform().unwrap().1, expected);
+                assert_eq!(
+                    recipe.neutral.processing_transform().unwrap().1.matrix(),
+                    expected
+                );
             }
             app.read(|e| {
                 assert_eq!(e.document.accepted().project.photos, baseline);

@@ -22,7 +22,7 @@ use std::{
 #[derive(Clone)]
 pub(super) struct SourceSamples {
     pub key: SourceKey,
-    pub camera_to_ap1: glam::DMat3,
+    pub scan_basis: crate::processing::InputBasis,
     pub grid: Arc<AnalysisInput>,
     pub photo_grid: Arc<AnalysisInput>,
     /// Capture pose, independent of the current crop or edited orientation.
@@ -152,7 +152,7 @@ impl SamplingInputs {
             id,
             SourceSamples {
                 key,
-                camera_to_ap1: source.transforms().unity,
+                scan_basis: source.scan_basis(),
                 photo_grid: grid.clone(),
                 grid,
                 capture_orientation: None,
@@ -337,7 +337,7 @@ async fn capture_grids(
         };
         Ok(Some(SourceSamples {
             key,
-            camera_to_ap1: source.transforms().unity,
+            scan_basis: source.scan_basis(),
             grid,
             photo_grid,
             capture_orientation: native

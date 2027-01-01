@@ -267,7 +267,7 @@ fn measured_film_base_is_captured_by_editor_and_document_recipes() {
         assert_eq!(actual.neutral, document_recipe.neutral);
         assert_eq!(actual.neutral.input().calibration(), Some(calibration));
         assert_eq!(
-            actual.neutral.processing_transform().unwrap().1,
+            actual.neutral.processing_transform().unwrap().1.matrix(),
             glam::DMat3::IDENTITY
         );
         recipe_stages(&actual, &device.limits()).unwrap();

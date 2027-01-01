@@ -631,7 +631,8 @@ fn missing_and_corrupt_photos_fail_locally_while_mixed_camera_photos_load_after_
                     .neutral
                     .processing_transform()
                     .unwrap()
-                    .1,
+                    .1
+                    .matrix(),
                 ready.info().transforms.unity
             );
             assert_eq!(

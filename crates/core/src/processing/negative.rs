@@ -15,7 +15,10 @@ use crate::{Error, color::Balance, float_hash};
     serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)
 )]
 pub enum Illumination {
-    White { temperature: u16 },
+    White {
+        temperature: u16,
+    },
+    /// A camera exposure with the red, green and blue emitters on together.
     NarrowbandRgb {},
 }
 

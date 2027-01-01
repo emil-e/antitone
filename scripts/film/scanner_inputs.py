@@ -8,14 +8,13 @@ from pathlib import Path
 import re
 
 import numpy as np
-from scipy.optimize import brentq, minimize_scalar
 
 from .fit import WAVELENGTH, rows
 from .inputs import read_apd
-from .materials import ROOT
+from .materials import ROOT, read
 
 STUDY = ROOT / "studies/scanner-characterization"
-# Matrix conventions in crates/source/src/camera_basis.rs. The study pairs
+# Matrix conventions in crates/capture/src/camera_basis.rs. The study pairs
 # particular LibRaw rows with measured sensitivities, not decoder defaults.
 AP1 = np.array(
     [
@@ -73,12 +72,15 @@ def libraw(path):
     return result
 
 
-def camera_basis(matrices, white):
-    """LibRaw row normalization and the decoder's float32 rounding point."""
+def srgb_to_ap1(white):
     cones = BRADFORD @ white
     adapt = np.linalg.solve(BRADFORD, np.diag((BRADFORD @ AP1.sum(1)) / cones) @ BRADFORD)
-    to_ap1 = np.linalg.solve(AP1, adapt @ SRGB)
-    return to_ap1 @ np.linalg.inv(rows(matrices @ SRGB)).astype("f4")
+    return np.linalg.solve(AP1, adapt @ SRGB)
+
+
+def camera_basis(matrices, white):
+    """LibRaw row normalization and the decoder's float32 rounding point."""
+    return srgb_to_ap1(white) @ np.linalg.inv(rows(matrices @ SRGB)).astype("f4")
 
 
 def grid(path, channels, *, header=None, wavelengths=WAVELENGTH):
@@ -98,49 +100,58 @@ def grid(path, channels, *, header=None, wavelengths=WAVELENGTH):
     return data[:, 1:]
 
 
-def rit(path):
-    lines = path.read_text().splitlines()
-    result = {}
-    for i in range(0, len(lines), 4):
-        name = lines[i].strip()
-        samples = np.array([line.split() for line in lines[i + 1 : i + 4]], dtype=float)
-        if name in result or samples.shape != (3, 33) or not np.isfinite(samples).all():
-            raise ValueError(
-                f"{path}: expected a unique camera and 33 readings per channel: {name}"
-            )
-        nm = np.arange(400, 721, 10)
-        result[name] = np.stack(
-            [np.interp(WAVELENGTH, nm, v, left=0, right=0) for v in samples], axis=1
-        ).clip(0)
-    return result
+def sensitivity(path, *, revised):
+    """Read one rawtoaces-data camera in study wavelength order."""
+    try:
+        record = read(path)
+        license_id = record["header"]["license"]
+        spectral = record["spectral_data"]
+        channels = spectral["index"]["main"]
+        samples = spectral["data"]["main"]
+        wavelengths = [str(nm) for nm in WAVELENGTH]
+        values = np.asarray([samples[nm] for nm in wavelengths])
+    except (KeyError, TypeError, ValueError) as error:
+        raise ValueError(f"{path}: invalid rawtoaces camera: {error}") from error
+    if not isinstance(license_id, str) or not license_id.strip():
+        raise ValueError(f"{path}: expected a camera license")
+    if not revised and license_id != "Apache-2.0":
+        raise ValueError(f"{path}: expected Apache-2.0 camera license")
+    if (
+        spectral.get("units") != "relative"
+        or channels != ["R", "G", "B"]
+        or len(samples) != len(wavelengths)
+        or values.shape != (len(wavelengths), 3)
+        or values.dtype.kind not in "iuf"
+        or not np.isfinite(values).all()
+        or np.any(values < 0)
+        or not np.all(values.any(axis=0))
+    ):
+        raise ValueError(f"{path}: expected positive RGB responses on the 380:5:780 nm grid")
+    return values.astype(float, copy=False)
 
 
-def cameras(source, *, weta_only=False, revised=False):
-    raw = libraw(source / "colordata.cpp")
-    database = {} if weta_only else rit(source / "camspec_database.txt")
+def camera_pairs():
     with (STUDY / "cameras.csv").open(newline="") as stream:
-        pairs = list(csv.DictReader(stream))
-    if weta_only:
-        pairs = [row for row in pairs if row["source"].endswith(".csv")]
-    css = []
-    for row in pairs:
-        key = row["source"]
-        if key.endswith(".csv"):
-            css.append(grid(source / key, 3, header="wavelength_nm,red,green,blue"))
-        else:
-            css.append(database[key])
+        return list(csv.DictReader(stream))
+
+
+def cameras(source, *, revised=False):
+    raw = libraw(source / "colordata.cpp")
+    pairs = camera_pairs()
     matrices = np.stack([raw[row["libraw"]] for row in pairs])
-    spectra = np.stack(css)
-    # Pin the population including the camera order, not the encoding of 49
-    # upstream files. A reordering would silently change historical holdouts.
-    digest = (
-        "897a9f0189f9743f960c78098c5e661e7773847db9033c722275e1f632db7e6f"
-        if weta_only
-        else "3342053fac9de17a70df654db0ca1790c98da97cd632878c1eb90bc8f0a518e4"
-    )
-    if np.any(spectra.sum(axis=1) <= 0):
-        raise ValueError("each camera channel needs positive sensitivity")
-    if not revised and sha256(spectra.astype("<f8").tobytes()).hexdigest() != digest:
+    # Even replacement spectra must keep the same matrix order. The Frontier
+    # band fit, for example, uses the GFX 100 sensitivity at position 22.
+    if (
+        sha256(matrices.astype("<f8").tobytes()).hexdigest()
+        != "a22857f33c506c685d94fa125953322627b06e19357bfc73d2c414033cd91aac"
+    ):
+        raise ValueError("unexpected camera matrices or ordering; check cameras.csv")
+    spectra = np.stack([sensitivity(source / row["source"], revised=revised) for row in pairs])
+    if (
+        not revised
+        and sha256(spectra.astype("<f8").tobytes()).hexdigest()
+        != "897a9f0189f9743f960c78098c5e661e7773847db9033c722275e1f632db7e6f"
+    ):
         raise ValueError(
             "unexpected camera spectra or ordering; check cameras.csv and source versions"
         )
@@ -154,6 +165,8 @@ def uv(xyz):
 
 def temperature(light, observer):
     """Closest Planckian chromaticity in CIE 1960 uv, on the same 81 samples."""
+    from scipy.optimize import minimize_scalar
+
     xyz = light @ observer
     target = uv(xyz * (100 / xyz[1]))
 
@@ -166,6 +179,8 @@ def temperature(light, observer):
 
 def tilt(light, observer, kelvin):
     """Preserve the two numerical recipes used for the pooled and cool families."""
+    from scipy.optimize import brentq, minimize_scalar
+
     if kelvin <= 6000:
         slope = WAVELENGTH.astype(float) ** -1 - 1 / 560
         scale = 1000
@@ -242,11 +257,9 @@ def banks(source, *, nominal=False, measured_edge=False, revised=False):
     camera = camera_basis(raw, SRGB.sum(1))
     bands = nominal_bands() if nominal else emitters(source / "emitters.csv")
     bank = dict(camera=camera, css=css, white=white_lights(source, standard[:, 1:4]), bands=bands)
-    if nominal:
-        return {"bank": bank}
     d55, day = standard[:, 4:6].T
     rgb_css = css.copy()
-    if not measured_edge:
+    if not (nominal or measured_edge):
         # The simultaneous study recovered sensitivities under LED-B5, which
         # has zero power at 380 nm. Its D55 substitution used the 385 nm ratio.
         # This affects empty-gate gains even though film support starts at 400.
@@ -256,7 +269,7 @@ def banks(source, *, nominal=False, measured_edge=False, revised=False):
         "rgb-bank": dict(
             camera=camera,
             css=balanced(rgb_css, raw, day),
-            bands=np.vstack([bands, nominal_bands()]),
+            bands=bands if nominal else np.vstack([bands, nominal_bands()]),
         ),
     }
 
@@ -269,7 +282,7 @@ def main():
     parser.add_argument(
         "--revised-sensitivities",
         action="store_true",
-        help="allow replacement camera spectra at the same positions for a new fit",
+        help="allow replacement rawtoaces JSON spectra with their own licenses in the same slots",
     )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(

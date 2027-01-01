@@ -184,7 +184,7 @@ fn direct_photo_grid_readback_matches_the_ungraded_scalar_positive() {
     )
     .unwrap();
     let actual = sampler
-        .photo_positive(negative, matrix, &mut || false)
+        .photo_positive(negative, matrix.into(), &mut || false)
         .unwrap()
         .unwrap();
     let [width, height] = photo.size();

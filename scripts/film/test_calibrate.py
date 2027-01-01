@@ -68,12 +68,37 @@ class Calibration(unittest.TestCase):
         # whole trace. The fitted contrast is reduced by 1/(1+0.1/6).
         np.testing.assert_allclose(observed[:, 0], [2 - 60 / 61, 2 + 60 / 61])
 
+    def test_scanner_banks_reject_the_old_population_and_mixed_camera_counts(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        import numpy as np
+        from . import calibrate
+
+        with (
+            TemporaryDirectory() as directory,
+            patch.object(calibrate, "read_apd", return_value=self.apd),
+        ):
+            path = Path(directory) / "bank.npz"
+            args = SimpleNamespace(apd=None, frontier=None, bank=path, rgb_bank=None)
+            np.savez(path, camera=np.zeros((66, 3, 3)), css=np.zeros((66, 81, 3)))
+            with self.assertRaisesRegex(ValueError, "camera"):
+                calibrate.candidates(args)
+
+            args.bank, args.rgb_bank = None, path
+            np.savez(path, camera=np.zeros((48, 3, 3)), css=np.zeros((66, 81, 3)))
+            with redirect_stdout(StringIO()), self.assertRaisesRegex(ValueError, "css"):
+                calibrate.candidates(args)
+
     def test_scanner_fits_sensor_density_in_net_printing_coordinates(self):
         import numpy as np
-        from .fit import scanner
+        from .fit import rgb_scanners, scanner
 
         # The APD meter sees three isolated bands. A white scan mixes them,
-        # whereas RGB illumination selects the same bands as the meter.
+        # whereas separated RGB selects the same bands as the meter.
         camera = np.stack((self.eye, self.cycle))
         css = np.stack([self.dyes @ self.cycle.T + self.dyes] * 2)
         bands = np.stack([self.dyes] * 2)
@@ -100,6 +125,24 @@ class Calibration(unittest.TestCase):
         for polynomial in response[:-1]:
             residual = terms @ polynomial - expected
             np.testing.assert_allclose(terms.T @ residual, 0, atol=1e-10)
+
+        # With one emitter per wavelength and unit primary sensitivity, even
+        # unequal emitter powers balance back to the same white measurement.
+        rgb, summed = rgb_scanners([film], self.apd, camera, css, bands * [3, 1, 0.5])
+        np.testing.assert_allclose(summed, response[-1], atol=1e-12)
+        np.testing.assert_allclose(rgb, fit[:, :27], atol=1e-12)
+
+        with self.assertRaisesRegex(ValueError, "primary channel"):
+            rgb_scanners([film], self.apd, camera, css, bands * [0, 1, 1])
+
+    def test_ordered_rgb_sums_all_photosites_under_each_emitter(self):
+        import numpy as np
+        from .fit import rgb_sensors
+
+        css = np.array([[[1, 2, 4], [3, 0, 1]]])
+        bands = np.array([[[4, 1, 0], [1, 0, 2]]])
+        _, summed = rgb_sensors(css, bands)
+        np.testing.assert_array_equal(summed[0, 0], [[28, 7, 0], [4, 0, 8]])
 
     def test_donor_adjustment_matches_net_midscale_and_keeps_dye_ratios(self):
         import numpy as np

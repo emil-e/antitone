@@ -108,7 +108,7 @@ impl AuthoredPhotograph {
         input: impl Into<InputInterpretation>,
         roll: FilmBaseline,
         layers: GradingSnapshot,
-        matrix: DMat3,
+        matrix: impl Into<crate::processing::InputBasis>,
         area: SourceRegion,
     ) -> Result<Self, Error> {
         Self::compose(

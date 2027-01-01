@@ -63,7 +63,8 @@ fn mixed_import_preserves_negative_and_the_active_workspace() {
                     .neutral
                     .processing_transform()
                     .unwrap()
-                    .1,
+                    .1
+                    .matrix(),
                 source.info().transforms.unity
             );
             assert_eq!(
@@ -91,7 +92,8 @@ fn mixed_import_preserves_negative_and_the_active_workspace() {
                     .neutral
                     .processing_transform()
                     .unwrap()
-                    .1,
+                    .1
+                    .matrix(),
                 source.info().transforms.unity
             );
         });

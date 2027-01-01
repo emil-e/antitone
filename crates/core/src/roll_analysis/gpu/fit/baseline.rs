@@ -17,7 +17,7 @@ use crate::{
         FittedInversion, FrameSamples, FrameStatistics, Proposal, anchor_spans, gpu::ResponseModel,
     },
 };
-use glam::{DMat2, DMat3, DVec2, DVec3};
+use glam::{DMat2, DVec2, DVec3};
 use std::sync::Arc;
 
 const MIN_BALANCE_SAMPLES: usize = 256;
@@ -68,7 +68,7 @@ impl BaselineEvidence {
             return Ok(None);
         }
         let frames = supported_frames(self.frames.iter().map(|frame| FrameSamples {
-            camera_to_ap1: frame.domain.camera_to_ap1,
+            scan_basis: frame.domain.scan_basis,
             picture: &frame.picture,
         }))?;
         let negative = inversion.negative();
@@ -149,7 +149,7 @@ fn require_exposure(frames: &[FrameStatistics]) -> Result<(), Error> {
 #[derive(Clone, Copy)]
 pub struct FrameDomain {
     pub area: Rect,
-    pub camera_to_ap1: DMat3,
+    pub scan_basis: crate::processing::InputBasis,
     pub source_gain: f64,
 }
 
@@ -170,7 +170,7 @@ pub fn check_proposal(
             return Ok(false);
         }
         let area = frame.area;
-        InputTransform::new(proposal.negative, frame.camera_to_ap1)?
+        InputTransform::new(proposal.negative, frame.scan_basis)?
             .validate_source_range(field, frame.source_gain)?;
         let layers = GradingSnapshot::new(vec![AdjustmentLayer::global(*photo)])?;
         Grading::new(
@@ -268,7 +268,7 @@ mod tests {
             .collect();
         let domain = FrameDomain {
             area: [0, 0, 64, 64].into(),
-            camera_to_ap1: DMat3::IDENTITY,
+            scan_basis: glam::DMat3::IDENTITY.into(),
             source_gain: crate::capture::MAX_SOURCE_GAIN,
         };
         for negative in [
@@ -303,7 +303,7 @@ mod tests {
             assert_eq!(proposal.frames[0].balance_samples, 0);
 
             // The middle transmission gives the middle luminance of the neutral ramp.
-            let median = InputPipeline::new(negative, domain.camera_to_ap1)
+            let median = InputPipeline::new(negative, domain.scan_basis)
                 .unwrap()
                 .apply(middle)
                 .unwrap()

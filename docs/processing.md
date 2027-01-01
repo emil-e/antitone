@@ -6,6 +6,12 @@ A bright sky exposes the film more than a shaded hillside. On the developed nega
 
 Start with the light measured by the scanning camera, before white balance or a display curve. This is where lens corrections apply. A flat field, made by photographing the bare light without film, corrects remaining unevenness in the scanning setup. Otherwise a dim corner of the light source would look like denser film and become a bright corner in the positive.
 
+### Ordered RGB source measurements
+
+With all three LEDs on at once, each camera channel sees a mixture of the lights. With three separate exposures, Antitone sums the camera channels at the same position in each exposure. The resulting red, green and blue values identify the **lights**, not the camera’s sensor primaries. Keep the negative still: combining the exposures doesn’t align them.
+
+For a single capture the [scan light](../guide/conversion.md#scan-light) and camera matrix select the colour response. An ordered RGB source uses the summed response automatically. Its viewing transform is for inspection and Digital, not negative inversion. [Analyze](roll-analysis.md) still estimates one calibration for the roll, so use one scanning setup per roll.
+
 ## Film base and nominal exposure
 
 Clear, developed film gives us a reference, **Dmin**. It includes the colour of the base and any orange mask. A patch that passes half as much light as the clear film has a net optical density of about 0.30. A quarter as much gives 0.60. Each halving adds the same amount of density.

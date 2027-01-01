@@ -7,10 +7,10 @@ use crate::{
     flat_field::FlatField,
     gpu::submission::Queue,
     photographic::camera,
-    processing::{InputInterpretation, InputPipeline},
+    processing::{InputBasis, InputInterpretation, InputPipeline},
     raw::Rect,
 };
-use glam::{DMat3, DVec3};
+use glam::DVec3;
 use std::{cell::RefCell, collections::VecDeque, sync::Arc};
 type Result<T> = std::result::Result<T, Error>;
 
@@ -99,7 +99,7 @@ pub struct ImageSource<'a> {
 pub struct ImageIdentity {
     camera: SourceKey,
     input: InputInterpretation,
-    matrix: DMat3,
+    basis: InputBasis,
     correction: Option<Arc<FlatField>>,
 }
 
@@ -107,7 +107,7 @@ impl PartialEq for ImageIdentity {
     fn eq(&self, other: &Self) -> bool {
         self.camera == other.camera
             && self.input == other.input
-            && self.matrix == other.matrix
+            && self.basis == other.basis
             && self.correction == other.correction
     }
 }
@@ -122,8 +122,8 @@ impl<'a> ImageSource<'a> {
         queue: &'a Queue,
     ) -> Result<Self> {
         let input = input.into();
-        let matrix = input.camera_matrix(&source.source_key().info().transforms, reference_ev)?;
-        Self::with_transform(source, input, matrix, correction, context, queue)
+        let basis = SourceRecipe::from_pixels(source, None).input_basis(input, reference_ev)?;
+        Self::with_transform(source, input, basis, correction, context, queue)
     }
 
     #[cfg(feature = "project")]
@@ -134,11 +134,11 @@ impl<'a> ImageSource<'a> {
         queue: &'a Queue,
     ) -> Result<Self> {
         recipe.source.require_source(source)?;
-        let (input, matrix) = recipe.processing_transform()?;
+        let (input, basis) = recipe.processing_transform()?;
         Self::with_transform(
             source,
             input,
-            matrix,
+            basis,
             recipe.source.correction().cloned(),
             context,
             queue,
@@ -148,16 +148,16 @@ impl<'a> ImageSource<'a> {
     fn with_transform(
         source: &impl SourcePixels,
         input: InputInterpretation,
-        matrix: DMat3,
+        basis: InputBasis,
         correction: Option<Arc<FlatField>>,
         context: &'a Context,
         queue: &'a Queue,
     ) -> Result<Self> {
-        let pipeline = InputPipeline::new(input, matrix)?;
+        let pipeline = InputPipeline::new(input, basis)?;
         let identity = ImageIdentity {
             camera: source.source_key(),
             input,
-            matrix,
+            basis,
             correction,
         };
         Ok(ImageSource {
@@ -187,7 +187,7 @@ impl<'a> ImageSource<'a> {
     ) -> Result<crate::photographic::stages::interpretation::InputTransform> {
         crate::photographic::stages::interpretation::InputTransform::new(
             self.identity.input,
-            self.identity.matrix,
+            self.identity.basis,
         )
     }
 }

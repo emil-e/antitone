@@ -188,7 +188,7 @@ fn alternate_wb_resolves_again_from_raw_on_reopen_without_remetering_digital() {
     let recipe = reopened.accepted().image_recipe(id).unwrap();
     let (_, matrix) = recipe.neutral.processing_transform().unwrap();
     assert_eq!(
-        matrix,
+        matrix.matrix(),
         second.info().transforms.as_shot.unwrap() * ev.exp2()
     );
     assert!(!reopened.dirty());
@@ -234,7 +234,7 @@ fn cold_acquisition_uses_the_current_dng_matrix_for_preview_and_export() {
     let current_matrix = acquired.info().transforms.as_shot.unwrap();
     assert_ne!(original_matrix, current_matrix);
     assert_eq!(
-        preview.neutral.processing_transform().unwrap().1,
+        preview.neutral.processing_transform().unwrap().1.matrix(),
         current_matrix * ev.exp2()
     );
 
@@ -243,7 +243,7 @@ fn cold_acquisition_uses_the_current_dng_matrix_for_preview_and_export() {
         .image_recipe_for_capture(id, acquired.inputs().first().as_ref(), None)
         .unwrap();
     assert_eq!(
-        export.neutral.processing_transform().unwrap().1,
+        export.neutral.processing_transform().unwrap().1.matrix(),
         current_matrix * ev.exp2()
     );
     assert!(!reopened.dirty());

@@ -125,14 +125,14 @@ fn proposed_domain_checks_use_the_captured_matrix_instead_of_the_registered_conv
     assert!(fit.check_proposal(&proposal(&fit), &|| false).unwrap());
     // Sensor gains cancel in colour characterization. A large common
     // multiplier need not fit f32: the matrix itself never runs on this input.
-    fit.capture.frames[1].camera_to_ap1 = glam::DMat3::IDENTITY * 1e39;
+    fit.capture.frames[1].scan_basis = (glam::DMat3::IDENTITY * 1e39).into();
     assert!(fit.check_proposal(&proposal(&fit), &|| false).unwrap());
 
     // This independent matrix has a zero row sum in its inverse. It
     // cannot provide a neutral axis for the colour characterization.
     let matrix = glam::DMat3::from_cols(DVec3::X, DVec3::X + DVec3::Y, DVec3::Z);
     crate::capture::validate_camera_matrix(matrix).unwrap();
-    fit.capture.frames[1].camera_to_ap1 = matrix;
+    fit.capture.frames[1].scan_basis = matrix.into();
     let mut proposed = proposal(&fit);
     proposed.baseline.exposure = 16.;
     proposed.photos.last_mut().unwrap().exposure = 16.;

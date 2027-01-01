@@ -131,6 +131,34 @@ def mixtures(name):
 
 
 def scanner(donors, apd, camera, css, white, bands):
+    """White-light families and separated RGB, one band per sensor channel."""
+    families = [css[:, None] * white[group, :, None] for group in FAMILIES]
+    targets = scanner_targets(donors, apd, [*families, css[:, None] * bands])
+    return camera_fit(camera, targets)
+
+
+def rgb_sensors(css, bands):
+    """Spectral weights for simultaneous illumination and ordered channel sums."""
+    primary = (css[:, None] * bands).sum(axis=2)
+    if np.any(primary <= 0):
+        raise ValueError("each LED needs positive response on its primary channel")
+    # All photosites see the same sum of emitters, before film base and log.
+    light = (bands / primary[:, :, None, :]).sum(axis=-1, keepdims=True)
+    simultaneous = css[:, None] * light
+    # In each separate exposure one LED illuminates every photosite. Its
+    # intensity cancels against that exposure's own clear-film measurement.
+    summed = css.sum(axis=-1, keepdims=True)[:, None] * bands
+    return simultaneous, summed
+
+
+def rgb_scanners(donors, apd, camera, css, bands):
+    targets = scanner_targets(donors, apd, rgb_sensors(css, bands))
+    # A triple can combine different cameras. Pool across them rather than
+    # treating the viewing transform as a physical camera measurement.
+    return camera_fit(camera, targets[:, 0]), targets[:, 1].mean(0).astype("<f8")
+
+
+def scanner_targets(donors, apd, families):
     """Fit camera density as a quadratic in net printing density, without a neutral prior."""
     models = []
     for name, base, dyes, support in donors:
@@ -142,15 +170,15 @@ def scanner(donors, apd, camera, css, white, bands):
         inverse = np.linalg.pinv(design)
         transmission = 10**-base * support
 
-        def observe(lights):
-            sensor = css[:, None] * lights[None] * transmission[:, None]
-            return inverse @ Observation(sensor, dyes).density(amounts)
+        def observe(sensors):
+            observer = Observation(sensors * transmission[:, None], dyes)
+            return (inverse @ observer.density(amounts)).mean(1)
 
-        # Batch broad-band lights to bound the intermediate camera spectra.
-        blocks = np.concatenate([observe(x) for x in np.array_split(white[:, :, None], 5)], 1)
-        families = [blocks[:, group].mean(1) for group in FAMILIES]
-        models.append(np.stack([*families, observe(bands).mean(1)], axis=1))
+        models.append(np.stack([observe(group) for group in families], axis=1))
 
+    return np.mean(models, axis=0)
+
+
+def camera_fit(camera, targets):
     features = rows(inv(camera)).reshape(len(camera), 9)
-    targets = np.mean(models, axis=0).reshape(len(camera), -1)
-    return ridge(features, targets).astype("<f8")
+    return ridge(features, targets.reshape(len(camera), -1)).astype("<f8")

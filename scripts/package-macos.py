@@ -170,6 +170,7 @@ def write_notices(resources):
     for path in [
         "LICENSE",
         "NOTICE.md",
+        "licenses/Apache-2.0.txt",
         "assets/fonts/OFL.txt",
         "assets/ocio/LICENSE-OpenColorIO.txt",
     ]:

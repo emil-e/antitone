@@ -2,7 +2,7 @@
 //! that affect it; calibration measurements stop before the roll's balance.
 
 use super::{
-    InputTransform, InspectionView,
+    Basis, InputTransform, InspectionView,
     model::{Conversion, Inversion},
     scanner::Scanner,
 };
@@ -11,23 +11,11 @@ use crate::{
     evaluation::{Function, Value, value},
     photographic::parameters::{CameraMatrix, matrix_columns},
     processing::{
-        Calibration, Illumination,
+        Calibration, Illumination, InputBasis,
         film_basis::{K_DENSITY, K_TO_AP1},
     },
 };
 use glam::{DMat3, Vec4};
-use std::hash::{Hash, Hasher};
-
-#[derive(Debug, PartialEq)]
-struct Basis(DMat3);
-
-impl Hash for Basis {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        for coefficient in self.0.to_cols_array() {
-            crate::float_hash::f64(coefficient, state);
-        }
-    }
-}
 
 pub(super) fn require_base(calibration: Calibration) -> Result<(), Error> {
     // GPU arithmetic may flush subnormal references to zero before division.
@@ -42,13 +30,7 @@ pub(super) fn require_base(calibration: Calibration) -> Result<(), Error> {
 
 // Identical captures of each block share a uniform binding when the evaluator
 // fuses these functions. The Value keys track only the fields each one reads.
-fn corrected(
-    camera: Value,
-    calibration: Calibration,
-    illumination: Illumination,
-    matrix: DMat3,
-    scanner: &Scanner,
-) -> Result<Value, Error> {
+fn corrected(camera: Value, calibration: Calibration, scanner: &Scanner) -> Result<Value, Error> {
     let acquisition = scanner.acquisition(calibration.dmin);
     let function = |entry| {
         let code = concat!(
@@ -70,7 +52,7 @@ fn corrected(
         measured,
         value::Operation::pointwise_function(
             "scanner characterization",
-            (illumination, Basis(matrix)),
+            scanner.model,
             function("characterize"),
         ),
     )?)
@@ -81,12 +63,11 @@ pub(crate) fn corrected_densities(
     camera: Value,
     calibration: Calibration,
     illumination: Illumination,
-    matrix: DMat3,
+    basis: InputBasis,
 ) -> Result<Value, Error> {
-    crate::capture::validate_camera_matrix(matrix)?;
     require_base(calibration.validate()?)?;
-    let scanner = Scanner::new(illumination, matrix)?;
-    corrected(camera, calibration, illumination, matrix, &scanner)
+    let scanner = Scanner::new(illumination, basis)?;
+    corrected(camera, calibration, &scanner)
 }
 
 fn characteristic(inversion: Inversion) -> [Vec4; 2] {
@@ -139,13 +120,11 @@ impl InputTransform {
             }
             Conversion::Colour {
                 calibration,
-                illumination,
                 scanner,
                 slopes,
                 inversion,
             } => {
-                let densities =
-                    corrected(camera, *calibration, *illumination, self.matrix(), scanner)?;
+                let densities = corrected(camera, *calibration, scanner)?;
                 let [shape, tail] = characteristic(*inversion);
                 let [r, g, b] = matrix_columns(K_DENSITY);
                 let [x, y, z] = matrix_columns(K_TO_AP1);

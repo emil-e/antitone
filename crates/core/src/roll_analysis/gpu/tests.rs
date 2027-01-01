@@ -5,6 +5,7 @@ use crate::{
     processing::{Calibration, InputPipeline},
     roll_analysis::gpu::fit::{BalanceSource, BaselineEvidence, BaselineFrame, FrameDomain},
 };
+use glam::DMat3;
 
 fn negative() -> NegativeInput {
     NegativeInput::from(Calibration {
@@ -35,7 +36,7 @@ fn response_batches_keep_frame_and_site_order_hdr_values_and_reuse_parameterized
             .chunks(MAX_SAMPLES_PER_FRAME)
             .chain(std::iter::once(&[][..]))
             .map(|picture| FrameSamples {
-                camera_to_ap1: DMat3::IDENTITY,
+                scan_basis: DMat3::IDENTITY.into(),
                 picture,
             })
             .collect();
@@ -102,7 +103,7 @@ fn mixed_camera_mappings_supply_each_photos_colour_vote_and_exposure_with_correc
     let frames: Vec<_> = [(301, 0.05, 0.8), (401, 0.07, 0.7)]
         .into_iter()
         .zip(matrices)
-        .map(|((count, low, high), camera_to_ap1)| {
+        .map(|((count, low, high), scan_basis)| {
             let picture = (0..count)
                 .map(|index| {
                     let transmission = low + (high - low) * index as f64 / (count - 1) as f64;
@@ -117,7 +118,7 @@ fn mixed_camera_mappings_supply_each_photos_colour_vote_and_exposure_with_correc
             BaselineFrame {
                 domain: FrameDomain {
                     area: [0, 0, 64, 64].into(),
-                    camera_to_ap1,
+                    scan_basis: scan_basis.into(),
                     source_gain: crate::capture::MAX_SOURCE_GAIN,
                 },
                 picture,
@@ -129,7 +130,7 @@ fn mixed_camera_mappings_supply_each_photos_colour_vote_and_exposure_with_correc
     let positives: Vec<Vec<_>> = frames
         .iter()
         .map(|frame| {
-            let pipe = InputPipeline::new(negative, frame.domain.camera_to_ap1).unwrap();
+            let pipe = InputPipeline::new(negative, frame.domain.scan_basis).unwrap();
             frame
                 .picture
                 .iter()
@@ -184,7 +185,7 @@ fn response_batches_stop_before_acquisition_or_during_delivery_and_can_be_reused
     let points = vec![DVec3::splat(0.03); 512];
     let read = |picture: &[DVec3], stop: &dyn Fn() -> bool| {
         let frame = FrameSamples {
-            camera_to_ap1: DMat3::IDENTITY,
+            scan_basis: DMat3::IDENTITY.into(),
             picture,
         };
         model.measure(&[frame], &stop, |camera, matrix| {

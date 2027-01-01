@@ -1,9 +1,13 @@
 //! Captured photographic input transforms and source-inspection interpretation.
 
-use super::model::Conversion;
+use super::{Basis, model::Conversion, scanner::Model};
 #[cfg(feature = "render")]
 use crate::evaluation::{Function, Value, value};
-use crate::{Error, processing::InputInterpretation};
+use crate::{
+    Error,
+    color::Balance,
+    processing::{Calibration, Characteristic, InputBasis, InputInterpretation},
+};
 use crate::{
     photographic::camera::ProcessingSource,
     photographic::parameters::{CameraMatrix, ProcessingParameters},
@@ -112,37 +116,57 @@ pub struct InputTransform(std::sync::Arc<PreparedInput>);
 #[derive(Debug)]
 struct PreparedInput {
     input: InputInterpretation,
-    matrix: DMat3,
+    basis: InputBasis,
     conversion: Conversion,
+}
+
+#[derive(PartialEq, Hash)]
+enum Key {
+    Digital(Basis),
+    Silver(Calibration, Characteristic),
+    Colour(Calibration, Characteristic, Balance, Model),
 }
 
 impl PartialEq for InputTransform {
     fn eq(&self, other: &Self) -> bool {
-        self.input() == other.input() && self.colour_basis() == other.colour_basis()
+        self.key() == other.key()
     }
 }
 
 impl Hash for InputTransform {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        self.input().hash(state);
-        if let Some(matrix) = self.colour_basis() {
-            for coefficient in matrix.to_cols_array() {
-                crate::float_hash::f64(coefficient, state);
-            }
-        }
+        self.key().hash(state);
     }
 }
 
 impl InputTransform {
-    // The source retains its camera basis for inspection, but B&W uses no colour transform.
-    fn colour_basis(&self) -> Option<DMat3> {
-        (!self.input().is_black_and_white()).then(|| self.matrix())
+    // Key the effective conversion. A roll light can change without altering
+    // an ordered RGB scan, just as a viewing matrix cannot affect silver.
+    fn key(&self) -> Key {
+        match self.conversion() {
+            Conversion::Digital(matrix) => Key::Digital(Basis(*matrix)),
+            Conversion::BlackAndWhite {
+                calibration,
+                inversion,
+            } => Key::Silver(*calibration, inversion.curve.shape),
+            Conversion::Colour {
+                calibration,
+                inversion,
+                scanner,
+                ..
+            } => Key::Colour(
+                *calibration,
+                inversion.curve.shape,
+                self.input().gamma_balance(),
+                scanner.model,
+            ),
+        }
     }
 
     #[cfg(feature = "project")]
     pub(crate) fn from_recipe(recipe: &crate::image_recipe::NeutralRecipe) -> Result<Self, Error> {
-        let (input, matrix) = recipe.processing_transform()?;
-        Self::new(input, matrix)
+        let (input, basis) = recipe.processing_transform()?;
+        Self::new(input, basis)
     }
 
     /// Select the conversion for unbalanced camera light. A missing capture white
@@ -157,9 +181,13 @@ impl InputTransform {
         Self::new(input, input.camera_matrix(camera, reference_ev)?)
     }
 
-    pub fn new(input: impl Into<InputInterpretation>, matrix: DMat3) -> Result<Self, Error> {
+    pub fn new(
+        input: impl Into<InputInterpretation>,
+        basis: impl Into<InputBasis>,
+    ) -> Result<Self, Error> {
         let input = input.into();
-        let conversion = Conversion::new(input, matrix)?;
+        let basis = basis.into();
+        let conversion = Conversion::new(input, basis)?;
         match conversion {
             Conversion::Digital(matrix) => {
                 CameraMatrix::new(matrix)?;
@@ -171,7 +199,7 @@ impl InputTransform {
         }
         Ok(Self(std::sync::Arc::new(PreparedInput {
             input,
-            matrix,
+            basis,
             conversion,
         })))
     }
@@ -185,7 +213,7 @@ impl InputTransform {
     }
 
     pub(crate) fn matrix(&self) -> DMat3 {
-        self.0.matrix
+        self.0.basis.matrix()
     }
 
     #[cfg(all(test, feature = "raw"))]

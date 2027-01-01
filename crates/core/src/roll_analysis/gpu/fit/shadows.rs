@@ -1,7 +1,11 @@
 use super::{BaseSource, InversionFrame, RebateSample, SamplingEligibility};
 use crate::{
-    Error, flat_field::FlatField, photographic::stages::interpretation::record_density_slope,
-    processing::NegativeInput, raw::Rect, scan::AnalysisInput,
+    Error,
+    flat_field::FlatField,
+    photographic::stages::interpretation::record_density_slope,
+    processing::{InputBasis, NegativeInput},
+    raw::Rect,
+    scan::AnalysisInput,
 };
 use glam::{DMat3, DVec3};
 use rayon::prelude::*;
@@ -86,7 +90,7 @@ pub(super) fn guard_shadows(
     let prepared = frames
         .iter()
         .map(|frame| {
-            let guard = ShadowGuard::new(negative, frame.measurements.camera_to_ap1)?;
+            let guard = ShadowGuard::new(negative, frame.measurements.scan_basis)?;
             Ok((frame, guard))
         })
         .collect::<Result<Vec<_>, Error>>()?;
@@ -132,9 +136,9 @@ struct ShadowGuard {
 }
 
 impl ShadowGuard {
-    fn new(negative: NegativeInput, camera_to_ap1: DMat3) -> Result<Self, Error> {
+    fn new(negative: NegativeInput, basis: InputBasis) -> Result<Self, Error> {
         let records = if let Some(light) = negative.illumination() {
-            let slope = record_density_slope(light, camera_to_ap1)?;
+            let slope = record_density_slope(light, basis)?;
             // A common log gain moves each record by its row sum. Normalize
             // so that each row predicts the log gain needed to reach zero.
             let response = slope * DVec3::ONE;
@@ -357,10 +361,10 @@ mod tests {
             DVec3::new(0., -0.15, 1.15),
         );
         let quiet = Discount::default();
-        let guard = ShadowGuard::new(negative, camera).unwrap();
+        let guard = ShadowGuard::new(negative, camera.into()).unwrap();
         let shadow = base * DVec3::new(1.153, 1.091, 0.898);
         // Solving the three linearized record equations for this light gives
-        // factors of about 1.147, 1.144 and 0.887, despite only 1.091 in green.
+        // factors of about 1.147, 1.144 and 0.885, despite only 1.091 in green.
         assert!((1.143..1.145).contains(&guard.ratio(shadow, &quiet)));
         let foliage = base * DVec3::new(0.776, 0.494, 1.150);
         assert_eq!(guard.ratio(foliage, &quiet), 1.);
@@ -371,12 +375,20 @@ mod tests {
             assert_eq!(guard.ratio(base * DVec3::new(1.1, green, 1.1), &quiet), 1.);
         }
 
+        let summed = ShadowGuard::new(negative, InputBasis::SummedRgb).unwrap();
+        assert!((1.101..1.102).contains(&summed.ratio(shadow, &quiet)));
+
         negative.kind = NegativeKind::Colour {
             illumination: Illumination::NarrowbandRgb {},
             gamma_balance: Default::default(),
         };
-        let narrow = ShadowGuard::new(negative, camera).unwrap();
-        assert!((1.100..1.101).contains(&narrow.ratio(shadow, &quiet)));
+        let simultaneous = ShadowGuard::new(negative, camera.into()).unwrap();
+        assert!((1.139..1.140).contains(&simultaneous.ratio(shadow, &quiet)));
+        let unchanged = ShadowGuard::new(negative, InputBasis::SummedRgb).unwrap();
+        assert_eq!(
+            summed.ratio(shadow, &quiet),
+            unchanged.ratio(shadow, &quiet)
+        );
     }
 
     #[test]
@@ -432,7 +444,7 @@ mod tests {
         let negative = NegativeInput::black_and_white(Calibration { dmin: base });
         let ratio = |step: DVec3| {
             let rebate = rebate_row([base - step, base + step].repeat(40));
-            let guard = ShadowGuard::new(negative, DMat3::IDENTITY).unwrap();
+            let guard = ShadowGuard::new(negative, DMat3::IDENTITY.into()).unwrap();
             let discount = Discount::from_rebate(std::iter::once((&guard, rebate.as_slice())));
             guard.ratio(base * 1.04, &discount)
         };
@@ -449,7 +461,7 @@ mod tests {
             .map(|i| rebate_row([base * if i % 2 == 0 { 0.9 } else { 1.1 }]))
             .collect();
         rebates.push(rebate_row([base * 0.95, base * 1.05].repeat(4)));
-        let guard = ShadowGuard::new(negative, DMat3::IDENTITY).unwrap();
+        let guard = ShadowGuard::new(negative, DMat3::IDENTITY.into()).unwrap();
         let discount = Discount::from_rebate(rebates.iter().map(|r| (&guard, r.as_slice())));
         assert_eq!(guard.ratio(base * 1.04, &discount), 1.04);
     }
@@ -491,7 +503,7 @@ mod tests {
         let negative = NegativeInput::from(Calibration {
             dmin: DVec3::splat(1.005 * 3000. / 4031.),
         });
-        let guard = ShadowGuard::new(negative, matrix).unwrap();
+        let guard = ShadowGuard::new(negative, matrix.into()).unwrap();
         let quiet = Discount::default();
         let scale = |map| {
             frame_scale(&input, map, &support, &guard, &quiet, &|| false)
@@ -510,7 +522,7 @@ mod tests {
         // base must keep the original guard even with this noisy partial rebate.
         let base = negative.calibration.dmin;
         let measurements = FrameMeasurements {
-            camera_to_ap1: matrix,
+            scan_basis: matrix.into(),
             rebate: rebate_row([base * 0.95, base * 1.05].repeat(6)),
             picture: vec![],
         };
@@ -550,7 +562,7 @@ mod tests {
     fn supported_narrow_shadows_move_black_but_specks_and_excluded_patches_do_not() {
         let base = DVec3::new(0.42, 0.3, 0.14);
         let negative = NegativeInput::from(Calibration { dmin: base });
-        let shadow = ShadowGuard::new(negative, DMat3::IDENTITY).unwrap();
+        let shadow = ShadowGuard::new(negative, DMat3::IDENTITY.into()).unwrap();
         let quiet = Discount::default();
         let dimensions = [16, 16];
         let mut pixels = [base * 0.8; 256];
@@ -606,7 +618,7 @@ mod tests {
         let colour = NegativeInput::from(calibration);
         let bw = NegativeInput::black_and_white(calibration);
         let measure = |negative| {
-            let guard = ShadowGuard::new(negative, DMat3::IDENTITY).unwrap();
+            let guard = ShadowGuard::new(negative, DMat3::IDENTITY.into()).unwrap();
             let ratios = std::array::from_fn::<_, PATCH, _>(|i| {
                 let mut scan = calibration.dmin * 0.5;
                 scan[i % 3] = 1.125 * calibration.dmin[i % 3];
@@ -620,7 +632,7 @@ mod tests {
         assert_eq!(measure(colour), 1.);
         assert_eq!(measure(bw), 1.);
         let scan = DVec3::new(0.625, 0.25, 0.0625);
-        let silver = ShadowGuard::new(bw, DMat3::IDENTITY).unwrap();
+        let silver = ShadowGuard::new(bw, DMat3::IDENTITY.into()).unwrap();
         assert_eq!(silver.ratio(scan, &Discount::default()), 15. / 14.);
     }
 

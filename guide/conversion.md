@@ -15,11 +15,17 @@ edits stay in place. Use **Undo** to restore the previous mode and Film settings
 
 ## Scan light
 
-For colour negatives, choose the light you used to scan the roll. For **White light**,
-set the light’s colour temperature in kelvin (default 6500 K). Choose **Narrowband RGB**
-for a source with separate narrow red, green and blue bands. Changing the light
-reinterprets the scan without updating the calibration. Rerun Analyze before grading
-if you want a fresh starting point.
+For colour negatives scanned in **one exposure**, choose **White light** and set
+the colour temperature in kelvin (default 6500 K), or choose **RGB** if red,
+green and blue LEDs lit the film together.
+
+If the project groups **three exposures** as one photo, one each under red,
+green and blue light, Antitone uses RGB automatically. On a mixed roll,
+**Scan light** controls all single-capture photos, even when you’re viewing
+a three-capture photo.
+
+Changing the light keeps your calibration. Rerun Analyze before grading if you
+want a fresh starting point.
 
 ## Flat-field correction
 

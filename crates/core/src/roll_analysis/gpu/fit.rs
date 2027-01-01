@@ -13,7 +13,7 @@ use crate::{
     scan_regions::Areas,
     spatial_metadata::SourceRegions,
 };
-use glam::{DMat3, DVec3};
+use glam::DVec3;
 
 mod baseline;
 mod picture_base;
@@ -76,7 +76,7 @@ fn rebate_row(light: impl IntoIterator<Item = DVec3>) -> Vec<RebateSample> {
 
 /// Corrected original-site samples admitted by the captured spatial support.
 pub struct FrameMeasurements {
-    pub camera_to_ap1: DMat3,
+    pub scan_basis: crate::processing::InputBasis,
     pub rebate: Vec<RebateSample>,
     pub picture: Vec<DVec3>,
 }
@@ -84,7 +84,7 @@ pub struct FrameMeasurements {
 pub fn sample_frame(
     sampler: &CameraSampler<'_>,
     active: Rect,
-    camera_to_ap1: DMat3,
+    scan_basis: crate::processing::InputBasis,
     areas: &Areas,
     regions: Option<&SourceRegions>,
     cancelled: &impl Fn() -> bool,
@@ -116,7 +116,7 @@ pub fn sample_frame(
         picture
     };
     Ok(Some(FrameMeasurements {
-        camera_to_ap1,
+        scan_basis,
         rebate,
         picture,
     }))
@@ -150,7 +150,7 @@ pub fn fit_inversion(
         return Ok(None);
     }
     let samples = supported_frames(frames.iter().map(|frame| FrameSamples {
-        camera_to_ap1: frame.measurements.camera_to_ap1,
+        scan_basis: frame.measurements.scan_basis,
         picture: &frame.measurements.picture,
     }))?;
     let rebate = frames
@@ -292,7 +292,7 @@ mod tests {
         let measurements = sample_frame(
             &sampler,
             area,
-            scan.info().transforms.unity,
+            scan.info().transforms.unity.into(),
             &areas,
             Some(&regions),
             &|| false,
@@ -330,7 +330,7 @@ mod tests {
         // A thin strip still contributes when another frame has enough
         // samples by itself. Each original site votes once in the pooled median.
         let peer = FrameMeasurements {
-            camera_to_ap1: scan.info().transforms.unity,
+            scan_basis: scan.info().transforms.unity.into(),
             rebate: rebate_row([expected * 1.1; 80]),
             picture: vec![],
         };
@@ -355,67 +355,72 @@ mod tests {
         // lower reference so a supported shadow must raise it before the fit.
         let base = DVec3::splat(1800. / 4031.);
         let first = FrameMeasurements {
-            camera_to_ap1: scan.info().transforms.unity,
+            scan_basis: scan.info().transforms.unity.into(),
             rebate: rebate_row([base; 80]),
             picture: vec![base * DVec3::new(0.25, 0.38, 0.43); 512],
         };
-        let second = FrameMeasurements {
-            camera_to_ap1: DMat3::IDENTITY,
-            rebate: vec![],
-            picture: vec![base * DVec3::new(0.44, 0.31, 0.26); 1024],
-        };
-        let frames = [&first, &second].map(|measurements| InversionFrame {
-            grid: &grid,
-            areas: &areas,
-            regions: None,
-            measurements,
-        });
-        for illumination in [Illumination::default(), Illumination::NarrowbandRgb {}] {
-            let input = NegativeInput {
-                calibration: Calibration { dmin: DVec3::ONE },
-                kind: NegativeKind::Colour {
-                    illumination,
-                    gamma_balance: Default::default(),
-                },
-                characteristic: Default::default(),
+        for scan_basis in [
+            crate::processing::InputBasis::Matrix(glam::DMat3::IDENTITY),
+            crate::processing::InputBasis::SummedRgb,
+        ] {
+            let second = FrameMeasurements {
+                scan_basis,
+                rebate: vec![],
+                picture: vec![base * DVec3::new(0.44, 0.31, 0.26); 1024],
             };
-            let (fit, source) = fit_inversion(
-                renderer.evaluation(),
-                &queue,
-                &frames,
-                input.into(),
-                None,
-                &|| false,
-            )
-            .unwrap()
-            .unwrap();
-            assert_eq!(source, BaseSource::Rebate);
-            let fitted = fit.negative();
-            assert!(fitted.calibration.dmin.min_element() > base.x * 1.05);
-            let density = |frame: &FrameMeasurements, calibration| {
-                corrected_densities(
-                    frame.picture[0],
-                    calibration,
-                    illumination,
-                    frame.camera_to_ap1,
+            let frames = [&first, &second].map(|measurements| InversionFrame {
+                grid: &grid,
+                areas: &areas,
+                regions: None,
+                measurements,
+            });
+            for illumination in [Illumination::default(), Illumination::NarrowbandRgb {}] {
+                let input = NegativeInput {
+                    calibration: Calibration { dmin: DVec3::ONE },
+                    kind: NegativeKind::Colour {
+                        illumination,
+                        gamma_balance: Default::default(),
+                    },
+                    characteristic: Default::default(),
+                };
+                let (fit, source) = fit_inversion(
+                    renderer.evaluation(),
+                    &queue,
+                    &frames,
+                    input.into(),
+                    None,
+                    &|| false,
                 )
                 .unwrap()
-            };
-            // Both plateaus exceed 0.5% support. Each channel therefore
-            // takes the larger of their two individually corrected densities.
-            let spans =
-                |calibration| density(&first, calibration).max(density(&second, calibration));
-            let expected = spans(fitted.calibration);
-            assert_ne!(expected, density(&first, fitted.calibration));
-            assert_ne!(expected, density(&second, fitted.calibration));
-            let slopes = fitted.gamma_balance().offsets().unwrap().exp();
-            let uniform = expected / slopes;
-            assert!(
-                uniform.max_element() - uniform.min_element() < 2e-5,
-                "{uniform}"
-            );
-            let stale = spans(Calibration { dmin: base }) / slopes;
-            assert!(stale.max_element() - stale.min_element() > 1e-4);
+                .unwrap();
+                assert_eq!(source, BaseSource::Rebate);
+                let fitted = fit.negative();
+                assert!(fitted.calibration.dmin.min_element() > base.x * 1.05);
+                let density = |frame: &FrameMeasurements, calibration| {
+                    corrected_densities(
+                        frame.picture[0],
+                        calibration,
+                        illumination,
+                        frame.scan_basis,
+                    )
+                    .unwrap()
+                };
+                // Both plateaus exceed 0.5% support. Each channel therefore
+                // takes the larger of their two individually corrected densities.
+                let spans =
+                    |calibration| density(&first, calibration).max(density(&second, calibration));
+                let expected = spans(fitted.calibration);
+                assert_ne!(expected, density(&first, fitted.calibration));
+                assert_ne!(expected, density(&second, fitted.calibration));
+                let slopes = fitted.gamma_balance().offsets().unwrap().exp();
+                let uniform = expected / slopes;
+                assert!(
+                    uniform.max_element() - uniform.min_element() < 2e-5,
+                    "{uniform}"
+                );
+                let stale = spans(Calibration { dmin: base }) / slopes;
+                assert!(stale.max_element() - stale.min_element() > 1e-4);
+            }
         }
     }
 

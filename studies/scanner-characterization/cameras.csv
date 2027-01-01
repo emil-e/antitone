@@ -1,67 +1,49 @@
 source,libraw
-prf-academy-rawtoaces-canon-digital-rebel-xti-ea37526e8151-r1.csv,Canon EOS 400D
-prf-academy-rawtoaces-canon-eos-100d-a6a160d617f5-r1.csv,Canon EOS 100D
-prf-academy-rawtoaces-canon-eos-1d-x-mark-ii-719e12a54d7e-r1.csv,Canon EOS-1D X Mark II
-prf-academy-rawtoaces-canon-eos-1ds-mark-ii-f2b356ba91c5-r1.csv,Canon EOS-1Ds Mark II
-prf-academy-rawtoaces-canon-eos-1ds-mark-iii-337420bff14a-r1.csv,Canon EOS-1Ds Mark III
-prf-academy-rawtoaces-canon-eos-200d-f9aaa157bf8c-r1.csv,Canon EOS 200D
-prf-academy-rawtoaces-canon-eos-200d-ii-74eae917669a-r1.csv,Canon EOS 250D
-prf-academy-rawtoaces-canon-eos-5d-cbb73ad5103a-r1.csv,Canon EOS 5D
-prf-academy-rawtoaces-canon-eos-5d-mark-ii-3dd2394e07f0-r1.csv,Canon EOS 5D Mark II
-prf-academy-rawtoaces-canon-eos-5d-mark-iii-d8f9db387399-r1.csv,Canon EOS 5D Mark III
-prf-academy-rawtoaces-canon-eos-5d-mark-iv-c3d5bc6a271f-r1.csv,Canon EOS 5D Mark IV
-prf-academy-rawtoaces-canon-eos-5ds-f624c3a2b90d-r1.csv,Canon EOS 5DS
-prf-academy-rawtoaces-canon-eos-600d-9a4700eb7228-r1.csv,Canon EOS 600D
-prf-academy-rawtoaces-canon-eos-m-ceb7015727f8-r1.csv,Canon EOS M
-prf-academy-rawtoaces-canon-eos-r-94069a205897-r1.csv,Canon EOS R
-prf-academy-rawtoaces-canon-eos-r10-288a0398decd-r1.csv,Canon EOS R10
-prf-academy-rawtoaces-canon-eos-r5-6d35746dc44a-r1.csv,Canon EOS R5
-prf-academy-rawtoaces-canon-eos-r5m2-b58e96628aa2-r1.csv,Canon EOS R5 Mark II
-prf-academy-rawtoaces-canon-eos-r6-8ff0f7329084-r1.csv,Canon EOS R6
-prf-academy-rawtoaces-canon-eos-r6m2-6819e47131df-r1.csv,Canon EOS R6 Mark II
-prf-academy-rawtoaces-canon-eos-rp-ed3df43361ff-r1.csv,Canon EOS RP
-prf-academy-rawtoaces-canon-powershot-s90-30da0d87505d-r1.csv,Canon PowerShot S90
-prf-academy-rawtoaces-fujifilm-gfx-100-d47bd7ec461f-r1.csv,Fujifilm GFX 100
-prf-academy-rawtoaces-fujifilm-x-t3-2492e22b8422-r1.csv,Fujifilm X-T3
-prf-academy-rawtoaces-fujifilm-x-t4-e36299929d3d-r1.csv,Fujifilm X-T4
-prf-academy-rawtoaces-nikon-d200-872cacb38513-r1.csv,Nikon D200
-prf-academy-rawtoaces-nikon-d3300-c8b1ef054107-r1.csv,Nikon D3300
-prf-academy-rawtoaces-nikon-d5100-0800c28a3525-r1.csv,Nikon D5100
-prf-academy-rawtoaces-nikon-d5300-a48420e76ccf-r1.csv,Nikon D5300
-prf-academy-rawtoaces-nikon-d70-8fb861c9aeae-r1.csv,Nikon D70
-prf-academy-rawtoaces-nikon-d700-28d4e1d91335-r1.csv,Nikon D700
-prf-academy-rawtoaces-nikon-d7000-4002530a868b-r1.csv,Nikon D7000
-prf-academy-rawtoaces-nikon-d800e-8e8bd2ee474d-r1.csv,Nikon D800
-prf-academy-rawtoaces-nikon-d810-fe768979da5b-r1.csv,Nikon D810
-prf-academy-rawtoaces-nikon-d850-8a22f9092a4c-r1.csv,Nikon D850
-prf-academy-rawtoaces-nikon-z-f-0fafdf21d42b-r1.csv,Nikon Z f
-prf-academy-rawtoaces-panasonic-dc-gx9-b354d7fb9b3d-r1.csv,Panasonic DC-GX9
-prf-academy-rawtoaces-sony-dsc-rx100m4-73d081a99f4d-r1.csv,Sony DSC-RX100M
-prf-academy-rawtoaces-sony-ilce-6400-9d44a700c154-r1.csv,Sony ILCE-6400
-prf-academy-rawtoaces-sony-ilce-7cm2-4d8843e19d7d-r1.csv,Sony ILCE-7CM2
-prf-academy-rawtoaces-sony-ilce-7m3-c6006a237e63-r1.csv,Sony ILCE-7M3
-prf-academy-rawtoaces-sony-ilce-7m4-f7a8dc024ef9-r1.csv,Sony ILCE-7M4
-prf-academy-rawtoaces-sony-ilce-7rm2-3a3d6650421e-r1.csv,Sony ILCE-7RM2
-prf-academy-rawtoaces-sony-ilce-7rm3-0359aad186a6-r1.csv,Sony ILCE-7RM3
-prf-academy-rawtoaces-sony-ilce-7rm4-2e2efe8ca7b9-r1.csv,Sony ILCE-7RM4
-prf-academy-rawtoaces-sony-ilce-7sm2-14570ed48d5e-r1.csv,Sony ILCE-7S
-prf-academy-rawtoaces-sony-ilce-7sm3-de172c494bce-r1.csv,Sony ILCE-7SM3
-prf-academy-rawtoaces-sony-ilce-9-60a9d16df752-r1.csv,Sony ILCE-9
-Canon 1DMarkIII,Canon EOS-1D Mark III
-Canon 20D,Canon EOS 20D
-Canon 300D,Canon EOS 300D
-Canon 40D,Canon EOS 40D
-Canon 500D,Canon EOS 500D
-Canon 50D,Canon EOS 50D
-Canon 60D,Canon EOS 60D
-Nikon D3X,Nikon D3X
-Nikon D3,Nikon D3
-Nikon D300s,Nikon D300
-Nikon D40,Nikon D40
-Nikon D50,Nikon D50
-Nikon D80,Nikon D80
-Nikon D90,Nikon D90
-Olympus E-PL2,Olympus E-PL2
-Pentax K-5,Pentax K-5
-Pentax Q,Pentax Q
-SONY NEX-5N,Sony NEX-5N
+Canon_Digital_Rebel_XTi_380_780_5.json,Canon EOS 400D
+Canon_EOS_100D_380_780_5.json,Canon EOS 100D
+Canon_EOS-1D_X_Mark_II_380_780_5.json,Canon EOS-1D X Mark II
+Canon_EOS-1Ds_Mark_II_380_780_5.json,Canon EOS-1Ds Mark II
+Canon_EOS-1Ds_Mark_III_380_780_5.json,Canon EOS-1Ds Mark III
+Canon_EOS_200D_380_780_5.json,Canon EOS 200D
+Canon_EOS_200D_II_380_780_5.json,Canon EOS 250D
+Canon_EOS_5D_380_780_5.json,Canon EOS 5D
+Canon_EOS_5D_Mark_II_380_780_5.json,Canon EOS 5D Mark II
+Canon_EOS_5D_Mark_III_380_780_5.json,Canon EOS 5D Mark III
+Canon_EOS_5D_Mark_IV_380_780_5.json,Canon EOS 5D Mark IV
+Canon_EOS_5DS_380_780_5.json,Canon EOS 5DS
+Canon_EOS_600D_380_780_5.json,Canon EOS 600D
+Canon_EOS_M_380_780_5.json,Canon EOS M
+Canon_EOS_R_380_780_5.json,Canon EOS R
+Canon_EOS_R10_380_780_5.json,Canon EOS R10
+Canon_EOS_R5_380_780_5.json,Canon EOS R5
+Canon_EOS_R5m2_380_780_5.json,Canon EOS R5 Mark II
+Canon_EOS_R6_380_780_5.json,Canon EOS R6
+Canon_EOS_R6m2_380_780_5.json,Canon EOS R6 Mark II
+Canon_EOS_RP_380_780_5.json,Canon EOS RP
+Canon_PowerShot_S90_380_780_5.json,Canon PowerShot S90
+Fujifilm_GFX_100_380_780_5.json,Fujifilm GFX 100
+Fujifilm_X-T3_380_780_5.json,Fujifilm X-T3
+Fujifilm_X-T4_380_780_5.json,Fujifilm X-T4
+Nikon_D200_380_780_5.json,Nikon D200
+Nikon_D3300_380_780_5.json,Nikon D3300
+Nikon_D5100_380_780_5.json,Nikon D5100
+Nikon_D5300_380_780_5.json,Nikon D5300
+Nikon_D70_380_780_5.json,Nikon D70
+Nikon_D700_380_780_5.json,Nikon D700
+Nikon_D7000_380_780_5.json,Nikon D7000
+Nikon_D800E_380_780_5.json,Nikon D800
+Nikon_D810_380_780_5.json,Nikon D810
+Nikon_D850_380_780_5.json,Nikon D850
+Nikon_Z_f_380_780_5.json,Nikon Z f
+Panasonic_DC-GX9_380_780_5.json,Panasonic DC-GX9
+Sony_DSC-RX100M4_380_780_5.json,Sony DSC-RX100M
+Sony_ILCE-6400_380_780_5.json,Sony ILCE-6400
+Sony_ILCE-7CM2_380_780_5.json,Sony ILCE-7CM2
+Sony_ILCE-7M3_380_780_5.json,Sony ILCE-7M3
+Sony_ILCE-7M4_380_780_5.json,Sony ILCE-7M4
+Sony_ILCE-7RM2_380_780_5.json,Sony ILCE-7RM2
+Sony_ILCE-7RM3_380_780_5.json,Sony ILCE-7RM3
+Sony_ILCE-7RM4_380_780_5.json,Sony ILCE-7RM4
+Sony_ILCE-7SM2_380_780_5.json,Sony ILCE-7S
+Sony_ILCE-7SM3_380_780_5.json,Sony ILCE-7SM3
+Sony_ILCE-9_380_780_5.json,Sony ILCE-9

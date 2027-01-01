@@ -3,6 +3,7 @@ use crate::{
     Error,
     editor::ui,
     processing::{Illumination, Material},
+    project::{Photo, Source},
 };
 
 impl Negative {
@@ -50,9 +51,43 @@ impl Negative {
         ui: &mut egui::Ui,
         pass: &ui::Pass<'_>,
         light: Illumination,
+        photos: &[Photo],
+    ) {
+        let rgb_count = photos
+            .iter()
+            .filter(|photo| matches!(photo.source, Source::Rgb { .. }))
+            .count();
+        if rgb_count == 0 {
+            self.single_capture_light(ui, pass, "Scan light", light);
+        } else if rgb_count == photos.len() {
+            ui::section(
+                ui,
+                "scan-light",
+                "Scan light",
+                ui::SectionHeader {
+                    summary: "",
+                    changed: false,
+                    reset: None,
+                    tool: None,
+                    default_open: None,
+                },
+                |ui| ui.label("RGB (automatic for three-capture scans)"),
+            );
+        } else {
+            self.single_capture_light(ui, pass, "Scan light · single captures", light);
+            ui.weak("Three-capture scans use RGB automatically.");
+        }
+    }
+
+    fn single_capture_light(
+        &self,
+        ui: &mut egui::Ui,
+        pass: &ui::Pass<'_>,
+        title: &str,
+        light: Illumination,
     ) {
         const WHITE: &str = "White light";
-        const RGB: &str = "Narrowband RGB";
+        const RGB: &str = "RGB";
         let (source, summary) = match light {
             Illumination::White { temperature } => (WHITE, format!("{WHITE} · {temperature} K")),
             Illumination::NarrowbandRgb {} => (RGB, RGB.to_owned()),
@@ -62,7 +97,7 @@ impl Negative {
         let (_, action) = ui::section_mixed(
             ui,
             "scan-light",
-            "Scan light",
+            title,
             ui::SectionHeader {
                 summary: &summary,
                 changed,
@@ -82,10 +117,17 @@ impl Negative {
                             "Light source",
                             source,
                             |ui| {
-                                for (value, label) in [(true, WHITE), (false, RGB)] {
-                                    if ui.selectable_value(&mut white, value, label).clicked() {
-                                        ui.close();
-                                    }
+                                if ui.selectable_value(&mut white, true, WHITE).clicked() {
+                                    ui.close();
+                                }
+                                if ui
+                                    .selectable_value(&mut white, false, RGB)
+                                    .on_hover_text(
+                                        "For scans with red, green and blue LEDs on together.",
+                                    )
+                                    .clicked()
+                                {
+                                    ui.close();
                                 }
                             },
                         );

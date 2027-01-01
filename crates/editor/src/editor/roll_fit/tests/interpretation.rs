@@ -233,7 +233,7 @@ fn fitting_uses_each_acquired_camera_mapping_across_capture_whites_and_correctio
         let fit = resources.fit(request.clone(), correction).unwrap();
         assert_eq!(fit.capture.frames.len(), acquired_matrices.len());
         for (frame, matrix) in fit.capture.frames.iter().zip(&acquired_matrices) {
-            assert_eq!(frame.camera_to_ap1, *matrix);
+            assert_eq!(frame.scan_basis, (*matrix).into());
         }
         let outcome = pollster::block_on(fit.run_for_test(Cancellation::default(), |_, _| {}))
             .unwrap()

@@ -78,7 +78,7 @@ fn recorded_extreme_ev_round_trips_and_only_digital_processing_requires_a_suppor
             if loaded.input.is_negative() {
                 assert_eq!(
                     transform.unwrap(),
-                    (loaded.input.interpretation(), glam::DMat3::IDENTITY)
+                    (loaded.input.interpretation(), glam::DMat3::IDENTITY.into())
                 );
             } else {
                 assert!(matches!(

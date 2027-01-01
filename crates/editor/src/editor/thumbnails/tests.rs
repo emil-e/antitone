@@ -1115,7 +1115,10 @@ fn digital_source_inspection_and_positive_apply_as_shot_exactly_once() {
         let positive = editor.thumbnail_recipe(id).unwrap().unwrap();
         assert_eq!(
             positive.neutral.processing_transform().unwrap(),
-            (crate::processing::InputInterpretation::Digital, as_shot),
+            (
+                crate::processing::InputInterpretation::Digital,
+                as_shot.into()
+            ),
             "the graded card must apply the camera's as-shot white once"
         );
         for white in [SourceWhiteBalance::Daylight, SourceWhiteBalance::AsShot] {

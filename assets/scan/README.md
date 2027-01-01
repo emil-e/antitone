@@ -1,21 +1,26 @@
 # Colour scanner characterization
 
-[Interpretation](../../docs/processing.md#film-base-and-nominal-exposure) uses [characterization.f64](characterization.f64) to estimate net Academy printing densities (APD) from the camera-to-AP1 matrix, selected scan light and measured densities above film base. This is an aggregate fit: a camera profile does not determine the sensor spectra, nor does a temperature determine the spectrum of an LED.
+[Interpretation](../../docs/processing.md#film-base-and-nominal-exposure) estimates net Academy printing densities (APD) from measured densities above film base and the [source’s acquisition model](../../docs/processing.md#ordered-rgb-source-measurements). This is an aggregate fit: a camera profile does not determine the sensor spectra, nor does a temperature determine the spectrum of an LED.
 
 ## Fit
 
-The [offline fit](../../scripts/film/fit.py) pairs LibRaw 0.22.3 colour matrices with 66 sets of camera sensitivities: 48 Wētā/Academy RAW to ACES sets from [Camera Spectral Sensitivities](https://cameraspectra.alexmihai.org/) and 18 additional RIT sets. The [negative spectra](../../scripts/film/optics.py) combine six Kodak still-film sheets with four sets of relative Vision3 dye curves. Each combination uses the still film’s measured base and wavelength support, with the dyes adjusted to reproduce its net midscale spectrum.
+The [offline fit](../../scripts/film/fit.py) pairs LibRaw 0.22.3 colour matrices with 48 [RAWtoACES camera sensitivity measurements](../../studies/scanner-characterization/#camera-and-meter-sources). The [negative spectra](../../scripts/film/optics.py) combine six Kodak still-film sheets with four sets of relative Vision3 dye curves. Each combination uses the still film’s measured base and wavelength support, with the dyes adjusted to reproduce its net midscale spectrum.
 
-For each still film, sample 384 mixtures in net APD, spanning 0–1.85 per channel. Solve for dye amounts under the [Academy observer](../spektrafilm/NOTICE-Academy-APD.txt) and project their transmission through the same base to each camera and light. Fit sensor density as a quadratic in APD with zero intercept, so film base maps to zero. Pool coefficients across negative spectra and within each light family. Regress them on the nine row-normalized inverse-camera entries. For centred features `X`, the ridge penalty is `0.1 trace(XᵀX) / 6`; the camera regression intercept is unpenalized.
+For each still film, sample 384 mixtures in net APD, spanning 0–1.85 per channel. Solve for dye amounts under the [Academy observer](../spektrafilm/NOTICE-Academy-APD.txt) and project their transmission through the same base to each camera and light. Fit sensor density as a quadratic in APD with zero intercept, so film base maps to zero. Pool coefficients across negative spectra and within each light family. For single captures, regress them on the nine row-normalized inverse-camera entries. For centred features `X`, the ridge penalty is `0.1 trace(XᵀX) / 6`; the camera regression intercept is unpenalized.
+
+For a single exposure under **RGB**, each sensor channel sees all three emitters. For each of four sets of bands, scale the emitters to equal readings on their respective red, green and blue photosites without film. Sum their spectra before integrating film transmission, normalizing to film base and taking the logarithm. This assumes a representative light balance, not a measured setting.
+
+For an **ordered RGB source**, each emitter illuminates a separate exposure. Multiply each band by the sum of all three camera sensitivities, matching the source’s channel sums. Emitter power cancels against its own base reading. Average the coefficients over the cameras: there is no single camera matrix for the constructed image. The [comparisons](../../studies/scanner-characterization/) also test selecting just the corresponding channel per exposure, a different measurement.
 
 ## Coefficient layout
 
-The 15,120-byte file contains ten rows of 189 little-endian doubles: intercept, then one row per feature in row-major order. Each row contains seven forward models:
+Each model stores nine RGB triples of little-endian doubles per row, one per APD term in order `R G B R² G² B² RG GB BR`. Camera-dependent fits use ten rows: intercept, then one per camera feature in row-major order.
 
-- Six white-light knots at nominal 2724, 4070, 5600, 6500, 9000 and 11000 K. The 5600 K block pools high-colour-rendering spectra from 4000–6000 K. Higher-temperature blocks use spectrally tilted lights. Interpolate coefficients in reciprocal temperature before inversion; use the first knot below 2724 K.
-- One narrowband RGB model pooling two sets of three bands.
+- [characterization.f64](characterization.f64) contains six white-light knots at nominal 2724, 4070, 5600, 6500, 9000 and 11000 K, then a selected-channel RGB comparison model pooling two sets of bands. The 5600 K block pools high-colour-rendering spectra from 4000–6000 K. Higher-temperature blocks use spectrally tilted lights. Interpolate white coefficients in reciprocal temperature before inversion; use the first knot below 2724 K.
+- [simultaneous-rgb.f64](simultaneous-rgb.f64) contains the single-exposure RGB fit.
+- [summed-rgb.f64](summed-rgb.f64) contains one row for ordered RGB sources.
 
-Each model stores nine sensor RGB triples, one per APD term in order `R G B R² G² B² RG GB BR`. The file’s SHA-256 is `15dea3253943df5d1f9bf0c68ba1ec5955708c9f5f11a2d69575894c8c858993`. The [offline refit](../../scripts/film/README.md) takes supplied training data. Check replacements against independent photographs across acquisition types.
+[Provenance](provenance.json) identifies the files and [refit inputs](../../scripts/film/README.md#scanner-bank). Check replacements against independent photographs across acquisition types.
 
 ## Inversion
 

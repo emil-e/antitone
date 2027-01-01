@@ -461,10 +461,11 @@ fn authored_repair_save_new_open_restores_intent_exact_results_and_looked_view_s
             Arc::new(crate::colour_treatments::Lut3D::new(2, [0.; 3], [1.; 3], nodes).unwrap()),
         ));
         h.update(|editor| {
-            // Keep the f64/f32 consistency check well-conditioned at film base;
-            // the save/reopen comparison below remains bit-exact.
+            // Unit gamma and toe give 10^density − 1 up to a scale, avoiding
+            // extra amplification of f32 input differences in the dense patches.
+            // Save/reopen still compares the production result bit for bit.
             editor.set_characteristic(crate::processing::Characteristic {
-                gamma: editor.gamma(),
+                gamma: 1.,
                 toe: 1.,
                 shoulder: 0.,
             });

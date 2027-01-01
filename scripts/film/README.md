@@ -9,14 +9,16 @@ Run from the checkout root with Python 3.12 and the [pinned numerical packages](
 ```sh
 python -m scripts.film.calibrate --apd apd.csv --bank bank.npz --optics optics.npz \
   --output .cache/calibration
+python -m scripts.film.calibrate --apd apd.csv --rgb-bank rgb-bank.npz --optics optics.npz \
+  --output .cache/rgb-calibration
 python -m scripts.film.basis --moments moments.npz --output .cache/seed
 python -m scripts.film.basis --charts charts.npz --output .cache/basis
 python -m unittest discover -s scripts/film -t scripts -p 'test_*.py'
 ```
 
-APD is headerless numeric CSV: wavelength from 360 to 730 nm every 2 nm, then the three Academy responsivities. The [calibration manifest](../../assets/scan/provenance.json) identifies the external archives, fit sources and outputs by file SHA-256. Numeric digests, including those printed during fitting, use row-major little-endian float64 values. The chart scanner digest identifies the forward coefficients used to prepare the densities. They differ from the installed refit by at most 3×10⁻¹³ per coefficient; compare the values before attributing a digest mismatch to a different scanner model.
+APD is headerless numeric CSV: wavelength from 360 to 730 nm every 2 nm, then the three Academy responsivities. The [calibration manifest](../../assets/scan/provenance.json) identifies the external archives, fit sources and outputs by file SHA-256. Numeric digests, including those printed during fitting, use row-major little-endian float64 values. The `basis.chart_scanner_sha256` digest identifies the original chart fit’s scanner. The [chart replay](../../studies/film-basis/#reproduce-the-chart-stage) uses the `4bc21615` coefficients (within 3×10⁻¹³ of the original), not the current scanner.
 
-Compare `film-basis.json` to `K_DENSITY` and `K_TO_AP1`. JSON uses rows; Rust constructs these matrices from **columns**. Changing the installed pair changes the [spectral reference negative](#spectral-reference-negative). Check the [packed scanner coefficients](../../assets/scan/README.md#coefficient-layout) in `characterization.f64` against independent scans before recomputing chart densities.
+Compare `film-basis.json` to `K_DENSITY` and `K_TO_AP1`. JSON uses rows; Rust constructs these matrices from **columns**. Changing the installed pair changes the [spectral reference negative](#spectral-reference-negative). Check the [packed scanner coefficients](../../assets/scan/README.md#coefficient-layout) against independent scans before recomputing chart densities.
 
 ## Film-basis moments
 
@@ -56,15 +58,19 @@ Supply `charts.npz` with `seed` (the two restrained matrices in row order) and r
 
 The [scanner](fit.py) and [reference negative](#spectral-reference-negative) use the same [optical donors](optics.py). Spectral axes run from 380 to 780 nm every 5 nm. In `optics.npz`, each of the six still-film IDs in `STILLS` names an 81×3 table of base density, **net** midscale density and binary wavelength support. Each Vision3 number (5203, 5207, 5213, 5219) names an 81×3 table of relative CMY dye densities. Fit each set to each still sheet as a positive mixture, then correct the residual with a common gain per wavelength to preserve dye ratios.
 
-The scanner also takes these fields in `bank.npz`:
+White light and the separated, selected-channel RGB control use these fields in `bank.npz`:
 
 | Field | Shape | Meaning |
 | --- | --- | --- |
-| `camera`, `css` | 66×3×3, 66×81×3 | Camera-to-AP1 matrices and matching RGB sensitivities in the same camera order |
+| `camera`, `css` | 48×3×3, 48×81×3 | Camera-to-AP1 matrices and matching RGB sensitivities in the same camera order |
 | `white` | 38×81 | Two warm lamps, then six high-CRI phosphor spectra per temperature at 4000, 5000, 6000, 6500, 9000 and 11000 K |
 | `bands` | 2×81×3 | Two fitted RGB illuminants, multiplied by camera sensitivities |
 | `delta` | 81×3 | Frontier only: additive correction to the three dye spectra |
 | `target` | 3×3 | Frontier only: paired-frame density mapping relative to `bands[0]` and the GFX 100 at `css[22]` |
+
+For [simultaneous and summed RGB](../../assets/scan/README.md#fit), `rgb-bank.npz` contains `camera` and `css` with the same shapes and four sets of `bands` (4×81×3). The first two come from the separated fit. Two Gaussian approximations add peaks at 665/525/455 and 650/540/450 nm with assumed FWHM of 20/35/22 nm. These are training examples, not measured device profiles. The [nominal replay](../../studies/scanner-characterization/#fit-a-candidate) uses only the two Gaussians and produces alternative fits.
+
+Both empty-gate balancing and summing photosite responses depend on relative channel sensitivity. The supplied `css` scales each channel’s D65 integral to the matching LibRaw XYZ-to-camera matrix applied to D65 white. Row-normalized camera features alone omit those gains.
 
 ### Frontier
 

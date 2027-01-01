@@ -6,6 +6,7 @@ use crate::{
     capture::{CaptureInfo, camera_basis::CameraTransforms},
     flat_field::FlatField,
     geometry::SourceRegion,
+    processing::InputBasis,
 };
 use std::{
     path::{Path, PathBuf},
@@ -22,7 +23,7 @@ pub use native::{LoadedSource, SourceKey, SourcePixels};
 // Treat the three measured intensities as linear sRGB for viewing. No display
 // transform participates in combining camera channels or measuring film base.
 static RGB_VIEW: std::sync::LazyLock<CameraTransforms> = std::sync::LazyLock::new(|| {
-    let unity = crate::capture::camera_basis::srgb_to_ap1();
+    let unity = InputBasis::SummedRgb.matrix();
     CameraTransforms {
         unity,
         as_shot: Some(unity),
@@ -98,6 +99,26 @@ impl SourceRecipe {
     ))]
     pub(crate) fn source_gain(&self) -> f64 {
         self.binding.source_gain()
+    }
+
+    pub fn scan_basis(&self) -> InputBasis {
+        match &self.binding {
+            Inputs::Capture(binding) => InputBasis::Matrix(binding.info.transforms.unity),
+            Inputs::Rgb(_) => InputBasis::SummedRgb,
+        }
+    }
+
+    #[cfg(any(feature = "project", feature = "raw"))]
+    pub(crate) fn input_basis(
+        &self,
+        input: crate::processing::InputInterpretation,
+        reference_ev: Option<f64>,
+    ) -> Result<InputBasis, crate::Error> {
+        if input.is_negative() {
+            Ok(self.scan_basis())
+        } else {
+            Ok(input.camera_matrix(self.transforms(), reference_ev)?.into())
+        }
     }
 
     pub fn transforms(&self) -> &CameraTransforms {
