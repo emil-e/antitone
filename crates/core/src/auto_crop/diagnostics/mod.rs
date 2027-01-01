@@ -77,7 +77,10 @@ struct CaseInput {
 impl CaseInput {
     fn capture_path(&self) -> Result<PathBuf> {
         let crate::project::Source::Capture(capture) =
-            &self.project.photo(self.spec.source)?.source;
+            &self.project.photo(self.spec.source)?.source
+        else {
+            return Err("original crop diagnostics require one physical RAW per case".into());
+        };
         Ok(capture.resolve(Some(&self.project_path)))
     }
 }

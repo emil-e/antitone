@@ -76,7 +76,7 @@ impl PreviewRenderer {
     /// Graded original samples for diagnostic patches, including repairs and denoising.
     pub fn graded_positive(
         &self,
-        source: &Arc<crate::scan::LoadedCapture>,
+        source: &impl crate::source_recipe::SourcePixels,
         recipe: &crate::image_recipe::ImageRecipe,
     ) -> Result<crate::evaluation::Value, Error> {
         let field = self.corrections.gpu(recipe.neutral.source.correction())?;

@@ -43,7 +43,8 @@ fn authored_capture_balance_is_per_source_across_input_stage_switches() {
             .iter()
             .zip([[2048., 1024., 1536.], [4096., 1024., 2048.]])
         {
-            let scan = crate::editor::prepare_photo(&document, source.id, &loader, None).capture;
+            let loaded = crate::editor::prepare_photo(&document, source.id, &loader, None).capture;
+            let scan = loaded.inputs().first().clone();
             assert_eq!(
                 scan.raw().header().colour.capture_balance(),
                 Some([balance[0] / balance[1], 1., balance[2] / balance[1]])
@@ -168,7 +169,7 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
                 .unwrap()
             };
             let acquired = load(&document, loader.provider(None));
-            let scan = acquired.capture.clone();
+            let scan = acquired.capture.inputs().first().clone();
             assert_eq!(scan.area(), header.developed_area());
             assert_eq!(scan.raw().header().geometry, header.geometry);
             assert!(scan.info().transforms.unity.is_finite());
@@ -280,10 +281,10 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
             let reopened = load(&reopened_scope, provider);
             let mut export_recipe = reopened_scope.accepted().image_recipe(id).unwrap();
             assert_eq!(misses.load(Ordering::Relaxed), 1);
-            let reopened_scan = reopened.capture.clone();
+            let reopened_scan = reopened.capture.inputs().first().clone();
             assert!(
                 !Arc::ptr_eq(&reopened_scan, &scan),
-                "cold reopen must acquire an independent source lease"
+                "cold reopen must acquire an independent physical capture lease"
             );
             let reopened_pixels = measure(&reopened_scan);
             assert!(

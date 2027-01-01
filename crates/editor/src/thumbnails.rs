@@ -3,15 +3,15 @@
 pub(crate) use crate::scan::CaptureProxy as Proxy;
 use crate::{
     acquisition::Acquisition,
-    capture::{self as capture_loading, CaptureKey as NativeKey},
+    capture::{self as capture_loading},
     project::PhotoId,
     rendering::OutputTarget,
     rendering::preview::{CameraCalculation, FinishedThumbnail, PreviewRenderer},
+    source_recipe::SourceKey,
 };
-use std::{
-    path::{Path, PathBuf},
-    sync::Arc,
-};
+use std::{path::PathBuf, sync::Arc};
+#[cfg(test)]
+use {crate::source_recipe::Inputs, std::path::Path};
 pub(crate) mod lru;
 mod worker;
 use lru::Cache;
@@ -275,7 +275,7 @@ pub(crate) struct ThumbnailSourceKey {
 // A header becoming available does not change the identity of an outstanding request.
 impl PartialEq for ThumbnailSourceKey {
     fn eq(&self, other: &Self) -> bool {
-        self.id == other.id && self.facts.file == other.facts.file
+        self.id == other.id && self.facts.files() == other.facts.files()
     }
 }
 
@@ -283,18 +283,27 @@ impl ThumbnailSourceKey {
     #[cfg(test)]
     pub(crate) fn set_test_info(&mut self, info: crate::capture::CaptureInfo) {
         self.facts = Arc::new(crate::photo_acquisition::PhotoFacts::new(
-            self.facts.file.clone(),
+            self.facts.files().first().clone(),
             None,
         ));
         self.facts.bind(info).unwrap();
     }
 
-    pub(crate) fn store_key_at(&self, path: &Path) -> Option<NativeKey> {
-        self.facts.known_key(path).ok()
+    fn source_key(&self) -> Option<SourceKey> {
+        self.facts.known_key(self.facts.files().first().path()).ok()
     }
 
-    pub(crate) fn store_key(&self) -> Option<NativeKey> {
-        self.store_key_at(self.facts.file.path())
+    #[cfg(test)]
+    pub(crate) fn store_key_at(&self, path: &Path) -> Option<crate::capture::CaptureKey> {
+        match self.facts.known_key(path).ok()?.inputs() {
+            Inputs::Capture(key) => Some(key.clone()),
+            Inputs::Rgb(_) => None,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn store_key(&self) -> Option<crate::capture::CaptureKey> {
+        self.store_key_at(self.facts.files().first().path())
     }
 
     pub(crate) fn same_raster(&self, other: &Self) -> bool {
@@ -310,8 +319,8 @@ impl ThumbnailSourceKey {
     pub(crate) fn same_pixels(&self, other: &Self) -> bool {
         self.id == other.id
             && self
-                .store_key()
-                .zip(other.store_key())
+                .source_key()
+                .zip(other.source_key())
                 .is_some_and(|(a, b)| a == b)
     }
 }

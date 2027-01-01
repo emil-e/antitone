@@ -798,8 +798,15 @@ fn previous_thumbnail_pixels_require_the_same_photo_and_compatible_source_geomet
     assert!(!current.can_show_previous(&graded));
 
     let mut other = graded.clone();
-    Arc::make_mut(&mut other.source.facts).file =
-        FileKey::new(std::path::Path::new("changed-source.ARW"));
+    other.source.facts = Arc::new(crate::photo_acquisition::PhotoFacts::new(
+        FileKey::new(std::path::Path::new("changed-source.ARW")),
+        None,
+    ));
+    other
+        .source
+        .facts
+        .bind(graded.source.facts.info().unwrap().clone())
+        .unwrap();
     assert!(!other.can_show_previous(&graded));
     other = graded.clone();
     other.source.id = PhotoId(id.0 + 1);

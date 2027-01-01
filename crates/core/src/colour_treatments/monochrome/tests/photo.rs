@@ -16,11 +16,12 @@ fn supplied_photo_distribution_measures_cube_approximation_without_retuning_mate
         "this diagnostic does not implement captured flat correction"
     );
     let id = project.photos[0].id;
-    let crate::project::Source::Capture(capture) = &project.photo(id).unwrap().source;
+    let source = &project.photo(id).unwrap().source;
+    let capture = source.first_capture();
     let (device, queue) = crate::gpu::test_device();
     let context = crate::evaluation::Context::new(&device, Default::default());
     let scan = crate::scan::LoadedCapture::open(&capture.resolve(Some(&path))).unwrap();
-    let scan_reference = capture.starting_ev;
+    let scan_reference = source.starting_ev();
     assert!(
         project.input.is_negative() || scan_reference.is_some(),
         "Digital must retain its recorded starting exposure"

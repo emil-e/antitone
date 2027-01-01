@@ -404,10 +404,8 @@ fn cold_digital_export_reports_a_bad_recorded_baseline_and_continues() {
     {
         let project = &mut editor.document.fixture().project;
         project.input = crate::processing::InputSettings::Digital {};
-        let crate::project::Source::Capture(capture) = &mut project.photos[0].source;
-        capture.starting_ev = Some(1000.);
-        let crate::project::Source::Capture(capture) = &mut project.photos[1].source;
-        capture.starting_ev = Some(0.);
+        project.photos[0].source.set_starting_ev(Some(1000.));
+        project.photos[1].source.set_starting_ev(Some(0.));
     }
 
     let bad = directory.path().join("roll-0.exr");

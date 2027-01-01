@@ -7,6 +7,7 @@ use crate::source_recipe::SourceRecipe;
 pub struct AnalysisInput {
     grid: SourceRaster,
     rgb: Box<[[f32; 3]]>,
+    source_gain: f64,
 }
 
 pub(crate) const ANALYSIS_LONG_EDGE: u32 = 1024;
@@ -28,6 +29,7 @@ impl AnalysisInput {
         Self::capture_at(
             recipe.original(source, None)?,
             recipe.area(),
+            recipe.source_gain(),
             context,
             queue,
             ANALYSIS_LONG_EDGE,
@@ -52,6 +54,7 @@ impl AnalysisInput {
             Self::capture_at(
                 light.clone(),
                 source.area(),
+                source.source_gain(),
                 context,
                 queue,
                 maximum,
@@ -80,6 +83,7 @@ impl AnalysisInput {
     fn capture_at(
         light: crate::evaluation::Value,
         area: Rect,
+        source_gain: f64,
         context: &Context,
         queue: &Queue,
         maximum: u32,
@@ -88,7 +92,17 @@ impl AnalysisInput {
         let scale = (f64::from(maximum) / f64::from(area.width.max(area.height))).min(1.);
         let size = [area.width, area.height].map(|n| (f64::from(n) * scale).round().max(1.) as u32);
         let grid = SourceRaster::new(area, size)?;
-        Ok(sites::read(context, queue, light, grid, cancelled)?.map(|rgb| Self { grid, rgb }))
+        Ok(
+            sites::read(context, queue, light, grid, cancelled)?.map(|rgb| Self {
+                grid,
+                rgb,
+                source_gain,
+            }),
+        )
+    }
+
+    pub fn source_gain(&self) -> f64 {
+        self.source_gain
     }
 
     pub fn area(&self) -> Rect {

@@ -145,7 +145,12 @@ impl RollOrder {
             .project
             .photos
             .iter()
-            .map(|photo| (photo.id, document.photo_facts(photo).file.clone()))
+            .map(|photo| {
+                (
+                    photo.id,
+                    document.photo_facts(photo).files().first().clone(),
+                )
+            })
             .collect();
 
         let cache = self.cache.clone();

@@ -118,6 +118,7 @@ fn mixed_camera_mappings_supply_each_photos_colour_vote_and_exposure_with_correc
                 domain: FrameDomain {
                     area: [0, 0, 64, 64].into(),
                     camera_to_ap1,
+                    source_gain: crate::capture::MAX_SOURCE_GAIN,
                 },
                 picture,
                 photo_balance: None,

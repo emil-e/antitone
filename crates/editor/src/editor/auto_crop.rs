@@ -305,7 +305,7 @@ impl tool::Tool for ReviewTool {
                         &inputs.document,
                         inputs.selected.as_ref(),
                         photo,
-                        entry.info.area.into(),
+                        entry.key.info().area.into(),
                     )
                     .and_then(|composition| composition.cropped(entry.crop()))
                 {
@@ -502,12 +502,12 @@ impl Draft {
             .iter()
             .map(|entry| {
                 failed_photo = Some(entry.photo);
-                if !inputs.loaded_capture_matches(entry.photo, &entry.file) {
+                if !inputs.loaded_source_matches(entry.photo, &entry.key) {
                     return Err(Error::UnusableSample(
                         "source changed; Cancel and start Auto-crop again",
                     ));
                 }
-                let active = entry.info.area.into();
+                let active = entry.key.info().area.into();
                 framing::inward_margin(entry.proposal, active, percent)
                     .map(|crop| accepted(crop, active))
             })

@@ -10,20 +10,20 @@ use crate::{
         OutputTarget,
         preview::{GpuCaptureProxy, PhotographRequest, PreviewEndpoint, PreviewRenderer},
     },
-    scan::LoadedCapture,
+    source_recipe::LoadedSource,
 };
 use std::sync::Arc;
 
 #[derive(Clone)]
 pub(in crate::editor) enum ImageSource {
-    Native(Arc<LoadedCapture>),
+    Native(Arc<LoadedSource>),
     Proxy(Arc<GpuCaptureProxy>),
 }
 
 impl ImageSource {
     fn same_source(&self, other: &Self) -> bool {
         match (self, other) {
-            (Self::Native(a), Self::Native(b)) => Arc::ptr_eq(a, b) || a.identity() == b.identity(),
+            (Self::Native(a), Self::Native(b)) => Arc::ptr_eq(a, b) || a.key() == b.key(),
             (Self::Proxy(a), Self::Proxy(b)) => a.same_source(b),
             _ => false,
         }
@@ -153,7 +153,7 @@ mod tests {
 
     #[test]
     fn navigation_allows_holding_but_not_reuse_and_correction_bypass_forbids_both() {
-        let source = crate::editor::tests::captured_fixture();
+        let source = LoadedSource::capture(crate::editor::tests::captured_fixture());
         let composition =
             Composition::new(source.area(), Default::default(), Default::default()).unwrap();
         let frame = FrameRaster::full(composition).unwrap();

@@ -105,7 +105,7 @@ pub(super) fn unprepared_fixture() -> (Editor, tempfile::TempDir) {
     let info = {
         let mut ready = editor.document.view().loaded_mut().unwrap();
         let info = ready.key.info().clone();
-        ready.key = crate::capture::CaptureKey::new(&path, &info);
+        ready.key = crate::capture::CaptureKey::new(&path, &info).into();
         info
     };
     for i in 1..4 {
@@ -156,7 +156,7 @@ fn browse(editor: &mut Editor, index: usize, cx: &UiContext<'_, Editor>) {
     let mut ready = editor.document.view().take_loaded().unwrap();
     editor.select_roll_photo(index, egui::Modifiers::NONE, cx);
     let id = editor.document.view().id().unwrap();
-    ready.key = editor.document.accepted().capture_key(id).unwrap();
+    ready.key = editor.document.accepted().source_key(id).unwrap();
     crate::editor::source::testing::complete(editor, Ok(ready));
 }
 
@@ -884,7 +884,8 @@ fn unavailable_photo_proposal_does_not_replace_a_manual_draft() {
             ready.key.path(),
             ready.key.file().clone(),
             &incompatible,
-        );
+        )
+        .into();
     }
     with_application(e, |app| {
         suggest_photo_crop(app);
@@ -900,7 +901,7 @@ fn unavailable_photo_proposal_does_not_replace_a_manual_draft() {
                 if *id == photo && message.contains("Automatic crop unavailable")));
 
             e.document.view().loaded_mut().unwrap().key =
-                e.document.accepted().capture_key(photo).unwrap();
+                e.document.accepted().source_key(photo).unwrap();
         });
         suggest_photo_crop(app);
         app.update(|e| {

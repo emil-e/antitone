@@ -197,7 +197,7 @@ fn fitting_uses_each_acquired_camera_mapping_across_capture_whites_and_correctio
             assert_eq!(samples.key.info(), photo.capture.info());
             assert_eq!(matrix, samples.key.info().transforms.unity);
             acquired_matrices.push(matrix);
-            assert_eq!(&samples.key, &document.capture_key(id).unwrap());
+            assert_eq!(&samples.key, &document.source_key(id).unwrap());
         }
         assert_eq!(acquired_matrices[0] != acquired_matrices[1], mixed_matrices);
         for (id, matrix) in document.project.photo_ids().zip(&acquired_matrices) {

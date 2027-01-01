@@ -613,8 +613,13 @@ pub(super) fn fixture_evaluation() -> &'static crate::evaluation::Context {
     CONTEXT.get_or_init(|| crate::evaluation::Context::new(&fixture_gpu().0, Default::default()))
 }
 
-pub(super) fn camera_proxy(source: &Arc<crate::scan::LoadedCapture>) -> crate::scan::CaptureProxy {
-    crate::photographic::camera::proxy(fixture_evaluation(), &fixture_gpu().1, source).unwrap()
+pub(super) fn camera_proxy(
+    source: &impl crate::source_recipe::SourcePixels,
+) -> crate::scan::CaptureProxy {
+    let crate::source_recipe::Inputs::Capture(leaf) = source.source_inputs() else {
+        panic!("camera proxy fixture expects one capture");
+    };
+    crate::photographic::camera::proxy(fixture_evaluation(), &fixture_gpu().1, leaf).unwrap()
 }
 
 pub(super) fn captured_fixture() -> Arc<crate::scan::LoadedCapture> {
@@ -625,7 +630,7 @@ pub(super) fn captured_fixture() -> Arc<crate::scan::LoadedCapture> {
 pub(super) fn fixture_proxy(
     renderer: &crate::rendering::preview::PreviewRenderer,
     pixels: Arc<crate::scan::CaptureProxy>,
-    key: &crate::capture::CaptureKey,
+    key: &(impl Clone + Into<crate::source_recipe::SourceKey>),
 ) -> Arc<crate::rendering::preview::GpuCaptureProxy> {
     use crate::{
         capture::{
@@ -643,6 +648,10 @@ pub(super) fn fixture_proxy(
     }
 
     let cache = Arc::new(PixelCache::new(0));
+    let source = key.clone().into();
+    let crate::source_recipe::Inputs::Capture(key) = source.inputs() else {
+        panic!("proxy fixture expects one capture");
+    };
     cache.publish_proxy(key.clone(), pixels.clone()).unwrap();
     let cpu = CaptureProxies::new(Arc::new(NoRaw), cache, None);
     GpuCaptureProxies::new(cpu)
@@ -714,11 +723,11 @@ pub(super) fn add_ready_fixture(editor: &mut Editor) {
         .unwrap();
     editor.document.viewer.reset(Some(id));
     crate::editor::source::testing::capture_selected_demand(editor);
-    let key = editor.document.accepted().capture_key(id).unwrap();
+    let key = editor.document.accepted().source_key(id).unwrap();
     let proxy = fixture_proxy(&renderer, pixels, &key);
     editor.document.view().set_loaded(Some(NativePhoto {
         reference: None,
-        capture: captured_fixture(),
+        capture: crate::source_recipe::LoadedSource::capture(captured_fixture()),
         key,
     }));
     if proxy_only {

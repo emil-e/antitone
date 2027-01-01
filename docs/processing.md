@@ -7,7 +7,7 @@ Read the sequence first at original resolution:
 ```text
 decoded sensor measurements + calibration and embedded corrections
   → GPU development → unbalanced linear camera RGB
-  → source measurements, including optional scan flat-field correction
+  → source construction → optional scan flat-field correction
   → interpretation
       Negative:
         Colour: scanner densities → balanced records → exposures → AP1
@@ -72,13 +72,21 @@ Nikon Z development applies enabled [distortion](https://github.com/storytold/li
 
 Supported FX and DX captures also apply vignetting independently. The embedded strength scales four even radial terms to give `1 + strength × (a r² + b r⁴ + c r⁶ + d r⁸)`, consistent with controlled NX Studio exports. The gain uses the same active half-diagonal and multiplies linear camera RGB at the source samples before cubic reconstruction. Camera Off and unsupported records skip that component without disabling the other. Lateral chromatic aberration is not applied.
 
+### Ordered RGB source measurements
+
+An authored [project source](projects.md#source-interpretation-and-identity) can recursively combine three ordered sources. [Construction](../crates/core/src/photographic/graph/source.rs) develops each capture independently, then forms `(sum(red), sum(green), sum(blue))` at each original cell. Each sum uses that input’s three unbalanced channels, retaining signed noise and headroom rather than applying luminance weights or a camera matrix. The current construction assumes identity registration and requires identical developed frame origins, dimensions and grids.
+
+Inspection and Digital use a synthetic linear-sRGB-to-AP1 matrix for these intensities, not a physical camera characterization. Film-base and transmission measurements use the unmixed sums before that colour conversion; colour negatives use the same scanner model as single-capture sources. The accepted [flat field](flat-field.md#apply-gains-before-inversion) applies after combination.
+
 ## Digital starting brightness
 
-Digital uses the embedded camera preview as a per-capture brightness reference. [Interpretation](../crates/core/src/processing.rs) combines the fixed gain with the as-shot camera-to-AP1 transform. Tools, repairs, viewer, thumbnails and export use the same starting brightness without altering the sensor samples or recorded colour matrix.
+For a single capture, Digital uses the embedded camera preview as a brightness reference. [Interpretation](../crates/core/src/processing.rs) combines the fixed gain with the as-shot camera-to-AP1 transform. Tools, repairs, viewer, thumbnails and export use the same starting brightness without altering the sensor samples or recorded colour matrix.
 
 The [estimator](../crates/core/src/photo_acquisition/starting_exposure.rs) requests equal-area means of developed camera light on its own grid, independently of display proxies. It applies the as-shot transform and compares interior AP1 luminance quantiles before brightness normalization with the embedded preview’s display-linear luminance. Declared sRGB and Adobe RGB previews use their own transfer curves and luminance coefficients, without an intermediate sRGB image; embedded ICC profiles retain colour-managed interpretation. Filmstrip display separately converts Adobe RGB to sRGB.
 
 A small [generated inverse neutral-ACES lookup](../assets/ocio/README.md#neutral-exposure-reference) translates display luminance into the current 100-nit rendering convention. This chooses roughly camera-like brightness without copying the camera's contrast, saturation or monochrome style. Photographer-set exposure compensation is not subtracted.
+
+An RGB source uses **zero starting EV**: no constituent’s embedded preview describes the combined photograph.
 
 [Photo acquisition](architecture.md#capture-acquisition-and-retention) resolves the value before publishing a processed positive, including cache hits and cold exports. Edits to crop, WB, exposure or look do not re-meter the capture. If the preview is missing or incomparable, or too few unclipped samples remain, the meter reports an unavailable reference. That means zero starting EV; manual exposure remains available. [Projects](projects.md#save-accepted-choices-not-working-machinery) retain completed values separately from accepted controls.
 
@@ -205,7 +213,7 @@ Both Gaussians filter the same input with separately normalized, separable four-
 
 ### One complete image recipe
 
-A [source recipe](../crates/core/src/source_recipe.rs) binds the inspected capture and any scan correction. It exposes the original grid and camera transforms without loading pixels. [Source construction](../crates/core/src/photographic/graph/source.rs) checks the available pixels and correction against that recipe and returns a linear measurement `Value`. RAW development is independently reusable: changing the flat field leaves it intact. On the proxy path, construction starts with already averaged light.
+A [source recipe](../crates/core/src/source_recipe.rs) binds the complete ordered source tree, its inspected captures and any scan correction. It exposes the original grid and camera transforms without loading pixels. [Source construction](../crates/core/src/photographic/graph/source.rs) checks the available pixels and correction against that recipe and returns a linear measurement `Value`. RAW development is independently reusable: changing the flat field leaves it intact. On the proxy path, construction starts with already averaged light.
 
 The [image recipe](../crates/core/src/image_recipe.rs) pairs the source with its interpretation in `NeutralRecipe`, the input to donor search and grading. Digital needs an as-shot transform and a [resolved starting exposure](#digital-starting-brightness). Negative needs a film base to produce a positive. Inspection and calibration can use the source before either positive is ready. Changing scan light changes the interpretation, not the measurements.
 

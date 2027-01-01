@@ -2,26 +2,26 @@
 use super::{PhotoFacts, Photos};
 use crate::{
     Error,
-    capture::{CaptureKey, Priority},
+    capture::Priority,
     evaluation::Context,
     exposure_reference::ReferenceExposure,
     geometry::Orientation,
     gpu::submission::Queue,
     processing::InputSettings,
-    scan::LoadedCapture,
+    source_recipe::{LoadedSource, SourceKey},
 };
 use std::{path::PathBuf, sync::Arc};
 
 #[derive(Clone)]
 pub struct NativePhoto {
-    pub key: CaptureKey,
-    pub capture: Arc<LoadedCapture>,
+    pub key: SourceKey,
+    pub capture: Arc<LoadedSource>,
     pub reference: Option<ReferenceExposure>,
 }
 
 impl NativePhoto {
     pub fn area(&self) -> crate::raw::Rect {
-        crate::source_recipe::SourceRecipe::from_key(&self.key).area()
+        self.key.info().area.into()
     }
 
     pub async fn ensure_reference(
@@ -31,17 +31,21 @@ impl NativePhoto {
         context: &Context,
         queue: &Queue,
     ) -> Result<(), Error> {
-        if self.key.file() != &facts.file {
+        if !facts.matches_key(&self.key) {
             return Err(Error::Project(
                 "reference belongs to a different source".into(),
             ));
         }
+        let capture = match self.capture.inputs() {
+            crate::source_recipe::Inputs::Capture(capture) => Some(capture.clone()),
+            crate::source_recipe::Inputs::Rgb(_) => None,
+        };
         self.reference = Some(
             photos
                 .starting_exposure(
                     &self.key,
                     facts,
-                    Some(self.capture.clone()),
+                    capture,
                     Priority::Foreground,
                     context,
                     queue,
@@ -68,21 +72,18 @@ impl Photos {
                 other => Error::Raw(format!("{}: {other}", locator.display())),
             };
             let key = photos
-                .capture_key(&locator, &facts)
+                .source_key(&locator, &facts)
                 .await
                 .map_err(at_source)?;
             crate::project::require_orientation(orientation, facts.initial_orientation())
                 .map_err(at_source)?;
-            let capture = photos
-                .captures
-                .load_capture(key.clone(), Priority::Foreground)
+            let capture = key
+                .load(photos.captures.as_ref(), Priority::Foreground)
                 .await
-                .map_err(|error| at_source(error.into()))?;
-            if !key.matches(&capture) {
-                return Err(Error::Project(
-                    "capture differs from source inspection".into(),
-                ));
-            }
+                .map_err(|error| match error {
+                    Error::Project(_) => error,
+                    _ => at_source(error),
+                })?;
             Ok(NativePhoto {
                 key,
                 capture,
@@ -120,7 +121,7 @@ impl Photos {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::capture::{CaptureFuture, CaptureProvider, FileKey};
+    use crate::capture::{CaptureFuture, CaptureKey, CaptureProvider, FileKey, LoadedCapture};
 
     #[test]
     fn cacheless_preparation_checks_the_backend_against_the_inspection() {

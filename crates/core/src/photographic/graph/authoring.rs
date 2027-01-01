@@ -49,10 +49,10 @@ impl SourceImages {
         light: Value,
         field: Option<Arc<GpuFlatField>>,
         mapping: Mapping,
-        continuous: bool,
+        source_gain: f64,
         program: &InputTransform,
     ) -> Result<Self, Error> {
-        program.validate_range(field.as_deref(), continuous)?;
+        program.validate_source_range(field.as_deref(), source_gain)?;
         let camera = camera_image(light.clone(), field, mapping)?;
         let unrepaired = program.positive(camera)?;
         Ok(Self { light, unrepaired })
@@ -304,7 +304,14 @@ impl PhotographTaps {
         if let Some(grading) = input.grade() {
             grading.require_extent(crate::geometry::source_region(source.domain().finite()?)?)?;
         }
-        Self::fixture(source, field, Mapping::Originals, matrix, true, input)
+        Self::fixture(
+            source,
+            field,
+            Mapping::Originals,
+            matrix,
+            crate::capture::MAX_SOURCE_GAIN,
+            input,
+        )
     }
 
     pub(crate) fn from_resident_fixture(
@@ -347,7 +354,7 @@ impl PhotographTaps {
             input.field.clone(),
             mapping,
             source.camera_matrix(),
-            source.continuous,
+            source.source_gain(),
             input,
         )?;
         assembly.photograph(images, mapping)
@@ -358,7 +365,7 @@ impl PhotographTaps {
         field: Option<Arc<GpuFlatField>>,
         mapping: Mapping,
         matrix: glam::DMat3,
-        continuous: bool,
+        source_gain: f64,
         input: &AuthoredPhotograph,
     ) -> Result<(Assembly, SourceImages), Error> {
         let images = if let Some(program) = input.source_transform() {
@@ -367,7 +374,7 @@ impl PhotographTaps {
                     "photographic conversion matrix differs from captured input",
                 ));
             }
-            SourceImages::from_light(light, field, mapping, continuous, program)?
+            SourceImages::from_light(light, field, mapping, source_gain, program)?
         } else {
             if input.is_positive() {
                 return Err(Error::InvalidParameter(
@@ -376,7 +383,7 @@ impl PhotographTaps {
             }
             let view = InspectionView::from_parameters(input.packed_parameters()?)?;
             let unrepaired =
-                composition::inspection(light.clone(), field, mapping, matrix, continuous, view)?;
+                composition::inspection(light.clone(), field, mapping, matrix, source_gain, view)?;
             SourceImages { light, unrepaired }
         };
         let mut assembly = input.definition();
@@ -407,7 +414,13 @@ impl PhotographTaps {
         definition: &Assembly,
     ) -> Result<Self, Error> {
         super::composition::require_original_grid(&source, &grading)?;
-        let images = SourceImages::from_light(source, field, Mapping::Originals, true, &program)?;
+        let images = SourceImages::from_light(
+            source,
+            field,
+            Mapping::Originals,
+            crate::capture::MAX_SOURCE_GAIN,
+            &program,
+        )?;
         let fixture = Assembly {
             grading: Some(grading),
             repairs,

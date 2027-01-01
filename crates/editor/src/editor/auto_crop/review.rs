@@ -1,10 +1,10 @@
 use crate::{
     Error, auto_crop as framing,
-    capture::{CaptureInfo, FileKey},
     crop::Crop,
     editor::{document::Document, viewer::SelectedPhoto},
     project::{PhotoId, Project},
     raw::Rect,
+    source_recipe::SourceKey,
     spatial_metadata::Metadata,
 };
 use std::{
@@ -40,25 +40,13 @@ impl Inputs {
         })
     }
 
-    pub(super) fn loaded_capture_matches(&self, id: PhotoId, file: &FileKey) -> bool {
+    pub(super) fn loaded_source_matches(&self, id: PhotoId, key: &SourceKey) -> bool {
         let loaded = self
             .selected
             .as_ref()
             .filter(|photo| photo.id == id)
             .and_then(|photo| photo.loaded.as_ref());
-        loaded.is_none_or(|loaded| {
-            self.document
-                .known_info(id)
-                .is_ok_and(|info| loaded.info() == &info && loaded.file() == file)
-        })
-    }
-
-    fn file(&self, id: PhotoId) -> Result<FileKey, Error> {
-        Ok(self
-            .document
-            .photo_facts(self.document.project.photo(id)?)
-            .file
-            .clone())
+        loaded.is_none_or(|loaded| loaded == key)
     }
 }
 
@@ -67,8 +55,7 @@ pub(super) struct Entry {
     pub(super) photo: PhotoId,
     pub(super) proposal: Crop,
     pub(super) draft: Option<Crop>,
-    pub(super) file: FileKey,
-    pub(super) info: CaptureInfo,
+    pub(super) key: SourceKey,
     before: Option<Crop>,
 }
 
@@ -78,8 +65,8 @@ impl Entry {
             return Err(Error::UnusableSample("Auto-crop requires a film scan"));
         }
         let photo = inputs.document.project.photo(id)?;
-        let file = inputs.file(id)?;
-        if !inputs.loaded_capture_matches(id, &file) {
+        let key = inputs.document.source_key(id)?;
+        if !inputs.loaded_source_matches(id, &key) {
             return Err(Error::UnusableSample(
                 "loaded source changed; reopen the photo",
             ));
@@ -89,8 +76,9 @@ impl Entry {
             .spatial
             .source(id)
             .ok_or(Error::UnusableSample("no prepared picture regions"))?;
-        let info = inputs.document.known_info(id)?;
-        if regions.input.area != info.area || file.path() != regions.input.capture_path {
+        let info = key.info();
+        let source = key.inputs().map(|key| key.file().path().to_path_buf());
+        if regions.input.area != info.area || source != regions.input.source {
             return Err(Error::UnusableSample(
                 "shared picture regions are out of date",
             ));
@@ -104,8 +92,7 @@ impl Entry {
             proposal,
             before: photo.crop,
             draft: accepted(crop, active),
-            file,
-            info,
+            key,
         })
     }
 
@@ -114,21 +101,20 @@ impl Entry {
         let Ok(photo) = project.photo(self.photo) else {
             return false;
         };
-        inputs.file(self.photo).is_ok_and(|file| file == self.file)
+        inputs
+            .document
+            .source_key(self.photo)
+            .is_ok_and(|key| key == self.key)
             && photo.crop == self.before
             && inputs
                 .selected
                 .as_ref()
                 .is_none_or(|photo| photo.id != self.photo || photo.effective_crop == self.before)
-            && inputs
-                .document
-                .known_info(self.photo)
-                .is_ok_and(|info| info == self.info)
     }
 
     pub(super) fn crop(&self) -> Crop {
         self.draft
-            .unwrap_or_else(|| Crop::from_region(self.info.area.into()))
+            .unwrap_or_else(|| Crop::from_region(self.key.info().area.into()))
     }
 
     fn crop_current(&self, inputs: &Inputs) -> bool {
@@ -163,7 +149,7 @@ impl Entry {
             .as_ref()
             .filter(|photo| photo.id == self.photo)
             .and_then(|photo| photo.loaded.as_ref())
-            .is_none_or(|loaded| loaded.file() == &self.file && loaded.info() == &self.info)
+            .is_none_or(|loaded| loaded == &self.key)
     }
 }
 
@@ -281,13 +267,13 @@ impl Draft {
         let mut candidate = inputs.document.project.clone();
         for entry in &self.entries {
             let reject = |error| Rejection::photo(entry.photo, error);
-            if !inputs.loaded_capture_matches(entry.photo, &entry.file) {
+            if !inputs.loaded_source_matches(entry.photo, &entry.key) {
                 return Err(reject(Error::UnusableSample(
                     "a source changed since the proposal",
                 )));
             }
             if let Some(crop) = entry.draft {
-                crop.region(entry.info.area.into()).map_err(reject)?;
+                crop.region(entry.key.info().area.into()).map_err(reject)?;
             }
             let photo = candidate.photo_mut(entry.photo).map_err(reject)?;
             photo.crop = entry.draft;
@@ -362,7 +348,48 @@ pub(super) fn reason(error: Error) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::capture::CaptureKey;
+    use crate::capture::{CaptureKey, FileKey};
+
+    #[test]
+    fn loaded_photo_matching_checks_nonfirst_inputs_and_their_order() {
+        use crate::{capture::CaptureInfo, source_recipe::Inputs as SourceInputs};
+
+        let info = CaptureInfo::synthetic([0, 0, 16, 16], glam::DMat3::IDENTITY.to_cols_array_2d());
+        let leaf =
+            |path: &str| SourceInputs::Capture(CaptureKey::new(std::path::Path::new(path), &info));
+        let key = SourceKey::new(SourceInputs::Rgb(Box::new([
+            leaf("red.dng"),
+            leaf("green.dng"),
+            leaf("blue.dng"),
+        ])))
+        .unwrap();
+        let reordered = SourceKey::new(SourceInputs::Rgb(Box::new([
+            leaf("red.dng"),
+            leaf("blue.dng"),
+            leaf("green.dng"),
+        ])))
+        .unwrap();
+        let replaced = SourceKey::new(SourceInputs::Rgb(Box::new([
+            leaf("red.dng"),
+            leaf("green.dng"),
+            leaf("replacement.dng"),
+        ])))
+        .unwrap();
+        let id = PhotoId(1);
+        let inputs = Inputs::new(
+            Arc::new(Document::default()),
+            Arc::default(),
+            Some(SelectedPhoto {
+                id,
+                orientation: Default::default(),
+                effective_crop: None,
+                loaded: Some(key.clone()),
+            }),
+        );
+        assert!(inputs.loaded_source_matches(id, &key));
+        assert!(!inputs.loaded_source_matches(id, &reordered));
+        assert!(!inputs.loaded_source_matches(id, &replaced));
+    }
 
     #[test]
     fn browsing_reuses_the_review_checks_until_supporting_inputs_change() {
@@ -453,7 +480,7 @@ mod tests {
             id: target,
             orientation: Default::default(),
             effective_crop: None,
-            loaded: Some(key),
+            loaded: Some(key.into()),
         };
         let inputs = Inputs::new(
             document.accepted(),

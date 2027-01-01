@@ -8,6 +8,7 @@ use std::sync::Arc;
 #[derive(Clone)]
 pub(crate) enum Identity {
     Camera(Arc<CameraIdentity>),
+    Source(crate::source_recipe::SourceKey),
     #[cfg(test)]
     Resident(std::sync::Weak<ProcessingSource>),
     Proxy(ProxyStorageIdentity),
@@ -18,6 +19,7 @@ impl PartialEq for Identity {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Camera(a), Self::Camera(b)) => a == b,
+            (Self::Source(a), Self::Source(b)) => a == b,
             #[cfg(test)]
             (Self::Resident(a), Self::Resident(b)) => a.ptr_eq(b),
             (Self::Proxy(a), Self::Proxy(b)) => a == b,
@@ -30,6 +32,13 @@ impl PartialEq for Identity {
 impl Identity {
     pub fn camera(identity: CameraIdentity) -> Self {
         Self::Camera(Arc::new(identity))
+    }
+
+    pub fn original(pixels: &impl crate::source_recipe::SourcePixels) -> Self {
+        match pixels.source_inputs() {
+            crate::source_recipe::Inputs::Capture(capture) => Self::camera(capture.identity()),
+            crate::source_recipe::Inputs::Rgb(_) => Self::Source(pixels.source_key()),
+        }
     }
 
     pub fn unbound() -> Self {

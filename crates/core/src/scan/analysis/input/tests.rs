@@ -19,6 +19,7 @@ fn capture_owns_one_original_rgb_raster_without_a_native_lease() {
     );
     let area = scan.area();
     assert_eq!(input.size(), [area.width, area.height]);
+    assert_eq!(input.source_gain(), crate::capture::MAX_SOURCE_GAIN);
     assert_eq!(
         input.retained_bytes(),
         (size_of::<AnalysisInput>() + area.width as usize * area.height as usize * 12) as u64
@@ -55,6 +56,66 @@ fn capture_owns_one_original_rgb_raster_without_a_native_lease() {
         })
         .collect();
     assert_eq!(selected, expected);
+}
+
+#[cfg(all(feature = "project", feature = "render"))]
+#[test]
+fn analysis_grids_preserve_constructed_source_range_for_correction_admission() {
+    use crate::{
+        capture::{CaptureKey, CaptureLoader, Priority},
+        source_recipe::{Inputs, SourceKey},
+    };
+
+    let file = crate::raw::fixture::bayer_dng_with_rgb([6000, 12000, 9000]);
+    let (device, queue) = crate::gpu::test_device();
+    let context = Context::new(&device, Default::default());
+    let scan = LoadedCapture::open(file.path()).unwrap();
+    let physical = SourceRecipe::from_capture(&scan, None);
+    let light = physical.original(&scan, None).unwrap();
+    let key = CaptureKey::new(scan.path(), scan.info());
+    let key = SourceKey::new(Inputs::Rgb(Box::new(std::array::from_fn(|_| {
+        Inputs::Capture(key.clone())
+    }))))
+    .unwrap();
+    let loader = CaptureLoader::new();
+    let loaded = pollster::block_on(key.load(&loader, Priority::Foreground)).unwrap();
+    let rgb = SourceRecipe::from_pixels(&loaded, None);
+    let combined = rgb.original(&loaded, None).unwrap();
+    let field = Arc::new(
+        crate::photographic::stages::flat_field::GpuFlatField::new(
+            &device,
+            Arc::new(
+                crate::flat_field::FlatField::from_nodes(
+                    scan.info().area,
+                    [2, 2],
+                    vec![DVec3::splat(5e34); 4],
+                )
+                .unwrap(),
+            ),
+        )
+        .unwrap(),
+    );
+    for (source, light, gain, admitted) in [
+        (physical, light, crate::capture::MAX_SOURCE_GAIN, true),
+        (rgb, combined, 3. * crate::capture::MAX_SOURCE_GAIN, false),
+    ] {
+        let (grid, photo_grid) =
+            AnalysisInput::capture_with_photo_grid(&source, light, &context, &queue, || false)
+                .unwrap()
+                .unwrap();
+        assert_eq!(grid.source_gain(), gain);
+        assert_eq!(photo_grid.source_gain(), gain);
+        assert_eq!(
+            crate::roll_analysis::gpu::CameraSampler::captured(
+                &context,
+                &queue,
+                grid,
+                Some(field.clone()),
+            )
+            .is_ok(),
+            admitted
+        );
+    }
 }
 
 #[test]
@@ -111,9 +172,15 @@ fn analysis_gathers_signed_sites_across_tiles_in_the_original_coordinate_system(
     let light = evaluation::source(ramp.clone());
     let (device, queue) = crate::gpu::test_device();
     let context = Context::new(&device, Default::default()).with_source_texture_limit(0);
-    let stopped = AnalysisInput::capture_at(light.clone(), area, &context, &queue, 1024, || {
-        ramp.reads.load(Ordering::Relaxed) != 0
-    })
+    let stopped = AnalysisInput::capture_at(
+        light.clone(),
+        area,
+        crate::capture::MAX_SOURCE_GAIN,
+        &context,
+        &queue,
+        1024,
+        || ramp.reads.load(Ordering::Relaxed) != 0,
+    )
     .unwrap();
     assert!(stopped.is_none(), "never publish a partially captured grid");
     let interrupted = ramp.reads.swap(0, Ordering::Relaxed);

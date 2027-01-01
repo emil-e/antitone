@@ -4,7 +4,7 @@ use crate::{
     Error,
     geometry::SourceRegion,
     repair::{Ap1, BaseImage},
-    scan::LoadedCapture,
+    source_recipe::SourcePixels,
 };
 use std::sync::Arc;
 use {crate::evaluation, crate::photographic::stages::flat_field::GpuFlatField};
@@ -31,7 +31,7 @@ impl<'a> Source<'a> {
         field: Option<Arc<GpuFlatField>>,
         context: &'a evaluation::Context,
         gpu: &'a crate::gpu::submission::Queue,
-        capture: &LoadedCapture,
+        capture: &impl SourcePixels,
         recipe: &crate::image_recipe::ImageRecipe,
     ) -> Result<Self, Error> {
         let light = recipe.neutral.source.original(capture, field.clone())?;

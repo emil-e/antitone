@@ -191,14 +191,13 @@ fn detect(
     let native = match view.loaded() {
         Some(ready) => futures_util::future::Either::Left(std::future::ready(Ok(ready.capture))),
         None => {
-            let key = document.capture_key(photo_id).map_err(|e| e.to_string())?;
+            let key = document.source_key(photo_id).map_err(|e| e.to_string())?;
             let provider = services
                 .provider
                 .clone()
                 .ok_or("Source services unavailable")?;
             futures_util::future::Either::Right(async move {
-                provider
-                    .load_capture(key, capture_loading::Priority::Foreground)
+                key.load(provider.as_ref(), capture_loading::Priority::Foreground)
                     .await
                     .map_err(|error| error.to_string())
             })
@@ -522,7 +521,7 @@ impl Review {
         &mut self,
         cx: &Context<'_>,
         selected: Vec<(usize, [u32; 2], Option<RepairMask>)>,
-        native: Arc<crate::scan::LoadedCapture>,
+        native: Arc<crate::source_recipe::LoadedSource>,
     ) -> Result<(), String> {
         let photo = self.photo.clone();
         let edit = photo

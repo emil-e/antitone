@@ -1,23 +1,28 @@
 //! Registration-specific bindings independent of edits and optional pixel retention.
 use crate::{
     Error,
-    capture::{CaptureInfo, CaptureKey, FileKey, InspectedHeader},
+    capture::{CaptureInfo, CaptureKey, FileKey},
     exposure_reference::ReferenceExposure,
     geometry::Orientation,
-    source_recipe::CaptureBinding,
+    source_recipe::{CaptureBinding, Inputs, SourceKey, SourceRecipe},
 };
 use std::{
     path::Path,
     sync::{Mutex, OnceLock},
 };
 
-/// The provider joins inspections by file. Only a request for this registration
-/// binds its source: inspecting a scanning reference must not initialize a photograph.
+#[derive(Clone, Debug)]
+struct Inspection {
+    key: SourceKey,
+    orientation: Option<Orientation>,
+}
+
+/// All headers belong to a single registration. A failed constituent must not
+/// leave enough partial information for a photograph to look ready.
 #[derive(Debug)]
 pub struct PhotoFacts {
-    pub file: FileKey,
-    info: OnceLock<CaptureInfo>,
-    orientation: OnceLock<Option<Orientation>>,
+    files: Inputs<FileKey>,
+    inspection: OnceLock<Inspection>,
     pub reference: OnceLock<ReferenceExposure>,
     pub(super) metering: Mutex<()>,
 }
@@ -25,9 +30,8 @@ pub struct PhotoFacts {
 impl Clone for PhotoFacts {
     fn clone(&self) -> Self {
         Self {
-            file: self.file.clone(),
-            info: self.info.clone(),
-            orientation: self.orientation.clone(),
+            files: self.files.clone(),
+            inspection: self.inspection.clone(),
             reference: self.reference.clone(),
             metering: Mutex::new(()),
         }
@@ -36,74 +40,102 @@ impl Clone for PhotoFacts {
 
 impl PhotoFacts {
     pub fn new(file: FileKey, starting_ev: Option<f64>) -> Self {
+        Self::from_files(Inputs::Capture(file), starting_ev)
+    }
+
+    pub fn from_files(files: Inputs<FileKey>, starting_ev: Option<f64>) -> Self {
+        let reference = match &files {
+            Inputs::Capture(_) => starting_ev.map(ReferenceExposure::Recorded),
+            // No embedded JPEG describes the result of combining three exposures.
+            Inputs::Rgb(_) => Some(ReferenceExposure::Unavailable(
+                crate::exposure_reference::UnavailableReference::NoUsablePreview,
+            )),
+        };
         Self {
-            file,
-            info: OnceLock::new(),
-            orientation: OnceLock::new(),
-            reference: starting_ev.map_or_else(OnceLock::new, |ev| {
-                OnceLock::from(ReferenceExposure::Recorded(ev))
-            }),
+            files,
+            inspection: OnceLock::new(),
+            reference: reference.map_or_else(OnceLock::new, OnceLock::from),
             metering: Mutex::new(()),
         }
     }
 
-    pub fn info(&self) -> Result<&CaptureInfo, Error> {
-        self.info
+    pub fn files(&self) -> &Inputs<FileKey> {
+        &self.files
+    }
+
+    fn inspected(&self) -> Result<&SourceKey, Error> {
+        self.inspection
             .get()
+            .map(|inspection| &inspection.key)
             .ok_or(Error::UnusableSample("source has not been inspected"))
     }
 
-    pub fn known_key(&self, locator: &Path) -> Result<CaptureKey, Error> {
-        Ok(CaptureKey::for_load(
-            locator,
-            self.file.clone(),
-            self.info()?,
-        ))
+    pub fn info(&self) -> Result<&CaptureInfo, Error> {
+        Ok(self.inspected()?.info())
+    }
+
+    pub fn matches_key(&self, key: &SourceKey) -> bool {
+        self.inspected().is_ok_and(|known| known == key)
+    }
+
+    pub fn known_key(&self, locator: &Path) -> Result<SourceKey, Error> {
+        let key = self.inspected()?;
+        if let Inputs::Capture(capture) = key.inputs()
+            && capture.path() != locator
+        {
+            return Ok(
+                CaptureKey::for_load(locator, capture.file().clone(), capture.info()).into(),
+            );
+        }
+        Ok(key.clone())
     }
 
     pub fn binding(&self) -> Result<CaptureBinding, Error> {
+        let Inputs::Capture(capture) = self.inspected()?.inputs() else {
+            return Err(Error::InvalidParameter("expected a single capture"));
+        };
         Ok(CaptureBinding::from_file(
-            self.info()?.clone(),
-            self.file.path(),
+            capture.info().clone(),
+            capture.file().path(),
         ))
     }
 
-    pub fn uncorrected_source(&self) -> Result<crate::source_recipe::SourceRecipe, Error> {
-        Ok(crate::source_recipe::SourceRecipe::capture(
-            self.binding()?,
-            None,
-        ))
+    pub fn uncorrected_source(&self) -> Result<SourceRecipe, Error> {
+        Ok(SourceRecipe::from_key(self.inspected()?))
     }
 
     pub fn initial_orientation(&self) -> Option<Orientation> {
-        self.orientation.get().copied().flatten()
+        self.inspection.get()?.orientation
     }
 
     pub fn bind(&self, info: CaptureInfo) -> Result<(), Error> {
-        if let Err(other) = self.info.set(info)
-            && self.info.get() != Some(&other)
+        self.bind_inspection(
+            CaptureKey::for_load(self.files.first().path(), self.files.first().clone(), &info)
+                .into(),
+            None,
+        )
+    }
+
+    pub(super) fn bind_inspection(
+        &self,
+        key: SourceKey,
+        orientation: Option<Orientation>,
+    ) -> Result<(), Error> {
+        if !self
+            .files
+            .corresponds(key.inputs(), |file, capture| file == capture.file())
+        {
+            return Err(Error::Raw(
+                "inspection differs from requested source".into(),
+            ));
+        }
+        if let Err(other) = self.inspection.set(Inspection { key, orientation })
+            && !self.matches_key(&other.key)
         {
             return Err(Error::Raw(
                 "captured recipe differs from source inspection".into(),
             ));
         }
         Ok(())
-    }
-
-    pub(super) fn bind_inspection(&self, header: &InspectedHeader) -> Result<(), Error> {
-        if header.key().file() != &self.file {
-            return Err(Error::Raw(
-                "inspection differs from requested source".into(),
-            ));
-        }
-        self.orientation.get_or_init(|| {
-            header
-                .capture_flip
-                .as_ref()
-                .ok()
-                .copied()
-                .and_then(|flip| crate::raw::photo_orientation_from_libraw_flip(flip).ok())
-        });
-        self.bind(header.key().info().clone())
     }
 }

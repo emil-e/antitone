@@ -115,6 +115,25 @@ impl SourceGeometry {
     }
 }
 
+/// Reserve arithmetic headroom for reconstructed and corrected constructed light.
+#[cfg(all(feature = "raw", feature = "project"))]
+pub(crate) const MAX_CONSTRUCTED_LIGHT: f32 = f32::MAX / 16.;
+
+#[cfg(all(feature = "render", feature = "raw", feature = "project"))]
+pub(crate) fn constructed_source_gain(pixels: &[[f32; 4]]) -> Result<f64, Error> {
+    pixels
+        .iter()
+        .flat_map(|pixel| &pixel[..3])
+        .try_fold(1_f64, |gain, value| {
+            if value.abs() > MAX_CONSTRUCTED_LIGHT || !value.is_finite() {
+                return Err(Error::Gpu(
+                    "constructed source sample outside the supported range".into(),
+                ));
+            }
+            Ok(gain.max(f64::from(value.abs())))
+        })
+}
+
 pub struct ProcessingSource {
     pub(crate) input: wgpu::Buffer,
     // Weak calculation keys identify this immutable upload without owning its storage.
@@ -123,11 +142,16 @@ pub struct ProcessingSource {
     camera_to_ap1: DMat3,
     geometry: Option<SourceGeometry>,
     pub(crate) continuous: bool,
+    source_gain: f64,
 }
 
 impl ProcessingSource {
     pub(crate) fn camera_matrix(&self) -> DMat3 {
         self.camera_to_ap1
+    }
+
+    pub(crate) fn source_gain(&self) -> f64 {
+        self.source_gain
     }
 
     pub fn new(
@@ -143,6 +167,7 @@ impl ProcessingSource {
             matrix,
             geometry,
             false,
+            1.,
         )
     }
 
@@ -170,6 +195,26 @@ impl ProcessingSource {
             matrix,
             geometry,
             true,
+            crate::capture::MAX_SOURCE_GAIN,
+        )
+    }
+
+    #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
+    pub(crate) fn new_constructed(
+        device: &wgpu::Device,
+        pixels: &[[f32; 4]],
+        matrix: DMat3,
+        geometry: Option<SourceGeometry>,
+    ) -> Result<Self, Error> {
+        let source_gain = constructed_source_gain(pixels)?;
+        Self::from_bytes(
+            device,
+            bytemuck::cast_slice(pixels),
+            pixels.len(),
+            matrix,
+            geometry,
+            true,
+            source_gain,
         )
     }
 
@@ -180,6 +225,7 @@ impl ProcessingSource {
         matrix: DMat3,
         geometry: Option<SourceGeometry>,
         continuous: bool,
+        source_gain: f64,
     ) -> Result<Self, Error> {
         let count =
             u32::try_from(length).map_err(|_| Error::Gpu("source exceeds GPU limits".into()))?;
@@ -210,6 +256,7 @@ impl ProcessingSource {
             camera_to_ap1: matrix,
             geometry,
             continuous,
+            source_gain,
         })
     }
 
@@ -223,5 +270,26 @@ impl ProcessingSource {
 
     pub(crate) fn geometry(&self) -> Option<SourceGeometry> {
         self.geometry
+    }
+}
+
+#[cfg(all(test, feature = "render", feature = "raw", feature = "project"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn constructed_light_bound_tracks_signed_hdr_and_preserves_a_unit_minimum() {
+        assert_eq!(constructed_source_gain(&[[0.; 4]]).unwrap(), 1.);
+        assert_eq!(
+            constructed_source_gain(&[[-900., 300., 768., 0.]]).unwrap(),
+            900.
+        );
+        assert_eq!(
+            constructed_source_gain(&[[MAX_CONSTRUCTED_LIGHT, 0., 0., 0.]]).unwrap(),
+            f64::from(MAX_CONSTRUCTED_LIGHT)
+        );
+        for invalid in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, f32::MAX] {
+            assert!(constructed_source_gain(&[[invalid, 0., 0., 0.]]).is_err());
+        }
     }
 }

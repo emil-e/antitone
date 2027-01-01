@@ -23,7 +23,10 @@ fn approved(document: &Document) -> analysis::Approved {
             analysis::ReviewedPhoto {
                 photo: id,
                 active,
-                file: document.file_key(&document.capture_path(id).unwrap()),
+                sources: document
+                    .photo_facts(document.project.photo(id).unwrap())
+                    .files()
+                    .clone(),
                 areas: Areas {
                     opening: Some(opening),
                     picture: Some(picture),
@@ -275,8 +278,10 @@ fn unavailable_analysis_device_tears_down_review_and_restore_working_photo() {
 
             let ready = NativePhoto {
                 reference: None,
-                capture: crate::editor::tests::captured_fixture(),
-                key: editor.document.accepted().capture_key(other).unwrap(),
+                capture: crate::source_recipe::LoadedSource::capture(
+                    crate::editor::tests::captured_fixture(),
+                ),
+                key: editor.document.accepted().source_key(other).unwrap(),
             };
             crate::editor::source::testing::complete(editor, Ok(ready));
             editor.confirm_analysis_review(cx);

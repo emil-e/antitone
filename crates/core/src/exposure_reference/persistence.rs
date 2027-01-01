@@ -28,8 +28,7 @@ fn starting_ev_round_trips_as_one_optional_number_on_its_capture() {
     let mut project = fixture(&directory.path().join("source.raw"));
     let id = project.photos[0].id;
     for expected in [None, Some(1.3), Some(0.)] {
-        let Source::Capture(capture) = &mut project.photos[0].source;
-        capture.starting_ev = expected;
+        project.photos[0].source.set_starting_ev(expected);
         project.save(&path, Save::Replace).unwrap();
         let encoded: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
@@ -41,8 +40,7 @@ fn starting_ev_round_trips_as_one_optional_number_on_its_capture() {
             expected
         );
         let loaded = Project::load(&path).unwrap();
-        let Source::Capture(capture) = &loaded.photos[0].source;
-        assert_eq!(capture.starting_ev, expected);
+        assert_eq!(loaded.photos[0].source.starting_ev(), expected);
         let reference = loaded
             .fixture_recipe(id, [0, 0, 64, 64].into())
             .unwrap()
@@ -61,8 +59,11 @@ fn recorded_extreme_ev_round_trips_and_only_digital_processing_requires_a_suppor
     let id = project.photos[0].id;
     let area = [0, 0, 64, 64].into();
     for ev in [-1000., 1000.] {
-        let Source::Capture(capture) = &mut project.photo_mut(id).unwrap().source;
-        capture.starting_ev = Some(ev);
+        project
+            .photo_mut(id)
+            .unwrap()
+            .source
+            .set_starting_ev(Some(ev));
         for input in [InputSettings::default(), InputSettings::Digital {}] {
             project.input = input;
             project.save(&path, Save::Replace).unwrap();
@@ -92,6 +93,57 @@ fn recorded_extreme_ev_round_trips_and_only_digital_processing_requires_a_suppor
 }
 
 #[test]
+fn rgb_source_uses_zero_baseline_without_rewriting_constituent_exposures() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("rgb.antitone");
+    let mut project = fixture(&directory.path().join("placeholder.raw"));
+    let source = Source::Rgb {
+        inputs: Box::new([
+            Source::capture("red.raw".into()),
+            Source::capture("green.raw".into()),
+            Source::capture("blue.raw".into()),
+        ]),
+    };
+    project.photos[0].source = source;
+    for (capture, ev) in project.photos[0]
+        .source
+        .captures_mut()
+        .zip([Some(1.25), None, Some(-2.)])
+    {
+        capture.starting_ev = ev;
+    }
+
+    assert_eq!(project.photos[0].source.starting_ev(), Some(0.));
+    assert_eq!(project.photos[0].source.take_starting_ev(), None);
+    project.photos[0].source.set_starting_ev(Some(9.));
+    project.save(&path, Save::Replace).unwrap();
+    let encoded: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(
+        encoded["photos"][0]["source"]["inputs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|source| source
+                .get("starting_ev")
+                .and_then(serde_json::Value::as_f64))
+            .collect::<Vec<_>>(),
+        [Some(1.25), None, Some(-2.)]
+    );
+    let loaded = Project::load(&path).unwrap();
+    assert_eq!(loaded.photos[0].source.starting_ev(), Some(0.));
+    assert_eq!(
+        loaded
+            .fixture_recipe(loaded.photos[0].id, [0, 0, 64, 64].into())
+            .unwrap()
+            .neutral
+            .starting_exposure(),
+        Some(&ReferenceExposure::Recorded(0.))
+    );
+    assert_eq!(loaded.photos[0].source, project.photos[0].source);
+}
+
+#[test]
 fn nonnumeric_starting_ev_rejects_the_project() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("malformed.antitone");
@@ -110,20 +162,23 @@ fn save_omits_nonfinite_starting_ev_so_it_reopens_unresolved() {
     let unchanged = project
         .add_photo(Photo::from_capture(directory.path().join("other.raw")))
         .unwrap();
-    let Source::Capture(capture) = &mut project.photo_mut(unchanged).unwrap().source;
-    capture.starting_ev = Some(0.);
+    project
+        .photo_mut(unchanged)
+        .unwrap()
+        .source
+        .set_starting_ev(Some(0.));
 
     for ev in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-        let Source::Capture(capture) = &mut project.photos[0].source;
-        capture.starting_ev = Some(ev);
+        project.photos[0].source.set_starting_ev(Some(ev));
         project.save(&path, Save::Replace).unwrap();
         let encoded: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert!(encoded["photos"][0]["source"].get("starting_ev").is_none());
         let loaded = Project::load(&path).unwrap();
-        let Source::Capture(capture) = &loaded.photos[0].source;
-        assert_eq!(capture.starting_ev, None);
-        let Source::Capture(capture) = &loaded.photo(unchanged).unwrap().source;
-        assert_eq!(capture.starting_ev, Some(0.));
+        assert_eq!(loaded.photos[0].source.starting_ev(), None);
+        assert_eq!(
+            loaded.photo(unchanged).unwrap().source.starting_ev(),
+            Some(0.)
+        );
     }
 }

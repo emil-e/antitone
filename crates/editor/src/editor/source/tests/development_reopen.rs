@@ -25,7 +25,7 @@ fn cold_uninspected_recipe_requires_header_orientation_unless_an_edit_supplies_i
     let photos = crate::photo_acquisition::Photos {
         captures: crate::capture::CaptureLoader::new().provider(None),
     };
-    let key = pollster::block_on(photos.capture_key(raw.path(), &facts)).unwrap();
+    let key = pollster::block_on(photos.source_key(raw.path(), &facts)).unwrap();
     let area = crate::geometry::SourceRegion::from(key.info().area);
     opened.photo_mut(id).unwrap().crop = Some(crate::crop::Crop::from_region(
         [area.x + 8, area.y + 8, 24, 16].into(),
@@ -113,7 +113,10 @@ fn cold_digital_reopen_uses_current_as_shot_wb_and_keeps_authored_wb() {
     let loader = capture_loading::CaptureLoader::new();
     let scan = crate::editor::prepare_photo(&opened, id, &loader, None).capture;
     assert_eq!(scan.info(), current_default.info());
-    assert_eq!(camera_cells(&scan), camera_cells(&current_default));
+    assert_eq!(
+        camera_cells(scan.inputs().first()),
+        camera_cells(&current_default)
+    );
     loader.close();
 }
 
@@ -142,11 +145,18 @@ fn alternate_wb_resolves_again_from_raw_on_reopen_without_remetering_digital() {
     };
     let first = load(&scope);
     assert_eq!(
-        first.capture.raw().header().colour.capture_balance(),
+        first
+            .capture
+            .inputs()
+            .first()
+            .raw()
+            .header()
+            .colour
+            .capture_balance(),
         Some([2., 1., 3.])
     );
     let original_matrix = first.key.info().transforms.as_shot.unwrap();
-    assert_eq!(first.key, scope.accepted().capture_key(id).unwrap());
+    assert_eq!(first.key, scope.accepted().source_key(id).unwrap());
 
     let path = directory.path().join("roll.antitone");
     scope.capture().save(&path, Save::New).unwrap();
@@ -162,7 +172,14 @@ fn alternate_wb_resolves_again_from_raw_on_reopen_without_remetering_digital() {
     let loader = capture_loading::CaptureLoader::new();
     let second = crate::editor::prepare_photo(&reopened.accepted(), id, &loader, None);
     assert_eq!(
-        second.capture.raw().header().colour.capture_balance(),
+        second
+            .capture
+            .inputs()
+            .first()
+            .raw()
+            .header()
+            .colour
+            .capture_balance(),
         Some([4., 1., 2.])
     );
     assert_ne!(
@@ -225,7 +242,7 @@ fn cold_acquisition_uses_the_current_dng_matrix_for_preview_and_export() {
 
     let project = Project::load(&path).unwrap();
     let export = project
-        .image_recipe_for_capture(id, &acquired.capture, None)
+        .image_recipe_for_capture(id, acquired.capture.inputs().first().as_ref(), None)
         .unwrap();
     assert_eq!(
         export.neutral.processing_transform().unwrap().1,
@@ -355,9 +372,10 @@ fn cold_preparation_and_export_acquire_captures_on_both_backends() {
             let opened = Document::open(&project_path).unwrap();
             assert!(!opened.dirty(), "opening metadata must not edit the grade");
             assert_eq!(opened.project, saved.project);
-            let crate::project::Source::Capture(capture) =
-                &reopened_project.photo(id).unwrap().source;
-            assert_eq!(capture.starting_ev, digital.then(|| baseline.ev()));
+            assert_eq!(
+                reopened_project.photo(id).unwrap().source.starting_ev(),
+                digital.then(|| baseline.ev())
+            );
             let opened: DocumentScope = opened.into();
             let correction = Arc::new(crate::editor::correction::Cache::new(&device)).prepare(
                 opened
@@ -377,7 +395,7 @@ fn cold_preparation_and_export_acquire_captures_on_both_backends() {
                 Some(opened.cache.clone()),
             );
             assert!(
-                matches!(ready.capture.raw().samples(), crate::raw::capture::Samples::Mosaic {pattern,..} if pattern.period() == 2)
+                matches!(ready.capture.inputs().first().raw().samples(), crate::raw::capture::Samples::Mosaic {pattern,..} if pattern.period() == 2)
             );
             let context = Context {
                 capture: ready.capture.clone(),
@@ -394,12 +412,12 @@ fn cold_preparation_and_export_acquire_captures_on_both_backends() {
             assert_eq!(ready.area(), context.capture.area());
             let provider = loader.provider(None);
             assert!(
-                pollster::block_on(provider.load_preview(ready.key.clone()))
+                pollster::block_on(provider.load_preview(ready.key.inputs().first().clone()))
                     .unwrap()
                     .is_some()
             );
             let recipe = reopened_project
-                .image_recipe_for_capture(id, &ready.capture, None)
+                .image_recipe_for_capture(id, ready.capture.inputs().first().as_ref(), None)
                 .unwrap();
             assert_eq!(recipe.composition.area(), ready.area());
             let prepared_recipe = recipe

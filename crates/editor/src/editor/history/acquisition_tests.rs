@@ -189,7 +189,7 @@ fn undoing_the_input_mode_retires_the_visit_but_shares_the_pending_capture() {
             assert_eq!(editor.document.view().id(), Some(id));
             assert!(editor.document.accepted().project.input.is_negative());
             let ready = editor.document.view().loaded().unwrap();
-            assert_eq!(ready.key, physical);
+            assert_eq!(ready.key, physical.into());
             assert!(
                 ready.reference.is_none(),
                 "Film did not meter a Digital reference"

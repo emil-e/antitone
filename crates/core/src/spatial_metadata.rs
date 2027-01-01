@@ -5,6 +5,7 @@ use crate::{
     geometry::SourceRegion,
     project::{PhotoId, Project},
     scan_regions::{PictureGeometry, Quad},
+    source_recipe::Inputs,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -21,7 +22,7 @@ pub use store::{Request, Store};
 #[cfg(test)]
 mod tests;
 
-pub const VERSION: u32 = 11;
+pub const VERSION: u32 = 12;
 
 fn invalid(message: &'static str) -> Error {
     Error::InvalidParameter(message)
@@ -250,10 +251,8 @@ impl Region {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Input {
-    #[serde(rename = "source")]
     pub photo: PhotoId,
-    #[serde(rename = "source_path")]
-    pub capture_path: PathBuf,
+    pub source: Inputs<PathBuf>,
     pub area: [u32; 4],
     /// Identity only when correction participated in measurement; grades are never dependencies.
     pub correction: Option<[u8; 32]>,

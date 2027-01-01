@@ -519,9 +519,15 @@ fn scanner_without_white_can_invert_but_cannot_claim_as_shot_colour() {
 fn camera_range_includes_continuous_source_headroom() {
     // These coefficients fit in f32, but not after applying the continuous source gain.
     let large = DMat3::from_diagonal(DVec3::splat(f64::from(f32::MAX) / 2.));
-    assert!(validate_camera_range(large, None, false).is_ok());
-    assert!(validate_camera_range(large, None, true).is_err());
-    assert!(validate_camera_range(DMat3::IDENTITY, None, true).is_ok());
+    let nominal = crate::capture::MAX_SOURCE_GAIN;
+    assert!(validate_camera_range(large, None, 1.).is_ok());
+    assert!(validate_camera_range(large, None, nominal).is_err());
+    assert!(validate_camera_range(DMat3::IDENTITY, None, nominal).is_ok());
+
+    let rgb_limit = DMat3::IDENTITY * (f64::from(f32::MAX) / 512.);
+    let digital = InputTransform::new(InputSettings::Digital {}, rgb_limit).unwrap();
+    digital.validate_range(None, true).unwrap();
+    assert!(digital.validate_source_range(None, 3. * nominal).is_err());
 
     // Only Digital applies the camera basis to f32 pixels. Neither the
     // colour scanner fit nor a silver record needs a packed camera matrix.
@@ -534,6 +540,7 @@ fn camera_range_includes_continuous_source_headroom() {
     ] {
         let program = InputTransform::new(negative, basis).unwrap();
         program.validate_range(None, true).unwrap();
+        program.validate_source_range(None, 3. * nominal).unwrap();
     }
 }
 

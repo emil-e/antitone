@@ -286,8 +286,8 @@ fn exact_keys_follow_the_locator_and_frame_not_the_grade() {
         .unwrap();
     assert_eq!(
         {
-            let antitone::project::Source::Capture(capture) = &input.record.source;
-            CaptureKey::capture(&capture.path, input.key.info()).unwrap()
+            CaptureKey::capture(&input.record.source.first_capture().path, input.key.info())
+                .unwrap()
         },
         before
     );

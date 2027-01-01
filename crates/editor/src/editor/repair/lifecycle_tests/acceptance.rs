@@ -382,7 +382,7 @@ fn impossible_stroke_is_rejected_whole_without_changing_existing_repairs() {
             let mut ready = e.document.view().loaded_mut().unwrap();
             let mut info = ready.key.info().clone();
             info.area = [active.x, active.y, active.width, active.height];
-            ready.key = crate::capture::CaptureKey::new(ready.key.path(), &info);
+            ready.key = crate::capture::CaptureKey::new(ready.key.path(), &info).into();
             drop(ready);
 
             let before = e.history_snapshot();
@@ -764,7 +764,10 @@ fn graph_completion_keeps_photo_basis_and_does_not_invalidate_an_independent_ref
             let flat = flat.borrow();
             let reference = flat.reference.as_ref().unwrap();
             assert!(reference.preview.working.requested_capture().is_none());
-            assert!(Arc::ptr_eq(&reference.capture, &reference_scan));
+            assert!(Arc::ptr_eq(
+                reference.capture.inputs().first(),
+                reference_scan.inputs().first()
+            ));
             completed.clone()
         });
         // The completed photo's AP1 basis must survive even while the reference is active.
@@ -854,8 +857,8 @@ fn navigation_discards_the_unfinished_stroke_and_returning_can_start_a_new_one()
             assert!(e.document.accepted().repairs(old).is_none());
             assert!(e.document.accepted().repairs(other).is_none());
             assert!(!Arc::ptr_eq(
-                &captured,
-                &e.document.view().loaded().unwrap().capture
+                captured.inputs().first(),
+                e.document.view().loaded().unwrap().capture.inputs().first()
             ));
         });
         let index = app.read(|e| {

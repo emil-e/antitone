@@ -40,7 +40,6 @@ pub fn validate_camera_matrix(matrix: DMat3) -> Result<(), Error> {
     Ok(())
 }
 
-#[cfg(feature = "native")]
 const SRGB_TO_XYZ: DMat3 = DMat3::from_cols(
     DVec3::new(0.4124564, 0.2126729, 0.0193339),
     DVec3::new(0.3575761, 0.7151522, 0.1191920),
@@ -53,18 +52,15 @@ fn dng_white() -> DVec3 {
     DVec3::new(0.3457 / 0.3585, 1., (1. - 0.3457 - 0.3585) / 0.3585)
 }
 
-#[cfg(feature = "native")]
 fn adaptation(source: DVec3, target: DVec3) -> DMat3 {
     BRADFORD.inverse() * DMat3::from_diagonal((BRADFORD * target) / (BRADFORD * source)) * BRADFORD
 }
 
-#[cfg(feature = "native")]
 fn xyz_to_ap1(white: DVec3) -> DMat3 {
     AP1_TO_XYZ.inverse() * adaptation(white, AP1_TO_XYZ * DVec3::ONE)
 }
 
-#[cfg(feature = "native")]
-fn srgb_to_ap1() -> DMat3 {
+pub fn srgb_to_ap1() -> DMat3 {
     xyz_to_ap1(DVec3::new(0.95047, 1., 1.08883)) * SRGB_TO_XYZ
 }
 

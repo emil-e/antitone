@@ -17,7 +17,7 @@ impl super::Photos {
     /// measurement with an embedded reference.
     pub(super) async fn starting_exposure(
         &self,
-        key: &crate::capture::CaptureKey,
+        key: &crate::source_recipe::SourceKey,
         facts: Arc<super::PhotoFacts>,
         mut capture: Option<Arc<LoadedCapture>>,
         priority: crate::capture::Priority,
@@ -27,6 +27,11 @@ impl super::Photos {
         if let Some(value) = facts.reference.get() {
             return Ok(value.clone());
         }
+        let crate::source_recipe::Inputs::Capture(key) = key.inputs() else {
+            return Err(Error::Project(
+                "missing RGB source exposure baseline".into(),
+            ));
+        };
         let preview = self.captures.load_preview(key.clone()).await;
         if let Some(value) = facts.reference.get() {
             return Ok(value.clone());

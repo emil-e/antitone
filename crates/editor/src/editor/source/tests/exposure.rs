@@ -28,8 +28,7 @@ fn an_edit_in_progress_observes_discovery_without_republishing_or_copying_facts(
     assert_eq!(accepted.image_recipe(id).unwrap(), recipe);
     let photo = accepted.project.photo(id).unwrap();
     assert_eq!(photo.orientation, None);
-    let crate::project::Source::Capture(capture) = &photo.source;
-    assert_eq!(capture.starting_ev, None);
+    assert_eq!(photo.source.starting_ev(), None);
 }
 
 #[test]
@@ -83,7 +82,10 @@ fn digital_acquisition_resolves_before_ready_reuses_cached_source_and_leaves_oth
         .unwrap();
     assert!(document.cache.get(&key).is_none());
     let again = load(&document);
-    assert!(Arc::ptr_eq(&source, &again.capture));
+    assert!(Arc::ptr_eq(
+        source.inputs().first(),
+        again.capture.inputs().first()
+    ));
     assert_eq!(requests.load(Ordering::SeqCst), 1);
     document
         .fixture()
@@ -126,11 +128,13 @@ fn digital_acquisition_resolves_before_ready_reuses_cached_source_and_leaves_oth
             .all(|capture| capture.starting_ev.is_none())
     );
     let file_project = crate::project::Project::load(&path).unwrap();
-    let crate::project::Source::Capture(capture) = &file_project.photo(first_id).unwrap().source;
-    assert_eq!(capture.starting_ev, Some(reference.ev()));
-    let crate::project::Source::Capture(capture) = &file_project.photos[1].source;
     assert_eq!(
-        capture.starting_ev, None,
+        file_project.photo(first_id).unwrap().source.starting_ev(),
+        Some(reference.ev())
+    );
+    assert_eq!(
+        file_project.photos[1].source.starting_ev(),
+        None,
         "saving must not meter the unvisited photo"
     );
     let reopened: DocumentScope = Document::open(&path).unwrap().into();
@@ -352,8 +356,11 @@ fn save_and_open_preserve_restored_normalization_without_admitting_rendering() {
             assert!(!opened.dirty());
         } else {
             let mut saved = Project::load(&path).unwrap();
-            let crate::project::Source::Capture(capture) = &mut saved.photo_mut(id).unwrap().source;
-            capture.starting_ev = Some(3.);
+            saved
+                .photo_mut(id)
+                .unwrap()
+                .source
+                .set_starting_ev(Some(3.));
             saved.save(&path, Save::Replace).unwrap();
             let mut opened =
                 Document::open(&path).expect("rendering range must not restrict metadata Open");

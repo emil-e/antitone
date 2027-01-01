@@ -338,8 +338,8 @@ fn workload(
                 let selected_source = app
                     .read(|e| e.document.view().loaded().map(|ready| ready.capture))
                     .ok_or("settled selection has no captured source")?;
-                calibration::source_bound(selected_source.raw().header())?;
-                let lease = Arc::downgrade(&selected_source);
+                calibration::source_bound(single_capture(&selected_source).raw().header())?;
+                let lease = Arc::downgrade(single_capture(&selected_source));
                 if accepted[selected]
                     .as_ref()
                     .is_some_and(|earlier| !earlier.ptr_eq(&lease))

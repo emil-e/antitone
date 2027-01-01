@@ -257,7 +257,7 @@ mod tests {
         let mut regions = SourceRegions {
             input: Input {
                 photo: PhotoId(1),
-                capture_path: path,
+                source: crate::source_recipe::Inputs::Capture(path),
                 area: scan.info().area,
                 correction: None,
             },

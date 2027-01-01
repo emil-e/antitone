@@ -134,8 +134,7 @@ fn queued_save_excludes_later_discoveries_and_keeps_them_for_the_next_save() {
         app.run_until(Duration::from_secs(15), |e| !e.interaction_blocked());
         let before = Project::load(&first).unwrap();
         assert_eq!(before.photo(id).unwrap().orientation, None);
-        let crate::project::Source::Capture(capture) = &before.photo(id).unwrap().source;
-        assert_eq!(capture.starting_ev, None);
+        assert_eq!(before.photo(id).unwrap().source.starting_ev(), None);
         app.enter(|e, cx| {
             assert!(!e.document.dirty());
             e.save_project(next.clone(), Save::New, None, cx);
@@ -144,8 +143,7 @@ fn queued_save_excludes_later_discoveries_and_keeps_them_for_the_next_save() {
         let after = Project::load(&next).unwrap();
         let photo = after.photo(id).unwrap();
         assert!(photo.orientation.is_some());
-        let crate::project::Source::Capture(capture) = &photo.source;
-        assert_eq!(capture.starting_ev, Some(measured));
+        assert_eq!(photo.source.starting_ev(), Some(measured));
     });
     loader.close();
 }
@@ -367,7 +365,7 @@ fn acquisition_validates_physical_inputs_without_editor_and_keeps_the_parent_cac
         crate::editor::source::acquire(&document, source, provider.clone()).unwrap(),
     )
     .unwrap();
-    assert!(Arc::ptr_eq(&acquired.capture, &scan));
+    assert!(Arc::ptr_eq(acquired.capture.inputs().first(), &scan));
     let mut candidate = document.clone();
     candidate.project.photo_mut(source).unwrap().source =
         crate::project::Source::capture("missing-source.dng".into());

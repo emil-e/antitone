@@ -29,7 +29,7 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
         .fixture()
         .register_resolved(registration, info)
         .unwrap();
-    let key = editor.document.accepted().capture_key(id).unwrap();
+    let key = editor.document.accepted().source_key(id).unwrap();
     editor.document.viewer.reset(Some(id));
     crate::editor::source::testing::capture_selected_demand(&mut editor);
     let display = crate::editor::display::DisplayFixture::for_device(&device);
@@ -48,7 +48,9 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
     let proxy = crate::editor::tests::fixture_proxy(&renderer, pixels, &key);
     editor.document.view().set_loaded(Some(NativePhoto {
         reference: None,
-        capture: crate::editor::tests::captured_fixture(),
+        capture: crate::source_recipe::LoadedSource::capture(
+            crate::editor::tests::captured_fixture(),
+        ),
         key,
     }));
     editor.document.view().preview_mut().set_proxy(proxy);

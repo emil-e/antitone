@@ -257,7 +257,7 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
     .write();
     let image = Reference {
         path: reference.path().into(),
-        capture: LoadedCapture::open(reference.path()).unwrap(),
+        capture: LoadedSource::capture(LoadedCapture::open(reference.path()).unwrap()),
         preview: editor.display.photo_preview(),
     };
     let area = image.capture.area();

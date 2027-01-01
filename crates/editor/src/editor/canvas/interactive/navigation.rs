@@ -120,6 +120,7 @@ mod tests {
             let renderer = PreviewRenderer::new(context.clone(), queue.clone(), looks.clone());
             let compositor = ViewCompositor::new(&device).await.unwrap();
             let capture = PhotographRequest::inspection(ProcessingParameters::source()).unwrap();
+            let source = crate::source_recipe::LoadedSource::capture(source);
             let request = renderer
                 .working_view(&source, &capture, detail_area, OutputTarget::Srgb, [64, 48])
                 .await

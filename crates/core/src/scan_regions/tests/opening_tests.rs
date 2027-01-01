@@ -116,7 +116,7 @@ fn shared_preparation_publishes_holder_safe_support_and_keeps_a_nonrecurring_dar
                 std::fs::write(&path, [i as u8; 16]).unwrap();
                 let input = Input {
                     photo: PhotoId(i as u64 + 1),
-                    capture_path: path,
+                    source: crate::source_recipe::Inputs::Capture(path),
                     correction: None,
                     area: [12, 20, 768, 512],
                 };

@@ -390,7 +390,7 @@ fn selected_native_pixels_need_only_the_source_loader() {
             assert!(
                 e.document
                     .accepted()
-                    .capture_key(id)
+                    .source_key(id)
                     .unwrap()
                     .matches(&ready.capture)
             );
@@ -698,7 +698,12 @@ fn correction_accepts_while_selected_source_input_is_held_and_preserves_its_visi
             (
                 e.visit_lifetime(),
                 e.document.view().id().unwrap(),
-                e.document.view().acquisition().file.clone().unwrap(),
+                e.document
+                    .view()
+                    .acquisition()
+                    .requested_file()
+                    .unwrap()
+                    .clone(),
             )
         });
         app.enter(|e, cx| {
@@ -732,7 +737,7 @@ fn correction_accepts_while_selected_source_input_is_held_and_preserves_its_visi
         app.read(|e| {
             assert!(e.document.view().loading());
             assert!(e.document.view().loaded().is_none());
-            assert_eq!(e.document.view().acquisition().file.as_ref(), Some(&key));
+            assert_eq!(e.document.view().acquisition().requested_file(), Some(&key));
             assert!(view.is_live());
             assert_eq!(e.document.view().id(), Some(selected));
             assert_eq!(

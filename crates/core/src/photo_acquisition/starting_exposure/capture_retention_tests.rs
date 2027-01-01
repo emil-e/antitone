@@ -114,7 +114,7 @@ fn an_interpreted_pixel_lease_remains_discoverable_across_cache_scopes() {
     let next_provider = loader.provider(Some(Arc::new(PixelCache::new(0))));
     let next = block_on(next_provider.load_capture(key, Priority::Foreground)).unwrap();
     assert!(
-        Arc::ptr_eq(&photo.capture, &next),
+        Arc::ptr_eq(photo.capture.inputs().first(), &next),
         "live interpreted pixels avoid another decode across scopes"
     );
 }

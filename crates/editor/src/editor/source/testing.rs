@@ -5,8 +5,9 @@ use futures_channel::oneshot;
 // still need the visit's file identity.
 pub(in crate::editor) fn capture_selected_demand(editor: &mut Editor) {
     let id = editor.document.view().id().expect("selected fixture photo");
-    editor.document.view().acquisition_mut().file =
-        Some(registered_file(&editor.document.accepted(), id).expect("registered fixture photo"));
+    let document = editor.document.accepted();
+    editor.document.view().acquisition_mut().files =
+        Some(registered_files(&document, id).expect("registered fixture photo"));
 }
 
 pub(in crate::editor) fn complete(editor: &mut Editor, result: Result<NativePhoto, String>) {

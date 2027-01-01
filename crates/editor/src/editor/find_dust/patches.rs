@@ -12,7 +12,7 @@ use std::sync::Arc;
 const PATCH_SIZE: [u32; 2] = [65; 2];
 
 pub(super) struct Inputs {
-    pub(super) capture: Arc<crate::scan::LoadedCapture>,
+    pub(super) capture: Arc<crate::source_recipe::LoadedSource>,
     pub(super) recipe: Result<ImageRecipe, String>,
 }
 
@@ -102,7 +102,7 @@ pub(super) fn load_visible(
 
 pub(super) async fn render(
     proposals: Vec<[u32; 2]>,
-    capture: &Arc<crate::scan::LoadedCapture>,
+    capture: &Arc<crate::source_recipe::LoadedSource>,
     recipe: &ImageRecipe,
     renderer: &PreviewRenderer,
 ) -> Result<Vec<Vec<u8>>, Error> {

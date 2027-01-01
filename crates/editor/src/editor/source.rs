@@ -1,7 +1,13 @@
 //! Explicit source acquisition and preparation. Each consumer leases immutable
 //! capture and carries its own correction; no selected-source slot is needed.
 use super::{Document, Editor, NativePhoto, UiContext, capture_loading, viewer::Navigation};
-use crate::{Error, photo_acquisition::Photos, scan::LoadedCapture};
+#[cfg(test)]
+use crate::scan::LoadedCapture;
+use crate::{
+    Error,
+    photo_acquisition::Photos,
+    source_recipe::{Inputs, LoadedSource},
+};
 use futures_util::{
     FutureExt,
     future::{LocalBoxFuture, Shared},
@@ -21,14 +27,14 @@ mod workflow_tests;
 
 #[derive(Clone)]
 pub(super) struct Context {
-    pub capture: Arc<LoadedCapture>,
+    pub capture: Arc<LoadedSource>,
     pub reference: Option<crate::exposure_reference::ReferenceExposure>,
     pub correction: super::correction::Resources,
 }
 
 impl Context {
     pub(super) fn source(&self) -> crate::source_recipe::SourceRecipe {
-        crate::source_recipe::SourceRecipe::from_capture(
+        crate::source_recipe::SourceRecipe::from_pixels(
             &self.capture,
             self.correction.map().cloned(),
         )
@@ -184,7 +190,7 @@ impl Request {
         let photo = document.project.photo(id)?;
         let facts = document.photo_facts(photo);
         let photos = Photos { captures };
-        let physical = match previous.and_then(|state| state.reuse(&facts.file)) {
+        let physical = match previous.and_then(|state| state.reuse(facts.files())) {
             Some(physical) => physical,
             None => photos
                 .capture(document.capture_path(id)?, facts.clone(), photo.orientation)
@@ -216,14 +222,17 @@ impl Request {
 
 #[derive(Default)]
 pub(super) struct State {
-    file: Option<capture_loading::FileKey>,
+    files: Option<Inputs<capture_loading::FileKey>>,
     physical: Option<Physical>,
     task: Option<crate::application::Task<Option<NativePhoto>>>,
 }
 
-fn registered_file(document: &Document, id: super::PhotoId) -> Option<capture_loading::FileKey> {
+fn registered_files(
+    document: &Document,
+    id: super::PhotoId,
+) -> Option<Inputs<capture_loading::FileKey>> {
     let photo = document.project.photo(id).ok()?;
-    Some(document.photo_facts(photo).file.clone())
+    Some(document.photo_facts(photo).files().clone())
 }
 
 impl State {
@@ -236,11 +245,11 @@ impl State {
     }
 
     pub(super) fn matches(&self, document: &Document, id: super::PhotoId) -> bool {
-        self.file == registered_file(document, id)
+        self.files == registered_files(document, id)
     }
 
-    fn reuse(&self, file: &capture_loading::FileKey) -> Option<Physical> {
-        if self.file.as_ref()? != file {
+    fn reuse(&self, files: &Inputs<capture_loading::FileKey>) -> Option<Physical> {
+        if self.files.as_ref()? != files {
             return None;
         }
         // A failed request holds no lease and must not prevent a later retry.
@@ -293,7 +302,7 @@ impl State {
             photo
         });
         Ok(Self {
-            file: registered_file(document, id),
+            files: registered_files(document, id),
             physical,
             task: Some(task.ok_or(Error::Cancelled)?),
         })
@@ -303,7 +312,7 @@ impl State {
 #[cfg(test)]
 impl State {
     pub(super) fn requested_file(&self) -> Option<&capture_loading::FileKey> {
-        self.file.as_ref()
+        self.files.as_ref().map(Inputs::first)
     }
 
     pub(super) fn install(&mut self, photo: Option<NativePhoto>) {

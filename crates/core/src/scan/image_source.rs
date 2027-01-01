@@ -1,4 +1,6 @@
-use super::{CameraIdentity, LoadedCapture};
+#[cfg(test)]
+use super::LoadedCapture;
+use crate::source_recipe::{SourceKey, SourcePixels, SourceRecipe};
 use crate::{
     Error,
     evaluation::{Context, Value},
@@ -28,10 +30,10 @@ pub struct CameraReference<'a> {
 }
 
 impl<'a> CameraReference<'a> {
-    pub fn new(source: &LoadedCapture, context: &'a Context, queue: &'a Queue) -> Result<Self> {
+    pub fn new(source: &impl SourcePixels, context: &'a Context, queue: &'a Queue) -> Result<Self> {
         Ok(Self {
-            area: source.area(),
-            light: camera::camera_source(source)?,
+            area: source.source_key().info().area.into(),
+            light: SourceRecipe::from_pixels(source, None).original(source, None)?,
             context,
             queue,
             tiles: RefCell::default(),
@@ -95,7 +97,7 @@ pub struct ImageSource<'a> {
 /// Output identity retains source provenance without retaining native pixel ownership.
 #[derive(Clone)]
 pub struct ImageIdentity {
-    camera: CameraIdentity,
+    camera: SourceKey,
     input: InputInterpretation,
     matrix: DMat3,
     correction: Option<Arc<FlatField>>,
@@ -112,7 +114,7 @@ impl PartialEq for ImageIdentity {
 
 impl<'a> ImageSource<'a> {
     pub fn new(
-        source: &LoadedCapture,
+        source: &impl SourcePixels,
         input: impl Into<InputInterpretation>,
         reference_ev: Option<f64>,
         correction: Option<Arc<FlatField>>,
@@ -120,18 +122,18 @@ impl<'a> ImageSource<'a> {
         queue: &'a Queue,
     ) -> Result<Self> {
         let input = input.into();
-        let matrix = input.camera_matrix(&source.info().transforms, reference_ev)?;
+        let matrix = input.camera_matrix(&source.source_key().info().transforms, reference_ev)?;
         Self::with_transform(source, input, matrix, correction, context, queue)
     }
 
     #[cfg(feature = "project")]
     pub fn from_recipe(
-        source: &LoadedCapture,
+        source: &impl SourcePixels,
         recipe: &crate::image_recipe::NeutralRecipe,
         context: &'a Context,
         queue: &'a Queue,
     ) -> Result<Self> {
-        recipe.source.require_capture(source)?;
+        recipe.source.require_source(source)?;
         let (input, matrix) = recipe.processing_transform()?;
         Self::with_transform(
             source,
@@ -144,7 +146,7 @@ impl<'a> ImageSource<'a> {
     }
 
     fn with_transform(
-        source: &LoadedCapture,
+        source: &impl SourcePixels,
         input: InputInterpretation,
         matrix: DMat3,
         correction: Option<Arc<FlatField>>,
@@ -153,7 +155,7 @@ impl<'a> ImageSource<'a> {
     ) -> Result<Self> {
         let pipeline = InputPipeline::new(input, matrix)?;
         let identity = ImageIdentity {
-            camera: source.identity(),
+            camera: source.source_key(),
             input,
             matrix,
             correction,

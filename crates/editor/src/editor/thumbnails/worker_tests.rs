@@ -53,7 +53,9 @@ fn disk_pixels_are_shared_but_digital_exposure_is_lazy_per_registration() {
         let mut document = Document::default();
         document.project.input = crate::processing::InputSettings::Digital {};
         let mut photo = crate::project::Photo::from_capture(file.path().into());
-        let crate::project::Source::Capture(capture) = &mut photo.source;
+        let crate::project::Source::Capture(capture) = &mut photo.source else {
+            panic!("expected a single-capture fixture");
+        };
         capture.starting_ev = recorded;
         let id = document.register(photo).unwrap();
         let thumbnails = ThumbnailImages::with_provider(

@@ -266,7 +266,7 @@ fn camera_thumbnail_proxy(
     document: &Document,
     id: PhotoId,
     acquisition: &crate::acquisition::Acquisition,
-) -> Arc<crate::capture::CaptureProxy> {
+) -> crate::photo_acquisition::ProxySamples {
     let facts = document.photo_facts(document.project.photo(id).unwrap());
     pollster::block_on(async {
         let request = acquisition
@@ -324,7 +324,12 @@ fn acquisition_shares_inspection_in_session_and_resolves_again_after_reopen() {
     let photo = pollster::block_on(load).unwrap();
     let scan = photo.capture;
     assert_eq!(
-        scan.raw().header().colour.capture_balance(),
+        scan.inputs()
+            .first()
+            .raw()
+            .header()
+            .colour
+            .capture_balance(),
         Some([2., 1., 3.])
     );
     assert_eq!(&second.known_info(id).unwrap(), scan.info());
@@ -336,7 +341,7 @@ fn acquisition_shares_inspection_in_session_and_resolves_again_after_reopen() {
         1,
         "the live source lease must satisfy proxy demand"
     );
-    let sample = |source: &Arc<LoadedCapture>| {
+    let sample = |source: &Arc<crate::source_recipe::LoadedSource>| {
         let area = source.area();
         crate::sampling::camera::reference(
             source,
@@ -372,7 +377,14 @@ fn acquisition_shares_inspection_in_session_and_resolves_again_after_reopen() {
     let cold = capture_loading::CaptureLoader::new();
     let acquired = prepare_photo(&reopened.accepted(), id, &cold, None);
     assert_eq!(
-        acquired.capture.raw().header().colour.capture_balance(),
+        acquired
+            .capture
+            .inputs()
+            .first()
+            .raw()
+            .header()
+            .colour
+            .capture_balance(),
         Some([4., 1., 2.])
     );
     assert_ne!(
@@ -439,7 +451,7 @@ fn switching_to_digital_shares_the_inflight_capture_and_acquires_the_missing_ref
         app.read(|editor| {
             let ready = editor.document.view().loaded().expect("new interpretation");
             assert!(held.take().is_none(), "no second decode");
-            assert_eq!(ready.key, key);
+            assert_eq!(ready.key, key.into());
             assert!(ready.reference.is_some());
             assert_eq!(
                 editor
@@ -607,7 +619,7 @@ fn missing_and_corrupt_photos_fail_locally_while_mixed_camera_photos_load_after_
         app.read(|editor| {
             let ready = editor.document.view().loaded().unwrap();
             assert!(
-                Arc::ptr_eq(&pixels, &ready.capture),
+                Arc::ptr_eq(pixels.inputs().first(), ready.capture.inputs().first()),
                 "compatible live cache inputs remain reusable after other photos fail"
             );
             assert_eq!(

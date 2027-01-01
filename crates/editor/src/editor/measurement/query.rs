@@ -120,7 +120,7 @@ mod tests {
         let editor = crate::editor::tests::authored_fixture(&[file.path().to_str().unwrap()]);
         let gpu = editor.gpu.as_ref().unwrap();
         let capture = &editor.document.view().loaded().unwrap().capture;
-        let source = SourceRecipe::from_capture(capture, None);
+        let source = SourceRecipe::from_pixels(capture, None);
         let coverage = Coverage::rectangle(source.area());
         let samples = Samples::new(gpu, &source, coverage, &|| false).unwrap();
         let light = source.original(capture, None).unwrap();

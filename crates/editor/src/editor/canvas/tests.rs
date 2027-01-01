@@ -103,9 +103,9 @@ pub(super) fn set_fixture_correction(
 
 pub(super) fn pending_correction(
     editor: &mut Editor,
-    pixels: &Arc<LoadedCapture>,
+    pixels: &impl crate::source_recipe::SourcePixels,
 ) -> correction::Resources {
-    let area = pixels.area();
+    let area: crate::geometry::SourceRegion = pixels.source_key().info().area.into();
     let map = Arc::new(
         crate::flat_field::FlatField::from_nodes(
             [area.x, area.y, area.width, area.height],
@@ -314,7 +314,10 @@ fn source_inspection_uses_acquired_pixels_while_the_cached_proxy_is_still_select
             assert!(request.capture() == &expected);
             assert!(!request.is_proxy());
             let working = &editor.document.view().preview().working;
-            assert!(Arc::ptr_eq(working.requested_capture().unwrap(), &source));
+            assert!(Arc::ptr_eq(
+                working.requested_capture().unwrap().inputs().first(),
+                source.inputs().first()
+            ));
             assert!(working.capture().unwrap() == &expected);
             assert!(!editor.document.view().showing_source());
         });

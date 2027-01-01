@@ -170,8 +170,11 @@ fn changing_interpretation_preserves_the_resolved_source() {
     assert_eq!(silver.baseline.wb, Default::default());
     assert_eq!(silver.denoise.unwrap().chroma, 0.);
     assert_eq!(silver.denoise.unwrap().luminance, 0.2);
-    let antitone::project::Source::Capture(input) = &mut project.photo_mut(id).unwrap().source;
-    input.starting_ev = Some(2.);
+    project
+        .photo_mut(id)
+        .unwrap()
+        .source
+        .set_starting_ev(Some(2.));
     project.input.scan_mut().unwrap().illumination = Illumination::default();
     project.input.film_baseline_mut().unwrap().wb.tint = -0.5;
     assert_eq!(silver, capture(&project));

@@ -4,13 +4,13 @@ use super::Editor;
 use super::{Document, GpuHandles, activity::Reporter, analysis, roll_fit};
 use crate::{
     cancellation::Cancellation,
-    capture::CaptureKey,
     evaluation,
     flat_field::FlatField,
     geometry::Orientation,
     gpu::submission::Queue,
     processing::{Calibration, InputInterpretation, Negative, NegativeInput},
     project::PhotoId,
+    source_recipe::SourceKey,
     spatial_metadata::Metadata,
 };
 use futures_util::{
@@ -24,16 +24,16 @@ use std::{
     sync::Arc,
 };
 
-type CaptureKeys = Vec<(PhotoId, Option<CaptureKey>)>;
+type SourceKeys = Vec<(PhotoId, Option<SourceKey>)>;
 
-fn capture_keys(document: &Document) -> CaptureKeys {
-    let mut captures: Vec<_> = document
+fn source_keys(document: &Document) -> SourceKeys {
+    let mut sources: Vec<_> = document
         .project
         .photo_ids()
-        .map(|id| (id, document.capture_key(id).ok()))
+        .map(|id| (id, document.source_key(id).ok()))
         .collect();
-    captures.sort_unstable_by_key(|(id, _)| id.0);
-    captures
+    sources.sort_unstable_by_key(|(id, _)| id.0);
+    sources
 }
 
 #[derive(Clone, PartialEq)]
@@ -41,7 +41,7 @@ struct Basis {
     interpretation: Negative<Option<Calibration>>,
     scan: Orientation,
     field: Option<Arc<FlatField>>,
-    captures: CaptureKeys,
+    sources: SourceKeys,
     regions: Arc<Metadata>,
 }
 
@@ -55,7 +55,7 @@ impl Basis {
             interpretation,
             scan: input.scan_orientation(),
             field: input.flat_field().map(|settings| settings.map.clone()),
-            captures: capture_keys(document),
+            sources: source_keys(document),
             regions: document.spatial_metadata.clone(),
         })
     }
@@ -123,7 +123,7 @@ type Programmed = futures_channel::oneshot::Receiver<Result<Turns, String>>;
 struct State {
     ready: Option<(Input, Arc<roll_fit::Estimate>)>,
     pending: Vec<(Input, Weak<Flight>)>,
-    captures: Option<CaptureKeys>,
+    sources: Option<SourceKeys>,
     generation: u64,
     photos: roll_fit::PhotoCache,
     #[cfg(test)]
@@ -131,11 +131,11 @@ struct State {
 }
 
 impl State {
-    fn capture_photos(&mut self, captures: &CaptureKeys) -> roll_fit::PhotoCache {
-        if self.captures.is_none() {
-            self.captures = Some(captures.clone());
+    fn capture_photos(&mut self, sources: &SourceKeys) -> roll_fit::PhotoCache {
+        if self.sources.is_none() {
+            self.sources = Some(sources.clone());
         }
-        self.photos.capture(captures.iter().map(|(id, _)| *id))
+        self.photos.capture(sources.iter().map(|(id, _)| *id))
     }
 }
 
@@ -149,27 +149,27 @@ pub(super) struct Access(Rc<RefCell<State>>);
 
 impl Analysis {
     pub(super) fn retain(&self, document: &Document) {
-        let captures = Basis::new(document).map(|basis| basis.captures);
+        let sources = Basis::new(document).map(|basis| basis.sources);
         let mut state = self.state.borrow_mut();
-        if captures == state.captures {
+        if sources == state.sources {
             return;
         }
         state.ready = None;
         state.pending.clear();
         state.generation += 1;
-        let previous = state.captures.take();
+        let previous = state.sources.take();
         state.photos.retain(|id| {
-            let key = |captures: &Option<CaptureKeys>| {
-                captures.as_ref().and_then(|captures| {
-                    captures
+            let key = |sources: &Option<SourceKeys>| {
+                sources.as_ref().and_then(|sources| {
+                    sources
                         .iter()
                         .find(|(source, _)| id == *source)
                         .map(|(_, key)| key.clone())
                 })
             };
-            key(&captures).is_some_and(|next| Some(next) == key(&previous))
+            key(&sources).is_some_and(|next| Some(next) == key(&previous))
         });
-        state.captures = captures;
+        state.sources = sources;
     }
 
     pub(super) fn access(&self) -> Access {
@@ -241,7 +241,7 @@ impl Access {
         let owner = Rc::downgrade(&self.0);
         let key = input.clone();
         let generation = state.generation;
-        let photos = state.capture_photos(&input.basis.captures);
+        let photos = state.capture_photos(&input.basis.sources);
         let stop = Cancellation::default();
         let worker_stop = stop.clone();
         let work = async move {
@@ -287,7 +287,7 @@ impl Access {
         cancelled: &Cancellation,
         progress: Option<Reporter>,
     ) -> Result<Turns, String> {
-        let cache = self.0.borrow_mut().capture_photos(&capture_keys(&document));
+        let cache = self.0.borrow_mut().capture_photos(&source_keys(&document));
         let areas = roll_fit::assemble_review(&document, || cancelled.is_cancelled(), |_, _| {})
             .map_err(|error| error.to_string())?
             .ok_or("photo analysis cancelled")?;

@@ -48,7 +48,14 @@ fn a_native_lease_and_embedded_reference_suffice_without_any_thumbnail_or_retent
             Photos {
                 captures: Arc::new(Embedded(reference)),
             }
-            .starting_exposure(&key, facts, lease, Priority::Visible, &context, &queue)
+            .starting_exposure(
+                &key.clone().into(),
+                facts,
+                lease,
+                Priority::Visible,
+                &context,
+                &queue,
+            )
             .await
             .unwrap()
         })

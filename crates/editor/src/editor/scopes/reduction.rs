@@ -232,9 +232,9 @@ mod tests {
             Arc::new(Looks::new(device)),
         );
         let mut panel = Reduction::new(renderer).unwrap();
-        let source = captured_fixture();
-        let other = captured_fixture();
-        let request = |source: &Arc<crate::scan::LoadedCapture>, ev, target| {
+        let source = crate::source_recipe::LoadedSource::capture(captured_fixture());
+        let other = crate::source_recipe::LoadedSource::capture(captured_fixture());
+        let request = |source: &Arc<crate::source_recipe::LoadedSource>, ev, target| {
             let frame = FrameRaster::full(
                 Composition::new(source.area(), Default::default(), Default::default()).unwrap(),
             )

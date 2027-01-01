@@ -711,7 +711,11 @@ fn nominal_picture_without_an_opening_uses_normal_inset_and_masks_film_samples()
     let regions = SourceRegions {
         input: Input {
             photo: source.id,
-            capture_path: request.document.capture_path(source.id).unwrap(),
+            source: request
+                .document
+                .photo_facts(source)
+                .files()
+                .map(|file| file.path().to_path_buf()),
             area: request.document.fixture_area(source.id),
             correction: None,
         },

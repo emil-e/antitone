@@ -58,7 +58,7 @@ fn prepare(
         &capture_loading::CaptureLoader::new(),
         Some(cache.clone()),
     );
-    let scan = ready.capture.clone();
+    let scan = single_capture(&ready.capture).clone();
     (ready, scan)
 }
 
@@ -556,7 +556,7 @@ fn support_measured_after_native_acquisition_preserves_exact_samples() {
                 .unwrap()
                 .await
                 .unwrap();
-        let support = crate::background::run(move |_| measure(&acquired.capture))
+        let support = crate::background::run(move |_| measure(single_capture(&acquired.capture)))
             .await
             .unwrap()
             .unwrap();

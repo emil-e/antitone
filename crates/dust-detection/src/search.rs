@@ -7,7 +7,7 @@ use antitone::{
     geometry::{Composition, SourceRegion},
     gpu::submission::Queue,
     repair::{RepairMask, fit_defect_mask},
-    scan::LoadedCapture,
+    source_recipe::SourcePixels,
 };
 use antitone_dinov2::Encoder;
 use rayon::prelude::*;
@@ -71,7 +71,7 @@ impl FindDust {
     /// Fitted masks are unpadded; display outlines are derived separately.
     pub fn find(
         &self,
-        source: &LoadedCapture,
+        source: &impl SourcePixels,
         context: &Context,
         queue: &Queue,
         composition: Composition,

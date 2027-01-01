@@ -110,7 +110,7 @@ fn digital_source_scale_import_save_open_and_inspection_keep_zero_exposure_contr
                 transforms.unity * glam::DMat3::from_diagonal(DVec3::new(4., 1., 2.))
             );
             assert!(matches!(
-                ready.capture.raw().header().colour,
+                ready.capture.inputs().first().raw().header().colour,
                 crate::raw::capture::Colour::Matrix { .. }
             ));
             editor.document.accepted().project.clone()
@@ -285,8 +285,9 @@ fn reopened_digital_photo_paints_its_saved_grade_from_disk_before_native_or_card
     let native = LoadedCapture::open(&path).unwrap();
     disk.store(&key, &crate::editor::tests::camera_proxy(&native))
         .unwrap();
-    let crate::project::Source::Capture(capture) = &mut document.project.photos[0].source;
-    capture.starting_ev = Some(1.75);
+    document.project.photos[0]
+        .source
+        .set_starting_ev(Some(1.75));
     document
         .project
         .save(&project, crate::project::Save::New)

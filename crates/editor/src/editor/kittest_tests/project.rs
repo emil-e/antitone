@@ -1078,6 +1078,8 @@ fn switch_to_negative_after_file_removal(keep_active: bool) {
             let ready = editor.document.view().loaded().unwrap();
             let balance = ready
                 .capture
+                .inputs()
+                .first()
                 .raw()
                 .header()
                 .colour

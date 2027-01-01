@@ -18,7 +18,7 @@ fn authored(
     assert_eq!(pixels.len(), (size[0] * size[1]) as usize);
     let input = crate::spatial_metadata::Input {
         photo: PhotoId(id),
-        capture_path: "authored".into(),
+        source: crate::source_recipe::Inputs::Capture("authored".into()),
         area: [area.x, area.y, area.width, area.height],
         correction: None,
     };

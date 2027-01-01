@@ -10,7 +10,7 @@ fn inputs() -> (tempfile::TempDir, Vec<Input>) {
             std::fs::write(&path, [id as u8; 16]).unwrap();
             Input {
                 photo: PhotoId(id),
-                capture_path: path,
+                source: crate::source_recipe::Inputs::Capture(path),
                 correction: None,
                 area: [11, 17, 1280, 960],
             }

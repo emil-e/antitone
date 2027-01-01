@@ -5,12 +5,12 @@ use crate::{
     export::{FileFormat, Overwrite, Plan},
     image_recipe::ImageRecipe,
     photo_acquisition::{NativePhoto, Photos},
-    scan::LoadedCapture,
+    source_recipe::LoadedSource,
 };
 use std::{collections::HashSet, ops::ControlFlow, path::Path};
 
 pub(super) struct PhotoRequest {
-    pub capture: Arc<LoadedCapture>,
+    pub capture: Arc<LoadedSource>,
     pub path: PathBuf,
     pub plan: Plan,
     pub recipe: ImageRecipe,
@@ -413,7 +413,7 @@ impl Photo {
             let photos = Photos {
                 captures: crate::capture::CaptureLoader::new().provider(None),
             };
-            pollster::block_on(photos.capture_key(self.facts.file.path(), &self.facts))?;
+            pollster::block_on(photos.source_key(self.facts.files().first().path(), &self.facts))?;
         }
         document::registered_recipe(&self.project, self.project.photo(self.id)?, &self.facts)
     }

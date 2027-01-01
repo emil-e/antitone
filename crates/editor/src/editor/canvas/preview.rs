@@ -18,7 +18,7 @@ use crate::{
             ViewCompositor,
         },
     },
-    scan::LoadedCapture,
+    source_recipe::LoadedSource,
     viewport::ImageView,
 };
 use std::sync::Arc;
@@ -28,7 +28,7 @@ mod tests;
 
 /// A cached upload may be available before native acquisition finishes.
 pub(in crate::editor) struct Pixels<'a> {
-    pub native: Option<&'a Arc<LoadedCapture>>,
+    pub native: Option<&'a Arc<LoadedSource>>,
     pub cached: Option<&'a Arc<GpuCaptureProxy>>,
 }
 

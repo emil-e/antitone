@@ -5,7 +5,7 @@ use crate::{
     geometry::{Composition, Orientation},
     grade::GradingSnapshot,
     processing::{Calibration, FilmBaseline, FilmNoiseReduction, InputInterpretation, Negative},
-    project::{Photo, PhotoId, Project, Source},
+    project::{Photo, PhotoId, Project},
     repair::Repair,
     source_recipe::{CaptureBinding, SourceRecipe},
 };
@@ -111,10 +111,10 @@ impl ImageRecipe {
     #[cfg(feature = "raw")]
     pub fn with_acquired_reference(
         &self,
-        capture: &crate::scan::LoadedCapture,
+        capture: &impl crate::source_recipe::SourcePixels,
         available: Option<&crate::exposure_reference::ReferenceExposure>,
     ) -> Result<Self, Error> {
-        self.neutral.source.require_capture(capture)?;
+        self.neutral.source.require_source(capture)?;
         let mut recipe = self.clone();
         recipe.neutral.supply_reference(available);
         Ok(recipe)
@@ -155,16 +155,29 @@ impl Project {
         reference: Option<crate::exposure_reference::ReferenceExposure>,
         orientation: Option<Orientation>,
     ) -> Result<ImageRecipe, Error> {
-        let source = SourceRecipe::capture(
-            binding,
-            self.input.flat_field().map(|field| field.map.clone()),
-        );
+        self.image_recipe_from_source(
+            photo,
+            SourceRecipe::capture(binding, None),
+            reference,
+            orientation,
+        )
+    }
+
+    pub fn image_recipe_from_source(
+        &self,
+        photo: &Photo,
+        mut source: SourceRecipe,
+        reference: Option<ReferenceExposure>,
+        orientation: Option<Orientation>,
+    ) -> Result<ImageRecipe, Error> {
+        source.require_layout(&photo.source)?;
+        source.set_correction(self.input.flat_field().map(|field| field.map.clone()));
         let active_area = source.area();
         photo.repairs.require_area(active_area)?;
         let orientation = crate::project::require_orientation(photo.orientation, orientation)?;
-        let Source::Capture(capture) = &photo.source;
-        let reference = capture
-            .starting_ev
+        let reference = photo
+            .source
+            .starting_ev()
             .map(crate::exposure_reference::ReferenceExposure::Recorded)
             .or(reference);
         Ok(ImageRecipe {

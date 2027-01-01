@@ -285,10 +285,7 @@ fn assert_native_scope(editor: &Editor) -> crate::editor::canvas::ImageRequest {
     let crate::editor::canvas::ImageSource::Native(source) = input.source() else {
         panic!("expected native scope demand");
     };
-    assert_eq!(
-        source.identity(),
-        working.requested_capture().unwrap().identity()
-    );
+    assert_eq!(source.key(), working.requested_capture().unwrap().key());
     assert_eq!(input.target(), editor.document.target());
     assert_eq!(input.frame(), working.current_frame().unwrap());
     assert!(input.capture() == working.capture().unwrap());

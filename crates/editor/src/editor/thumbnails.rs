@@ -5,7 +5,7 @@ use crate::application::Executor;
 #[cfg(test)]
 pub(super) use crate::capture::FileKey;
 #[cfg(test)]
-use crate::capture::{CaptureKey as NativeKey, capture_proxies::disk};
+use crate::capture::capture_proxies::disk;
 #[cfg(test)]
 use crate::gpu::submission::Queue;
 use crate::rendering::preview::{
@@ -28,6 +28,16 @@ mod worker_tests;
 mod workflow_tests;
 #[cfg(test)]
 pub(super) use crate::scan::CaptureProxy as Proxy;
+
+#[cfg(test)]
+fn single_capture(
+    source: &crate::source_recipe::LoadedSource,
+) -> &Arc<crate::capture::LoadedCapture> {
+    match source.inputs() {
+        crate::source_recipe::Inputs::Capture(capture) => capture,
+        crate::source_recipe::Inputs::Rgb(_) => panic!("expected a single-capture fixture"),
+    }
+}
 
 impl ImageKey {
     fn current_recipe(&self, document: &Document) -> bool {
@@ -138,8 +148,14 @@ impl ThumbnailImages {
     }
 
     #[cfg(test)]
-    fn seed_proxy(&mut self, key: NativeKey, proxy: Arc<Proxy>) {
-        self.captures.publish_proxy(key, proxy.clone()).unwrap();
+    fn seed_proxy(&mut self, key: impl Into<crate::source_recipe::SourceKey>, proxy: Arc<Proxy>) {
+        let source = key.into();
+        let crate::source_recipe::Inputs::Capture(key) = source.inputs() else {
+            panic!("expected a single-capture fixture");
+        };
+        self.captures
+            .publish_proxy(key.clone(), proxy.clone())
+            .unwrap();
         self.seed = Some(proxy);
     }
 

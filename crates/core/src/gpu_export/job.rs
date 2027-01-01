@@ -3,7 +3,9 @@ use super::*;
 use crate::photographic::stages::display_rendering as drt;
 #[cfg(test)]
 use crate::repair::Execution;
-use crate::{image_recipe::ImageRecipe, scan::LoadedCapture};
+#[cfg(test)]
+use crate::scan::LoadedCapture;
+use crate::{image_recipe::ImageRecipe, source_recipe::SourcePixels};
 
 pub(crate) struct Render<'a> {
     plan: Plan,
@@ -25,7 +27,7 @@ impl<'a> Render<'a> {
 
 async fn calculation(
     renderer: &crate::rendering::preview::PreviewRenderer,
-    source: &Arc<LoadedCapture>,
+    source: &impl SourcePixels,
     recipe: &ImageRecipe,
     render: Render<'_>,
 ) -> Result<Request, Error> {
@@ -91,7 +93,7 @@ impl<'a> PreparedExport<'a> {
 
     pub async fn calculation(
         self,
-        source: &Arc<LoadedCapture>,
+        source: &impl SourcePixels,
         recipe: &ImageRecipe,
     ) -> Result<Request, Error> {
         calculation(self.renderer, source, recipe, self.render).await

@@ -1007,7 +1007,7 @@ fn grading_history_retains_lazy_camera_rasters_without_snapshotting_initializati
     let key = samples.key;
     let grid = samples.grid;
     assert_eq!(editor.document.accepted().project, registered);
-    assert_eq!(editor.document.accepted().capture_key(id).unwrap(), key);
+    assert_eq!(editor.document.accepted().source_key(id).unwrap(), key);
     let before = editor.history_snapshot();
     set_photo_exposure(&mut editor, id, 0.75);
     editor.record_edit(before, "Exposure", None);
@@ -1033,7 +1033,7 @@ fn grading_history_retains_lazy_camera_rasters_without_snapshotting_initializati
                 &editor.document.sampling_inputs.get(id, &key).unwrap()
             ));
             assert_eq!(editor.document.accepted().project, registered);
-            assert_eq!(editor.document.accepted().capture_key(id).unwrap(), key);
+            assert_eq!(editor.document.accepted().source_key(id).unwrap(), key);
         });
     });
 }

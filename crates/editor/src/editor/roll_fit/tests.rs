@@ -17,8 +17,8 @@ use crate::{
         capture_loading,
         source_sampling::Sampler,
     },
-    scan::LoadedCapture,
     scan_regions::Areas,
+    source_recipe::LoadedSource,
 };
 
 mod boundaries;
@@ -63,7 +63,7 @@ impl Resources {
         request: Arc<Request>,
         index: usize,
         cancelled: Cancellation,
-    ) -> Result<Option<Arc<LoadedCapture>>, Error> {
+    ) -> Result<Option<Arc<LoadedSource>>, Error> {
         let physical = crate::editor::source::acquire(
             &request.document,
             request.document.project.photos[index].id,

@@ -1,5 +1,5 @@
 use super::*;
-use crate::photo_acquisition::Photos;
+use crate::{photo_acquisition::Photos, source_recipe::Inputs};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 #[cfg(test)]
@@ -45,11 +45,14 @@ async fn load_preview(request: Request, cancelled: Arc<AtomicBool>) -> Completio
     };
 
     let photos = Photos { captures };
-    let native = match photos.capture_key(&locator, &key.facts).await {
+    let source = match photos.source_key(&locator, &key.facts).await {
         Ok(native) => native,
         Err(error) => return Completion::Image(Err(error.to_string())),
     };
-    let preview = photos.captures.load_preview(native).await;
+    let Inputs::Capture(native) = source.inputs() else {
+        return Completion::Image(Ok(None));
+    };
+    let preview = photos.captures.load_preview(native.clone()).await;
     match crate::background::run(move |_| {
         if cancelled.load(Ordering::Relaxed) {
             return Ok(None);
@@ -179,7 +182,12 @@ impl EmbeddedPreviews {
         };
         let [width, height] = texture.size();
         std::mem::size_of::<ThumbnailSourceKey>()
-            + key.facts.file.retained_path_bytes()
+            + key
+                .facts
+                .files()
+                .leaves()
+                .map(|file| file.retained_path_bytes())
+                .sum::<usize>()
             + 1024
             + width * height * 4
     }
@@ -279,6 +287,9 @@ impl EmbeddedPreviews {
         let id = candidates.into_iter().find_map(|id| {
             let source = document.project.photo(id).ok()?;
             let key = ThumbnailSourceKey::for_document(source, document);
+            if !matches!(key.facts.files(), Inputs::Capture(_)) {
+                return None;
+            }
             match self.entries.iter().find(|(candidate, _)| candidate == &key) {
                 None => Some(id),
                 Some((_, CameraImage::Evicted { bytes }))

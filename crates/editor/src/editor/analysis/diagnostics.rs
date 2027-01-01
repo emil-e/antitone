@@ -61,7 +61,7 @@ fn render_roll(
             record.id,
             loader.provider(None),
         )?)?;
-        let source = crate::source_recipe::SourceRecipe::from_capture(&photo.capture, None);
+        let source = crate::source_recipe::SourceRecipe::from_key(&photo.key);
         let gpu = editor.gpu.as_ref().ok_or("GPU resources unavailable")?;
         let correction = project.input.flat_field().map(|field| field.map.as_ref());
         let pipeline = crate::adjustment_layers::AdjustmentLayerPipeline::new(

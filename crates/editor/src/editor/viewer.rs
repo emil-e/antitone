@@ -12,12 +12,12 @@ use crate::{
     acquisition::Acquisition,
     application::Executor,
     canvas::Canvas,
-    capture::CaptureKey,
     crop::Crop,
     geometry::{Composition, Orientation},
     image_recipe::ImageRecipe,
     raw::Rect,
     rendering::preview::{GpuCaptureProxy, PhotographRequest},
+    source_recipe::SourceKey,
     viewport::{CanvasLayout, ImageView, Viewport},
 };
 use std::{
@@ -109,7 +109,7 @@ pub(super) struct SelectedPhoto {
     pub id: PhotoId,
     pub effective_crop: Option<Crop>,
     pub orientation: Orientation,
-    pub loaded: Option<CaptureKey>,
+    pub loaded: Option<SourceKey>,
 }
 
 impl SelectedPhoto {

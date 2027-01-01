@@ -19,7 +19,7 @@ fn controls_navigate_and_inspect_a_laid_out_photo_before_pixels_arrive() {
         .register_fixture(Photo::from_capture("one.dng".into()), [0, 0, 1800, 1200])
         .unwrap();
     document.project.set_dmin(Some([0.75; 3]));
-    let key = document.capture_key(id).unwrap();
+    let key = document.source_key(id).unwrap();
     let editing = Editing::new(document).unwrap();
     let correction = correction::State::default();
     let tools = ToolHost::default();
@@ -34,7 +34,7 @@ fn controls_navigate_and_inspect_a_laid_out_photo_before_pixels_arrive() {
     viewer.reset(Some(id));
     viewer.view().set_loaded(Some(NativePhoto {
         reference: None,
-        capture: captured_fixture(),
+        capture: crate::source_recipe::LoadedSource::capture(captured_fixture()),
         key,
     }));
     let flat = FlatField::new(

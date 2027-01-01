@@ -3,14 +3,14 @@ use super::{
     Document, Error, Executor, GpuCaptureProxy, NativePhoto, PhotoId, PhotoView, Rect, Visit,
 };
 use crate::{
-    acquisition::Acquisition, application::Task, capture::CaptureKey,
-    rendering::preview::PreviewRenderer,
+    acquisition::Acquisition, application::Task, rendering::preview::PreviewRenderer,
+    source_recipe::SourceKey,
 };
 use futures_util::FutureExt;
 use std::sync::Arc;
 
 pub(super) struct Cached {
-    pub(super) key: CaptureKey,
+    pub(super) key: SourceKey,
     pub(super) proxy: Arc<GpuCaptureProxy>,
 }
 
@@ -33,13 +33,13 @@ fn lookup(
     async move {
         let (facts, crop) = source?;
         let locator = locator?;
-        let key = acquisition.photos.capture_key(&locator, &facts).await?;
+        let key = acquisition.photos.source_key(&locator, &facts).await?;
         let area = crate::source_recipe::SourceRecipe::from_key(&key).area();
         if let Some(crop) = crop {
             crop.region(area)?;
         }
         #[cfg(test)]
-        if acquisition.proxies.samples().resident(&key).is_none() {
+        if !acquisition.proxies.has_resident_samples(&key) {
             crate::background::await_dispatch().await;
         }
         let Some(proxy) = acquisition.proxies.cached(&renderer, &key).await? else {
@@ -95,7 +95,7 @@ impl Camera {
         let source = document.project.photo(id?).ok()?;
         let facts = document.photo_facts(source);
         // An upload is shared across documents; starting exposure is not.
-        (facts.file == *hit.key.file()
+        (facts.matches_key(&hit.key)
             && (document.project.input.is_negative() || facts.reference.get().is_some()))
         .then_some(hit)
     }

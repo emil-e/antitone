@@ -181,7 +181,7 @@ fn save_as_rebases_paths_without_rebinding_region_identity_or_replacing_publicat
     let pending = scope.spatial.store().begin().unwrap();
     scope.accept_save(scope.capture().save(&path, Save::New).unwrap());
     let document = scope.accepted();
-    let crate::project::Source::Capture(capture) = &document.project.photos[0].source;
+    let capture = document.project.photos[0].source.first_capture();
     assert!(capture.path.is_relative());
     assert_ne!(capture.path, std::path::Path::new("input.dng"));
     assert!(crate::editor::document::same_path(

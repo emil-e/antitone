@@ -30,7 +30,7 @@ fn partial_view() -> Demand {
         [64, 48],
     )
     .unwrap();
-    demand(frame, scan, inspection(0.))
+    demand(frame, LoadedSource::capture(scan), inspection(0.))
 }
 
 fn park_production(
@@ -425,8 +425,8 @@ fn flat_and_photo_previews_complete_independently_and_closing_flat_only_retires_
         let mut app = TestApplication::new(&state, move || {
             notify.fetch_add(1, Ordering::Relaxed);
         });
-        let source = crate::editor::tests::captured_fixture();
-        let reference = Arc::downgrade(&source);
+        let source = LoadedSource::capture(crate::editor::tests::captured_fixture());
+        let reference = Arc::downgrade(source.inputs().first());
         let composition =
             Composition::new(source.area(), Default::default(), Default::default()).unwrap();
         let mut frame = FrameRaster::full(composition).unwrap();
@@ -436,7 +436,7 @@ fn flat_and_photo_previews_complete_independently_and_closing_flat_only_retires_
             editor.request_working(photo, cx);
             editor.install_flat_fixture(
                 Some(crate::editor::flat::Reference {
-                    path: source.path().to_owned(),
+                    path: source.key().path().to_owned(),
                     capture: source.clone(),
                     preview: editor.display.photo_preview(),
                 }),
@@ -753,7 +753,7 @@ fn queued_navigation_uses_latest_demand_and_resident_capture_refreshes_the_image
 #[test]
 fn retiring_during_batch_production_releases_the_old_source_and_only_the_revisit_presents() {
     let (editor, wanted) = fixture();
-    let leased = Arc::downgrade(&wanted.pixels);
+    let leased = Arc::downgrade(wanted.pixels.inputs().first());
     let (_, mut latest) = fixture();
     latest.frame.min.0[0] += 1.;
     latest.frame.max.0[0] += 1.;
@@ -797,7 +797,7 @@ fn retiring_during_batch_production_releases_the_old_source_and_only_the_revisit
 #[test]
 fn visit_retirement_drops_queued_support_and_cannot_restore_the_old_source() {
     let (editor, wanted) = fixture();
-    let source = Arc::downgrade(&wanted.pixels);
+    let source = Arc::downgrade(wanted.pixels.inputs().first());
     let hold = crate::background::testing::pause();
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.request_working(wanted, cx));
@@ -887,7 +887,7 @@ fn ordinary_canvas_during_save_keeps_acquisition_and_tracks_current_demand() {
                 .wanted
                 .clone()
                 .unwrap();
-            assert!(requested.pixels.file() == input.file());
+            assert!(requested.pixels.inputs().first().file() == input.inputs().first().file());
             assert!(requested.capture.is_inspection());
             requested
         });

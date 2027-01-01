@@ -1,12 +1,14 @@
 //! Device-local, ungraded samples. Only consumers own uploads and in-flight work.
 use super::PreviewRenderer;
+#[cfg(test)]
+use crate::capture::CaptureProxy;
 use crate::{
     Error,
-    capture::{
-        CaptureKey, CaptureProxies, CaptureProxy, LoadedCapture, Priority, capture_proxies::Lookup,
-    },
+    capture::{CaptureProxies, LoadedCapture, Priority, capture_proxies::Lookup},
     gpu::submission::{DeviceId, Queue},
+    photo_acquisition::proxy::ProxySamples,
     photographic::camera::{ProcessingSource, SourceGeometry, identity::Identity},
+    source_recipe::{Inputs, SourceKey},
 };
 use futures_util::{
     FutureExt,
@@ -30,21 +32,32 @@ impl GpuCaptureProxy {
     fn upload(
         device: &wgpu::Device,
         queue: &Queue,
-        pixels: &CaptureProxy,
+        pixels: &ProxySamples,
         area: [u32; 4],
+        identity: Identity,
     ) -> Result<Arc<Self>, Error> {
         let size = pixels.dimensions();
         let geometry = SourceGeometry::new(area, size)?;
-        let source = ProcessingSource::new_continuous(
-            device,
-            &pixels.expand(),
-            pixels.camera_to_ap1(),
-            Some(geometry),
-        )?;
+        let light = pixels.light();
+        let source = if pixels.is_constructed() {
+            ProcessingSource::new_constructed(
+                device,
+                &light,
+                pixels.camera_to_ap1(),
+                Some(geometry),
+            )?
+        } else {
+            ProcessingSource::new_continuous(
+                device,
+                &light,
+                pixels.camera_to_ap1(),
+                Some(geometry),
+            )?
+        };
         Ok(Arc::new(Self {
             device: queue.device_id(),
             source: Arc::new(source),
-            identity: Identity::proxy(pixels),
+            identity,
         }))
     }
 
@@ -68,7 +81,8 @@ impl GpuCaptureProxy {
         pixels: &CaptureProxy,
         area: [u32; 4],
     ) -> Result<Arc<Self>, Error> {
-        Self::upload(device, queue, pixels, area)
+        let samples = ProxySamples::from_capture(Arc::new(pixels.clone()));
+        Self::upload(device, queue, &samples, area, Identity::proxy(pixels))
     }
 
     pub(super) fn require_device(&self, queue: &Queue) -> Result<(), Error> {
@@ -104,14 +118,14 @@ impl GpuCaptureProxy {
 type Upload = BoxFuture<'static, Result<Arc<GpuCaptureProxy>, Error>>;
 
 struct Entry {
-    key: CaptureKey,
+    key: SourceKey,
     device: DeviceId,
     proxy: Arc<std::sync::OnceLock<Weak<GpuCaptureProxy>>>,
     upload: WeakShared<Upload>,
 }
 
 impl Entry {
-    fn find(entries: &[Self], queue: &Queue, key: &CaptureKey) -> Option<Shared<Upload>> {
+    fn find(entries: &[Self], queue: &Queue, key: &SourceKey) -> Option<Shared<Upload>> {
         entries
             .iter()
             .filter(|entry| entry.key == *key && queue.owns(&entry.device))
@@ -146,7 +160,7 @@ impl GpuCaptureProxies {
         &self.cpu
     }
 
-    fn current(&self, renderer: &PreviewRenderer, key: &CaptureKey) -> Option<Shared<Upload>> {
+    fn current(&self, renderer: &PreviewRenderer, key: &SourceKey) -> Option<Shared<Upload>> {
         Entry::find(&self.entries.lock().unwrap(), renderer.queue(), key)
     }
 
@@ -155,43 +169,57 @@ impl GpuCaptureProxies {
     pub async fn cached(
         &self,
         renderer: &PreviewRenderer,
-        key: &CaptureKey,
+        key: &(impl Clone + Into<SourceKey>),
     ) -> Result<Option<Arc<GpuCaptureProxy>>, Error> {
-        if let Some(upload) = self.current(renderer, key) {
+        let key = key.clone().into();
+        if let Some(upload) = self.current(renderer, &key) {
             return upload.await.map(Some);
         }
-        if let Some(pixels) = self.cpu.resident(key) {
-            return self.upload(renderer, key, pixels, true).await.map(Some);
+        if let Inputs::Capture(capture) = key.inputs()
+            && let Some(pixels) = self.cpu.resident(capture)
+        {
+            return self
+                .upload(renderer, &key, ProxySamples::from_capture(pixels), true)
+                .await
+                .map(Some);
         }
-        let Some(pixels) = self.cpu.cached(key).await? else {
+        let Some(pixels) = crate::photo_acquisition::proxy::cached_samples(&self.cpu, &key).await?
+        else {
             return Ok(None);
         };
-        self.upload(renderer, key, pixels, false).await.map(Some)
+        self.upload(renderer, &key, pixels, false).await.map(Some)
+    }
+
+    pub fn has_resident_samples(&self, key: &SourceKey) -> bool {
+        key.inputs()
+            .leaves()
+            .all(|key| self.cpu.resident(key).is_some())
     }
 
     pub(crate) async fn acquire(
         &self,
         renderer: &PreviewRenderer,
-        key: &CaptureKey,
+        key: &(impl Clone + Into<SourceKey>),
         priority: Priority,
     ) -> Result<GpuProxyLoad, Error> {
-        if let Some(upload) = self.current(renderer, key) {
+        let key = key.clone().into();
+        if let Some(upload) = self.current(renderer, &key) {
             return Ok(GpuProxyLoad {
                 upload,
                 capture: None,
                 lookup: None,
             });
         }
-        let load = self
-            .cpu
-            .acquire(
-                key.clone(),
-                priority,
-                crate::photo_acquisition::sample_proxy(renderer.evaluation(), renderer.queue()),
-            )
-            .await?;
+        let load = crate::photo_acquisition::proxy::acquire_samples(
+            &self.cpu,
+            &key,
+            priority,
+            renderer.evaluation(),
+            renderer.queue(),
+        )
+        .await?;
         Ok(GpuProxyLoad {
-            upload: self.upload(renderer, key, load.pixels, false),
+            upload: self.upload(renderer, &key, load.pixels, false),
             capture: load.capture,
             lookup: Some(load.lookup),
         })
@@ -202,8 +230,8 @@ impl GpuCaptureProxies {
     fn upload(
         &self,
         renderer: &PreviewRenderer,
-        key: &CaptureKey,
-        pixels: Arc<CaptureProxy>,
+        key: &SourceKey,
+        pixels: ProxySamples,
         immediate: bool,
     ) -> Shared<Upload> {
         let mut entries = self.entries.lock().unwrap();
@@ -217,7 +245,7 @@ impl GpuCaptureProxies {
             e.upload.upgrade().is_some() || e.proxy.get().is_some_and(|p| p.strong_count() > 0)
         });
         let device = renderer.evaluation().device().clone();
-        if !pixels.matches_provenance(key.file(), key.info()) {
+        if !pixels.matches_key(key) {
             return std::future::ready(Err(Error::Raw(
                 "proxy differs from requested source".into(),
             )))
@@ -225,11 +253,12 @@ impl GpuCaptureProxies {
             .shared();
         }
         let area = key.info().area;
+        let identity = pixels.identity();
         let live = Arc::new(std::sync::OnceLock::new());
         let published = live.clone();
         let id = queue.device_id();
         let upload = async move {
-            let make = move || GpuCaptureProxy::upload(&device, &queue, &pixels, area);
+            let make = move || GpuCaptureProxy::upload(&device, &queue, &pixels, area, identity);
             let result = if immediate {
                 make()
             } else {
@@ -262,7 +291,7 @@ impl GpuCaptureProxies {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::capture::{CaptureInfo, CaptureLoader, PixelCache};
+    use crate::capture::{CaptureInfo, CaptureKey, CaptureLoader, PixelCache};
 
     fn renderer() -> Arc<PreviewRenderer> {
         let (device, queue) = crate::gpu::test_device();
@@ -327,6 +356,158 @@ mod tests {
         assert!(Arc::ptr_eq(&two, &cached(&display, &alias).unwrap()));
         drop(two);
         assert!(cached(&display, &key).is_none());
+        loader.close();
+    }
+
+    #[test]
+    fn constructed_proxy_upload_preserves_sums_above_the_physical_proxy_limit() {
+        let display = renderer();
+        let loader = CaptureLoader::new();
+        let cache = Arc::new(PixelCache::new(0));
+        let proxies = GpuCaptureProxies::new(CaptureProxies::new(
+            loader.provider(None),
+            cache.clone(),
+            None,
+        ));
+        let info = CaptureInfo::synthetic([2, 3, 1, 1], glam::DMat3::IDENTITY.to_cols_array_2d());
+        let keys = ["red.dng", "green.dng", "blue.dng"]
+            .map(|path| CaptureKey::new(std::path::Path::new(path), &info));
+        let pixels = keys.each_ref().map(|key| {
+            let pixels = Arc::new(
+                CaptureProxy::from_cached(
+                    [1, 1],
+                    vec![[100., 100., 100., 0.]],
+                    glam::DMat3::IDENTITY,
+                )
+                .unwrap(),
+            );
+            cache.publish_proxy(key.clone(), pixels.clone()).unwrap();
+            pixels
+        });
+        let key = SourceKey::new(Inputs::Rgb(Box::new(keys.map(Inputs::Capture)))).unwrap();
+        let proxy = pollster::block_on(proxies.cached(&display, &key))
+            .unwrap()
+            .unwrap();
+        assert_eq!(proxy.source.source_gain(), 300.);
+        assert_eq!(
+            proxy.source.camera_matrix(),
+            crate::capture::camera_basis::srgb_to_ap1()
+        );
+        let resident = crate::photographic::graph::resident::raster(&proxy.source, proxy.size());
+        let light =
+            crate::photographic::graph::resident::camera_light(&proxy.source, resident).unwrap();
+        let request = display
+            .evaluation()
+            .request(
+                light.clone(),
+                crate::evaluation::Region {
+                    bounds: light.domain().finite().unwrap(),
+                    grid: light.domain().grid,
+                },
+                crate::evaluation::Tiling { tile: [1, 1] },
+            )
+            .unwrap();
+        let mut readback = Vec::new();
+        display
+            .evaluation()
+            .read(
+                display.queue(),
+                &request,
+                || false,
+                |_, pixels| {
+                    readback.extend_from_slice(pixels);
+                    Ok(())
+                },
+            )
+            .unwrap()
+            .unwrap();
+        assert_eq!(readback, vec![[300., 300., 300., 0.]]);
+        drop(pixels);
+        assert!(
+            key.inputs()
+                .leaves()
+                .all(|key| cache.get_proxy(key).is_none())
+        );
+        loader.close();
+    }
+
+    #[test]
+    fn composite_uploads_include_every_ordered_recursive_input_and_release_their_samples() {
+        let display = renderer();
+        let loader = CaptureLoader::new();
+        let cache = Arc::new(PixelCache::new(0));
+        let proxies = GpuCaptureProxies::new(CaptureProxies::new(
+            loader.provider(None),
+            cache.clone(),
+            None,
+        ));
+        let info = CaptureInfo::synthetic([2, 3, 1, 1], glam::DMat3::IDENTITY.to_cols_array_2d());
+        let keys = ["red.dng", "green.dng", "blue.dng", "replacement.dng"]
+            .map(|path| CaptureKey::new(std::path::Path::new(path), &info));
+        let pixels = keys
+            .iter()
+            .map(|key| {
+                let pixels = Arc::new(
+                    CaptureProxy::from_cached(
+                        [1, 1],
+                        vec![[1., 2., 3., 0.]],
+                        glam::DMat3::IDENTITY,
+                    )
+                    .unwrap(),
+                );
+                cache.publish_proxy(key.clone(), pixels.clone()).unwrap();
+                pixels
+            })
+            .collect::<Vec<_>>();
+        let leaf = |i: usize| Inputs::Capture(keys[i].clone());
+        let source =
+            |middle| SourceKey::new(Inputs::Rgb(Box::new([leaf(0), middle, leaf(2)]))).unwrap();
+        let key = source(Inputs::Rgb(Box::new([leaf(0), leaf(1), leaf(2)])));
+        let first = pollster::block_on(proxies.cached(&display, &key))
+            .unwrap()
+            .unwrap();
+        let hit = pollster::block_on(proxies.cached(&display, &key))
+            .unwrap()
+            .unwrap();
+        assert!(Arc::ptr_eq(&first, &hit));
+        assert!(matches!(&first.identity, Identity::Source(known) if known == &key));
+        let changed = source(Inputs::Rgb(Box::new([leaf(0), leaf(3), leaf(2)])));
+        let changed = pollster::block_on(proxies.cached(&display, &changed))
+            .unwrap()
+            .unwrap();
+        assert!(
+            !first.same_source(&changed),
+            "a changed nested non-first leaf must not hit"
+        );
+        let reordered = source(Inputs::Rgb(Box::new([leaf(0), leaf(2), leaf(1)])));
+        let reordered = pollster::block_on(proxies.cached(&display, &reordered))
+            .unwrap()
+            .unwrap();
+        assert!(
+            !first.same_source(&reordered),
+            "input order participates in source identity"
+        );
+        assert!(
+            !first.same_source(
+                &pollster::block_on(proxies.cached(&display, &keys[0]))
+                    .unwrap()
+                    .unwrap()
+            )
+        );
+        drop(pixels);
+        assert!(keys.iter().all(|key| cache.get_proxy(key).is_none()));
+        let live = Arc::downgrade(&first);
+        drop(first);
+        drop(hit);
+        assert!(
+            live.upgrade().is_none(),
+            "the shared-upload index must not retain composites"
+        );
+        assert!(
+            pollster::block_on(proxies.cached(&display, &key))
+                .unwrap()
+                .is_none()
+        );
         loader.close();
     }
 

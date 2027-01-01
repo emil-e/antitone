@@ -76,12 +76,25 @@ impl InputTransform {
         field: Option<&GpuFlatField>,
         continuous: bool,
     ) -> Result<(), Error> {
+        let source_gain = if continuous {
+            crate::capture::MAX_SOURCE_GAIN
+        } else {
+            1.
+        };
+        self.validate_source_range(field, source_gain)
+    }
+
+    pub(crate) fn validate_source_range(
+        &self,
+        field: Option<&GpuFlatField>,
+        source_gain: f64,
+    ) -> Result<(), Error> {
         let matrix = if self.input().is_negative() {
             glam::DMat3::IDENTITY
         } else {
             self.matrix()
         };
-        validate_camera_range(matrix, field, continuous)
+        validate_camera_range(matrix, field, source_gain)
     }
 }
 
@@ -127,8 +140,9 @@ pub fn camera_samples(
     source: Value,
     field: Option<Arc<GpuFlatField>>,
     positions: &[[u32; 2]],
+    source_gain: f64,
 ) -> Result<Value, Error> {
-    camera_patches(source, field, positions, [1, 1])
+    camera_patches(source, field, positions, [1, 1], source_gain)
 }
 
 #[cfg(all(
@@ -142,6 +156,7 @@ fn camera_patches(
     field: Option<Arc<GpuFlatField>>,
     origins: &[[u32; 2]],
     patch: [u32; 2],
+    source_gain: f64,
 ) -> Result<Value, Error> {
     let height = u32::try_from(origins.len())
         .ok()
@@ -157,7 +172,7 @@ fn camera_patches(
         ));
     }
 
-    validate_camera_range(glam::DMat3::IDENTITY, field.as_deref(), true)?;
+    validate_camera_range(glam::DMat3::IDENTITY, field.as_deref(), source_gain)?;
     crate::photographic::stages::flat_field::gathered(source, field.as_deref(), origins, patch)
 }
 

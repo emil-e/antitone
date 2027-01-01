@@ -10,9 +10,10 @@ mod admission;
 
 fn acquired_source(document: &Document, id: PhotoId) -> Arc<crate::scan::LoadedCapture> {
     let loader = crate::capture::CaptureLoader::new();
-    let scan = crate::editor::prepare_photo(document, id, &loader, None).capture;
+    let source = crate::editor::prepare_photo(document, id, &loader, None).capture;
+    let capture = source.inputs().first().clone();
     loader.close();
-    scan
+    capture
 }
 
 #[test]
@@ -894,7 +895,7 @@ fn mixed_import_preserves_negative_and_unity_transforms_independently_of_batchin
         .unwrap();
     assert!(existing.project.input.is_negative());
     for photo in &existing.project.photos {
-        let crate::project::Source::Capture(capture) = &photo.source;
+        let capture = photo.source.first_capture();
         assert_eq!(
             existing.fixture_area(photo.id),
             LoadedCapture::open(&capture.path).unwrap().info().area,
@@ -916,7 +917,7 @@ fn mixed_import_preserves_negative_and_unity_transforms_independently_of_batchin
     assert_ne!(readded_id, first_id);
     assert!(readded.project.input.is_negative());
     for photo in &readded.project.photos {
-        let crate::project::Source::Capture(capture) = &photo.source;
+        let capture = photo.source.first_capture();
         assert_eq!(
             readded.fixture_area(photo.id),
             LoadedCapture::open(&capture.path).unwrap().info().area,
@@ -1006,7 +1007,7 @@ fn mixed_matrix_import_preserves_authored_settings_in_each_batch_order() {
                     .unity
             );
             for photo in &document.project.photos {
-                let crate::project::Source::Capture(capture) = &photo.source;
+                let capture = photo.source.first_capture();
                 assert_eq!(
                     document.fixture_area(photo.id),
                     LoadedCapture::open(&capture.path).unwrap().info().area

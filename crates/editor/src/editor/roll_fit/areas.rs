@@ -16,7 +16,7 @@ pub(in crate::editor) struct ReviewedPhoto {
     pub photo: PhotoId,
     pub active: Rect,
     pub areas: Areas,
-    pub file: crate::capture::FileKey,
+    pub sources: crate::source_recipe::Inputs<crate::capture::FileKey>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -39,7 +39,7 @@ pub(in crate::editor) fn rect([x, y, width, height]: [u32; 4]) -> Rect {
     }
 }
 
-fn verify_file(document: &Document, approved: &Approved) -> Result<(), Error> {
+fn verify_sources(document: &Document, approved: &Approved) -> Result<(), Error> {
     if approved.entries.len() != document.project.photos.len() {
         return Err(Error::UnusableSample("incomplete analysis-area review"));
     }
@@ -47,7 +47,7 @@ fn verify_file(document: &Document, approved: &Approved) -> Result<(), Error> {
         let row = approved
             .entry(id)
             .ok_or(Error::UnusableSample("missing photo in analysis review"))?;
-        if document.photo_facts(document.project.photo(id)?).file != row.file {
+        if document.photo_facts(document.project.photo(id)?).files() != &row.sources {
             return Err(Error::UnusableSample(
                 "source changed since analysis-area review",
             ));
@@ -71,7 +71,7 @@ pub(in crate::editor) fn verify_areas(
             "supporting spatial inputs changed since analysis preparation",
         ));
     }
-    verify_file(document, approved)
+    verify_sources(document, approved)
 }
 
 pub(in crate::editor) fn review_windows(
@@ -125,12 +125,57 @@ pub(in crate::editor) fn assemble_review(
             photo,
             active: regions.input.area.into(),
             areas: review_windows(document, regions)?,
-            file: document
+            sources: document
                 .photo_facts(document.project.photo(photo)?)
-                .file
+                .files()
                 .clone(),
         });
     }
     progress(total, total);
     Ok((!cancelled()).then_some(Approved { entries }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::project::{Photo, Source};
+
+    #[test]
+    fn reviewed_areas_reject_reordered_or_replaced_nonfirst_source_inputs() {
+        let mut document = Document::default();
+        let mut photo = Photo::from_capture("red.dng".into());
+        photo.source = Source::Rgb {
+            inputs: Box::new(
+                ["red.dng", "green.dng", "blue.dng"].map(|path| Source::capture(path.into())),
+            ),
+        };
+        let id = document.register(photo).unwrap();
+        let approved = Approved {
+            entries: vec![ReviewedPhoto {
+                photo: id,
+                active: [0, 0, 16, 16].into(),
+                areas: Areas::default(),
+                sources: document
+                    .photo_facts(document.project.photo(id).unwrap())
+                    .files()
+                    .clone(),
+            }],
+        };
+        verify_areas(&document, &approved).unwrap();
+
+        let original = document.project.photo(id).unwrap().source.clone();
+        let Source::Rgb { inputs } = &mut document.project.photo_mut(id).unwrap().source else {
+            unreachable!()
+        };
+        inputs.swap(1, 2);
+        assert!(verify_areas(&document, &approved).is_err());
+
+        document.project.photo_mut(id).unwrap().source = original;
+        verify_areas(&document, &approved).unwrap();
+        let Source::Rgb { inputs } = &mut document.project.photo_mut(id).unwrap().source else {
+            unreachable!()
+        };
+        inputs[2] = Source::capture("replacement.dng".into());
+        assert!(verify_areas(&document, &approved).is_err());
+    }
 }

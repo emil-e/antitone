@@ -49,7 +49,13 @@ fn flat_reuses_the_capture_without_initializing_a_registered_photo() {
             app.read(|e| {
                 let edit = e.document.flat_edit().expect("drawable reference");
                 let edit = edit.borrow();
-                edit.reference.as_ref().unwrap().capture.clone()
+                edit.reference
+                    .as_ref()
+                    .unwrap()
+                    .capture
+                    .inputs()
+                    .first()
+                    .clone()
             })
         };
         let bare = open(app);
@@ -111,7 +117,10 @@ fn flat_resolves_the_chosen_locator_on_demand_and_keeps_its_name_when_reusing_a_
             let edit = e.document.flat_edit().unwrap();
             let edit = edit.borrow();
             let reference = edit.reference.as_ref().unwrap();
-            assert!(Arc::ptr_eq(&photo, &reference.capture));
+            assert!(Arc::ptr_eq(
+                photo.inputs().first(),
+                reference.capture.inputs().first()
+            ));
             assert_eq!(reference.path, alias);
         });
         apply(app);

@@ -66,7 +66,7 @@ pub(super) fn interpret(
     measurements: Value,
     field: Option<&GpuFlatField>,
     recipe: &ImageRecipe,
-    continuous: bool,
+    source_gain: f64,
 ) -> Result<Value, Error> {
     if recipe.composition.area() != recipe.neutral.source.area() {
         return Err(Error::InvalidParameter(
@@ -74,7 +74,7 @@ pub(super) fn interpret(
         ));
     }
     let program = InputTransform::from_recipe(&recipe.neutral)?;
-    program.validate_range(field, continuous)?;
+    program.validate_source_range(field, source_gain)?;
     program.positive(measurements)
 }
 
@@ -132,14 +132,14 @@ pub(crate) fn graded(
         Measurements::Proxy {
             light,
             geometry,
-            continuous,
+            source_gain,
         } => {
             // Proxies have already averaged original samples. Neither healing
             // nor noise estimation is meaningful on those cells.
             if geometry.is_none() {
                 require_nonspatial_effects(recipe)?;
             }
-            let positive = interpret(light, field.as_deref(), recipe, continuous)?;
+            let positive = interpret(light, field.as_deref(), recipe, source_gain)?;
             match finish {
                 Finish::SampleGrid => (positive, Mapping::Resident(geometry)),
                 #[cfg(feature = "raw")]
@@ -238,7 +238,12 @@ pub(crate) fn original_positive(
         .neutral
         .source
         .require_original(&light, field.as_ref())?;
-    interpret(light, field.as_deref(), recipe, true)
+    interpret(
+        light,
+        field.as_deref(),
+        recipe,
+        recipe.neutral.source.source_gain(),
+    )
 }
 
 #[cfg(all(test, feature = "render", feature = "project"))]
@@ -495,11 +500,11 @@ pub(super) fn inspection(
     field: Option<Arc<GpuFlatField>>,
     mapping: Mapping,
     matrix: glam::DMat3,
-    continuous: bool,
+    source_gain: f64,
     view: crate::photographic::stages::interpretation::InspectionView,
 ) -> Result<Value, Error> {
     let corrected = camera_image(source, field.clone(), mapping)?;
-    inspect_light(corrected, field.as_deref(), matrix, continuous, view)
+    inspect_light(corrected, field.as_deref(), matrix, source_gain, view)
 }
 
 #[cfg(any(feature = "render", test))]
@@ -507,11 +512,11 @@ fn inspect_light(
     light: Value,
     field: Option<&GpuFlatField>,
     matrix: glam::DMat3,
-    continuous: bool,
+    source_gain: f64,
     view: crate::photographic::stages::interpretation::InspectionView,
 ) -> Result<Value, Error> {
     crate::capture::validate_camera_matrix(matrix)?;
-    validate_camera_range(matrix, field, continuous)?;
+    validate_camera_range(matrix, field, source_gain)?;
     view.inspect(light, matrix)
 }
 
@@ -567,7 +572,14 @@ pub(crate) fn inspection_original(
             "inspection requires original camera cells",
         ));
     }
-    inspection(source, field, Mapping::Originals, matrix, true, view)
+    inspection(
+        source,
+        field,
+        Mapping::Originals,
+        matrix,
+        crate::capture::MAX_SOURCE_GAIN,
+        view,
+    )
 }
 
 #[cfg(all(feature = "render", feature = "raw", feature = "project"))]

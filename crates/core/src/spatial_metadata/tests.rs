@@ -43,7 +43,7 @@ fn fixture() -> (TempDir, Project, Metadata, Vec<Input>) {
         sources.push(SourceRegions {
             input: Input {
                 photo: id,
-                capture_path: path,
+                source: Inputs::Capture(path),
                 area,
                 correction: None,
             },
@@ -278,8 +278,62 @@ fn compatibility_uses_source_locators_and_measurement_basis_not_grade_order_or_c
     inputs[0].correction = Some([1; 32]);
     assert!(metadata.matching(&project, &inputs).roll.is_none());
     inputs[0].correction = None;
-    inputs[0].capture_path = inputs[0].capture_path.with_file_name("other-source.raw");
+    inputs[0].source = inputs[0]
+        .source
+        .map(|path| path.with_file_name("other-source.raw"));
     assert!(metadata.matching(&project, &inputs).roll.is_none());
+}
+
+#[test]
+fn composite_compatibility_keeps_every_input_order_and_nested_grouping() {
+    use crate::project::Source;
+
+    let (_dir, mut project, mut metadata, mut inputs) = fixture();
+    let capture = |name: &str| Source::capture(PathBuf::from(name));
+    let source = Source::Rgb {
+        inputs: Box::new([
+            capture("red.raw"),
+            capture("green.raw"),
+            Source::Rgb {
+                inputs: Box::new([
+                    capture("blue-red.raw"),
+                    capture("blue-green.raw"),
+                    capture("blue-blue.raw"),
+                ]),
+            },
+        ]),
+    };
+    inputs[0].source = source.inputs(|capture| capture.path.clone());
+    project.photo_mut(inputs[0].photo).unwrap().source = source;
+    metadata.roll.as_mut().unwrap().sources[0].input = inputs[0].clone();
+    assert_eq!(metadata.matching(&project, &inputs), metadata);
+
+    let mut changed = inputs.clone();
+    let Inputs::Rgb(children) = &mut changed[0].source else {
+        unreachable!()
+    };
+    children.swap(1, 2);
+    assert!(metadata.matching(&project, &changed).roll.is_none());
+
+    let mut changed = inputs.clone();
+    let Inputs::Rgb(children) = &mut changed[0].source else {
+        unreachable!()
+    };
+    let Inputs::Rgb(nested) = &mut children[2] else {
+        unreachable!()
+    };
+    nested[2] = Inputs::Capture("replacement.raw".into());
+    assert!(metadata.matching(&project, &changed).roll.is_none());
+
+    let mut changed = inputs.clone();
+    changed[0].source = Inputs::Capture("red.raw".into());
+    assert!(metadata.matching(&project, &changed).roll.is_none());
+
+    let encoded = serde_json::to_string(&metadata).unwrap();
+    assert_eq!(
+        serde_json::from_str::<Metadata>(&encoded).unwrap(),
+        metadata
+    );
 }
 
 #[test]
@@ -371,14 +425,16 @@ fn a_roll_cannot_be_reused_or_published_with_missing_extra_or_ambiguous_inputs()
     project.photos[2] = removed;
 
     let mut extra = project.photos[0].clone();
-    let crate::project::Source::Capture(capture) = &mut extra.source;
+    let crate::project::Source::Capture(capture) = &mut extra.source else {
+        unreachable!()
+    };
     capture.path = capture.path.with_file_name("new-source.raw");
     let capture_path = capture.path.clone();
     let photo = project.add_photo(extra).unwrap();
     reject(&project, &inputs); // New frame is not known yet.
     inputs.push(Input {
         photo,
-        capture_path,
+        source: Inputs::Capture(capture_path),
         ..inputs[0].clone()
     });
     reject(&project, &inputs);

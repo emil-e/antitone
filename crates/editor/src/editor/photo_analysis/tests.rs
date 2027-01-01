@@ -328,7 +328,7 @@ fn undoing_an_import_releases_its_camera_grids_and_the_old_roll_estimate() {
     let (_, fit) = pollster::block_on(estimate(&editor));
     let released_fit = Arc::downgrade(&fit);
     drop(fit);
-    let key = editor.document.accepted().capture_key(removed).unwrap();
+    let key = editor.document.accepted().source_key(removed).unwrap();
     let raster = editor.document.sampling_inputs.get(removed, &key).unwrap();
     let released_raster = Arc::downgrade(&raster);
     drop(raster);

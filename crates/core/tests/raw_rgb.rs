@@ -189,8 +189,7 @@ fn prebalanced_source_save_open_and_cold_decode_preserve_one_camera_basis_for_bo
         let loaded = Project::load(&saved).unwrap();
         let photo = loaded.photo(id).unwrap();
         assert_eq!(photo, project.photo(id).unwrap());
-        let antitone::project::Source::Capture(capture) = &photo.source;
-        let cold = LoadedCapture::open(&capture.path).unwrap();
+        let cold = LoadedCapture::open(&photo.source.first_capture().path).unwrap();
         assert_eq!(
             loaded.image_recipe_for_capture(id, &cold, None).unwrap(),
             recipe

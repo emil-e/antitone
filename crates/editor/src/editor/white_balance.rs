@@ -11,7 +11,6 @@ use super::{
 };
 use crate::{
     Error, coverage::Coverage, exposure_reference::ReferenceExposure, image_recipe::ImageRecipe,
-    scan::LoadedCapture,
 };
 #[cfg(test)]
 use crate::{
@@ -83,7 +82,7 @@ impl LayerInput {
     #[cfg(test)]
     pub fn measure(
         self,
-        source: &LoadedCapture,
+        source: &impl crate::source_recipe::SourcePixels,
         reference: Option<&ReferenceExposure>,
         field: Option<Arc<GpuFlatField>>,
         region: Coverage,

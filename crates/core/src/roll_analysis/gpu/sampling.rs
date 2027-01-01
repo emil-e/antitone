@@ -70,7 +70,7 @@ impl<'a> CameraSampler<'a> {
         field: Option<Arc<GpuFlatField>>,
     ) -> Result<Self, Error> {
         if let Some(field) = &field {
-            field.validate_matrix(glam::DMat3::IDENTITY, crate::capture::MAX_SOURCE_GAIN)?;
+            field.validate_matrix(glam::DMat3::IDENTITY, input.source_gain())?;
         }
         Ok(Self {
             input,
@@ -90,7 +90,12 @@ impl<'a> CameraSampler<'a> {
             indices: indices.into(),
             domain,
         }));
-        crate::photographic::graph::camera_samples(sites, self.field.clone(), &positions)
+        crate::photographic::graph::camera_samples(
+            sites,
+            self.field.clone(),
+            &positions,
+            self.input.source_gain(),
+        )
     }
 
     pub fn sample(

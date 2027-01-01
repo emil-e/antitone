@@ -504,8 +504,11 @@ fn an_uncalibrated_negative_has_camera_and_inspection_endpoints_but_no_positive(
 fn recorded_digital_exposure_applies_only_to_the_positive() {
     let (_, queue, renderer) = crate::photographic::test_support::render_context();
     let (mut project, id) = project(crate::processing::InputSettings::Digital {});
-    let crate::project::Source::Capture(capture) = &mut project.photo_mut(id).unwrap().source;
-    capture.starting_ev = Some(1.);
+    project
+        .photo_mut(id)
+        .unwrap()
+        .source
+        .set_starting_ev(Some(1.));
     let recipe = fixture_recipe(&project, id);
     let source = evaluation::source(Arc::new(CameraLight));
     let positive = original_unrepaired(source.clone(), None, &recipe).unwrap();

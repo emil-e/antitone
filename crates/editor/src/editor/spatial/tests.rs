@@ -254,7 +254,7 @@ fn retained_camera_rasters_prepare_geometry_without_reacquiring_sources() {
                 .project
                 .photo_ids()
                 .map(|id| {
-                    let key = document.capture_key(id).unwrap();
+                    let key = document.source_key(id).unwrap();
                     (id, editor.document.sampling_inputs.get(id, &key).unwrap())
                 })
                 .collect()
@@ -287,7 +287,7 @@ fn retained_camera_rasters_prepare_geometry_without_reacquiring_sources() {
             assert_eq!(editor.document.spatial.ready().sources().len(), 2);
             let document = editor.document.accepted();
             for (id, raster) in &rasters {
-                let key = document.capture_key(*id).unwrap();
+                let key = document.source_key(*id).unwrap();
                 let reused = editor.document.sampling_inputs.get(*id, &key).unwrap();
                 assert!(Arc::ptr_eq(raster, &reused));
             }
@@ -637,7 +637,7 @@ fn restored_regions_open_review_without_pixels_and_fitting_reacquires_them() {
             );
             let document = e.document.accepted();
             for id in document.project.photo_ids() {
-                let key = document.capture_key(id).unwrap();
+                let key = document.source_key(id).unwrap();
                 assert!(
                     e.document.sampling_inputs.get(id, &key).is_some(),
                     "fitting did not acquire the grid for {id:?}"

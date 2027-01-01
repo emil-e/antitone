@@ -698,7 +698,7 @@ fn a_working_frame_retires_the_cached_proxy_only_when_it_can_paint() {
             let super::super::canvas::ImageSource::Native(source) = scope.source() else {
                 panic!("native image requested");
             };
-            assert_eq!(source.identity(), ready.capture.identity());
+            assert_eq!(source.key(), ready.capture.key());
             let preview = editor.document.view().preview();
             let working = preview.working.displayed.as_ref().unwrap();
             assert!(Arc::ptr_eq(

@@ -42,7 +42,9 @@ fn a_completed_reply_cannot_publish_after_a_peer_changes_or_the_roll_grows() {
                         .photo(peer)
                         .unwrap()
                         .clone();
-                    let crate::project::Source::Capture(capture) = &mut new_peer.source;
+                    let crate::project::Source::Capture(capture) = &mut new_peer.source else {
+                        unreachable!()
+                    };
                     capture.path = capture.path.with_file_name("patches.dng");
                     editor
                         .document

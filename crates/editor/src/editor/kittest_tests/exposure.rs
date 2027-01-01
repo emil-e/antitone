@@ -244,9 +244,9 @@ fn opening_same_source_with_different_normalization_replaces_navigation_pixels_a
     document.capture().save(&first, Save::New).unwrap();
     let mut saved = Project::load(&first).unwrap();
     let photo = saved.photo_mut(id).unwrap();
-    let crate::project::Source::Capture(capture) = &mut photo.source;
+    let capture = photo.source.first_capture();
     assert!((capture.starting_ev.unwrap() - 1.3).abs() < 0.03);
-    capture.starting_ev = Some(0.);
+    photo.source.set_starting_ev(Some(0.));
     saved.save(&second, Save::New).unwrap();
 
     editor_harness_with_thumbnails(true, |mut h, capture| {
@@ -337,10 +337,16 @@ fn unusable_recorded_digital_ev_leaves_source_view_and_other_photos_available() 
     let good = project
         .add_photo(Photo::from_capture(fixture("roll-1.dng")))
         .unwrap();
-    let crate::project::Source::Capture(capture) = &mut project.photo_mut(bad).unwrap().source;
-    capture.starting_ev = Some(1000.);
-    let crate::project::Source::Capture(capture) = &mut project.photo_mut(good).unwrap().source;
-    capture.starting_ev = Some(0.);
+    project
+        .photo_mut(bad)
+        .unwrap()
+        .source
+        .set_starting_ev(Some(1000.));
+    project
+        .photo_mut(good)
+        .unwrap()
+        .source
+        .set_starting_ev(Some(0.));
     project.save(&path, Save::New).unwrap();
 
     editor_harness(|mut h, _| {
@@ -385,7 +391,7 @@ fn unusable_recorded_digital_ev_leaves_source_view_and_other_photos_available() 
             assert!(!painted.view().capture().is_inspection());
             assert!(!editor.document.dirty());
             let saved = crate::editor::tests::project_for_save(&editor.document.capture());
-            let crate::project::Source::Capture(capture) = &saved.photo(bad).unwrap().source;
+            let capture = saved.photo(bad).unwrap().source.first_capture();
             assert_eq!(capture.starting_ev, Some(1000.));
         });
     });

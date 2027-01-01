@@ -469,7 +469,7 @@ fn correction_resource_failure_keeps_the_enabled_map_visible_and_saveable() {
     saved = saved
         .save(saved.path.as_ref().unwrap(), Save::Replace)
         .unwrap();
-    let crate::project::Source::Capture(capture) = &record.source;
+    let capture = record.source.first_capture();
     std::fs::remove_file(&capture.path).unwrap();
     let loader = capture_loading::CaptureLoader::new();
     let editor = editor(

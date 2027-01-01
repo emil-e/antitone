@@ -211,7 +211,7 @@ fn out_of_range_roll_and_noise_controls_reopen_render_and_remain_editable() {
 }
 
 fn shows_settings(editor: &Editor, source: PhotoId, settings: Option<FilmNoiseReduction>) -> bool {
-    let Ok(key) = editor.document.accepted().capture_key(source) else {
+    let Ok(key) = editor.document.accepted().source_key(source) else {
         return false;
     };
 

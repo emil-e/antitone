@@ -4,14 +4,13 @@
 use super::view_source::SourceRequest;
 use super::*;
 use crate::image_recipe::ImageRecipe;
-#[cfg(test)]
-use crate::photographic::camera::camera_source;
+
 use crate::photographic::parameters::ProcessingParameters;
 use crate::photographic::stages::interpretation::InspectionView;
 #[cfg(test)]
 use crate::photographic::test_inputs::AuthoredPhotograph;
 #[cfg(test)]
-use crate::scan::LoadedCapture;
+use crate::source_recipe::SourcePixels;
 
 /// Which image to return on the requested view grid.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -82,14 +81,14 @@ impl PhotographRequest {
         field: Option<Arc<GpuFlatField>>,
         mapping: Mapping,
         matrix: glam::DMat3,
-        continuous: bool,
+        source_gain: f64,
     ) -> Result<Value, Error> {
         match self {
             Self::Recipe(recipe) => match mapping {
                 Mapping::Originals => composition::original_repaired(source, field, recipe),
                 Mapping::Resident(_) => {
                     let light = camera_image(source, field.clone(), mapping)?;
-                    composition::interpret(light, field.as_deref(), recipe, continuous)
+                    composition::interpret(light, field.as_deref(), recipe, source_gain)
                 }
             },
             Self::Inspection(_, _) => composition::inspection(
@@ -97,7 +96,7 @@ impl PhotographRequest {
                 field,
                 mapping,
                 matrix,
-                continuous,
+                source_gain,
                 InspectionView::new(glam::DMat3::IDENTITY, 0.)?,
             ),
             #[cfg(test)]
@@ -108,11 +107,11 @@ impl PhotographRequest {
                         field,
                         mapping,
                         matrix,
-                        continuous,
+                        source_gain,
                         InspectionView::new(glam::DMat3::IDENTITY, 0.)?,
                     );
                 };
-                program.validate_range(field.as_deref(), continuous)?;
+                program.validate_source_range(field.as_deref(), source_gain)?;
                 let positive = program.positive(camera_image(source, field, mapping)?)?;
                 composition::repair_neutral(positive, mapping, &input.repairs, &input.replacements)
             }
@@ -131,7 +130,11 @@ impl PhotographRequest {
                 "neutral conversion requires original camera cells",
             ));
         }
-        self.neutral(source, field, Mapping::Originals, matrix, true)
+        let source_gain = match self {
+            Self::Recipe(recipe) => recipe.neutral.source.source_gain(),
+            _ => crate::capture::MAX_SOURCE_GAIN,
+        };
+        self.neutral(source, field, Mapping::Originals, matrix, source_gain)
     }
 
     #[cfg(test)]
@@ -176,7 +179,7 @@ impl PhotographRequest {
             field,
             Mapping::Resident(Some(geometry)),
             source.camera_matrix(),
-            source.continuous,
+            source.source_gain(),
         )
     }
 
@@ -240,14 +243,14 @@ impl PhotographRequest {
     #[cfg(test)]
     pub(crate) fn source_view(
         &self,
-        developed: &Arc<LoadedCapture>,
+        developed: &impl SourcePixels,
         field: Option<Arc<GpuFlatField>>,
         spec: &SourceRequest,
     ) -> Result<Value, Error> {
         let neutral = self.original_neutral(
-            camera_source(developed)?,
+            super::source::original_light(developed)?,
             field,
-            developed.info().transforms.unity,
+            developed.source_key().info().transforms.unity,
         )?;
         reconstruct_view_input(neutral, spec.working_frame())
     }

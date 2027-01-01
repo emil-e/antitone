@@ -127,8 +127,10 @@ fn reopening_and_saving_again_keep_the_source_baseline() {
         });
     });
     let restored = crate::project::Project::load(&saved_again).unwrap();
-    let crate::project::Source::Capture(capture) = &restored.photo(id).unwrap().source;
-    assert_eq!(capture.starting_ev, Some(baseline.ev()));
+    assert_eq!(
+        restored.photo(id).unwrap().source.starting_ev(),
+        Some(baseline.ev())
+    );
     loader.close();
 }
 
@@ -140,6 +142,54 @@ fn assert_zero_baseline_admits(document: &Document, id: crate::project::PhotoId)
         .set(ReferenceExposure::Recorded(0.))
         .unwrap();
     crate::editor::tests::photograph(&control, id, &Default::default()).unwrap();
+}
+
+#[test]
+fn rgb_save_as_rebases_every_input_without_changing_leaf_exposures_or_overwriting_a_raw() {
+    use crate::project::{Capture, Photo, Project, Save, Source};
+    let dir = tempfile::tempdir().unwrap();
+    let original = dir.path().join("original.antitone");
+    let nested = dir.path().join("nested");
+    std::fs::create_dir(&nested).unwrap();
+    let destination = nested.join("copy.antitone");
+    let inputs = [
+        ("red.dng", Some(1.)),
+        ("green.dng", None),
+        ("blue.antitone", Some(-2.)),
+    ];
+    let mut project = Project::default();
+    let source = Source::Rgb {
+        inputs: Box::new(inputs.map(|(path, starting_ev)| {
+            Source::Capture(Capture {
+                path: path.into(),
+                starting_ev,
+            })
+        })),
+    };
+    let id = project.add_photo(Photo::new(source)).unwrap();
+    project.save(&original, Save::New).unwrap();
+    let document = Document::open(&original).unwrap();
+    let third = dir.path().join("blue.antitone");
+    std::fs::write(&third, b"raw").unwrap();
+    assert!(document.save(&third, Save::Replace).is_err());
+    assert_eq!(std::fs::read(&third).unwrap(), b"raw");
+    let saved = document.save(&destination, Save::New).unwrap();
+    let reopened = Document::open(&destination).unwrap();
+    for doc in [&saved, &reopened] {
+        let photo = doc.project.photo(id).unwrap();
+        assert!(matches!(photo.source, Source::Rgb { .. }));
+        assert_eq!(
+            photo
+                .source
+                .captures()
+                .map(|c| (c.path.clone(), c.starting_ev))
+                .collect::<Vec<_>>(),
+            inputs.map(|(name, ev)| (PathBuf::from("..").join(name), ev))
+        );
+        assert_eq!(doc.exposure_slot(id).get().unwrap().ev(), 0.);
+        assert_eq!(doc.find_photo(&third), Some(id));
+        assert!(!doc.dirty());
+    }
 }
 
 #[test]
@@ -265,8 +315,15 @@ fn history_and_persistence_preserve_settings_while_known_normalization_guards_re
     let mut target = editor.document.capture();
     assert!(!target.project.contains_photo(offscreen));
     target.project = historical;
-    let crate::project::Source::Capture(capture) = &target.project.photo(offscreen).unwrap().source;
-    assert_eq!(capture.starting_ev, None);
+    assert_eq!(
+        target
+            .project
+            .photo(offscreen)
+            .unwrap()
+            .source
+            .starting_ev(),
+        None
+    );
     assert_eq!(target.exposure_slot(offscreen).get(), Some(&reference(3.)));
     editor.document.viewer.reset(Some(selected));
     *editor.document.editing.history_mut() = Default::default();

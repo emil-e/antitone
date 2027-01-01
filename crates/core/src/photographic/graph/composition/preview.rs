@@ -1,14 +1,12 @@
 //! Compose only the resources requested by this preview, independently of presentation.
 use super::*;
-#[cfg(test)]
-use crate::photographic::camera::camera_source;
+
 use crate::photographic::graph::{request::PhotographRequest, view_source::SourceRequest};
 use crate::photographic::stages::interpretation::InspectionView;
 use crate::photographic::stages::{
     display_rendering as drt, flat_field::resources::Cache, look::Looks,
 };
-use crate::scan::LoadedCapture;
-use crate::source_recipe::SourceRecipe;
+use crate::source_recipe::{SourcePixels, SourceRecipe};
 
 pub(crate) struct Preview<'a> {
     pub limits: &'a wgpu::Limits,
@@ -20,7 +18,7 @@ fn inspection_on_view(
     light: Value,
     field: Option<&GpuFlatField>,
     matrix: glam::DMat3,
-    continuous: bool,
+    source_gain: f64,
     frame: FrameRaster,
     view: InspectionView,
 ) -> Result<Value, Error> {
@@ -29,7 +27,7 @@ fn inspection_on_view(
         light,
         field,
         matrix,
-        continuous,
+        source_gain,
         InspectionView::new(glam::DMat3::IDENTITY, 0.)?,
     )?;
     let filtered = request::reconstruct_view_input(neutral, frame)?;
@@ -116,7 +114,7 @@ impl Preview<'_> {
     pub(crate) async fn working(
         &self,
         capture: &PhotographRequest,
-        source: &Arc<LoadedCapture>,
+        source: &impl SourcePixels,
         spec: &SourceRequest,
     ) -> Result<Value, Error> {
         let field = self.field(capture).await?;
@@ -133,13 +131,13 @@ impl Preview<'_> {
                 .await?
             }
             PhotographRequest::Inspection(view, correction) => {
-                let recipe = SourceRecipe::from_capture(source, correction.clone());
+                let recipe = SourceRecipe::from_pixels(source, correction.clone());
                 let light = recipe.original(source, field.clone())?;
                 inspection_on_view(
                     light,
                     field.as_deref(),
                     recipe.transforms().unity,
-                    true,
+                    recipe.source_gain(),
                     frame,
                     *view,
                 )?
@@ -149,7 +147,7 @@ impl Preview<'_> {
                 let input = &self.fixture(input);
                 let image = if input.is_positive() {
                     authoring::PhotographTaps::preview_with_input(
-                        camera_source(source)?,
+                        crate::photographic::graph::source::original_light(source)?,
                         field,
                         input,
                         frame,
@@ -193,7 +191,7 @@ impl Preview<'_> {
                     light,
                     field.as_deref(),
                     source.camera_matrix(),
-                    source.continuous,
+                    source.source_gain(),
                     *view,
                 )?
             }
@@ -257,7 +255,7 @@ impl Preview<'_> {
                     light,
                     field.as_deref(),
                     source.camera_matrix(),
-                    source.continuous,
+                    source.source_gain(),
                     frame,
                     *view,
                 )?

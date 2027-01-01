@@ -115,7 +115,7 @@ mod tests {
         assert_eq!(imported.project.photos.len(), 2);
         let first = &imported.project.photos[0];
         let first_facts = imported.photo_facts(first);
-        assert_eq!(first_facts.file.path(), raw);
+        assert_eq!(first_facts.files().first().path(), raw);
         assert!(imported.dirty());
         assert_eq!(editing.label(Undo), Some("Import photos"));
         add(&editing, &[raw.clone(), other]).unwrap();
@@ -170,8 +170,7 @@ mod tests {
         );
         assert!(
             edit.try_update(|project| {
-                let crate::project::Source::Capture(capture) = &mut project.photos[0].source;
-                capture.starting_ev = Some(0.);
+                project.photos[0].source.set_starting_ev(Some(0.));
                 Ok(())
             })
             .is_err()
@@ -405,8 +404,7 @@ mod tests {
         ))
         .unwrap();
         let saved = Project::load(&destination).unwrap();
-        let crate::project::Source::Capture(capture) = &saved.photos[0].source;
-        assert_eq!(capture.starting_ev, Some(1.5));
+        assert_eq!(saved.photos[0].source.starting_ev(), Some(1.5));
         assert!(!reader.accepted().unwrap().dirty());
     }
 

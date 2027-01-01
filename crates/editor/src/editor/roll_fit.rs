@@ -3,7 +3,7 @@ use super::{correction::GpuFlatField, source_sampling::SourceSamples};
 use crate::{
     Error, background,
     cancellation::Cancellation,
-    capture::{CaptureKey, CaptureProvider},
+    capture::CaptureProvider,
     evaluation,
     geometry::Orientation,
     processing::NegativeInput,
@@ -21,6 +21,7 @@ use crate::{
     },
     scan::AnalysisInput,
     scan_regions::Areas,
+    source_recipe::SourceKey,
     spatial_metadata::SourceRegions,
 };
 use std::{
@@ -74,7 +75,7 @@ type Prediction = Result<Option<PhotoPrediction>, String>;
 
 #[derive(PartialEq)]
 struct PhotoBasis {
-    capture: CaptureKey,
+    source: SourceKey,
     negative: NegativeInput,
     scan: Orientation,
     capture_pose: Option<Orientation>,
@@ -148,6 +149,7 @@ fn frame_domain(samples: &SourceSamples) -> FrameDomain {
     FrameDomain {
         area: samples.grid.area(),
         camera_to_ap1: samples.camera_to_ap1,
+        source_gain: samples.grid.source_gain(),
     }
 }
 
@@ -259,7 +261,7 @@ impl CapturedRoll {
                 continue;
             };
             let basis = PhotoBasis {
-                capture: frame.key.clone(),
+                source: frame.key.clone(),
                 negative,
                 scan,
                 capture_pose: frame.capture_orientation,

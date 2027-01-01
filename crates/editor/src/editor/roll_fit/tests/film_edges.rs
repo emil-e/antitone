@@ -39,7 +39,7 @@ fn attach_film(request: &mut Request, index: usize, boundaries: [Boundary; 4]) {
 
 // This fixture is smaller than the cache limit: each cached site is one original
 // pixel. Independently enumerate the source-wide 90x91 statistical strata.
-fn statistical_sites(source: &LoadedCapture) -> Vec<[u32; 2]> {
+fn statistical_sites(source: &LoadedSource) -> Vec<[u32; 2]> {
     assert_eq!(array(source.area()), [8, 8, 496, 496]);
     (0..91)
         .flat_map(|y| {
@@ -126,7 +126,7 @@ fn measured_film_edge_filters_picture_samples_without_rephasing() {
         .unwrap();
         let sites = statistical_sites(&source);
         let light = crate::scan::CameraReference::new(
-            &source,
+            source.inputs().first(),
             &state.capture.evaluation,
             &state.capture.queue,
         )
@@ -237,7 +237,7 @@ fn nominal_crop_and_authored_areas_do_not_admit_light_into_either_analysis_popul
         .unwrap();
         let sites = statistical_sites(&source);
         let light = crate::scan::CameraReference::new(
-            &source,
+            source.inputs().first(),
             &state.capture.evaluation,
             &state.capture.queue,
         )

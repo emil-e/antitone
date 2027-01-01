@@ -1,5 +1,10 @@
 use super::*;
-use crate::{capture, editor::tests::authored_fixture, processing::InputSettings};
+use crate::{
+    capture::{self, CaptureKey},
+    editor::tests::authored_fixture,
+    processing::InputSettings,
+    scan::LoadedCapture,
+};
 use futures_lite::future::{block_on, poll_once};
 use futures_util::future::BoxFuture;
 use std::{
@@ -127,6 +132,65 @@ fn cold_grids_and_capture_pose_come_from_one_native_lease_without_a_metering_pre
 }
 
 #[test]
+fn rgb_grids_sample_the_whole_source_and_reordering_a_nonfirst_input_retires_them() {
+    use crate::project::{Photo, Source};
+
+    let codes = [6000, 12000, 18000];
+    let captures = codes.map(|code| crate::raw_fixture::bayer_dng_with_rgb([code; 3]));
+    let mut photo = Photo::from_capture(captures[0].path().into());
+    photo.source = Source::Rgb {
+        inputs: Box::new(
+            captures
+                .each_ref()
+                .map(|capture| Source::capture(capture.path().into())),
+        ),
+    };
+    let mut document = Document::default();
+    let id = document.register(photo).unwrap();
+    let retained = SamplingInputs::fixture(&document);
+    let provider = Arc::new(NativeOnly::default());
+    let sampler = retained.access();
+    let acquire = |document: &Document| {
+        block_on(sampler.acquire(document, id, provider.clone(), &Cancellation::default()))
+            .unwrap()
+            .unwrap()
+    };
+
+    let original = acquire(&document);
+    assert_eq!(
+        (original.grid.source_light(0).unwrap() * 65535.)
+            .round()
+            .to_array(),
+        codes.map(|code| 3. * f64::from(code)),
+    );
+    assert_eq!(original.camera_to_ap1, original.key.info().transforms.unity);
+    assert_eq!(provider.loads.load(Ordering::Relaxed), 3);
+    let reused = acquire(&document);
+    assert!(Arc::ptr_eq(&original.grid, &reused.grid));
+    assert!(Arc::ptr_eq(&original.photo_grid, &reused.photo_grid));
+    assert_eq!(provider.loads.load(Ordering::Relaxed), 3);
+
+    let Source::Rgb { inputs } = &mut document.project.photo_mut(id).unwrap().source else {
+        unreachable!()
+    };
+    inputs.swap(1, 2);
+    retained.retain(&document);
+    assert_eq!(retained.retained_bytes(), 0);
+    let reordered = acquire(&document);
+    assert_ne!(original.key, reordered.key);
+    assert_eq!(
+        (reordered.grid.source_light(0).unwrap() * 65535.)
+            .round()
+            .to_array(),
+        [18000., 54000., 36000.],
+    );
+    assert!(!Arc::ptr_eq(&original.grid, &reordered.grid));
+    assert!(!Arc::ptr_eq(&original.photo_grid, &reordered.photo_grid));
+    assert_eq!(provider.loads.load(Ordering::Relaxed), 6);
+    provider.loader.close();
+}
+
+#[test]
 fn a_cold_grid_ignores_the_roll_flat_field_and_survives_its_removal() {
     use crate::flat_field::{FlatField, FlatFieldSettings};
 
@@ -175,7 +239,12 @@ fn a_matching_locator_cannot_substitute_for_the_registered_file() {
         capture::FileKey::new(requested.path()),
         native.info(),
     );
-    let result = block_on(capture_grids(key, native, fixture_gpu(), |_| {}));
+    let result = block_on(capture_grids(
+        key.into(),
+        LoadedSource::capture(native),
+        fixture_gpu(),
+        |_| {},
+    ));
     assert!(matches!(result, Err(Error::Raw(_))));
 }
 
@@ -207,7 +276,7 @@ fn grading_keeps_both_grids_but_replacing_the_source_releases_them() {
 
     document.project.photo_mut(id).unwrap().source =
         crate::project::Source::capture("unavailable.dng".into());
-    assert!(document.capture_key(id).is_err());
+    assert!(document.source_key(id).is_err());
     inputs.retain(&document);
     assert_eq!(inputs.retained_bytes(), 0);
 }
@@ -253,7 +322,7 @@ fn document_install_releases_removed_inputs_without_reviving_stale_retention() {
     ))
     .unwrap()
     .unwrap();
-    assert_eq!(late.key, captured.capture_key(id).unwrap());
+    assert_eq!(late.key, captured.source_key(id).unwrap());
     assert_eq!(editor.document.sampling_inputs.retained_bytes(), 0);
     editor.document.install(captured);
     assert_eq!(editor.document.sampling_inputs.retained_bytes(), 0);
@@ -288,6 +357,38 @@ fn unrelated_document_publication_keeps_a_pending_grid_eligible_for_retention() 
         .unwrap();
     assert!(Arc::ptr_eq(&retained, &completed.grid));
     loader.close();
+}
+
+#[test]
+fn pending_grids_join_only_the_same_complete_ordered_source() {
+    use crate::{capture::CaptureInfo, source_recipe::Inputs};
+
+    let info = CaptureInfo::synthetic([0, 0, 16, 16], glam::DMat3::IDENTITY.to_cols_array_2d());
+    let leaf = |path: &str| Inputs::Capture(CaptureKey::new(std::path::Path::new(path), &info));
+    let key = SourceKey::new(Inputs::Rgb(Box::new([
+        leaf("red.dng"),
+        leaf("green.dng"),
+        leaf("blue.dng"),
+    ])))
+    .unwrap();
+    let reordered = SourceKey::new(Inputs::Rgb(Box::new([
+        leaf("red.dng"),
+        leaf("blue.dng"),
+        leaf("green.dng"),
+    ])))
+    .unwrap();
+    let replaced = SourceKey::new(Inputs::Rgb(Box::new([
+        leaf("red.dng"),
+        leaf("green.dng"),
+        leaf("replacement.dng"),
+    ])))
+    .unwrap();
+    let provider = Arc::new(NativeOnly::default());
+    let mut state = State::default();
+    let first = state.request(&key, provider.clone(), None);
+    assert!(first.ptr_eq(&state.request(&key, provider.clone(), None)));
+    assert!(!first.ptr_eq(&state.request(&reordered, provider.clone(), None)));
+    assert!(!first.ptr_eq(&state.request(&replaced, provider, None)));
 }
 
 #[test]
@@ -346,10 +447,15 @@ fn retiring_a_running_capture_keeps_the_native_lease_until_the_worker_stops() {
     let weak = Arc::downgrade(&native);
     let (entered, started) = mpsc::channel();
     let (release, resume) = mpsc::channel();
-    let mut capture = Box::pin(capture_grids(key, native, fixture_gpu(), move |stop| {
-        entered.send(stop.clone()).unwrap();
-        resume.recv_timeout(Duration::from_secs(5)).unwrap();
-    }));
+    let mut capture = Box::pin(capture_grids(
+        key.into(),
+        LoadedSource::capture(native),
+        fixture_gpu(),
+        move |stop| {
+            entered.send(stop.clone()).unwrap();
+            resume.recv_timeout(Duration::from_secs(5)).unwrap();
+        },
+    ));
     assert!(block_on(poll_once(&mut capture)).is_none());
     let stop = started.recv_timeout(Duration::from_secs(5)).unwrap();
     drop(capture);

@@ -127,7 +127,7 @@ fn region_acquisition_and_review_do_not_require_unrelated_look_device_admission(
     assert_eq!(count.load(Ordering::Relaxed), 2);
     loader.close();
     for id in document.project.photo_ids() {
-        let key = document.capture_key(id).unwrap();
+        let key = document.source_key(id).unwrap();
         let cached = retained.get(id, &key).unwrap();
         let samples = pollster::block_on(sampler.acquire(
             &document,

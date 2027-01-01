@@ -1,11 +1,14 @@
 //! Project versions share a photograph's discoveries until persistence takes a snapshot.
 #[cfg(test)]
 use super::{Editor, history};
+#[cfg(test)]
+use crate::capture::CaptureInfo;
 use crate::{
     Error,
-    capture::{CaptureInfo, CaptureKey, FileKey},
+    capture::FileKey,
     photo_acquisition::PhotoFacts,
     project::{Photo, PhotoId, Project, Save, Source},
+    source_recipe::SourceKey,
 };
 
 use std::{
@@ -54,14 +57,18 @@ struct Registration {
 impl Registration {
     /// Keep discoveries out of the editable project and its history.
     fn bind(source: &mut Source, project: Option<&Path>, previous: Option<&Self>) -> Self {
-        let Source::Capture(capture) = source;
-        let file = FileKey::new(&capture.resolve(project));
-        let recorded = capture.starting_ev.take();
+        let files = source.inputs(|capture| FileKey::new(&capture.resolve(project)));
+        let recorded = source.take_starting_ev();
         let facts = match previous {
-            Some(known) if known.facts.file == file && recorded.is_none() => known.facts.clone(),
+            Some(known) if known.facts.files() == &files && recorded.is_none() => {
+                known.facts.clone()
+            }
             _ => {
-                let facts = PhotoFacts::new(file, recorded);
-                if let Some(reference) = previous.and_then(|known| known.facts.reference.get()) {
+                let facts = PhotoFacts::from_files(files, recorded);
+                if let Some(reference) = previous
+                    .filter(|known| known.facts.files() == facts.files())
+                    .and_then(|known| known.facts.reference.get())
+                {
                     let _ = facts.reference.set(reference.clone());
                 }
                 Arc::new(facts)
@@ -79,9 +86,9 @@ pub(super) fn registered_recipe(
     photo: &Photo,
     facts: &PhotoFacts,
 ) -> Result<crate::image_recipe::ImageRecipe> {
-    project.image_recipe_with_reference(
+    project.image_recipe_from_source(
         photo,
-        facts.binding()?,
+        facts.uncorrected_source()?,
         facts.reference.get().cloned(),
         facts.initial_orientation(),
     )
@@ -175,7 +182,7 @@ impl Document {
         let photos = crate::photo_acquisition::Photos {
             captures: crate::capture::CaptureLoader::new().provider(None),
         };
-        pollster::block_on(photos.capture_key(facts.file.path(), &facts))
+        pollster::block_on(photos.source_key(facts.files().first().path(), &facts))
             .unwrap()
             .info()
             .area
@@ -189,7 +196,7 @@ impl Document {
         let facts = self.photo_facts(self.project.photo(id).unwrap());
         pollster::block_on(
             crate::photo_acquisition::Photos { captures }
-                .capture_key(&self.capture_path(id).unwrap(), &facts),
+                .source_key(&self.capture_path(id).unwrap(), &facts),
         )
         .unwrap();
     }
@@ -211,7 +218,7 @@ impl Document {
                 self.capture_path(photo.id)
                     .is_ok_and(|resolved| resolved == path)
             })
-            .map(|photo| self.photo_facts(photo).file.clone())
+            .map(|photo| self.photo_facts(photo).files().first().clone())
             .unwrap_or_else(|| FileKey::from_locator(path))
     }
 
@@ -221,12 +228,10 @@ impl Document {
         {
             return registered.facts.clone();
         }
-        let Source::Capture(capture) = &photo.source;
-        let path = capture.resolve(self.path.as_deref());
-        Arc::new(PhotoFacts::new(
-            FileKey::from_locator(&path),
-            capture.starting_ev,
-        ))
+        let files = photo
+            .source
+            .inputs(|capture| FileKey::from_locator(&capture.resolve(self.path.as_deref())));
+        Arc::new(PhotoFacts::from_files(files, photo.source.starting_ev()))
     }
 
     pub(super) fn photo_orientation_for(
@@ -239,6 +244,7 @@ impl Document {
             .unwrap_or_default()
     }
 
+    #[cfg(test)]
     pub(super) fn known_info(&self, id: PhotoId) -> Result<CaptureInfo> {
         self.photo_facts(self.project.photo(id)?).info().cloned()
     }
@@ -251,7 +257,15 @@ impl Document {
             .uncorrected_source()
     }
 
-    pub(super) fn capture_key(&self, id: PhotoId) -> Result<CaptureKey> {
+    #[cfg(test)]
+    pub(super) fn capture_key(&self, id: PhotoId) -> Result<crate::capture::CaptureKey> {
+        match self.source_key(id)?.inputs() {
+            crate::source_recipe::Inputs::Capture(key) => Ok(key.clone()),
+            _ => Err(failure("expected a single-capture fixture")),
+        }
+    }
+
+    pub(super) fn source_key(&self, id: PhotoId) -> Result<SourceKey> {
         let facts = self.photo_facts(self.project.photo(id)?);
         facts.known_key(&self.capture_path(id)?)
     }
@@ -318,7 +332,7 @@ impl Document {
                 let area = facts.uncorrected_source().ok()?.area();
                 Some(crate::spatial_metadata::Input {
                     photo: photo.id,
-                    capture_path: facts.file.path().to_path_buf(),
+                    source: facts.files().map(|file| file.path().to_path_buf()),
                     area: [area.x, area.y, area.width, area.height],
                     correction: None,
                 })
@@ -332,7 +346,7 @@ impl Document {
     }
 
     pub fn capture_path(&self, id: PhotoId) -> Result<PathBuf> {
-        let Source::Capture(capture) = &self.project.photo(id)?.source;
+        let capture = self.project.photo(id)?.source.first_capture();
         Ok(capture.resolve(self.path.as_deref()))
     }
 
@@ -407,7 +421,7 @@ impl Document {
     #[cfg(test)]
     pub(super) fn record_info(&mut self, photo: PhotoId, info: CaptureInfo) {
         let previous = self.photo_facts(self.project.photo(photo).unwrap());
-        let facts = PhotoFacts::new(previous.file.clone(), None);
+        let facts = PhotoFacts::new(previous.files().first().clone(), None);
         if let Some(reference) = previous.reference.get() {
             facts.reference.set(reference.clone()).unwrap();
         }
@@ -478,8 +492,7 @@ impl Document {
             let facts = self.photo_facts(photo);
             photo.orientation = photo.orientation.or_else(|| facts.initial_orientation());
             if let Some(reference) = facts.reference.get() {
-                let Source::Capture(capture) = &mut photo.source;
-                capture.starting_ev = Some(reference.ev());
+                photo.source.set_starting_ev(Some(reference.ev()));
             }
         }
         project

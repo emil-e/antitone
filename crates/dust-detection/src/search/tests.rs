@@ -1,4 +1,5 @@
 use super::*;
+use antitone::scan::LoadedCapture;
 use burn::tensor::Device;
 use std::{path::Path, sync::LazyLock};
 

@@ -278,7 +278,7 @@ fn sdk_project_roundtrip_reacquires_as_shot_transform_and_rejects_stale_bindings
     let loaded = Project::load(&path).unwrap();
     let photo = loaded.photo(id).unwrap();
 
-    let antitone::project::Source::Capture(capture) = &photo.source;
+    let capture = photo.source.first_capture();
     let reopened = LoadedCapture::open(&capture.path).unwrap();
     assert_eq!(reopened.info(), scan.info());
     let key = CaptureKey::new(file.path(), reopened.info());
@@ -430,7 +430,7 @@ fn camera_roundtrip(path: &Path) {
     let loaded = Project::load(&destination).unwrap();
     serde_json::to_value(&loaded).unwrap();
     let photo = loaded.photo(id).unwrap();
-    let antitone::project::Source::Capture(capture) = &photo.source;
+    let capture = photo.source.first_capture();
     let reopened = LoadedCapture::open(&capture.path).unwrap();
     assert_eq!(reopened.info(), &info);
     assert_eq!(sample(&reopened), before);

@@ -134,7 +134,7 @@ fn held_work<I: 'static, T: Send + 'static>(
     document: fn(I) -> Document,
     captures: Arc<dyn CaptureProvider>,
     output: T,
-    entered: mpsc::Sender<Weak<crate::scan::LoadedCapture>>,
+    entered: mpsc::Sender<Weak<crate::source_recipe::LoadedSource>>,
     release: mpsc::Receiver<()>,
     returned: mpsc::Sender<()>,
     probe: ContinuationProbe,

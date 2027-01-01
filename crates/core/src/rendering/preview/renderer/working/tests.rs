@@ -1,4 +1,5 @@
 use super::*;
+use crate::scan::LoadedCapture;
 use crate::{
     evaluation::{
         CachePolicy, Context, Image, ImageBacking, ImageFormat, ImageLayout, RetainedKey,

@@ -193,9 +193,8 @@ impl DisplayFrame {
         self.capture() == capture
     }
 
-    pub fn matches_camera(&self, source: &crate::scan::LoadedCapture) -> bool {
-        self.spec.identity
-            == crate::photographic::camera::identity::Identity::camera(source.identity())
+    pub fn matches_camera(&self, source: &impl crate::source_recipe::SourcePixels) -> bool {
+        self.spec.identity == crate::photographic::camera::identity::Identity::original(source)
     }
 
     pub fn is_inspection(&self) -> bool {

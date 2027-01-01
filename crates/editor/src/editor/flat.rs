@@ -15,10 +15,9 @@ use crate::{
     coverage::Coverage,
     flat_field::{FlatFieldSettings, reference as reference_field},
     geometry::Composition,
-    photographic::camera::camera_source,
     raw::Rect,
     rendering::preview::{PhotographRequest, PreviewRenderer},
-    scan::LoadedCapture,
+    source_recipe::{LoadedSource, SourceKey, SourceRecipe},
     viewport::Viewport,
 };
 use canvas::{
@@ -350,7 +349,7 @@ impl FlatField {
 
 pub(super) struct Reference {
     pub path: PathBuf,
-    pub capture: Arc<LoadedCapture>,
+    pub capture: Arc<LoadedSource>,
     pub preview: PhotoPreview,
 }
 
@@ -490,7 +489,7 @@ impl tool::Tool for FlatTool {
 }
 
 async fn estimate(
-    capture: Arc<LoadedCapture>,
+    capture: Arc<LoadedSource>,
     path: PathBuf,
     region: Rect,
     display: Arc<PreviewRenderer>,
@@ -502,7 +501,7 @@ async fn estimate(
         reference_field::estimate_from_light(
             display.evaluation(),
             display.queue(),
-            camera_source(&capture)?,
+            SourceRecipe::from_key(capture.key()).original(&capture, None)?,
             region,
             || stop.is_cancelled(),
         )
@@ -595,21 +594,18 @@ async fn prepare_reference(
         .inspect(request)
         .await
         .map_err(|error| format!("{}: {error}", path.display()))?;
-    let key = header.into_key();
+    let key = SourceKey::from(header.into_key());
     let lookup = key.clone();
     let renderer = display.clone();
     preview.prepare_proxy(
         async move { acquisition.proxies.cached(&renderer, &lookup).await },
         &cx.executor(),
     );
-    let capture = captures
-        .load_capture(key.clone(), Priority::Foreground)
+    let capture = key
+        .load(captures.as_ref(), Priority::Foreground)
         .await
         .map_err(|error| format!("{}: {error}", path.display()))?;
 
-    if !key.matches(&capture) {
-        return Err("The reference differs from the inspected source".into());
-    }
     let scan = capture.clone();
     let context = display.evaluation().clone();
     let queue = display.queue().clone();
@@ -620,7 +616,7 @@ async fn prepare_reference(
         reference_field::suggest_from_light(
             &context,
             &queue,
-            camera_source(&scan)?,
+            SourceRecipe::from_key(scan.key()).original(&scan, None)?,
             scan.info().transforms.unity,
             || stop.is_cancelled(),
         )

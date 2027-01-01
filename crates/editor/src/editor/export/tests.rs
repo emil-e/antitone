@@ -326,7 +326,17 @@ fn replacing_the_export_owner_discards_old_output_and_publishes_the_captured_rep
 fn application_retirement_signals_stop_but_keeps_the_export_source_until_cleanup() {
     let mut editor = fixture();
     let (starts, release) = hold_first_write(&mut editor);
-    let source = Arc::downgrade(editor.document.view().loaded().unwrap().capture.raw());
+    let source = Arc::downgrade(
+        editor
+            .document
+            .view()
+            .loaded()
+            .unwrap()
+            .capture
+            .inputs()
+            .first()
+            .raw(),
+    );
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("retired.tif");
     with_application(editor, |app| {
@@ -556,7 +566,17 @@ fn document_retirement_releases_queued_export_inputs_before_dispatch() {
     for polled in [false, true] {
         let editor = fixture();
         editor.document.cache.set_budget(0);
-        let source = Arc::downgrade(editor.document.view().loaded().unwrap().capture.raw());
+        let source = Arc::downgrade(
+            editor
+                .document
+                .view()
+                .loaded()
+                .unwrap()
+                .capture
+                .inputs()
+                .first()
+                .raw(),
+        );
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("queued.tif");
         let paused = crate::background::testing::pause();
@@ -640,7 +660,17 @@ fn captured_service_writes_after_ui_ownership_ends_and_preserves_destinations_on
 fn document_retirement_cancels_export_while_the_physical_call_keeps_its_inputs() {
     let mut editor = fixture();
     let (starts, release) = hold_first_write(&mut editor);
-    let source = Arc::downgrade(editor.document.view().loaded().unwrap().capture.raw());
+    let source = Arc::downgrade(
+        editor
+            .document
+            .view()
+            .loaded()
+            .unwrap()
+            .capture
+            .inputs()
+            .first()
+            .raw(),
+    );
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("retired-document.tif");
     with_application(editor, |app| {

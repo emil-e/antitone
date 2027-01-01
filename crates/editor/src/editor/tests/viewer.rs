@@ -689,7 +689,8 @@ fn flat_fixture(editor: &mut Editor) {
     let reference = NativePhoto {
         reference: None,
         capture: ready.capture.clone(),
-        key: crate::capture::CaptureKey::new(std::path::Path::new("light.ARW"), ready.key.info()),
+        key: crate::capture::CaptureKey::new(std::path::Path::new("light.ARW"), ready.key.info())
+            .into(),
     };
     crate::editor::tests::paused_reference_fixture(editor, reference, None);
 }

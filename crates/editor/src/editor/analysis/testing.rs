@@ -162,7 +162,10 @@ pub(in crate::editor) fn authored_areas(
             photo,
             active: document.fixture_area(photo).into(),
             areas: areas(photo),
-            file: document.file_key(&document.capture_path(photo).unwrap()),
+            sources: document
+                .photo_facts(document.project.photo(photo).unwrap())
+                .files()
+                .clone(),
         })
         .collect();
     Approved { entries }

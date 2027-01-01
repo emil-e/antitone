@@ -161,7 +161,7 @@ fn a_disk_preview_survives_browsing_in_another_viewer_and_hands_off_to_native() 
         assert!(returning.resume());
         app.run_until(WAIT, |_| !left.loading());
         let native = left.loaded().unwrap();
-        assert_eq!(native.key, native_key);
+        assert_eq!(native.key.inputs().first(), &native_key);
         assert!(
             left.preview()
                 .developed_proxy()
@@ -182,8 +182,8 @@ fn a_disk_preview_survives_browsing_in_another_viewer_and_hands_off_to_native() 
             !right.loading()
         });
         assert!(Arc::ptr_eq(
-            &native.capture,
-            &right.loaded().unwrap().capture
+            native.capture.inputs().first(),
+            right.loaded().unwrap().capture.inputs().first()
         ));
         drop(left);
         drop(right);
@@ -258,8 +258,7 @@ fn a_warm_digital_preview_cannot_supply_another_registrations_starting_exposure(
         let mut document = Document::default();
         document.project.input = input.clone();
         let mut photo = photo.clone();
-        let crate::project::Source::Capture(capture) = &mut photo.source;
-        capture.starting_ev = starting_ev;
+        photo.source.set_starting_ev(starting_ev);
         let id = document.register_resolved(photo, info.clone()).unwrap();
         (Editing::new(document).unwrap(), id)
     };

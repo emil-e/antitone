@@ -2,6 +2,38 @@ use super::super::tests::{fixture, key};
 use super::*;
 
 #[test]
+fn constructed_sources_do_not_borrow_a_constituents_embedded_preview() {
+    let mut document = Document::default();
+    let mut photo = Photo::from_capture("red.dng".into());
+    photo.source = crate::project::Source::Rgb {
+        inputs: Box::new(
+            ["red.dng", "green.dng", "blue.dng"]
+                .map(|path| crate::project::Source::capture(path.into())),
+        ),
+    };
+    document.register(photo).unwrap();
+    let capture = document
+        .register(Photo::from_capture("standalone.dng".into()))
+        .unwrap();
+    let mut previews = state();
+    let composite = wanted(&document, 0);
+    previews.request_visible(vec![composite.clone()]);
+    let request = previews
+        .begin(&document, None)
+        .expect("ordinary capture previews remain eligible");
+    assert_eq!(request.0.key.id, capture);
+    complete(
+        &mut previews,
+        request,
+        &document,
+        &egui::Context::default(),
+        false,
+    );
+    assert!(previews.begin(&document, None).is_none());
+    assert!(previews.get(&composite).is_none());
+}
+
+#[test]
 fn cold_authored_dng_preview_installs_and_releases_the_visible_placeholder_without_paint() {
     let path = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
         .join("tests/fixtures/raw/preview.dng");

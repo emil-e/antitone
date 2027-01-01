@@ -150,6 +150,7 @@ fn require_exposure(frames: &[FrameStatistics]) -> Result<(), Error> {
 pub struct FrameDomain {
     pub area: Rect,
     pub camera_to_ap1: DMat3,
+    pub source_gain: f64,
 }
 
 /// Admit a proposed baseline against each captured source's numerical domain.
@@ -169,7 +170,8 @@ pub fn check_proposal(
             return Ok(false);
         }
         let area = frame.area;
-        InputTransform::new(proposal.negative, frame.camera_to_ap1)?.validate_range(field, true)?;
+        InputTransform::new(proposal.negative, frame.camera_to_ap1)?
+            .validate_source_range(field, frame.source_gain)?;
         let layers = GradingSnapshot::new(vec![AdjustmentLayer::global(*photo)])?;
         Grading::new(
             &evaluation.device().limits(),
@@ -267,6 +269,7 @@ mod tests {
         let domain = FrameDomain {
             area: [0, 0, 64, 64].into(),
             camera_to_ap1: DMat3::IDENTITY,
+            source_gain: crate::capture::MAX_SOURCE_GAIN,
         };
         for negative in [
             NegativeInput::from(calibration),

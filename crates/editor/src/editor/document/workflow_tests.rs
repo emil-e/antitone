@@ -56,11 +56,9 @@ fn ordinary_photo_loading_retains_the_native_lease_in_the_fresh_document_cache()
             assert!(previous.upgrade().is_none());
             assert!(!previous.ptr_eq(&Arc::downgrade(&e.document.cache)));
             let ready = e.document.view().loaded().expect("opened source ready");
-            let key = ready.key.clone();
-            assert!(Arc::ptr_eq(
-                &e.document.cache.get(&key).unwrap(),
-                &ready.capture
-            ));
+            let key = ready.key.inputs().first().clone();
+            let cached = e.document.cache.get(&key).unwrap();
+            assert!(Arc::ptr_eq(&cached, ready.capture.inputs().first()));
         });
         drop(snapshot);
     });
@@ -427,12 +425,9 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
             .photo(e.document.view().id().unwrap())
             .unwrap();
         let recipe = project
-            .image_recipe_with_reference(
+            .image_recipe_from_source(
                 source,
-                crate::source_recipe::CaptureBinding::from_file(
-                    ready.key.info().clone(),
-                    ready.capture.path(),
-                ),
+                crate::source_recipe::SourceRecipe::from_key(&ready.key),
                 ready.reference.clone().or(Some(
                     crate::exposure_reference::ReferenceExposure::Unavailable(
                         crate::exposure_reference::UnavailableReference::NoUsablePreview,

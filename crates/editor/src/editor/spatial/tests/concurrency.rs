@@ -123,7 +123,7 @@ fn failed_region_preparation_keeps_a_grid_already_captured_by_the_document() {
     with_application(editor, |app| {
         let waiter = app.enter(|e, cx| e.regions().prepare(&e.context(cx)).unwrap());
         let [first, sibling] = await_two_sources(app, &holds);
-        let key = first.key.clone();
+        let key = crate::source_recipe::SourceKey::from(first.key.clone());
         assert!(first.resume());
         app.run_until(LIMIT, |e| {
             e.document.sampling_inputs.get(first_id, &key).is_some()

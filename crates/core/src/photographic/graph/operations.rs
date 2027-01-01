@@ -8,13 +8,8 @@ use std::hash::{Hash, Hasher};
 pub(super) fn validate_camera_range(
     matrix: glam::DMat3,
     field: Option<&GpuFlatField>,
-    continuous: bool,
+    source_gain: f64,
 ) -> Result<(), Error> {
-    let source_gain = if continuous {
-        crate::capture::MAX_SOURCE_GAIN
-    } else {
-        1.
-    };
     // The full-source gain is at least one, so this also bounds the unscaled matrix.
     crate::photographic::parameters::CameraMatrix::new(matrix * source_gain)?;
     if let Some(field) = field {

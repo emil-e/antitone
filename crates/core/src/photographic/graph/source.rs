@@ -2,6 +2,28 @@
 //! Development and proxy storage are independent of scan correction and interpretation.
 use super::*;
 use crate::source_recipe::SourceRecipe;
+#[cfg(feature = "raw")]
+use crate::source_recipe::{Inputs, SourcePixels};
+
+mod rgb;
+pub(crate) use rgb::combine as rgb;
+
+/// Develop each capture independently before combining identity-registered sources.
+#[cfg(all(test, feature = "raw", feature = "render", feature = "project"))]
+pub(crate) fn original_light(source: &impl SourcePixels) -> Result<Value, Error> {
+    original_inputs(source.source_inputs())
+}
+
+#[cfg(feature = "raw")]
+fn original_inputs(inputs: Inputs<&crate::scan::LoadedCapture>) -> Result<Value, Error> {
+    match inputs {
+        Inputs::Capture(capture) => crate::photographic::camera::camera_source(capture),
+        Inputs::Rgb(inputs) => {
+            let [red, green, blue] = (*inputs).map(original_inputs);
+            rgb([red?, green?, blue?])
+        }
+    }
+}
 
 /// Constructed linear measurements. Only the sampling determines whether
 /// original-cell processing (healing and noise reduction) is meaningful.
@@ -11,7 +33,7 @@ pub(crate) enum Measurements {
     Proxy {
         light: Value,
         geometry: Option<crate::photographic::camera::SourceGeometry>,
-        continuous: bool,
+        source_gain: f64,
     },
 }
 
@@ -21,12 +43,12 @@ impl SourceRecipe {
     #[cfg(feature = "raw")]
     pub fn original(
         &self,
-        capture: &crate::scan::LoadedCapture,
+        source: &impl SourcePixels,
         field: Option<Arc<GpuFlatField>>,
     ) -> Result<Value, Error> {
-        self.require_capture(capture)?;
-        let developed = crate::photographic::camera::camera_source(capture)?;
-        self.developed(developed, field)
+        self.require_source(source)?;
+        let light = original_inputs(source.source_inputs())?;
+        self.developed(light, field)
     }
 
     pub(super) fn developed(
@@ -35,7 +57,7 @@ impl SourceRecipe {
         field: Option<Arc<GpuFlatField>>,
     ) -> Result<Value, Error> {
         self.require_original(&light, field.as_ref())?;
-        validate_camera_range(glam::DMat3::IDENTITY, field.as_deref(), true)?;
+        validate_camera_range(glam::DMat3::IDENTITY, field.as_deref(), self.source_gain())?;
         camera_image(light, field, Mapping::Originals)
     }
 
@@ -84,7 +106,7 @@ impl SourceRecipe {
         Ok(Measurements::Proxy {
             light: sampled_light(source, layout, field)?,
             geometry,
-            continuous: source.continuous,
+            source_gain: source.source_gain(),
         })
     }
 
@@ -105,6 +127,10 @@ pub(super) fn sampled_light(
     field: Option<Arc<GpuFlatField>>,
 ) -> Result<Value, Error> {
     let light = resident::camera_light(source, resident::raster(source, layout))?;
-    validate_camera_range(glam::DMat3::IDENTITY, field.as_deref(), source.continuous)?;
+    validate_camera_range(
+        glam::DMat3::IDENTITY,
+        field.as_deref(),
+        source.source_gain(),
+    )?;
     camera_image(light, field, Mapping::Resident(source.geometry()))
 }

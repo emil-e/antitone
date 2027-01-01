@@ -56,7 +56,7 @@ fn captured_measurement_keeps_the_shared_gpu_copy_after_correction_replacement_a
     let shared = pollster::block_on(captured.acquire()).unwrap().unwrap();
     assert!(Arc::ptr_eq(field.as_ref().unwrap(), &shared));
     assert!(Arc::ptr_eq(context.correction.map().unwrap(), &map));
-    let source = SourceRecipe::from_capture(&context.capture, context.correction.map().cloned());
+    let source = SourceRecipe::from_pixels(&context.capture, context.correction.map().cloned());
     let coverage = Coverage::rectangle(Rect {
         x: area.x + 8,
         y: area.y + 8,
@@ -94,7 +94,7 @@ fn original_grid_measurement_does_not_require_display_initialization() {
         queue,
     };
 
-    let source = SourceRecipe::from_capture(&scan, None);
+    let source = SourceRecipe::from_pixels(&scan, None);
     let coverage = Coverage::rectangle(Rect {
         x: source.area().x + 8,
         y: source.area().y + 8,
@@ -575,7 +575,7 @@ fn pending_source_acquisition_does_not_block_independent_work() {
                 run(&ui, "Cold source sample", async {
                     let context = source.await?;
                     query(None, move |cancelled| {
-                        let source = SourceRecipe::from_capture(
+                        let source = SourceRecipe::from_pixels(
                             &context.capture,
                             context.correction.map().cloned(),
                         );
