@@ -87,6 +87,18 @@ impl Scanner {
         })
     }
 
+    /// At clear film the quadratic terms have zero derivative, so the inverse
+    /// linear term alone maps scanner density changes to printing density changes.
+    #[cfg(all(
+        feature = "gpu",
+        feature = "raw",
+        feature = "project",
+        feature = "render"
+    ))]
+    pub(super) fn slope_at_base(&self) -> DMat3 {
+        self.inverse
+    }
+
     pub(super) fn apply(&self, measured: DVec3) -> DVec3 {
         let y = self.inverse * measured;
         let mut x = y;

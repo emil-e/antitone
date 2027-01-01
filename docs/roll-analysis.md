@@ -4,6 +4,8 @@ A night scene and a sunlit landscape shouldn’t come out equally bright just be
 
 Clear film between pictures tells us how much light the [film base](processing.md#film-base-and-nominal-exposure) transmits. If there isn’t enough clear film, the deepest picture shadows give us an estimate. They can still contain an image, so a pick on a clear rebate can be more reliable.
 
+Uneven lighting can make a picture shadow transmit more light than the clear rebate. Raising the reference can recover detail there, but it also lifts blacks across the roll. On colour film, a strongly coloured subject can exceed the reference in one camera channel. Analyze looks for support from at least two film records in the same place before raising the reference.
+
 For colour negatives, the range of densities and the way the channels vary together help estimate [Gamma Balance](processing.md#curve-balance-is-not-white-balance). Looking at variation *within* pictures keeps the difference between, say, a blue seascape and a red brick wall from being mistaken for a property of the film.
 
 ## White balance and exposure

@@ -1,8 +1,10 @@
-use super::{RebateSample, SamplingEligibility};
+use super::{BaseSource, InversionFrame, RebateSample, SamplingEligibility};
 use crate::{
-    Error, flat_field::FlatField, processing::NegativeInput, raw::Rect, scan::AnalysisInput,
+    Error, flat_field::FlatField, photographic::stages::interpretation::record_density_slope,
+    processing::NegativeInput, raw::Rect, scan::AnalysisInput,
 };
-use glam::DVec3;
+use glam::{DMat3, DVec3};
+use rayon::prelude::*;
 
 // A narrow rebate need not occupy much of a sampled frame, but a handful
 // of sites is not a useful basis for replacing the roll's pooled estimate.
@@ -74,96 +76,198 @@ pub(super) fn patch_sites(x: usize, y: usize, width: usize) -> [usize; PATCH] {
     std::array::from_fn(|i| (y + i / SIDE) * width + x + i % SIDE)
 }
 
-pub(super) struct ShadowGuard {
-    negative: NegativeInput,
-    discount_squared: DVec3,
+pub(super) fn guard_shadows(
+    frames: &[InversionFrame<'_>],
+    field: Option<&FlatField>,
+    mut negative: NegativeInput,
+    source: BaseSource,
+    cancelled: &(impl Fn() -> bool + Sync),
+) -> Result<Option<NegativeInput>, Error> {
+    let prepared = frames
+        .iter()
+        .map(|frame| {
+            let guard = ShadowGuard::new(negative, frame.measurements.camera_to_ap1)?;
+            Ok((frame, guard))
+        })
+        .collect::<Result<Vec<_>, Error>>()?;
+    let discount = match source {
+        BaseSource::Rebate => Discount::from_rebate(
+            prepared
+                .iter()
+                .map(|(frame, guard)| (guard, frame.measurements.rebate.as_slice())),
+        ),
+        BaseSource::PictureShadows => Discount::default(),
+    };
+
+    // All frames test the same original base. Collect in source order so
+    // worker completion order cannot decide which error or cancellation wins.
+    let scales: Vec<_> = prepared
+        .par_iter()
+        .map(|(frame, guard)| {
+            if cancelled() {
+                return Ok(None);
+            }
+            if frame.areas.picture.is_none() {
+                return Ok(Some(1.));
+            }
+            let support = SamplingEligibility::new(frame.grid.area(), frame.areas, frame.regions)?;
+            frame_scale(frame.grid, field, &support, guard, &discount, cancelled)
+        })
+        .collect();
+    let mut scale = 1.;
+    for result in scales {
+        let Some(frame_scale) = result? else {
+            return Ok(None);
+        };
+        scale = f64::max(scale, frame_scale);
+    }
+    log::debug!(scale; "analysis_shadow_guard");
+    negative.calibration.dmin *= scale;
+    Ok(Some(negative))
+}
+
+struct ShadowGuard {
+    base: DVec3,
+    records: Option<DMat3>,
 }
 
 impl ShadowGuard {
-    pub(super) fn undiscounted(negative: NegativeInput) -> Self {
-        Self {
-            negative,
-            discount_squared: DVec3::ZERO,
-        }
-    }
-
-    pub(super) fn from_rebate<'a>(
-        negative: NegativeInput,
-        rebates: impl Iterator<Item = &'a [RebateSample]> + Clone,
-    ) -> Self {
-        // A narrow rebate can alternate between opposite edges in raster order.
-        // Allow gaps from stratified sampling without measuring shading as grain.
-        const MAX_PAIR_DISTANCE: u32 = 8;
-        let pairs = rebates.flat_map(|sites| sites.windows(2)).filter(|pair| {
-            let [x, y] = pair[0].grid;
-            let [next_x, next_y] = pair[1].grid;
-            x.abs_diff(next_x).pow(2) + y.abs_diff(next_y).pow(2) <= MAX_PAIR_DISTANCE.pow(2)
-        });
-        let count = pairs.clone().count();
-
-        // A roll can meet the base minimum mostly through isolated sites.
-        // Require a majority of that minimum to have a nearby predecessor.
-        if count <= MIN_REBATE_SITES / 2 {
-            return Self::undiscounted(negative);
-        }
-
-        let differences =
-            pairs.map(|pair| transmission(pair[0].light - pair[1].light, negative).abs());
-        let mut channel = Vec::with_capacity(count);
-        let mut estimate = |c: usize| {
-            channel.clear();
-            channel.extend(differences.clone().map(|delta| delta[c]));
-            let upper_median = *channel.select_nth_unstable_by(count / 2, f64::total_cmp).1;
-
-            // 0.953873 is the median absolute difference of two independent
-            // unit normals. The 2.25 multiplier is empirical for the roll maximum.
-            let sigma = upper_median / 0.953873;
-            (2.25 * sigma).powi(2)
-        };
-        let discount_squared = if negative.is_colour() {
-            DVec3::from_array(std::array::from_fn(estimate))
+    fn new(negative: NegativeInput, camera_to_ap1: DMat3) -> Result<Self, Error> {
+        let records = if let Some(light) = negative.illumination() {
+            let slope = record_density_slope(light, camera_to_ap1)?;
+            // A common log gain moves each record by its row sum. Normalize
+            // so that each row predicts the log gain needed to reach zero.
+            let response = slope * DVec3::ONE;
+            // Reject rows where cancellation leaves no reliable positive gain.
+            let tolerance = slope.abs() * DVec3::splat(f64::EPSILON.sqrt());
+            if !response.cmpgt(tolerance).all() {
+                return Err(Error::UnusableSample(
+                    "cannot resolve film record response to Dmin",
+                ));
+            }
+            Some(DMat3::from_diagonal(response.recip()) * slope)
         } else {
-            DVec3::splat(estimate(0))
+            None
         };
-        Self {
-            negative,
-            discount_squared,
+        Ok(Self {
+            base: negative.calibration.dmin,
+            records,
+        })
+    }
+
+    fn transmission(&self, light: DVec3) -> DVec3 {
+        if self.records.is_some() {
+            light / self.base
+        } else {
+            DVec3::splat(light.element_sum() / self.base.element_sum())
         }
     }
 
-    fn ratio(&self, scan: DVec3) -> f64 {
-        let ratios = transmission(scan, self.negative);
+    fn ratio(&self, scan: DVec3, discount: &Discount) -> f64 {
+        let ratios = self.transmission(scan);
         let peak = ratios.max_element();
-
         // Keep gross leaks above the patch rejection limit even on noisy film.
-        if peak <= 1. || peak > MAX_SCALE || self.discount_squared == DVec3::ZERO {
+        if peak <= 1. || peak > MAX_SCALE {
             return peak;
         }
 
-        // Discount positive excess before choosing the strongest channel:
-        // the largest raw ratio may also be the noisiest.
-        let excess = (ratios - DVec3::ONE).max(DVec3::ZERO);
-        let supported = excess * excess - self.discount_squared;
-        1. + supported.max_element().max(0.).sqrt()
+        // Characterization can amplify colour differences. Never infer more
+        // falloff than the strongest supported scanner measurement.
+        let limit = discounted_excess_squared(ratios, discount.scan).max_element();
+        let Some(records) = self.records else {
+            return 1. + limit.sqrt();
+        };
+        if limit == 0. || !ratios.cmpgt(DVec3::ZERO).all() {
+            return 1.;
+        }
+        // Keep signed log transmission for this estimate only. A single
+        // record above base need not indicate a common illumination error.
+        let gains = (records * ratios.ln()).exp();
+        let mut support = discounted_excess_squared(gains, discount.records).to_array();
+        support.sort_unstable_by(f64::total_cmp);
+        let second = support[1];
+        1. + second.min(limit).sqrt()
     }
 }
 
-// Measure rebate differences and picture light in the same transmission
-// units. In B&W opposing channel fluctuations cancel before taking magnitudes.
-fn transmission(light: DVec3, negative: NegativeInput) -> DVec3 {
-    let base = negative.calibration.dmin;
-    if negative.is_colour() {
-        light / base
-    } else {
-        DVec3::splat(light.element_sum() / base.element_sum())
+fn discounted_excess_squared(ratios: DVec3, discount_squared: DVec3) -> DVec3 {
+    let excess = (ratios - DVec3::ONE).max(DVec3::ZERO);
+    (excess * excess - discount_squared).max(DVec3::ZERO)
+}
+
+/// Squared noise allowances in transmission and equivalent record gain.
+#[derive(Default)]
+struct Discount {
+    scan: DVec3,
+    records: DVec3,
+}
+
+impl Discount {
+    fn from_rebate<'a>(
+        rebates: impl Iterator<Item = (&'a ShadowGuard, &'a [RebateSample])> + Clone,
+    ) -> Self {
+        let Some((first, _)) = rebates.clone().next() else {
+            return Self::default();
+        };
+        // A narrow rebate can alternate between opposite edges in raster order.
+        // Allow gaps from stratified sampling without measuring shading as grain.
+        const MAX_PAIR_DISTANCE: u32 = 8;
+        let pairs = rebates.flat_map(|(guard, sites)| {
+            sites.windows(2).filter_map(move |pair| {
+                let [x, y] = pair[0].grid;
+                let [next_x, next_y] = pair[1].grid;
+                let distance = x.abs_diff(next_x).pow(2) + y.abs_diff(next_y).pow(2);
+                (distance <= MAX_PAIR_DISTANCE.pow(2)).then(|| {
+                    let delta = guard.transmission(pair[0].light - pair[1].light);
+                    (guard, delta)
+                })
+            })
+        });
+        let count = pairs.clone().count();
+        // A roll can meet the base minimum mostly through isolated sites.
+        if count <= MIN_REBATE_SITES / 2 {
+            return Self::default();
+        }
+
+        let mut channel = Vec::with_capacity(count);
+        let mut scan =
+            |c: usize| noise_squared(&mut channel, pairs.clone().map(|(_, delta)| delta[c]));
+        if first.records.is_none() {
+            return Self {
+                scan: DVec3::splat(scan(0)),
+                ..Self::default()
+            };
+        }
+        let scan = DVec3::from_array(std::array::from_fn(scan));
+        // At unit transmission the log and exp derivatives are one. Project
+        // each signed difference in its own camera before taking magnitudes.
+        let records = DVec3::from_array(std::array::from_fn(|c| {
+            let projected = pairs
+                .clone()
+                .map(|(guard, delta)| guard.records.expect("colour roll").row(c).dot(delta));
+            noise_squared(&mut channel, projected)
+        }));
+        Self { scan, records }
     }
 }
 
-pub(super) fn frame_scale(
+fn noise_squared(channel: &mut Vec<f64>, differences: impl Iterator<Item = f64>) -> f64 {
+    channel.clear();
+    channel.extend(differences.map(f64::abs));
+    let middle = channel.len() / 2;
+    let upper_median = *channel.select_nth_unstable_by(middle, f64::total_cmp).1;
+    // 0.953873 is the median absolute difference of two independent
+    // unit normals. The 2.25 multiplier is empirical for the roll maximum.
+    let sigma = upper_median / 0.953873;
+    (2.25 * sigma).powi(2)
+}
+
+fn frame_scale(
     input: &AnalysisInput,
     field: Option<&FlatField>,
     support: &SamplingEligibility<'_>,
     guard: &ShadowGuard,
+    discount: &Discount,
     cancelled: &impl Fn() -> bool,
 ) -> Result<Option<f64>, Error> {
     let dimensions = input.size().map(|n| n as usize);
@@ -181,7 +285,7 @@ pub(super) fn frame_scale(
         for x in 0..width {
             let index = y * width + x;
             let scan = grid.corrected(index, input.position(index)?)?;
-            ratios.push(guard.ratio(scan));
+            ratios.push(guard.ratio(scan, discount));
         }
     }
     if !ratios.iter().any(|&r| r > 1.) {
@@ -242,19 +346,83 @@ mod tests {
     }
 
     #[test]
-    fn colour_discounts_each_positive_excess_before_choosing_the_strongest_channel() {
+    fn colour_uses_the_second_record_crossing_not_the_second_scanner_channel() {
+        use crate::processing::{Illumination, NegativeKind};
+
         let base = DVec3::new(0.5, 0.25, 0.125);
-        let negative = NegativeInput::from(Calibration { dmin: base });
+        let mut negative = NegativeInput::from(Calibration { dmin: base });
+        let camera = DMat3::from_rows(
+            DVec3::new(0.9, 0.2, -0.1),
+            DVec3::new(0., 1.4, -0.4),
+            DVec3::new(0., -0.15, 1.15),
+        );
+        let quiet = Discount::default();
+        let guard = ShadowGuard::new(negative, camera).unwrap();
+        let shadow = base * DVec3::new(1.153, 1.091, 0.898);
+        // Solving the three linearized record equations for this light gives
+        // factors of about 1.147, 1.144 and 0.887, despite only 1.091 in green.
+        assert!((1.143..1.145).contains(&guard.ratio(shadow, &quiet)));
+        let foliage = base * DVec3::new(0.776, 0.494, 1.150);
+        assert_eq!(guard.ratio(foliage, &quiet), 1.);
+
+        // Both outer records extrapolate beyond 1.1. Scanner support caps them.
+        assert_eq!(guard.ratio(base * DVec3::new(1.1, 0.5, 1.1), &quiet), 1.1);
+        for green in [0., -0.1] {
+            assert_eq!(guard.ratio(base * DVec3::new(1.1, green, 1.1), &quiet), 1.);
+        }
+
+        negative.kind = NegativeKind::Colour {
+            illumination: Illumination::NarrowbandRgb {},
+            gamma_balance: Default::default(),
+        };
+        let narrow = ShadowGuard::new(negative, camera).unwrap();
+        assert!((1.100..1.101).contains(&narrow.ratio(shadow, &quiet)));
+    }
+
+    #[test]
+    fn record_scatter_projects_signed_pairs_in_each_camera_before_pooling() {
+        let base = DVec3::splat(0.5);
+        let offset = DVec3::new(0.01, -0.01, 0.);
+        let rebate = rebate_row([base, base + offset].repeat(20));
+        let first = ShadowGuard {
+            base,
+            records: Some(DMat3::IDENTITY),
+        };
+        let second = ShadowGuard {
+            base,
+            records: Some(DMat3::from_rows(
+                DVec3::new(0.5, 0.5, 0.),
+                DVec3::new(-0.5, 1.5, 0.),
+                DVec3::Z,
+            )),
+        };
+        let discount = Discount::from_rebate(
+            [&first, &second, &second]
+                .into_iter()
+                .map(|g| (g, rebate.as_slice())),
+        );
+        // Opposing fluctuations cancel in the first record and double in the second.
+        assert_eq!(discount.records.x, 0.);
+        assert!((discount.records.y - 4. * discount.scan.y).abs() < 1e-14);
+    }
+
+    #[test]
+    fn colour_requires_two_records_after_discounting_their_own_scatter() {
+        let base = DVec3::new(0.5, 0.25, 0.125);
+        let guard = ShadowGuard {
+            base,
+            records: Some(DMat3::IDENTITY),
+        };
         let step = base * DVec3::new(0.01, 0., 0.);
         let mut rebate = rebate_row([base - step, base + step].repeat(40));
         rebate[7].light = base * 1.5;
-        let guard = ShadowGuard::from_rebate(negative, std::iter::once(rebate.as_slice()));
-        let ratio = |r, g| guard.ratio(base * DVec3::new(r, g, 0.2));
+        let discount = Discount::from_rebate(std::iter::once((&guard, rebate.as_slice())));
+        let ratio = |r, g| guard.ratio(base * DVec3::new(r, g, 0.2), &discount);
 
         // A 2% median red difference gives a 4.72% discount in quadrature.
-        assert_eq!(ratio(1.04, 0.8), 1.);
-        assert!((1.016..1.017).contains(&ratio(1.05, 0.8)));
-        assert_eq!(ratio(1.05, 1.03), 1.03);
+        assert_eq!(ratio(1.04, 1.1), 1.);
+        assert!((1.016..1.017).contains(&ratio(1.05, 1.1)));
+        assert_eq!(ratio(1.1, 1.03), 1.03);
         assert!(ratio(2.0001, 0.8) > MAX_SCALE);
     }
 
@@ -264,8 +432,9 @@ mod tests {
         let negative = NegativeInput::black_and_white(Calibration { dmin: base });
         let ratio = |step: DVec3| {
             let rebate = rebate_row([base - step, base + step].repeat(40));
-            let guard = ShadowGuard::from_rebate(negative, std::iter::once(rebate.as_slice()));
-            guard.ratio(base * 1.04)
+            let guard = ShadowGuard::new(negative, DMat3::IDENTITY).unwrap();
+            let discount = Discount::from_rebate(std::iter::once((&guard, rebate.as_slice())));
+            guard.ratio(base * 1.04, &discount)
         };
         assert_eq!(ratio(DVec3::new(0.02, -0.02, 0.)), 1.04);
         assert_eq!(ratio(base * 0.01), 1.);
@@ -280,14 +449,15 @@ mod tests {
             .map(|i| rebate_row([base * if i % 2 == 0 { 0.9 } else { 1.1 }]))
             .collect();
         rebates.push(rebate_row([base * 0.95, base * 1.05].repeat(4)));
-        let guard = ShadowGuard::from_rebate(negative, rebates.iter().map(Vec::as_slice));
-        assert_eq!(guard.ratio(base * 1.04), 1.04);
+        let guard = ShadowGuard::new(negative, DMat3::IDENTITY).unwrap();
+        let discount = Discount::from_rebate(rebates.iter().map(|r| (&guard, r.as_slice())));
+        assert_eq!(guard.ratio(base * 1.04, &discount), 1.04);
     }
 
     #[cfg(target_os = "macos")]
     #[test]
     fn matched_flat_field_keeps_a_brightly_scanned_shadow_from_moving_black() {
-        use super::super::{BaseSource, FrameMeasurements, InversionFrame, guard_shadows};
+        use super::super::FrameMeasurements;
         use crate::{coverage::Coverage, scan::LoadedCapture, scan_regions::Areas};
 
         let fixture = |name| {
@@ -321,9 +491,10 @@ mod tests {
         let negative = NegativeInput::from(Calibration {
             dmin: DVec3::splat(1.005 * 3000. / 4031.),
         });
-        let guard = ShadowGuard::undiscounted(negative);
+        let guard = ShadowGuard::new(negative, matrix).unwrap();
+        let quiet = Discount::default();
         let scale = |map| {
-            frame_scale(&input, map, &support, &guard, &|| false)
+            frame_scale(&input, map, &support, &guard, &quiet, &|| false)
                 .unwrap()
                 .unwrap()
         };
@@ -379,7 +550,8 @@ mod tests {
     fn supported_narrow_shadows_move_black_but_specks_and_excluded_patches_do_not() {
         let base = DVec3::new(0.42, 0.3, 0.14);
         let negative = NegativeInput::from(Calibration { dmin: base });
-        let shadow = ShadowGuard::undiscounted(negative);
+        let shadow = ShadowGuard::new(negative, DMat3::IDENTITY).unwrap();
+        let quiet = Discount::default();
         let dimensions = [16, 16];
         let mut pixels = [base * 0.8; 256];
         // A very transmissive one-site scratch, isolated dust, and a border leak.
@@ -390,8 +562,8 @@ mod tests {
         for y in 12..15 {
             pixels[y * 16 + 12..y * 16 + 15].fill(base * 1.2);
         }
-        let scale_for = |pixels: &[DVec3; 256], guard: &ShadowGuard| {
-            let ratios = pixels.map(|p| guard.ratio(p));
+        let scale_for = |pixels: &[DVec3; 256], discount: &Discount| {
+            let ratios = pixels.map(|p| shadow.ratio(p, discount));
             supported_scale(
                 dimensions,
                 &ratios,
@@ -401,15 +573,15 @@ mod tests {
             .unwrap()
             .unwrap()
         };
-        assert_eq!(scale_for(&pixels, &shadow), 1.);
+        assert_eq!(scale_for(&pixels, &quiet), 1.);
         // Two sites across and several down, deliberately between non-overlapping tiles.
         for y in 3..9 {
             pixels[y * 16 + 5..y * 16 + 7].fill(base * 1.04);
         }
-        let scale = scale_for(&pixels, &shadow);
+        let scale = scale_for(&pixels, &quiet);
         assert!(scale > 1.04 && scale < 1.041, "scale was {scale}");
-        assert!(shadow.ratio(base * 1.04) < scale);
-        assert!(shadow.ratio(base * 1.18) > scale);
+        assert!(shadow.ratio(base * 1.04, &quiet) < scale);
+        assert!(shadow.ratio(base * 1.18, &quiet) > scale);
 
         // Each row has one local pair and a distant strip. Counting the
         // jumps would erase the shadow; ignoring the local pairs would leave
@@ -422,33 +594,50 @@ mod tests {
                 })
             })
             .collect();
-        let noisy = ShadowGuard::from_rebate(negative, std::iter::once(rebate.as_slice()));
+        let noisy = Discount::from_rebate(std::iter::once((&shadow, rebate.as_slice())));
         assert!((1.03..1.035).contains(&scale_for(&pixels, &noisy)));
     }
 
     #[test]
-    fn colour_guards_the_worst_channel_per_site_and_bw_guards_summed_light() {
+    fn isolated_channel_excesses_cannot_combine_across_sites() {
         let calibration = Calibration {
             dmin: DVec3::new(0.5, 0.25, 0.125),
         };
         let colour = NegativeInput::from(calibration);
         let bw = NegativeInput::black_and_white(calibration);
         let measure = |negative| {
-            let guard = ShadowGuard::undiscounted(negative);
+            let guard = ShadowGuard::new(negative, DMat3::IDENTITY).unwrap();
             let ratios = std::array::from_fn::<_, PATCH, _>(|i| {
                 let mut scan = calibration.dmin * 0.5;
                 scan[i % 3] = 1.125 * calibration.dmin[i % 3];
-                guard.ratio(scan)
+                guard.ratio(scan, &Discount::default())
             });
             supported_scale([3, 3], &ratios, |_| Ok(true), &|| false)
                 .unwrap()
                 .unwrap()
         };
         // No individual channel has a majority above base, but every site does.
-        assert_eq!(measure(colour), 1.1255);
+        assert_eq!(measure(colour), 1.);
         assert_eq!(measure(bw), 1.);
         let scan = DVec3::new(0.625, 0.25, 0.0625);
-        assert_eq!(ShadowGuard::undiscounted(bw).ratio(scan), 15. / 14.);
+        let silver = ShadowGuard::new(bw, DMat3::IDENTITY).unwrap();
+        assert_eq!(silver.ratio(scan, &Discount::default()), 15. / 14.);
+    }
+
+    #[test]
+    fn a_patch_can_have_two_records_per_site_without_a_majority_in_any_record() {
+        let guard = ShadowGuard {
+            base: DVec3::ONE,
+            records: Some(DMat3::IDENTITY),
+        };
+        let mut ratios = [1.; PATCH];
+        for (i, ratio) in ratios[..5].iter_mut().enumerate() {
+            let mut scan = DVec3::splat(1.125);
+            scan[i % 3] = 0.8;
+            *ratio = guard.ratio(scan, &Discount::default());
+        }
+        let scale = supported_scale([3, 3], &ratios, |_| Ok(true), &|| false).unwrap();
+        assert_eq!(scale, Some(1.1255));
     }
 
     #[test]
