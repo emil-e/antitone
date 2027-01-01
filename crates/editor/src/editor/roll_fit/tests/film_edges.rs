@@ -2,13 +2,13 @@ use super::*;
 use crate::spatial_metadata::{Boundary, CommonSize, Metadata, Region, RollRegions, SourceRegions};
 
 fn attach_film(request: &mut Request, index: usize, boundaries: [Boundary; 4]) {
-    let id = request.document.project.sources[index].id;
+    let id = request.document.project.photos[index].id;
     let sources: Vec<_> = request
         .document
         .spatial_inputs()
         .into_iter()
         .map(|input| SourceRegions {
-            film: (input.source == id).then(|| Region {
+            film: (input.photo == id).then(|| Region {
                 angle: 0.,
                 skew: 0.,
                 boundaries: boundaries.clone(),
@@ -39,7 +39,7 @@ fn attach_film(request: &mut Request, index: usize, boundaries: [Boundary; 4]) {
 
 // This fixture is smaller than the cache limit: each cached site is one original
 // pixel. Independently enumerate the source-wide 90x91 statistical strata.
-fn statistical_sites(source: &CapturedSource) -> Vec<[u32; 2]> {
+fn statistical_sites(source: &LoadedSource) -> Vec<[u32; 2]> {
     assert_eq!(array(source.area()), [8, 8, 496, 496]);
     (0..91)
         .flat_map(|y| {
@@ -109,7 +109,7 @@ fn measured_film_edge_filters_picture_samples_without_rephasing() {
     let (scheduler, _) = observed();
     let services = Resources {
         sampling_inputs: Default::default(),
-        sources: scheduler.provider(),
+        captures: scheduler.provider(),
         device: device.clone(),
         queue,
         renderers: Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),
@@ -126,7 +126,7 @@ fn measured_film_edge_filters_picture_samples_without_rephasing() {
         .unwrap();
         let sites = statistical_sites(&source);
         let light = crate::scan::CameraReference::new(
-            &source,
+            source.inputs().first(),
             &state.capture.evaluation,
             &state.capture.queue,
         )
@@ -220,7 +220,7 @@ fn nominal_crop_and_authored_areas_do_not_admit_light_into_either_analysis_popul
     let (scheduler, _) = observed();
     let services = Resources {
         sampling_inputs: Default::default(),
-        sources: scheduler.provider(),
+        captures: scheduler.provider(),
         device: device.clone(),
         queue,
         renderers: Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),
@@ -237,7 +237,7 @@ fn nominal_crop_and_authored_areas_do_not_admit_light_into_either_analysis_popul
         .unwrap();
         let sites = statistical_sites(&source);
         let light = crate::scan::CameraReference::new(
-            &source,
+            source.inputs().first(),
             &state.capture.evaluation,
             &state.capture.queue,
         )
@@ -335,7 +335,7 @@ fn shared_holder_support_filters_authored_analysis_without_trimming_nominal_crop
     let (scheduler, _) = observed();
     let services = Resources {
         sampling_inputs: Default::default(),
-        sources: scheduler.provider(),
+        captures: scheduler.provider(),
         device: device.clone(),
         queue,
         renderers: Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),
@@ -389,7 +389,7 @@ fn clear_film_outside_measured_film_limits_cannot_supply_dmin() {
     let (scheduler, _) = observed();
     let services = Resources {
         sampling_inputs: Default::default(),
-        sources: scheduler.provider(),
+        captures: scheduler.provider(),
         device: device.clone(),
         queue,
         renderers: Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),
@@ -430,7 +430,7 @@ fn unknown_camera_and_inferred_limits_do_not_exclude_samples() {
     let (scheduler, _) = observed();
     let services = Resources {
         sampling_inputs: Default::default(),
-        sources: scheduler.provider(),
+        captures: scheduler.provider(),
         device: device.clone(),
         queue,
         renderers: Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),
@@ -465,7 +465,7 @@ fn too_little_picture_after_edge_exclusion_fails_without_relaxing_or_installing_
     let (scheduler, _) = observed();
     let services = Resources {
         sampling_inputs: Default::default(),
-        sources: scheduler.provider(),
+        captures: scheduler.provider(),
         device: device.clone(),
         queue,
         renderers: Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),

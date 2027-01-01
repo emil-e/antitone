@@ -378,7 +378,7 @@ fn neutral_readout_bounds_extreme_samples_and_keeps_representable_hdr() {
 #[cfg(feature = "dng-sdk")]
 #[test]
 fn one_developed_capture_supplies_as_shot_digital_and_unbalanced_scan_light() {
-    use crate::{dng_fixture::Fixture, source::SourceInfo};
+    use crate::{capture::CaptureInfo, dng_fixture::Fixture};
     let file = Fixture {
         linear_rgb: true,
         signal: [1024, 2048, 1536],
@@ -388,10 +388,10 @@ fn one_developed_capture_supplies_as_shot_digital_and_unbalanced_scan_light() {
     .write();
     let capture = Arc::new(antitone_raw::capture::decode(file.path()).unwrap());
     let area = capture.header().developed_area();
-    let info = SourceInfo::from(capture.header());
+    let info = CaptureInfo::from(capture.header());
     let colour = info.transforms;
     let light =
-        crate::photographic::camera::develop(crate::source::FileKey::new(file.path()), capture)
+        crate::photographic::camera::develop(crate::capture::FileKey::new(file.path()), capture)
             .unwrap();
     let (device, queue) = crate::gpu::test_device();
     let context = Context::new(&device, CachePolicy::default());
@@ -442,8 +442,9 @@ fn one_developed_capture_supplies_as_shot_digital_and_unbalanced_scan_light() {
         None,
         colour.unity,
         crate::photographic::stages::interpretation::InspectionView::new(
-            info.viewing()
-                .transform(crate::source::SourceWhiteBalance::AsShot),
+            info.transforms
+                .viewing()
+                .transform(crate::capture::SourceWhiteBalance::AsShot),
             0.,
         )
         .unwrap(),
@@ -498,18 +499,18 @@ fn scanner_without_white_can_invert_but_cannot_claim_as_shot_colour() {
     }
     .write();
     let header = antitone_raw::capture::inspect(file.path()).unwrap();
-    let info = crate::source::SourceInfo::from(&header);
+    let info = crate::capture::CaptureInfo::from(&header);
     let camera = info.transforms;
     let negative = InputSettings::negative(Calibration {
         dmin: DVec3::splat(0.75),
     });
     InputTransform::from_camera(negative, &camera, None).unwrap();
-    let preview = info.viewing();
+    let preview = info.transforms.viewing();
     assert!(camera.as_shot.is_none());
     assert!(camera.daylight.is_some());
     assert_eq!(
-        preview.transform(crate::source::SourceWhiteBalance::AsShot),
-        preview.transform(crate::source::SourceWhiteBalance::Daylight),
+        preview.transform(crate::capture::SourceWhiteBalance::AsShot),
+        preview.transform(crate::capture::SourceWhiteBalance::Daylight),
     );
     assert!(InputTransform::from_camera(InputSettings::Digital {}, &camera, None).is_err());
 }
@@ -518,9 +519,15 @@ fn scanner_without_white_can_invert_but_cannot_claim_as_shot_colour() {
 fn camera_range_includes_continuous_source_headroom() {
     // These coefficients fit in f32, but not after applying the continuous source gain.
     let large = DMat3::from_diagonal(DVec3::splat(f64::from(f32::MAX) / 2.));
-    assert!(validate_camera_range(large, None, false).is_ok());
-    assert!(validate_camera_range(large, None, true).is_err());
-    assert!(validate_camera_range(DMat3::IDENTITY, None, true).is_ok());
+    let nominal = crate::capture::MAX_SOURCE_GAIN;
+    assert!(validate_camera_range(large, None, 1.).is_ok());
+    assert!(validate_camera_range(large, None, nominal).is_err());
+    assert!(validate_camera_range(DMat3::IDENTITY, None, nominal).is_ok());
+
+    let rgb_limit = DMat3::IDENTITY * (f64::from(f32::MAX) / 512.);
+    let digital = InputTransform::new(InputSettings::Digital {}, rgb_limit).unwrap();
+    digital.validate_range(None, true).unwrap();
+    assert!(digital.validate_source_range(None, 3. * nominal).is_err());
 
     // Only Digital applies the camera basis to f32 pixels. Neither the
     // colour scanner fit nor a silver record needs a packed camera matrix.
@@ -533,6 +540,7 @@ fn camera_range_includes_continuous_source_headroom() {
     ] {
         let program = InputTransform::new(negative, basis).unwrap();
         program.validate_range(None, true).unwrap();
+        program.validate_source_range(None, 3. * nominal).unwrap();
     }
 }
 
@@ -560,14 +568,20 @@ fn camera_light_uses_original_coordinates_and_shared_correction_before_interpret
         .unwrap(),
     );
     let region = SourceRegion::from([12, 18, 10, 7]);
-    let root = camera_light(
-        source(Arc::new(CameraLight {
-            area,
-            pixels: pixels.clone(),
-        })),
-        Some(Arc::new(GpuFlatField::new(&device, field.clone()).unwrap())),
-    )
-    .unwrap();
+    let binding = crate::capture::CaptureInfo::synthetic(
+        [area.x, area.y, area.width, area.height],
+        DMat3::IDENTITY.to_cols_array_2d(),
+    );
+    let recipe = crate::source_recipe::SourceRecipe::capture(binding.into(), Some(field.clone()));
+    let root = recipe
+        .developed(
+            source(Arc::new(CameraLight {
+                area,
+                pixels: pixels.clone(),
+            })),
+            Some(Arc::new(GpuFlatField::new(&device, field.clone()).unwrap())),
+        )
+        .unwrap();
     let evaluation = renderer
         .evaluation()
         .request(

@@ -6,20 +6,20 @@ mod ocio;
 #[cfg(all(feature = "gpu", feature = "export", feature = "ocio-reference"))]
 #[path = "../../../tests/support/reference_export.rs"]
 mod reference_export;
+use antitone::{
+    capture::CaptureInfo,
+    raw::{
+        Rect,
+        capture::{self, Samples},
+    },
+};
 #[cfg(feature = "gpu")]
 use antitone::{
     evaluation::Context,
     gpu::{submission::Queue, test_device},
     photographic::camera,
     sampling::camera::reference,
-    scan::CapturedSource,
-};
-use antitone::{
-    raw::{
-        Rect,
-        capture::{self, Samples},
-    },
-    source::SourceInfo,
+    scan::LoadedCapture,
 };
 use glam::DVec3;
 use std::{fs, path::PathBuf};
@@ -58,8 +58,8 @@ fn authored_dng_inspection_and_decode_preserve_sensor_measurements() {
 
     let capture = capture::decode(&path).unwrap();
     assert_eq!(capture.header().geometry, header.geometry);
-    let info = SourceInfo::from(&header);
-    assert_eq!(SourceInfo::from(capture.header()), info);
+    let info = CaptureInfo::from(&header);
+    assert_eq!(CaptureInfo::from(capture.header()), info);
     let matrix = info.transforms.unity;
     assert!(matrix.determinant().abs() > 0.1);
     assert!((matrix * DVec3::ONE - DVec3::ONE).abs().max_element() < 2e-6);
@@ -116,7 +116,7 @@ fn authored_dng_as_shot_metadata_changes_interpretation_not_unclipped_camera_lig
     let path = directory.path().join("nonunity-as-shot.dng");
     fs::write(&path, &bytes).unwrap();
 
-    let scan = CapturedSource::open(&path).unwrap();
+    let scan = LoadedCapture::open(&path).unwrap();
     let neutral = DVec3::new(0.5, 1., 1.);
     let transforms = scan.info().transforms;
     let viewed = transforms.as_shot.unwrap() * neutral;
@@ -124,7 +124,7 @@ fn authored_dng_as_shot_metadata_changes_interpretation_not_unclipped_camera_lig
     assert_ne!(transforms.as_shot.unwrap(), transforms.unity);
 
     let (context, queue) = gpu();
-    let originals = |scan: &CapturedSource| {
+    let originals = |scan: &LoadedCapture| {
         let area = scan.area();
         camera::read(
             &context,
@@ -136,7 +136,7 @@ fn authored_dng_as_shot_metadata_changes_interpretation_not_unclipped_camera_lig
         )
         .unwrap()
     };
-    let unmodified = CapturedSource::open(&fixture()).unwrap();
+    let unmodified = LoadedCapture::open(&fixture()).unwrap();
     assert_eq!(originals(&scan), originals(&unmodified));
     assert_eq!(fs::read(path).unwrap(), bytes);
 }
@@ -144,7 +144,7 @@ fn authored_dng_as_shot_metadata_changes_interpretation_not_unclipped_camera_lig
 #[cfg(feature = "gpu")]
 #[test]
 fn authored_dng_originals_and_area_means_follow_the_offset_crop() {
-    let scan = CapturedSource::open(&fixture()).unwrap();
+    let scan = LoadedCapture::open(&fixture()).unwrap();
     let area = scan.area();
     assert_eq!(area, Rect::from([8, 8, 240, 176]));
     let (context, queue) = gpu();
@@ -191,7 +191,7 @@ fn authored_dng_originals_and_area_means_follow_the_offset_crop() {
 #[test]
 fn authored_negative_uses_measured_film_base_and_dense_light() {
     use antitone::processing::{Calibration, Characteristic, InputPipeline, NegativeInput};
-    let scan = CapturedSource::open(&fixture()).unwrap();
+    let scan = LoadedCapture::open(&fixture()).unwrap();
     let (context, queue) = gpu();
     let measure = |area: [u32; 4]| reference(&scan, None, area.into(), &context, &queue).unwrap();
     let calibration = Calibration {
@@ -255,7 +255,7 @@ fn authored_measurements_accept_sensor_white_but_reject_unusable_black_without_m
         }
         let path = directory.path().join(format!("{code}.dng"));
         fs::write(&path, &bytes).unwrap();
-        let scan = CapturedSource::open(&path).unwrap();
+        let scan = LoadedCapture::open(&path).unwrap();
         let proxy = || camera::proxy(&context, &queue, &scan).unwrap().expand();
         let before = proxy();
         let inner = Rect::from([24, 24, 16, 16]);
@@ -286,7 +286,7 @@ fn authored_export_image() -> (antitone::export::ImageSize, Vec<DVec3>) {
         export::ImageSize,
         processing::{Calibration, InputSettings, Pipeline},
     };
-    let scan = CapturedSource::open(&fixture()).unwrap();
+    let scan = LoadedCapture::open(&fixture()).unwrap();
     let (context, queue) = gpu();
     let camera = antitone::scan::CameraReference::new(&scan, &context, &queue).unwrap();
     let calibration = Calibration {

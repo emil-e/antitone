@@ -38,7 +38,7 @@ pub(crate) fn evaluate_with(
 #[cfg(all(test, feature = "project", feature = "ocio-reference"))]
 mod tests {
     use super::*;
-    use crate::scan::CapturedSource;
+    use crate::scan::LoadedCapture;
     use crate::{
         processing::{Calibration, FilmBaseline, InputSettings, Pipeline},
         repair::{RepairId, RepairMask, RepairOrigin},
@@ -48,7 +48,7 @@ mod tests {
     #[test]
     fn repair_sampling_sees_factory_normalized_ap1_but_negative_and_native_samples_do_not_change() {
         let file = crate::exposure_fixture::neutral_dng_with_defect(1.3);
-        let scan = CapturedSource::open(file.path()).unwrap();
+        let scan = LoadedCapture::open(file.path()).unwrap();
         let (device, queue) = crate::gpu::test_device();
         let context = crate::evaluation::Context::new(&device, Default::default());
         let camera = crate::scan::CameraReference::new(&scan, &context, &queue).unwrap();

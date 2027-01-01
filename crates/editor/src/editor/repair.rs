@@ -15,7 +15,7 @@ use super::{
 use crate::{
     Error,
     geometry::SourceRegion,
-    project::SourceId,
+    project::PhotoId,
     repair::{
         Repair, RepairId, RepairMask, RepairOrigin, RepairSet, SearchOutcome, donor_target,
         mask_within_budget, validate_offset,
@@ -38,28 +38,28 @@ use search::SearchInput;
 /// Remember a selection when returning to a photo, but never a draft or a search.
 #[derive(Clone, Default)]
 pub(super) struct Selection {
-    selected: Rc<RefCell<HashMap<SourceId, RepairId>>>,
+    selected: Rc<RefCell<HashMap<PhotoId, RepairId>>>,
     #[cfg(test)]
     search_worker: Rc<RefCell<Option<search_testing::Search>>>,
 }
 
 impl Selection {
-    fn get(&self, document: &Document, source: SourceId) -> Option<RepairId> {
-        let id = *self.selected.borrow().get(&source)?;
+    fn get(&self, document: &Document, photo: PhotoId) -> Option<RepairId> {
+        let id = *self.selected.borrow().get(&photo)?;
         document
-            .repairs(source)?
+            .repairs(photo)?
             .repairs()
             .iter()
             .any(|repair| repair.id == id)
             .then_some(id)
     }
 
-    fn set(&self, source: SourceId, id: RepairId) {
-        self.selected.borrow_mut().insert(source, id);
+    fn set(&self, photo: PhotoId, id: RepairId) {
+        self.selected.borrow_mut().insert(photo, id);
     }
 
-    fn clear(&self, source: SourceId) {
-        self.selected.borrow_mut().remove(&source);
+    fn clear(&self, photo: PhotoId) {
+        self.selected.borrow_mut().remove(&photo);
     }
 }
 
@@ -105,7 +105,7 @@ impl ManualRepair {
     pub(super) fn install(
         &mut self,
         selection: Selection,
-        source: source::Capture,
+        source: source::Access,
         gpu: Option<GpuHandles>,
         input: WorkspaceInput,
     ) -> Option<()> {
@@ -157,7 +157,7 @@ impl ManualRepair {
 /// Each accepted result opens its own short edit on the original photograph.
 #[derive(Clone)]
 struct Photo {
-    id: SourceId,
+    id: PhotoId,
     target: editing::session::PhotoTarget,
     writer: Writer,
     selection: Selection,
@@ -193,7 +193,7 @@ impl Photo {
         let mut transaction = self.edit("Reset all repairs")?;
         transaction.try_update(|project| {
             project
-                .source_mut(self.id)
+                .photo_mut(self.id)
                 .map(|source| source.repairs.clear())
         })?;
         self.writer.commit(transaction)?;
@@ -208,7 +208,7 @@ struct Interaction {
     brush: Rc<Cell<u32>>,
     viewer: viewer::PhotoHandle,
     input: WorkspaceInput,
-    source: source::Capture,
+    source: source::Access,
     gpu: Option<GpuHandles>,
     edit: Rc<RefCell<Edit>>,
     searches: RefCell<SearchState>,
@@ -1130,7 +1130,7 @@ impl Interaction {
         let result = (|| {
             let mut transaction = self.photo.edit("Delete repair")?;
             transaction
-                .try_update(|project| project.source_mut(self.photo.id)?.repairs.remove(id))?;
+                .try_update(|project| project.photo_mut(self.photo.id)?.repairs.remove(id))?;
             self.photo.writer.commit(transaction)
         })();
         match result {
@@ -1302,7 +1302,7 @@ impl Interaction {
             let mut transaction = self.photo.edit("Move repair donor")?;
             transaction.try_update(|project| {
                 project
-                    .source_mut(self.photo.id)?
+                    .photo_mut(self.photo.id)?
                     .repairs
                     .set_offset(draft.previous.id, draft.offset)
             })?;
@@ -1343,7 +1343,7 @@ impl Interaction {
 
     fn paint_repair_outlines(
         &self,
-        source: SourceId,
+        source: PhotoId,
         ui: &egui::Ui,
         geometry: crate::viewport::CanvasLayout,
         painter: &egui::Painter,
@@ -1520,7 +1520,7 @@ pub(super) struct PendingStroke {
     photo: Photo,
     pub mask: RepairMask,
     previous: Option<Repair>,
-    neutral: crate::image_recipe::SourceRecipe,
+    neutral: crate::image_recipe::NeutralRecipe,
     released: std::time::Instant,
     select: Cell<bool>,
 }
@@ -1643,7 +1643,7 @@ mod tests {
     }
 
     #[test]
-    fn committed_repair_sets_are_independent_per_source() {
+    fn committed_repair_sets_are_independent_per_photo() {
         let mut editor = super::super::tests::fixture();
         super::super::tests::add_ready_fixture(&mut editor);
         let first_source = editor.document.view().id().unwrap();
@@ -1651,15 +1651,15 @@ mod tests {
             .document
             .accepted()
             .project
-            .source(first_source)
+            .photo(first_source)
             .unwrap()
             .clone();
-        second_record.path = "second.ARW".into();
+        second_record.source = crate::project::Source::capture("second.ARW".into());
         let second_source = editor
             .document
             .fixture()
             .project
-            .add_source(second_record)
+            .add_photo(second_record)
             .unwrap();
         let mask = || RepairMask::new([20, 20], [3, 3], vec![true; 9]).unwrap();
         let first = editor

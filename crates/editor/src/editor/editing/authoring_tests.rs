@@ -107,10 +107,10 @@ fn authoring_does_not_change_an_unrepresentable_mask_until_explicitly_removed() 
             let current = editor.document.view().id().unwrap();
             let source = if offscreen {
                 let mut document = editor.document.fixture();
-                let mut other = document.project.source(current).unwrap().clone();
+                let mut other = document.project.photo(current).unwrap().clone();
                 let info = document.known_info(current).unwrap();
-                other.id = SourceId(0);
-                other.path = "offscreen-authoring.ARW".into();
+                other.id = PhotoId(0);
+                other.source = crate::project::Source::capture("offscreen-authoring.ARW".into());
                 document.register_resolved(other, info).unwrap()
             } else {
                 current
@@ -119,7 +119,7 @@ fn authoring_does_not_change_an_unrepresentable_mask_until_explicitly_removed() 
                 .document
                 .fixture()
                 .project
-                .source_mut(source)
+                .photo_mut(source)
                 .unwrap()
                 .adjustment_layers
                 .as_mut()
@@ -145,7 +145,7 @@ fn authoring_does_not_change_an_unrepresentable_mask_until_explicitly_removed() 
                 Some(&device),
                 editor.input(),
                 accepted.project.input.film_baseline(),
-                accepted.project.source(source).unwrap(),
+                accepted.project.photo(source).unwrap(),
                 accepted.fixture_area(current),
             )
             .unwrap();
@@ -156,7 +156,7 @@ fn authoring_does_not_change_an_unrepresentable_mask_until_explicitly_removed() 
                     let accepted = editor.document.accepted();
                     let layers = accepted
                         .project
-                        .source(source)
+                        .photo(source)
                         .unwrap()
                         .adjustment_layers
                         .as_ref()

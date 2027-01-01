@@ -79,7 +79,7 @@ fn settings_close_discards_private_text_and_preserves_a_confirmed_cache_limit() 
 
 #[test]
 fn disk_limit_trims_the_shared_preview_directory_and_reset_restores_the_default() {
-    use crate::source::source_proxies::disk::DiskCache;
+    use crate::capture::capture_proxies::disk::DiskCache;
     use egui::accesskit::Role;
 
     editor_harness(|mut harness, _| {
@@ -92,7 +92,7 @@ fn disk_limit_trims_the_shared_preview_directory_and_reset_restores_the_default(
         harness.update(|editor| {
             editor.preference_store = Some(store);
             let disk = DiskCache::at(directory.path().into());
-            editor.set_source_backend(editor.source_backend.clone(), Some(disk.clone()));
+            editor.set_capture_backend(editor.capture_backend.clone(), Some(disk.clone()));
             editor.use_test_thumbnails(Some(disk));
         });
         harness.try_run_realtime().unwrap();
@@ -116,7 +116,7 @@ fn disk_limit_trims_the_shared_preview_directory_and_reset_restores_the_default(
         std::fs::write(&preview, [2; 16]).unwrap();
         harness.update(|editor| {
             let disk = DiskCache::at(directory.path().into());
-            editor.set_source_backend(editor.source_backend.clone(), Some(disk.clone()));
+            editor.set_capture_backend(editor.capture_backend.clone(), Some(disk.clone()));
             editor.use_test_thumbnails(Some(disk));
             editor.apply_preferences(restored);
         });

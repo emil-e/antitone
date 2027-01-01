@@ -2,7 +2,7 @@ use super::workflow_tests::{LIMIT, fixture};
 use super::*;
 use crate::{
     application::test_support::{TestApplication, with_application},
-    editor::{history::Direction, source_loading},
+    editor::{capture_loading, history::Direction},
 };
 
 fn open(app: &mut TestApplication<'_, Editor>) {
@@ -17,8 +17,8 @@ fn open(app: &mut TestApplication<'_, Editor>) {
 
 #[test]
 fn confirmation_after_history_freezes_reviewed_areas_and_captures_the_restored_document() {
-    let sources = source_loading::SourceLoader::new();
-    let editor = fixture(sources.clone());
+    let captures = capture_loading::CaptureLoader::new();
+    let editor = fixture(captures.clone());
     let before = editor.document.accepted().project.clone();
     let mut edit = editor.edit_project("Grain").unwrap();
     edit.update(|project| project.rendering.grain.amount = 0.12)
@@ -64,13 +64,13 @@ fn confirmation_after_history_freezes_reviewed_areas_and_captures_the_restored_d
             assert!(editor.document.analysis_review().is_none());
         });
     });
-    sources.close();
+    captures.close();
 }
 
 #[test]
 fn cancelling_the_waiting_review_allows_an_immediate_new_action_and_one_complete_accepted_edit() {
-    let sources = source_loading::SourceLoader::new();
-    let editor = fixture(sources.clone());
+    let captures = capture_loading::CaptureLoader::new();
+    let editor = fixture(captures.clone());
     let before = editor.document.accepted().project.clone();
     with_application(editor, |app| {
         open(app);
@@ -121,14 +121,14 @@ fn cancelling_the_waiting_review_allows_an_immediate_new_action_and_one_complete
             assert!(editor.history_label(Direction::Undo).is_none());
         });
     });
-    sources.close();
+    captures.close();
 }
 
 #[test]
 fn missing_review_entry_rejects_confirmation_but_partial_windows_can_grade_the_roll() {
-    let sources = source_loading::SourceLoader::new();
-    let mut editor = fixture(sources.clone());
-    let first = editor.document.accepted().project.sources[0].id;
+    let captures = capture_loading::CaptureLoader::new();
+    let mut editor = fixture(captures.clone());
+    let first = editor.document.accepted().project.photos[0].id;
     assert_eq!(editor.document.view().id(), Some(first));
     editor.set_test_photo_settings(|photo| photo.exposure = 0.75);
     let before = editor.document.accepted().project.clone();
@@ -171,12 +171,12 @@ fn missing_review_entry_rejects_confirmation_but_partial_windows_can_grade_the_r
             );
             let project = &editor.document.accepted().project;
             assert_eq!(
-                project.source_ids().collect::<Vec<_>>(),
-                before.source_ids().collect::<Vec<_>>()
+                project.photo_ids().collect::<Vec<_>>(),
+                before.photo_ids().collect::<Vec<_>>()
             );
             assert_ne!(project.dmin(), before.dmin());
             let layers = project
-                .source(first)
+                .photo(first)
                 .unwrap()
                 .adjustment_layers
                 .as_ref()
@@ -189,13 +189,13 @@ fn missing_review_entry_rejects_confirmation_but_partial_windows_can_grade_the_r
         app.run_until(LIMIT, |editor| !editor.interaction_blocked());
         app.read(|editor| assert_eq!(editor.document.accepted().project, before));
     });
-    sources.close();
+    captures.close();
 }
 
 #[test]
 fn reviewed_pictures_without_rebate_can_initialize_the_grade_from_shadows() {
-    let sources = source_loading::SourceLoader::new();
-    let editor = fixture(sources.clone());
+    let captures = capture_loading::CaptureLoader::new();
+    let editor = fixture(captures.clone());
     let before = editor.document.accepted().project.clone();
     with_application(editor, |app| {
         open(app);
@@ -226,13 +226,13 @@ fn reviewed_pictures_without_rebate_can_initialize_the_grade_from_shadows() {
             assert_eq!(editor.history_label(Direction::Undo), Some("Analyze roll"));
         });
     });
-    sources.close();
+    captures.close();
 }
 
 #[test]
 fn document_replacement_retires_a_waiting_review_without_restoring_its_retired_photo() {
-    let sources = source_loading::SourceLoader::new();
-    let editor = fixture(sources.clone());
+    let captures = capture_loading::CaptureLoader::new();
+    let editor = fixture(captures.clone());
     with_application(editor, |app| {
         open(app);
         app.enter(|editor, _| {
@@ -249,11 +249,11 @@ fn document_replacement_retires_a_waiting_review_without_restoring_its_retired_p
         });
         app.run_until(LIMIT, |editor| !editor.interaction_blocked());
         app.read(|editor| {
-            assert!(editor.document.accepted().project.sources.is_empty());
+            assert!(editor.document.accepted().project.photos.is_empty());
             assert!(editor.document.view().id().is_none());
             assert!(editor.document.view().loaded().is_none());
             assert!(editor.history_label(Direction::Undo).is_none());
         });
     });
-    sources.close();
+    captures.close();
 }

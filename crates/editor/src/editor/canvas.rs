@@ -148,7 +148,7 @@ impl Editor {
             self.set_view_mode(Mode::Photo);
         }
         let fullscreen = self.fullscreen.is_some();
-        let empty = self.document.accepted().project.sources.is_empty();
+        let empty = self.document.accepted().project.photos.is_empty();
         match self.viewer_mode {
             Mode::Lightbox if !empty => {
                 ui::viewer_surface(ui, fullscreen, |ui| self.show_lightbox(ui, cx, thumbnails))

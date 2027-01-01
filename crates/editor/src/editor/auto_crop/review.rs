@@ -2,9 +2,9 @@ use crate::{
     Error, auto_crop as framing,
     crop::Crop,
     editor::{document::Document, viewer::SelectedPhoto},
-    project::{Project, SourceId},
+    project::{PhotoId, Project},
     raw::Rect,
-    source::{FileKey, SourceInfo},
+    source_recipe::SourceKey,
     spatial_metadata::Metadata,
 };
 use std::{
@@ -40,46 +40,33 @@ impl Inputs {
         })
     }
 
-    pub(super) fn loaded_source_matches(&self, id: SourceId, file: &FileKey) -> bool {
+    pub(super) fn loaded_source_matches(&self, id: PhotoId, key: &SourceKey) -> bool {
         let loaded = self
             .selected
             .as_ref()
             .filter(|photo| photo.id == id)
             .and_then(|photo| photo.loaded.as_ref());
-        loaded.is_none_or(|loaded| {
-            self.document
-                .known_info(id)
-                .is_ok_and(|info| loaded.info() == &info && loaded.file() == file)
-        })
-    }
-
-    fn file(&self, id: SourceId) -> Result<FileKey, Error> {
-        Ok(self
-            .document
-            .photo_facts(self.document.project.source(id)?)
-            .file
-            .clone())
+        loaded.is_none_or(|loaded| loaded == key)
     }
 }
 
 #[derive(Clone)]
 pub(super) struct Entry {
-    pub(super) source: SourceId,
+    pub(super) photo: PhotoId,
     pub(super) proposal: Crop,
     pub(super) draft: Option<Crop>,
-    pub(super) file: FileKey,
-    pub(super) info: SourceInfo,
+    pub(super) key: SourceKey,
     before: Option<Crop>,
 }
 
 impl Entry {
-    pub(super) fn propose(inputs: &Inputs, id: SourceId, margin: f64) -> Result<Self, Error> {
+    pub(super) fn propose(inputs: &Inputs, id: PhotoId, margin: f64) -> Result<Self, Error> {
         if !inputs.document.project.input.capabilities().auto_crop {
             return Err(Error::UnusableSample("Auto-crop requires a film scan"));
         }
-        let source = inputs.document.project.source(id)?;
-        let file = inputs.file(id)?;
-        if !inputs.loaded_source_matches(id, &file) {
+        let photo = inputs.document.project.photo(id)?;
+        let key = inputs.document.source_key(id)?;
+        if !inputs.loaded_source_matches(id, &key) {
             return Err(Error::UnusableSample(
                 "loaded source changed; reopen the photo",
             ));
@@ -89,8 +76,9 @@ impl Entry {
             .spatial
             .source(id)
             .ok_or(Error::UnusableSample("no prepared picture regions"))?;
-        let info = inputs.document.known_info(id)?;
-        if regions.input.area != info.area || file.path() != regions.input.source_path {
+        let info = key.info();
+        let source = key.inputs().map(|key| key.file().path().to_path_buf());
+        if regions.input.area != info.area || source != regions.input.source {
             return Err(Error::UnusableSample(
                 "shared picture regions are out of date",
             ));
@@ -100,47 +88,45 @@ impl Entry {
         let proposal = framing::propose_spatial(regions)?;
         let crop = framing::inward_margin(proposal, active, margin)?;
         Ok(Self {
-            source: id,
+            photo: id,
             proposal,
-            before: source.crop,
+            before: photo.crop,
             draft: accepted(crop, active),
-            file,
-            info,
+            key,
         })
     }
 
     pub(super) fn current(&self, inputs: &Inputs) -> bool {
         let project = &inputs.document.project;
-        let Ok(source) = project.source(self.source) else {
+        let Ok(photo) = project.photo(self.photo) else {
             return false;
         };
-        inputs.file(self.source).is_ok_and(|file| file == self.file)
-            && source.crop == self.before
+        inputs
+            .document
+            .source_key(self.photo)
+            .is_ok_and(|key| key == self.key)
+            && photo.crop == self.before
             && inputs
                 .selected
                 .as_ref()
-                .is_none_or(|photo| photo.id != self.source || photo.effective_crop == self.before)
-            && inputs
-                .document
-                .known_info(self.source)
-                .is_ok_and(|info| info == self.info)
+                .is_none_or(|photo| photo.id != self.photo || photo.effective_crop == self.before)
     }
 
     pub(super) fn crop(&self) -> Crop {
         self.draft
-            .unwrap_or_else(|| Crop::from_region(self.info.area.into()))
+            .unwrap_or_else(|| Crop::from_region(self.key.info().area.into()))
     }
 
     fn crop_current(&self, inputs: &Inputs) -> bool {
         inputs
             .document
             .project
-            .source(self.source)
-            .is_ok_and(|source| source.crop == self.before)
+            .photo(self.photo)
+            .is_ok_and(|photo| photo.crop == self.before)
             && inputs
                 .selected
                 .as_ref()
-                .is_none_or(|photo| photo.id != self.source || photo.effective_crop == self.before)
+                .is_none_or(|photo| photo.id != self.photo || photo.effective_crop == self.before)
     }
 
     pub(super) fn preview_problem(
@@ -161,9 +147,9 @@ impl Entry {
         inputs
             .selected
             .as_ref()
-            .filter(|photo| photo.id == self.source)
+            .filter(|photo| photo.id == self.photo)
             .and_then(|photo| photo.loaded.as_ref())
-            .is_none_or(|loaded| loaded.file() == &self.file && loaded.info() == &self.info)
+            .is_none_or(|loaded| loaded == &self.key)
     }
 }
 
@@ -183,13 +169,13 @@ pub(in crate::editor) struct Draft {
     pub(super) attempted: usize,
     pub(super) summary: String,
     pub(super) entries: Vec<Entry>,
-    pub(super) problems: Vec<(SourceId, String)>,
+    pub(super) problems: Vec<(PhotoId, String)>,
     pub(super) show_outline: bool,
     pub(super) margin: f64,
 }
 
 impl Draft {
-    pub(super) fn capture(inputs: &Inputs, photos: Vec<SourceId>, margin: f64) -> Self {
+    pub(super) fn capture(inputs: &Inputs, photos: Vec<PhotoId>, margin: f64) -> Self {
         let attempted = photos.len();
         let mut entries = Vec::new();
         let mut problems = Vec::new();
@@ -259,7 +245,7 @@ impl Draft {
             && !self.entries.is_empty()
             && self.entries.iter().all(|entry| {
                 entry.crop_current(inputs)
-                    && !self.problems.iter().any(|(id, _)| *id == entry.source)
+                    && !self.problems.iter().any(|(id, _)| *id == entry.photo)
             })
     }
 
@@ -267,7 +253,7 @@ impl Draft {
         self.belongs_to(inputs)
             && !self.entries.is_empty()
             && self.entries.iter().all(|entry| {
-                entry.current(inputs) && !self.problems.iter().any(|(id, _)| *id == entry.source)
+                entry.current(inputs) && !self.problems.iter().any(|(id, _)| *id == entry.photo)
             })
     }
 
@@ -280,17 +266,17 @@ impl Draft {
 
         let mut candidate = inputs.document.project.clone();
         for entry in &self.entries {
-            let reject = |error| Rejection::photo(entry.source, error);
-            if !inputs.loaded_source_matches(entry.source, &entry.file) {
+            let reject = |error| Rejection::photo(entry.photo, error);
+            if !inputs.loaded_source_matches(entry.photo, &entry.key) {
                 return Err(reject(Error::UnusableSample(
                     "a source changed since the proposal",
                 )));
             }
             if let Some(crop) = entry.draft {
-                crop.region(entry.info.area.into()).map_err(reject)?;
+                crop.region(entry.key.info().area.into()).map_err(reject)?;
             }
-            let source = candidate.source_mut(entry.source).map_err(reject)?;
-            source.crop = entry.draft;
+            let photo = candidate.photo_mut(entry.photo).map_err(reject)?;
+            photo.crop = entry.draft;
         }
         Ok(candidate.snapshot())
     }
@@ -298,11 +284,11 @@ impl Draft {
     pub(super) fn problem(
         &self,
         inputs: &Inputs,
-        id: SourceId,
+        id: PhotoId,
         check_loaded: bool,
     ) -> Option<String> {
-        let entry = self.entries.iter().find(|entry| entry.source == id);
-        let problem = self.problems.iter().find(|(source, _)| *source == id);
+        let entry = self.entries.iter().find(|entry| entry.photo == id);
+        let problem = self.problems.iter().find(|(photo, _)| *photo == id);
         if (entry.is_some() || problem.is_some()) && !self.preview_current(inputs) {
             return Some("Crop proposals are out of date".into());
         }
@@ -312,11 +298,11 @@ impl Draft {
             .or_else(|| problem.map(|(_, reason)| reason.clone()))
     }
 
-    pub(super) fn record_problem(&mut self, source: SourceId, reason: String) {
-        if let Some((_, old)) = self.problems.iter_mut().find(|(id, _)| *id == source) {
+    pub(super) fn record_problem(&mut self, photo: PhotoId, reason: String) {
+        if let Some((_, old)) = self.problems.iter_mut().find(|(id, _)| *id == photo) {
             *old = reason;
         } else {
-            self.problems.push((source, reason));
+            self.problems.push((photo, reason));
         }
     }
 
@@ -324,28 +310,25 @@ impl Draft {
         let id = inputs.selected.as_ref()?.id;
         self.entries
             .iter()
-            .find(|entry| entry.source == id)
+            .find(|entry| entry.photo == id)
             .filter(|entry| entry.preview_problem(inputs, true).is_none())
     }
 }
 
 #[derive(Debug)]
 pub(super) struct Rejection {
-    pub(super) source: Option<SourceId>,
+    pub(super) photo: Option<PhotoId>,
     pub(super) error: Error,
 }
 
 impl Rejection {
     pub(super) fn batch(error: Error) -> Self {
-        Self {
-            source: None,
-            error,
-        }
+        Self { photo: None, error }
     }
 
-    fn photo(source: SourceId, error: Error) -> Self {
+    fn photo(photo: PhotoId, error: Error) -> Self {
         Self {
-            source: Some(source),
+            photo: Some(photo),
             error,
         }
     }
@@ -365,13 +348,54 @@ pub(super) fn reason(error: Error) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::source::SourceKey;
+    use crate::capture::{CaptureKey, FileKey};
+
+    #[test]
+    fn loaded_photo_matching_checks_nonfirst_inputs_and_their_order() {
+        use crate::{capture::CaptureInfo, source_recipe::Inputs as SourceInputs};
+
+        let info = CaptureInfo::synthetic([0, 0, 16, 16], glam::DMat3::IDENTITY.to_cols_array_2d());
+        let leaf =
+            |path: &str| SourceInputs::Capture(CaptureKey::new(std::path::Path::new(path), &info));
+        let key = SourceKey::new(SourceInputs::Rgb(Box::new([
+            leaf("red.dng"),
+            leaf("green.dng"),
+            leaf("blue.dng"),
+        ])))
+        .unwrap();
+        let reordered = SourceKey::new(SourceInputs::Rgb(Box::new([
+            leaf("red.dng"),
+            leaf("blue.dng"),
+            leaf("green.dng"),
+        ])))
+        .unwrap();
+        let replaced = SourceKey::new(SourceInputs::Rgb(Box::new([
+            leaf("red.dng"),
+            leaf("green.dng"),
+            leaf("replacement.dng"),
+        ])))
+        .unwrap();
+        let id = PhotoId(1);
+        let inputs = Inputs::new(
+            Arc::new(Document::default()),
+            Arc::default(),
+            Some(SelectedPhoto {
+                id,
+                orientation: Default::default(),
+                effective_crop: None,
+                loaded: Some(key.clone()),
+            }),
+        );
+        assert!(inputs.loaded_source_matches(id, &key));
+        assert!(!inputs.loaded_source_matches(id, &reordered));
+        assert!(!inputs.loaded_source_matches(id, &replaced));
+    }
 
     #[test]
     fn browsing_reuses_the_review_checks_until_supporting_inputs_change() {
         let (mut editor, _directory) = super::super::tests::fixture();
         let document = &mut editor.document;
-        let ids: Vec<_> = document.accepted().project.source_ids().collect();
+        let ids: Vec<_> = document.accepted().project.photo_ids().collect();
         let first = Inputs::new(document.accepted(), document.spatial.ready(), None);
         let draft = Draft::capture(&first, ids.clone(), 0.);
         assert!(draft.preview_valid(&first));
@@ -398,7 +422,8 @@ mod tests {
             );
         }
 
-        document.fixture().project.source_mut(ids[1]).unwrap().path = "replaced.ARW".into();
+        document.fixture().project.photo_mut(ids[1]).unwrap().source =
+            crate::project::Source::capture("replaced.ARW".into());
         let changed = Inputs::new(document.accepted(), document.spatial.ready(), None);
         assert!(!draft.preview_valid(&changed));
         assert!(changed.spatial_current.get().is_some());
@@ -409,7 +434,7 @@ mod tests {
     fn review_candidate_preserves_order_and_only_crops_captured_targets() {
         let (mut editor, _directory) = super::super::tests::fixture();
         let document = &mut editor.document;
-        let mut order = document.accepted().project.source_ids().collect::<Vec<_>>();
+        let mut order = document.accepted().project.photo_ids().collect::<Vec<_>>();
         let (target, peer) = (order[0], order[1]);
         let draft = Draft::capture(
             &Inputs::new(document.accepted(), document.spatial.ready(), None),
@@ -421,11 +446,11 @@ mod tests {
         document.fixture().project.reorder_photos(&order).unwrap();
         let inputs = Inputs::new(document.accepted(), document.spatial.ready(), None);
         let candidate = draft.candidate(&inputs).unwrap();
-        assert!(candidate.source_ids().eq(order));
-        assert!(candidate.source(target).unwrap().crop.is_some());
-        assert_eq!(candidate.source(peer).unwrap().crop, None);
+        assert!(candidate.photo_ids().eq(order));
+        assert!(candidate.photo(target).unwrap().crop.is_some());
+        assert_eq!(candidate.photo(peer).unwrap().crop, None);
         assert_eq!(
-            document.accepted().project.source(target).unwrap().crop,
+            document.accepted().project.photo(target).unwrap().crop,
             None
         );
 
@@ -446,7 +471,7 @@ mod tests {
         );
 
         let path = std::path::Path::new("foreign.ARW");
-        let key = SourceKey::for_load(
+        let key = CaptureKey::for_load(
             path,
             FileKey::from_locator(path),
             &document.accepted().known_info(target).unwrap(),
@@ -455,7 +480,7 @@ mod tests {
             id: target,
             orientation: Default::default(),
             effective_crop: None,
-            loaded: Some(key),
+            loaded: Some(key.into()),
         };
         let inputs = Inputs::new(
             document.accepted(),
@@ -466,7 +491,7 @@ mod tests {
             draft.valid(&inputs),
             "the captured evidence itself is still current"
         );
-        assert_eq!(draft.candidate(&inputs).unwrap_err().source, Some(target));
+        assert_eq!(draft.candidate(&inputs).unwrap_err().photo, Some(target));
 
         document
             .fixture()

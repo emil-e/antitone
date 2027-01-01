@@ -64,7 +64,7 @@ fn exercise(
         "export_resources original={}x{} native_source_bytes={native} capture_leases={}",
         scan.area().width,
         scan.area().height,
-        Arc::strong_count(scan.capture())
+        Arc::strong_count(scan.raw())
     );
     #[cfg(feature = "ocio-reference")]
     if backends.iter().any(|b| matches!(b, Backend::Reference)) {
@@ -249,7 +249,7 @@ fn exercise(
                         } else {
                             12
                         },
-                    Arc::strong_count(scan.capture())
+                    Arc::strong_count(scan.raw())
                 );
                 let label = format!("export-{backend:?}-corrected-{corrected}-{format:?}");
                 monitor.phase(&label, || {
@@ -490,7 +490,7 @@ pub(super) fn resource_locals(
 #[cfg(feature = "ocio-reference")]
 #[test]
 fn reference_benchmark_counts_samples_and_preserves_bounded_stop_checks() {
-    let scan = CapturedSource::open(
+    let scan = LoadedCapture::open(
         &std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("tests/fixtures/raw/patches.dng"),
     )

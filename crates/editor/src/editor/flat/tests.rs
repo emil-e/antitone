@@ -1,17 +1,10 @@
 use super::*;
 use crate::application::test_support::with_application;
 
-fn record(path: &str) -> Source {
-    Source {
-        starting_ev: None,
-
-        id: SourceId(0),
-        path: path.into(),
-
-        adjustment_layers: Some(crate::project::AdjustmentLayers::with_default_global()),
-        repairs: Default::default(),
+fn record(path: &str) -> Photo {
+    Photo {
         orientation: Some(Default::default()),
-        crop: None,
+        ..Photo::from_capture(path.into())
     }
 }
 
@@ -26,7 +19,7 @@ fn document_replacement_retires_unpolled_correction_resources_without_a_late_err
             .unwrap();
 
         let document = editor.document.accepted();
-        let source = document.project.source(id).unwrap();
+        let photo = document.project.photo(id).unwrap();
         let map = Arc::new(
             crate::flat_field::FlatField::from_nodes(
                 [12, 12, 800, 600],
@@ -35,7 +28,8 @@ fn document_replacement_retires_unpolled_correction_resources_without_a_late_err
             )
             .unwrap(),
         );
-        let settings = crate::flat_field::FlatFieldSettings::new(source.path.clone(), map);
+        let settings =
+            crate::flat_field::FlatFieldSettings::new(photo.source.file_name().unwrap(), map);
         *editor
             .document
             .fixture()
@@ -79,20 +73,20 @@ fn document_replacement_retires_unpolled_correction_resources_without_a_late_err
 fn correction_provenance_does_not_register_or_retain_photos() {
     let mut document = Document::default();
     let photo = document.register(record("photo.ARW")).unwrap();
-    let sources = document.project.sources.clone();
+    let sources = document.project.photos.clone();
     let map = Arc::new(
         crate::flat_field::FlatField::from_nodes([12, 12, 800, 600], [2, 2], vec![DVec3::ONE; 4])
             .unwrap(),
     );
     let settings = FlatFieldSettings::new("light.ARW", map);
     *document.project.input.flat_field_mut().unwrap() = Some(settings.clone());
-    assert_eq!(document.project.sources, sources);
+    assert_eq!(document.project.photos, sources);
     assert_eq!(
-        document.project.source_ids().collect::<Vec<_>>(),
+        document.project.photo_ids().collect::<Vec<_>>(),
         vec![photo]
     );
     document.project.remove_from_filmstrip(photo).unwrap();
-    assert!(document.project.sources.is_empty());
+    assert!(document.project.photos.is_empty());
     assert_eq!(document.project.input.flat_field(), Some(&settings));
 }
 
@@ -161,7 +155,7 @@ fn failed_map_acceptance_restores_transient_edit_without_accepting_document_chan
     let undo = editor
         .history_label(crate::editor::history::Direction::Undo)
         .map(str::to_owned);
-    let pixels = editor.document.view().loaded().unwrap().capture.clone();
+    let pixels = editor.document.view().loaded().unwrap();
     let reference = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
         .join("tests/fixtures/raw/bare-light.dng");
     with_application(editor, |app| {
@@ -182,10 +176,7 @@ fn failed_map_acceptance_restores_transient_edit_without_accepting_document_chan
         app.read(|e| {
             assert!(e.document.flat_edit().is_none() && e.test_pick().is_none());
             assert_eq!(e.document.accepted().project, original);
-            assert!(Arc::ptr_eq(
-                &pixels,
-                &e.document.view().loaded().unwrap().capture
-            ));
+            assert!(Arc::ptr_eq(&pixels, &e.document.view().loaded().unwrap()));
             assert!(!e.document.view().showing_source());
             assert_eq!(
                 e.dialogs.message().unwrap().title,
@@ -263,7 +254,7 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
     .write();
     let image = Reference {
         path: reference.path().into(),
-        source: CapturedSource::open(reference.path()).unwrap(),
+        source: LoadedSource::capture(LoadedCapture::open(reference.path()).unwrap()),
         preview: editor.display.photo_preview(),
     };
     let area = image.source.area();
@@ -315,7 +306,7 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
             assert_eq!(
                 e.photo_crop(),
                 original
-                    .source(e.document.view().id().unwrap())
+                    .photo(e.document.view().id().unwrap())
                     .unwrap()
                     .crop
             );
@@ -367,7 +358,7 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
             });
             assert!(app.read(|e| e.document.view().loaded().is_some()));
             let selected = app.read(|e| e.document.view().id());
-            let scan = CapturedSource::open(&root.join("illuminated-patches.dng")).unwrap();
+            let scan = LoadedCapture::open(&root.join("illuminated-patches.dng")).unwrap();
             let (rgb, original, selected_layer) = app.update(|e| {
                 e.set_dmin(Some(
                     crate::sampling::camera::reference(
@@ -407,7 +398,7 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
                 e.document
                     .fixture()
                     .project
-                    .source_mut(id)
+                    .photo_mut(id)
                     .unwrap()
                     .adjustment_layers = Some(layers);
                 e.select_adjustment_layer(adjustment_layers::Target::Layer(selected_layer));
@@ -452,21 +443,18 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
                     e.document
                         .accepted()
                         .project
-                        .source(selected.unwrap())
+                        .photo(selected.unwrap())
                         .unwrap()
                         .adjustment_layers,
-                    original
-                        .source(selected.unwrap())
-                        .unwrap()
-                        .adjustment_layers
+                    original.photo(selected.unwrap()).unwrap().adjustment_layers
                 );
                 assert_eq!(
                     e.document
                         .accepted()
                         .project
-                        .source_ids()
+                        .photo_ids()
                         .collect::<Vec<_>>(),
-                    original.source_ids().collect::<Vec<_>>()
+                    original.photo_ids().collect::<Vec<_>>()
                 );
                 assert_eq!(e.dmin(), rgb);
                 assert_eq!(e.document.view().id(), selected);
@@ -479,8 +467,8 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
                     .cloned()
                     .unwrap();
                 assert_eq!(
-                    e.document.accepted().project.sources.len(),
-                    original.sources.len()
+                    e.document.accepted().project.photos.len(),
+                    original.photos.len()
                 );
                 assert_eq!(settings.reference_name, "bare-light.dng");
                 settings

@@ -2,6 +2,7 @@
 use super::{Context, GpuHandles, measurement::testing::Gate};
 use crate::{
     application::test_support::with_application,
+    capture::CaptureLoader,
     coverage::Coverage,
     editor::{
         Activities, Document,
@@ -12,7 +13,7 @@ use crate::{
         history::Direction,
         measurement,
         picking::Picker,
-        prepare_source,
+        prepare_photo,
         status::Status,
         tests::fixture_gpu,
         tool::{Action, ToolHost},
@@ -21,7 +22,6 @@ use crate::{
     },
     project_fixtures::ProjectFixture,
     raw::Rect,
-    source::SourceLoader,
 };
 use glam::DVec3;
 use std::{rc::Rc, time::Duration};
@@ -73,9 +73,9 @@ fn exercise(display: super::Display, finishes: &[Finish]) {
     document.project.set_dmin(Some([0.3, 0.25, 0.2]));
     document.project.input.scan_mut().unwrap().illumination =
         crate::processing::Illumination::NarrowbandRgb {};
-    let photo = document.project.sources[0].id;
-    let loader = SourceLoader::new();
-    let ready = prepare_source(&document, photo, &loader, None);
+    let photo = document.project.photos[0].id;
+    let loader = CaptureLoader::new();
+    let ready = prepare_photo(&document, photo, &loader, None);
     let area = ready.area();
     let patch = Coverage::rectangle(Rect {
         x: area.x + 8,
@@ -169,7 +169,7 @@ fn exercise(display: super::Display, finishes: &[Finish]) {
                 let recipe = viewer.photograph().unwrap();
                 assert_eq!(recipe.baseline.exposure, ev);
                 let light = crate::scan::ImageSource::from_recipe(
-                    &ready.capture,
+                    &ready,
                     &recipe.neutral,
                     &gpu.evaluation,
                     &gpu.queue,

@@ -6,13 +6,13 @@ use crate::gpu::allocation::DeviceAllocationExt;
 use crate::rendering::OutputTarget;
 
 mod calculation;
+#[cfg(all(feature = "raw", feature = "project"))]
+mod capture_proxies;
 mod presentation;
 #[cfg(all(feature = "raw", feature = "project"))]
 mod renderer;
 #[cfg(all(feature = "raw", feature = "project"))]
-mod source_proxies;
-#[cfg(all(feature = "raw", feature = "project"))]
-pub use source_proxies::{GpuSourceProxies, GpuSourceProxy};
+pub use capture_proxies::{GpuCaptureProxies, GpuCaptureProxy};
 #[cfg(all(feature = "raw", feature = "project"))]
 mod view;
 

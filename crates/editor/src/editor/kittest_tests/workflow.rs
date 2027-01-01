@@ -49,13 +49,13 @@ pub(super) fn calibrated_workflow<R>(
     imported_roll(|mut harness, capture, directory| {
         let photo = directory.path().join("working-photo.dng");
         harness.enter(|editor, cx| {
-            let id = editor.document.accepted().find_source(&photo).unwrap();
+            let id = editor.document.accepted().find_photo(&photo).unwrap();
             let mut edit = editor.edit_project("Fixture grade").unwrap();
             edit.update(|project| {
                 project.set_dmin(Some([3000. / 4031.; 3]));
                 project.set_gamma(0.75);
                 let layers = project
-                    .source_mut(id)
+                    .photo_mut(id)
                     .unwrap()
                     .adjustment_layers
                     .as_mut()
@@ -77,7 +77,7 @@ pub(super) fn calibrated_workflow<R>(
         wait_opened_photo(&mut harness);
         harness.read(|editor| {
             assert!(document::same_path(
-                editor.document.view().loaded().unwrap().key.path(),
+                editor.document.view().loaded().unwrap().key().path(),
                 &photo
             ));
             assert!(!editor.document.view().showing_source());
@@ -124,7 +124,7 @@ pub(super) fn wait_settled(harness: &mut Harness<'_, Editor>) {
             } else {
                 let mut recipe = e.expected_preview().unwrap();
                 if e.document.flat.preview_bypassed() {
-                    recipe.neutral.set_correction(None);
+                    recipe.neutral.source.set_correction(None);
                 }
                 PhotographRequest::Recipe(Arc::new(recipe))
             };
@@ -149,7 +149,14 @@ fn reopened_source_uses_daylight_in_both_targets_without_idle_refinement() {
                 editor.status
             );
             assert!(editor.document.accepted().project.input.is_negative());
-            assert!(editor.document.view().loaded().unwrap().reference.is_none());
+            assert!(
+                editor
+                    .document
+                    .accepted()
+                    .exposure_slot(editor.document.view().id().unwrap())
+                    .get()
+                    .is_none()
+            );
         });
         let path = directory.path().join("source.antitone.json");
         let saved = harness.read(|editor| {
@@ -167,7 +174,7 @@ fn reopened_source_uses_daylight_in_both_targets_without_idle_refinement() {
         harness.read(|editor| assert_eq!(editor.document.accepted().project, project));
         harness.read(|editor| assert!(editor.document.view().showing_source()));
         harness.read(|editor| assert!(editor.calibration().is_none()));
-        let scan = CapturedSource::open(&fixture("patches.dng")).unwrap();
+        let scan = LoadedCapture::open(&fixture("patches.dng")).unwrap();
         let camera = CameraReference::new(&scan, fixture_evaluation(), &fixture_gpu().1).unwrap();
         let daylight = scan.info().transforms.daylight.unwrap();
         stage(&mut harness, "Rendering");
@@ -257,7 +264,7 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
                     .view()
                     .loaded()
                     .unwrap()
-                    .key
+                    .key()
                     .path()
                     .file_name()
                     .unwrap(),
@@ -322,7 +329,7 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
                     .view()
                     .loaded()
                     .unwrap()
-                    .key
+                    .key()
                     .path()
                     .file_name()
                     .unwrap(),
@@ -388,7 +395,7 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
             .click();
         harness.step();
         let header = crate::raw::capture::inspect(&fixture("roll-0.dng")).unwrap();
-        let info = crate::source::SourceInfo::from(&header);
+        let info = crate::capture::CaptureInfo::from(&header);
         let working = info.transforms.daylight.unwrap() * DVec3::splat(8. * 3000. / 4031.);
         for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
             select_target(&mut harness, target);
@@ -506,7 +513,7 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
                     .view()
                     .loaded()
                     .unwrap()
-                    .key
+                    .key()
                     .path()
                     .file_name()
                     .unwrap(),
@@ -534,10 +541,10 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
             let reference = editor
                 .document
                 .accepted()
-                .find_source(&fixture("patches.dng"));
+                .find_photo(&fixture("patches.dng"));
             assert_eq!(editor.document.view().id(), reference);
             assert_eq!(
-                editor.document.view().loaded().unwrap().key.path(),
+                editor.document.view().loaded().unwrap().key().path(),
                 fixture("patches.dng")
             );
             reference
@@ -591,9 +598,8 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
                 .clone()
                 .unwrap()
         });
-        let source_id = harness.read(|editor| editor.document.view().id().unwrap());
-        let original_pixels =
-            harness.read(|editor| editor.document.view().loaded().unwrap().capture);
+        let photo_id = harness.read(|editor| editor.document.view().id().unwrap());
+        let original_pixels = harness.read(|editor| editor.document.view().loaded().unwrap());
         let area = harness.read(|editor| editor.document.view().loaded().unwrap().area());
         let mut layers = AdjustmentLayers::default();
         for exposure in [0.5, -0.25] {
@@ -637,7 +643,7 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
                     .document
                     .fixture()
                     .project
-                    .source_mut(source_id)
+                    .photo_mut(photo_id)
                     .unwrap()
                     .adjustment_layers = Some(layers.clone());
                 serde_json::to_value(&editor.document.accepted().project).unwrap();
@@ -654,7 +660,7 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
                 assert!(!working.preparing());
                 let ready = editor.document.view().loaded().unwrap();
                 assert!(
-                    std::sync::Arc::ptr_eq(&original_pixels, &ready.capture),
+                    std::sync::Arc::ptr_eq(&original_pixels, &ready),
                     "layer edits must keep the original native pixels"
                 );
             });
@@ -662,9 +668,12 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
         harness.enter(|editor, cx| {
             let mut bad = editor.document.view().photograph().unwrap();
             // A capture for a different camera basis must never publish over live detail.
-            let mut incompatible = bad.neutral.binding.info().clone();
+            let mut incompatible = editor.document.view().loaded().unwrap().info().clone();
             incompatible.transforms.unity.x_axis.x *= 1.01;
-            bad.neutral.binding = incompatible.into();
+            bad.neutral.source = crate::source_recipe::SourceRecipe::capture(
+                incompatible.into(),
+                bad.neutral.source.correction().cloned(),
+            );
             let bad = PhotographRequest::Recipe(Arc::new(bad));
             let (layout, _) = editor.canvas_layout().unwrap();
             let viewer = editor.document.view();

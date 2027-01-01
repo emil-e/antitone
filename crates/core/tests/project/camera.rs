@@ -1,21 +1,14 @@
 use crate::recipe_fixture::RecipeFixture;
 use antitone::{
     processing::{Calibration, Characteristic, DEFAULT_GAMMA, InputSettings},
-    project::{Project, Save, Source, SourceId},
+    project::{Photo, PhotoId, Project, Save},
 };
 use glam::{DMat3, DVec3};
 
-fn source() -> Source {
-    Source {
-        starting_ev: None,
-
-        id: SourceId(0),
-        path: "test.ARW".into(),
-
-        adjustment_layers: Some(antitone::project::AdjustmentLayers::with_default_global()),
-        repairs: Default::default(),
+fn photo() -> Photo {
+    Photo {
         orientation: Some(Default::default()),
-        crop: None,
+        ..Photo::from_capture("test.ARW".into())
     }
 }
 
@@ -26,7 +19,7 @@ fn project() -> Project {
         }),
         ..Default::default()
     };
-    project.add_source(source()).unwrap();
+    project.add_photo(photo()).unwrap();
     project
 }
 
@@ -55,7 +48,7 @@ fn saved_gamma_is_explicit_and_preserved_independently_of_the_new_grade_default(
         let positive = |p: &Project| {
             antitone::grade::GradingSnapshot::new(vec![
                 antitone::adjustment_layers::AdjustmentLayer::global(
-                    p.sources[0].adjustment_layers.as_ref().unwrap().records()[0]
+                    p.photos[0].adjustment_layers.as_ref().unwrap().records()[0]
                         .adjustment
                         .grade,
                 ),
@@ -115,10 +108,10 @@ fn mixed_camera_sources_preserve_calibration_and_roundtrip_each_development() {
     let mut project = project();
     let input = project.input.clone();
     for (index, width) in [900, 920].into_iter().enumerate() {
-        let mut other = source();
-        other.path = format!("other-{index}.ARW").into();
+        let mut other = photo();
+        other.source = antitone::project::Source::capture(format!("other-{index}.ARW").into());
         let active_area = [0, 0, width, 600];
-        let id = project.add_source(other).unwrap();
+        let id = project.add_photo(other).unwrap();
         assert_eq!(project.input, input);
         assert_eq!(
             project
@@ -139,7 +132,7 @@ fn mixed_camera_sources_preserve_calibration_and_roundtrip_each_development() {
 fn retained_calibration_survives_source_replacement_and_roundtrip() {
     let mut project = project();
     let input = project.input.clone();
-    project.sources.clear();
+    project.photos.clear();
     serde_json::to_value(&project).unwrap();
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("roll.antitone.json");
@@ -147,15 +140,15 @@ fn retained_calibration_survives_source_replacement_and_roundtrip() {
     let mut restored = Project::load(&path).unwrap();
     assert_eq!(restored, project);
     assert_eq!(restored.input, input);
-    restored.add_source(source()).unwrap();
+    restored.add_photo(photo()).unwrap();
     serde_json::to_value(&restored).unwrap();
     let mut corrupt = restored.clone();
-    let mut invalid = source();
-    invalid.path.clear();
-    invalid.id = SourceId(restored.source_ids().next().unwrap().0 + 1);
-    corrupt.sources.push(invalid);
+    let mut invalid = photo();
+    invalid.source = antitone::project::Source::capture(Default::default());
+    invalid.id = PhotoId(restored.photo_ids().next().unwrap().0 + 1);
+    corrupt.photos.push(invalid);
     assert!(
         corrupt.save(&path, Save::Replace).is_err(),
-        "a structurally valid source list must still reject an empty source locator"
+        "a photo must not refer to an empty capture path"
     );
 }

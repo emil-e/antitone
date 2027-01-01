@@ -16,7 +16,7 @@ fn physical_view_adjustment_layer_resources() {
     observation::with_monitor(exercise).unwrap();
 }
 
-fn snapshot(scan: &CapturedSource, local: bool, edit: u32) -> Result<GradingSnapshot, Error> {
+fn snapshot(scan: &LoadedCapture, local: bool, edit: u32) -> Result<GradingSnapshot, Error> {
     let area = scan.area();
     let (x, y, w, h) = (
         f64::from(area.x),

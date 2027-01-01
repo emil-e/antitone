@@ -14,7 +14,7 @@ fn reference_viewing_white_follows_the_scanning_pixels_not_the_photo_input() {
             e.document.view().set_source_exposure(0.75);
             e.document
                 .view()
-                .set_source_white_balance(crate::source::SourceWhiteBalance::AsShot);
+                .set_source_white_balance(crate::capture::SourceWhiteBalance::AsShot);
         });
         harness.step();
         workflow::wait_settled(&mut harness);
@@ -24,8 +24,9 @@ fn reference_viewing_white_follows_the_scanning_pixels_not_the_photo_input() {
             let source = &state.reference.as_ref().unwrap().source;
             let transform = source
                 .info()
+                .transforms
                 .viewing()
-                .transform(crate::source::SourceWhiteBalance::AsShot);
+                .transform(crate::capture::SourceWhiteBalance::AsShot);
             assert_ne!(transform, glam::DMat3::IDENTITY);
             let parameters = crate::photographic::parameters::ProcessingParameters::source_preview(
                 0.75, transform,
@@ -47,10 +48,10 @@ fn reference_viewing_white_follows_the_scanning_pixels_not_the_photo_input() {
 fn a_uniform_cached_proxy_can_paint_but_cannot_supply_flat_scopes_or_measurements() {
     editor_harness(|mut harness, _| {
         let path = fixture("bare-light.dng");
-        let source = CapturedSource::open(&path).unwrap();
-        let key = crate::source::SourceKey::for_load(&path, source.file().clone(), source.info());
+        let source = LoadedCapture::open(&path).unwrap();
+        let key = crate::capture::CaptureKey::for_load(&path, source.file().clone(), source.info());
         // The real reference has opposing red and green gradients.
-        let uniform = crate::scan::SourceProxy::from_cached(
+        let uniform = crate::scan::CaptureProxy::from_cached(
             [1, 1],
             vec![[0.25, 0.25, 0.25, 1.]],
             source.info().transforms.unity,
@@ -145,7 +146,7 @@ fn standalone_reference_supplies_the_painted_canvas_and_scopes_at_both_layouts()
     editor_harness(|mut harness, _| {
         harness.update(|editor| {
             assert!(editor.document.view().loaded().is_none());
-            assert!(editor.document.accepted().project.sources.is_empty());
+            assert!(editor.document.accepted().project.photos.is_empty());
             editor
                 .document
                 .fixture()
@@ -196,7 +197,7 @@ fn standalone_reference_supplies_the_painted_canvas_and_scopes_at_both_layouts()
                 assert_eq!(input.frame(), view.frame());
                 assert_eq!(input.visible(), painted.size());
                 assert_eq!(input.target(), view.target());
-                let preview = reference.info().viewing();
+                let preview = reference.info().transforms.viewing();
                 let expected =
                     crate::photographic::parameters::ProcessingParameters::source_preview(
                         editor.document.view().viewing().exposure,

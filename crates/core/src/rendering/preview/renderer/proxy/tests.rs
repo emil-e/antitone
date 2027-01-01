@@ -13,10 +13,10 @@ use crate::photographic::test_inputs::AuthoredPhotograph;
 ))]
 use crate::render_fixture::RenderFixture;
 
-fn uploaded(queue: &crate::gpu::submission::Queue, source: ProcessingSource) -> GpuSourceProxy {
+fn uploaded(queue: &crate::gpu::submission::Queue, source: ProcessingSource) -> GpuCaptureProxy {
     let source = Arc::new(source);
     let identity = Identity::Resident(Arc::downgrade(&source));
-    GpuSourceProxy::from_source(queue, source, identity)
+    GpuCaptureProxy::from_source(queue, source, identity)
 }
 
 #[cfg(feature = "render")]
@@ -32,7 +32,7 @@ fn uploaded_samples_outlive_their_renderer_and_only_the_frame_needs_display_targ
         )
     };
     let area = [0, 0, 8, 8];
-    let pixels = crate::scan::SourceProxy::from_cached(
+    let pixels = crate::scan::CaptureProxy::from_cached(
         [8, 8],
         vec![[0.016, 0.014, 0.011, 0.]; 64],
         DMat3::IDENTITY,
@@ -41,7 +41,7 @@ fn uploaded_samples_outlive_their_renderer_and_only_the_frame_needs_display_targ
     let failure = Error::Gpu("controlled display initialization failure".into());
     let uploader = renderer().with_target_failure(failure.clone());
     let corrections = Arc::downgrade(uploader.corrections());
-    let proxy = GpuSourceProxy::fixture(
+    let proxy = GpuCaptureProxy::fixture(
         uploader.evaluation().device(),
         uploader.queue(),
         &pixels,

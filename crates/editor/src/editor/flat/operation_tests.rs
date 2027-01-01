@@ -2,8 +2,8 @@ use super::*;
 
 use crate::{
     application::test_support::{TestApplication, with_application},
+    capture::{CaptureLoader, CaptureProvider},
     editor::{document::Document, source::provider_fixture::ProviderFixture, tests::fixture},
-    source::{SourceLoader, SourceProvider},
 };
 use std::sync::{Arc, atomic::Ordering};
 use std::{path::PathBuf, sync::atomic::AtomicUsize, time::Duration};
@@ -15,10 +15,10 @@ fn path(name: &str) -> PathBuf {
 }
 
 fn editor() -> Editor {
-    editor_with_provider(SourceLoader::new().provider(None))
+    editor_with_provider(CaptureLoader::new().provider(None))
 }
 
-fn editor_with_provider(provider: Arc<dyn SourceProvider>) -> Editor {
+fn editor_with_provider(provider: Arc<dyn CaptureProvider>) -> Editor {
     let mut e = fixture();
     e.document = Document::default().into();
     e.set_dmin(None);
@@ -30,7 +30,7 @@ fn editor_with_provider(provider: Arc<dyn SourceProvider>) -> Editor {
             .unwrap()
     });
 
-    e.set_source_backend(Some(provider), None);
+    e.set_capture_backend(Some(provider), None);
     e.display.renderer =
         Some(crate::editor::display::DisplayFixture::for_device(&device).renderer(&queue));
     e.document.view().preview_mut().working =
@@ -49,7 +49,13 @@ fn flat_reuses_the_capture_without_initializing_a_registered_photo() {
             app.read(|e| {
                 let edit = e.document.flat_edit().expect("drawable reference");
                 let edit = edit.borrow();
-                edit.reference.as_ref().unwrap().source.clone()
+                edit.reference
+                    .as_ref()
+                    .unwrap()
+                    .source
+                    .inputs()
+                    .first()
+                    .clone()
             })
         };
         let bare = open(app);
@@ -61,17 +67,17 @@ fn flat_reuses_the_capture_without_initializing_a_registered_photo() {
             e.finish_flat_edit();
             e.document
                 .fixture()
-                .register(Source::new(path.clone()))
+                .register(Photo::from_capture(path.clone()))
                 .unwrap()
         });
         let registered = open(app);
         assert!(Arc::ptr_eq(&bare, &registered));
         app.update(|e| {
             let document = e.document.accepted();
-            assert!(document.source_key(id).is_err());
+            assert!(document.capture_key(id).is_err());
             assert!(
                 document
-                    .photo_facts(document.project.source(id).unwrap())
+                    .photo_facts(document.project.photo(id).unwrap())
                     .initial_orientation()
                     .is_none()
             );
@@ -81,7 +87,7 @@ fn flat_reuses_the_capture_without_initializing_a_registered_photo() {
         assert!(Arc::ptr_eq(&bare, &open(app)));
         app.update(|e| {
             let document = e.document.accepted();
-            assert!(document.source_key(id).is_err());
+            assert!(document.capture_key(id).is_err());
             assert!(document.exposure_slot(id).get().is_none());
             e.finish_flat_edit();
             e.document
@@ -91,7 +97,7 @@ fn flat_reuses_the_capture_without_initializing_a_registered_photo() {
                 .unwrap();
         });
         assert!(Arc::ptr_eq(&bare, &open(app)));
-        app.read(|e| assert!(e.document.accepted().project.sources.is_empty()));
+        app.read(|e| assert!(e.document.accepted().project.photos.is_empty()));
     });
 }
 
@@ -103,7 +109,7 @@ fn flat_resolves_the_chosen_locator_on_demand_and_keeps_its_name_when_reusing_a_
     with_application(editor(), |app| {
         app.enter(|e, cx| e.add_raws(vec![path("bare-light.dng")], cx));
         wait(app);
-        let photo = app.read(|e| e.document.view().loaded().unwrap().capture.clone());
+        let photo = app.read(|e| e.document.view().loaded().unwrap());
         app.enter(|e, cx| e.begin_flat_edit(alias.clone(), None, cx));
         std::os::unix::fs::symlink(path("bare-light.dng"), &alias).unwrap();
         wait(app);
@@ -111,7 +117,10 @@ fn flat_resolves_the_chosen_locator_on_demand_and_keeps_its_name_when_reusing_a_
             let edit = e.document.flat_edit().unwrap();
             let edit = edit.borrow();
             let reference = edit.reference.as_ref().unwrap();
-            assert!(Arc::ptr_eq(&photo, &reference.source));
+            assert!(Arc::ptr_eq(
+                photo.inputs().first(),
+                reference.source.inputs().first()
+            ));
             assert_eq!(reference.path, alias);
         });
         apply(app);
@@ -127,7 +136,7 @@ fn flat_resolves_the_chosen_locator_on_demand_and_keeps_its_name_when_reusing_a_
                     .reference_name,
                 "scanner.dng"
             );
-            assert_eq!(e.document.accepted().project.sources.len(), 1);
+            assert_eq!(e.document.accepted().project.photos.len(), 1);
         });
     });
 }
@@ -145,17 +154,17 @@ fn reference_draft_survives_import_and_photo_removal_and_applies_to_current_docu
         app.read(|editor| assert!(editor.dialogs.is_open()));
         app.update(|editor| editor.dialogs.answer_for_test("Remove photos"));
         app.run_until(Duration::from_secs(20), |editor| {
-            editor.document.accepted().project.source(removed).is_err()
+            editor.document.accepted().project.photo(removed).is_err()
         });
         app.read(|editor| {
             assert!(editor.document.flat_edit().is_some());
-            assert!(editor.document.accepted().project.sources.is_empty());
+            assert!(editor.document.accepted().project.photos.is_empty());
         });
         apply(app);
         wait(app);
         app.read(|editor| {
             assert!(
-                editor.document.accepted().project.sources.is_empty(),
+                editor.document.accepted().project.photos.is_empty(),
                 "reference acceptance must not resurrect removed photos"
             );
             assert!(
@@ -214,11 +223,12 @@ fn import(app: &mut TestApplication<'_, Editor>) {
 fn reference_proposal_and_correction_finish_without_backend_or_paint_and_keep_working_context() {
     let reference_reads = Arc::new(AtomicUsize::new(0));
     let observed = reference_reads.clone();
-    let provider = ProviderFixture::observing(SourceLoader::new().provider(None), move |key, _| {
-        if key.path() == path("bare-light.dng") {
-            observed.fetch_add(1, Ordering::Relaxed);
-        }
-    });
+    let provider =
+        ProviderFixture::observing(CaptureLoader::new().provider(None), move |key, _| {
+            if key.path() == path("bare-light.dng") {
+                observed.fetch_add(1, Ordering::Relaxed);
+            }
+        });
     with_application(editor_with_provider(provider), |app| {
         import(app);
         app.run_until(Duration::from_secs(20), |e| {
@@ -255,19 +265,19 @@ fn reference_proposal_and_correction_finish_without_backend_or_paint_and_keep_wo
                 e.document
                     .accepted()
                     .project
-                    .source_ids()
+                    .photo_ids()
                     .collect::<Vec<_>>(),
-                before.source_ids().collect::<Vec<_>>()
+                before.photo_ids().collect::<Vec<_>>()
             );
             assert_eq!(e.document.view().viewport().zoom, Some(1.375));
             assert_eq!(e.document.accepted().project.dmin(), before.dmin());
             assert_eq!(
-                e.document.view().loaded().unwrap().key.path(),
+                e.document.view().loaded().unwrap().key().path(),
                 path("illuminated-patches.dng")
             );
             assert!(visit.is_live());
             let ready = e.document.view().loaded().unwrap();
-            assert!(Arc::ptr_eq(&camera.0.capture, &ready.capture));
+            assert!(Arc::ptr_eq(&camera.0, &ready));
             assert!(
                 camera
                     .1
@@ -285,15 +295,12 @@ fn reference_proposal_and_correction_finish_without_backend_or_paint_and_keep_wo
             "estimation must consume the captured reference, not reopen it"
         );
         let accepted = app.read(|e| e.document.accepted().project.clone());
-        let current = app.read(|e| e.document.view().loaded().unwrap().capture.clone());
+        let current = app.read(|e| e.document.view().loaded().unwrap());
         begin(app, "missing-reference.dng");
         wait(app);
         app.read(|e| {
             assert_eq!(e.document.accepted().project, accepted);
-            assert!(Arc::ptr_eq(
-                &current,
-                &e.document.view().loaded().unwrap().capture
-            ));
+            assert!(Arc::ptr_eq(&current, &e.document.view().loaded().unwrap()));
             assert_eq!(
                 e.dialogs.message().unwrap().title,
                 FailureCase::FlatReference.title()
@@ -400,9 +407,9 @@ fn accepted_correction_outlives_tool_dismissal_before_and_after_its_first_poll()
                         .document
                         .accepted()
                         .project
-                        .source_ids()
+                        .photo_ids()
                         .collect::<Vec<_>>(),
-                    before.source_ids().collect::<Vec<_>>()
+                    before.photo_ids().collect::<Vec<_>>()
                 );
                 assert_eq!(editor.document.accepted().project.dmin(), before.dmin());
                 assert_eq!(
@@ -473,7 +480,7 @@ fn input_rejects_an_owned_correction_without_retiring_its_work_or_visit() {
         let (before, pixels, visit) = app.update(|e| {
             (
                 e.history_snapshot(),
-                e.document.view().loaded().unwrap().capture.clone(),
+                e.document.view().loaded().unwrap(),
                 e.visit_lifetime(),
             )
         });
@@ -495,13 +502,10 @@ fn input_rejects_an_owned_correction_without_retiring_its_work_or_visit() {
         drop(hold);
         wait(app);
         app.read(|e| {
-            assert_eq!(e.document.accepted().project.sources, before.sources);
+            assert_eq!(e.document.accepted().project.photos, before.photos);
             assert!(e.document.accepted().project.input.is_negative());
             assert!(e.document.flat_edit().is_none() && e.correction().prepared().is_some());
-            assert!(Arc::ptr_eq(
-                &pixels,
-                &e.document.view().loaded().unwrap().capture
-            ));
+            assert!(Arc::ptr_eq(&pixels, &e.document.view().loaded().unwrap()));
             assert!(visit.is_live());
             assert_eq!(
                 e.history_label(crate::editor::history::Direction::Undo),
@@ -513,10 +517,10 @@ fn input_rejects_an_owned_correction_without_retiring_its_work_or_visit() {
 
 #[test]
 fn departed_reference_waiter_cannot_publish_into_a_new_setup_for_the_same_source() {
-    let (provider, held) =
-        ProviderFixture::holding_after_acquisition(SourceLoader::new().provider(None), |key, _| {
-            key.path() == path("bare-light.dng")
-        });
+    let (provider, held) = ProviderFixture::holding_after_acquisition(
+        CaptureLoader::new().provider(None),
+        |key, _| key.path() == path("bare-light.dng"),
+    );
     with_application(editor_with_provider(provider), |app| {
         begin(app, "bare-light.dng");
         let retired = held.wait_in(app, Duration::from_secs(15));
@@ -556,7 +560,7 @@ fn reference_session_keeps_its_prepared_input_when_the_display_visit_retires() {
         wait(app);
         app.read(|e| {
             assert!(e.correction().prepared().is_some(), "{}", e.status);
-            assert!(e.document.accepted().project.sources.is_empty());
+            assert!(e.document.accepted().project.photos.is_empty());
             assert_eq!(
                 e.document
                     .accepted()
@@ -659,7 +663,7 @@ fn switching_an_empty_corrected_document_clears_the_map_and_undo_restores_it_wit
         apply(app);
         wait(app);
         let corrected = app.read(|e| {
-            assert!(e.document.accepted().project.sources.is_empty());
+            assert!(e.document.accepted().project.photos.is_empty());
             assert!(e.correction().prepared().is_some());
             e.document.accepted().project.clone()
         });
@@ -684,7 +688,7 @@ fn switching_an_empty_corrected_document_clears_the_map_and_undo_restores_it_wit
                 e.correction().prepared().unwrap().field().clone(),
                 corrected.input.flat_field().unwrap().map
             );
-            assert!(e.document.accepted().project.sources.is_empty());
+            assert!(e.document.accepted().project.photos.is_empty());
         });
     });
 }
@@ -697,19 +701,14 @@ fn accepted_correction_completes_after_the_display_visit_retires() {
             e.document.view().viewport_mut().zoom = Some(1.375);
             (
                 e.history_snapshot(),
-                e.document.view().loaded().unwrap().capture.clone(),
+                e.document.view().loaded().unwrap(),
                 e.document.view().viewport(),
                 e.document.view().showing_source(),
             )
         });
         begin(app, "bare-light.dng");
         wait(app);
-        app.read(|e| {
-            assert!(Arc::ptr_eq(
-                &pixels,
-                &e.document.view().loaded().unwrap().capture
-            ))
-        });
+        app.read(|e| assert!(Arc::ptr_eq(&pixels, &e.document.view().loaded().unwrap())));
         let hold = crate::background::testing::pause();
         apply(app);
         let publication = app.read(|e| e.document.editing.project_preview());
@@ -731,9 +730,9 @@ fn accepted_correction_completes_after_the_display_visit_retires() {
                 e.document
                     .accepted()
                     .project
-                    .source_ids()
+                    .photo_ids()
                     .collect::<Vec<_>>(),
-                before.source_ids().collect::<Vec<_>>()
+                before.photo_ids().collect::<Vec<_>>()
             );
             assert_eq!(e.document.accepted().project.dmin(), before.dmin());
             assert_eq!(e.document.view().viewport(), viewport);
@@ -753,18 +752,13 @@ fn reference_failure_after_a_visit_change_finishes_its_own_preparation_activity(
         let (before, pixels, viewport, source) = app.read(|e| {
             (
                 e.document.accepted().project.clone(),
-                e.document.view().loaded().unwrap().capture.clone(),
+                e.document.view().loaded().unwrap(),
                 e.document.view().viewport(),
                 e.document.view().showing_source(),
             )
         });
         begin(app, "missing-reference.dng");
-        app.read(|e| {
-            assert!(Arc::ptr_eq(
-                &pixels,
-                &e.document.view().loaded().unwrap().capture
-            ))
-        });
+        app.read(|e| assert!(Arc::ptr_eq(&pixels, &e.document.view().loaded().unwrap())));
         app.update(|e| {
             e.replace_photo_scope(e.document.view().id());
         });
@@ -919,7 +913,7 @@ fn failed_replacement_preserves_the_previous_correction_and_adds_no_history_entr
 fn missing_reference_services_finish_activity_and_preserve_accepted_state() {
     let mut e = fixture();
     crate::editor::tests::add_ready_fixture(&mut e);
-    let pixels = e.document.view().loaded().unwrap().capture.clone();
+    let pixels = e.document.view().loaded().unwrap();
     with_application(e, |app| {
         let before = app.update(|e| e.history_snapshot());
         begin(app, "bare-light.dng");
@@ -936,10 +930,7 @@ fn missing_reference_services_finish_activity_and_preserve_accepted_state() {
                 e.dialogs.message().unwrap().title,
                 FailureCase::FlatReference.title()
             );
-            assert!(Arc::ptr_eq(
-                &pixels,
-                &e.document.view().loaded().unwrap().capture
-            ));
+            assert!(Arc::ptr_eq(&pixels, &e.document.view().loaded().unwrap()));
         });
     });
 }
@@ -952,7 +943,7 @@ fn ending_setup_while_waiting_for_support_leaves_the_working_view_and_allows_a_n
             e.document.view().viewport_mut().zoom = Some(1.375);
             (
                 e.history_snapshot(),
-                e.document.view().loaded().unwrap().capture.clone(),
+                e.document.view().loaded().unwrap(),
                 e.document.view().viewport(),
                 e.document.view().showing_source(),
             )
@@ -974,10 +965,7 @@ fn ending_setup_while_waiting_for_support_leaves_the_working_view_and_allows_a_n
             assert_eq!(e.document.accepted().project, before);
             assert_eq!(e.document.view().viewport(), viewport);
             assert_eq!(e.document.view().showing_source(), source);
-            assert!(Arc::ptr_eq(
-                &pixels,
-                &e.document.view().loaded().unwrap().capture
-            ));
+            assert!(Arc::ptr_eq(&pixels, &e.document.view().loaded().unwrap()));
         });
         begin(app, "bare-light.dng");
         wait(app);
@@ -1053,7 +1041,7 @@ fn correction_uses_the_prepared_reference_even_if_its_file_disappears_before_app
             let document = e.document.accepted();
             let settings = document.project.input.flat_field().unwrap();
             assert_eq!(settings.reference_name, "captured-light.dng");
-            assert!(document.project.sources.is_empty());
+            assert!(document.project.photos.is_empty());
             assert_eq!(
                 e.history_label(crate::editor::history::Direction::Undo),
                 Some("Correction")
@@ -1072,7 +1060,7 @@ fn correction_estimation_toggle_and_removal_do_not_load_an_unavailable_selected_
             let selected = e
                 .document
                 .fixture()
-                .register(crate::project::Source::new(missing))
+                .register(crate::project::Photo::from_capture(missing))
                 .unwrap();
             e.browse_photo(selected, cx);
             (selected, e.visit_lifetime())
@@ -1217,7 +1205,7 @@ fn correction_after_reference_selection_does_not_require_a_source_provider() {
         import(app);
         begin(app, "bare-light.dng");
         wait(app);
-        app.update(|e| e.set_source_backend(None, None));
+        app.update(|e| e.set_capture_backend(None, None));
         apply(app);
         wait(app);
         app.read(|e| {
@@ -1378,13 +1366,13 @@ fn reference_button_and_enter_accept_and_return_without_post_draw_launchers_or_a
                     e.document
                         .accepted()
                         .project
-                        .source_ids()
+                        .photo_ids()
                         .collect::<Vec<_>>(),
-                    before.source_ids().collect::<Vec<_>>()
+                    before.photo_ids().collect::<Vec<_>>()
                 );
                 assert_eq!(e.document.accepted().project.dmin(), before.dmin());
                 assert_eq!(
-                    e.document.view().loaded().unwrap().key.path(),
+                    e.document.view().loaded().unwrap().key().path(),
                     path("illuminated-patches.dng")
                 );
                 assert!(

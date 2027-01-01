@@ -3,13 +3,13 @@
 use super::scanner::Scanner;
 use crate::{
     Error,
+    capture::validate_camera_matrix,
     color::{Balance, ap1_to_cones, opponent_coordinates},
     processing::{
         Calibration, Characteristic, Illumination, InputInterpretation, NegativeKind,
         characteristic::{Curve, MIDDLE_GREY, Reference},
         film_basis::{K_DENSITY, K_TO_AP1},
     },
-    source::validate_camera_matrix,
 };
 use glam::{DMat3, DVec3};
 use std::f64::consts::LN_10;

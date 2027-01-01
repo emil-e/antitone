@@ -1,6 +1,6 @@
 use crate::{
-    scan::CapturedSource,
-    source::{Error, PreviewFuture, Priority, SourceFuture, SourceKey, SourceProvider},
+    capture::{CaptureFuture, CaptureKey, CaptureProvider, Error, PreviewFuture, Priority},
+    scan::LoadedCapture,
 };
 use futures_channel::oneshot;
 use std::{
@@ -15,7 +15,7 @@ use std::{
 // Holding a request withholds delivery at the provider boundary. Even after
 // successful acquisition, it does not identify a native call or its phases.
 pub(crate) struct ProviderFixture {
-    backend: Arc<dyn SourceProvider>,
+    backend: Arc<dyn CaptureProvider>,
     milestone: Milestone,
     on_load: Box<OnLoad>,
 }
@@ -26,14 +26,14 @@ enum Milestone {
     Acquired,
 }
 
-type SourceResult = Result<Arc<CapturedSource>, Error>;
-type Delivery = Option<SourceResult>;
-type OnLoad = dyn Fn(&SourceKey, Priority) -> Option<oneshot::Receiver<Delivery>> + Send + Sync;
+type CaptureResult = Result<Arc<LoadedCapture>, Error>;
+type Delivery = Option<CaptureResult>;
+type OnLoad = dyn Fn(&CaptureKey, Priority) -> Option<oneshot::Receiver<Delivery>> + Send + Sync;
 
 impl ProviderFixture {
     pub(crate) fn observing(
-        backend: Arc<dyn SourceProvider>,
-        observe: impl Fn(&SourceKey, Priority) + Send + Sync + 'static,
+        backend: Arc<dyn CaptureProvider>,
+        observe: impl Fn(&CaptureKey, Priority) + Send + Sync + 'static,
     ) -> Arc<Self> {
         Arc::new(Self {
             backend,
@@ -46,25 +46,25 @@ impl ProviderFixture {
     }
 
     pub(crate) fn holding(
-        backend: Arc<dyn SourceProvider>,
-        matches: impl Fn(&SourceKey, Priority) -> bool + Send + Sync + 'static,
-    ) -> (Arc<Self>, HeldSources) {
-        Self::with_held_sources(backend, Milestone::Admission, matches)
+        backend: Arc<dyn CaptureProvider>,
+        matches: impl Fn(&CaptureKey, Priority) -> bool + Send + Sync + 'static,
+    ) -> (Arc<Self>, HeldCaptures) {
+        Self::with_held_captures(backend, Milestone::Admission, matches)
     }
 
     /// Hold delivery of a successful production acquisition until the test replies.
     pub(crate) fn holding_after_acquisition(
-        backend: Arc<dyn SourceProvider>,
-        matches: impl Fn(&SourceKey, Priority) -> bool + Send + Sync + 'static,
-    ) -> (Arc<Self>, HeldSources) {
-        Self::with_held_sources(backend, Milestone::Acquired, matches)
+        backend: Arc<dyn CaptureProvider>,
+        matches: impl Fn(&CaptureKey, Priority) -> bool + Send + Sync + 'static,
+    ) -> (Arc<Self>, HeldCaptures) {
+        Self::with_held_captures(backend, Milestone::Acquired, matches)
     }
 
-    fn with_held_sources(
-        backend: Arc<dyn SourceProvider>,
+    fn with_held_captures(
+        backend: Arc<dyn CaptureProvider>,
         milestone: Milestone,
-        matches: impl Fn(&SourceKey, Priority) -> bool + Send + Sync + 'static,
-    ) -> (Arc<Self>, HeldSources) {
+        matches: impl Fn(&CaptureKey, Priority) -> bool + Send + Sync + 'static,
+    ) -> (Arc<Self>, HeldCaptures) {
         let (entered, requests) = mpsc::channel();
         let enabled = Arc::new(AtomicBool::new(true));
         let holding = enabled.clone();
@@ -77,7 +77,7 @@ impl ProviderFixture {
                 }
                 let (reply, result) = oneshot::channel();
                 entered
-                    .send(HeldSource {
+                    .send(HeldCapture {
                         key: key.clone(),
                         priority,
                         reply,
@@ -86,16 +86,18 @@ impl ProviderFixture {
                 Some(result)
             }),
         };
-        (Arc::new(fixture), HeldSources { enabled, requests })
+        (Arc::new(fixture), HeldCaptures { enabled, requests })
     }
 }
 
-impl SourceProvider for ProviderFixture {
-    fn load_source(&self, key: SourceKey, priority: Priority) -> SourceFuture<'_> {
+impl CaptureProvider for ProviderFixture {
+    fn load_capture(&self, key: CaptureKey, priority: Priority) -> CaptureFuture<'_> {
         Box::pin(async move {
             let acquired = match self.milestone {
                 Milestone::Admission => None,
-                Milestone::Acquired => Some(self.backend.load_source(key.clone(), priority).await?),
+                Milestone::Acquired => {
+                    Some(self.backend.load_capture(key.clone(), priority).await?)
+                }
             };
             if let Some(result) = (self.on_load)(&key, priority)
                 && let Some(delivered) = result
@@ -106,23 +108,23 @@ impl SourceProvider for ProviderFixture {
             }
             match acquired {
                 Some(source) => Ok(source),
-                None => self.backend.load_source(key, priority).await,
+                None => self.backend.load_capture(key, priority).await,
             }
         })
     }
 
-    fn load_preview(&self, key: SourceKey) -> PreviewFuture<'_> {
+    fn load_preview(&self, key: CaptureKey) -> PreviewFuture<'_> {
         self.backend.load_preview(key)
     }
 }
 
-pub(crate) struct HeldSources {
+pub(crate) struct HeldCaptures {
     enabled: Arc<AtomicBool>,
-    requests: mpsc::Receiver<HeldSource>,
+    requests: mpsc::Receiver<HeldCapture>,
 }
 
-impl HeldSources {
-    pub(crate) fn take(&self) -> Option<HeldSource> {
+impl HeldCaptures {
+    pub(crate) fn take(&self) -> Option<HeldCapture> {
         match self.requests.try_recv() {
             Ok(source) => Some(source),
             Err(mpsc::TryRecvError::Empty) => None,
@@ -135,7 +137,7 @@ impl HeldSources {
         &self,
         app: &mut crate::application::test_support::TestApplication<'_, T>,
         timeout: Duration,
-    ) -> HeldSource {
+    ) -> HeldCapture {
         let admitted = std::cell::Cell::new(None);
         app.run_until(timeout, |_| {
             let request = self.take();
@@ -147,7 +149,7 @@ impl HeldSources {
     }
 
     #[track_caller]
-    pub(crate) fn wait(&self, timeout: Duration) -> HeldSource {
+    pub(crate) fn wait(&self, timeout: Duration) -> HeldCapture {
         self.requests
             .recv_timeout(timeout)
             .expect("source request was not admitted")
@@ -159,13 +161,13 @@ impl HeldSources {
     }
 }
 
-pub(crate) struct HeldSource {
-    pub(crate) key: SourceKey,
+pub(crate) struct HeldCapture {
+    pub(crate) key: CaptureKey,
     pub(crate) priority: Priority,
     reply: oneshot::Sender<Delivery>,
 }
 
-impl HeldSource {
+impl HeldCapture {
     pub(crate) fn is_retired(&self) -> bool {
         self.reply.is_canceled()
     }
@@ -176,7 +178,7 @@ impl HeldSource {
     }
 
     /// Deliver a result independently of a native request. False means the consumer retired.
-    pub(crate) fn complete(self, result: SourceResult) -> bool {
+    pub(crate) fn complete(self, result: CaptureResult) -> bool {
         self.reply.send(Some(result)).is_ok()
     }
 }

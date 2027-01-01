@@ -2,7 +2,7 @@ use super::*;
 
 fn uninspected(request: &Request) -> Document {
     let mut document = Document::default();
-    for source in &request.document.project.sources {
+    for source in &request.document.project.photos {
         assert_eq!(document.register(source.clone()).unwrap(), source.id);
     }
     document.project.input = request.document.project.input.clone();
@@ -16,14 +16,14 @@ fn cold_fit_acquires_capture_facts_before_computation_and_needs_no_loader_afterw
     let expected = request.document.clone();
     let mut document = uninspected(&request);
     let before = document.project.clone();
-    for id in document.project.source_ids() {
+    for id in document.project.photo_ids() {
         assert!(document.image_recipe(id).is_err());
     }
     document.spatial_metadata = Arc::new(testing::AuthoredRebate::Roll.metadata(&request.document));
     request.document = document;
     let (loader, loads) = observed();
     let resources = Resources {
-        sources: loader.provider(),
+        captures: loader.provider(),
         sampling_inputs: Default::default(),
         device: device.clone(),
         queue,
@@ -32,7 +32,7 @@ fn cold_fit_acquires_capture_facts_before_computation_and_needs_no_loader_afterw
     let fit = resources.fit(request.clone(), None).unwrap();
     assert_eq!(loads.load(Ordering::Relaxed), 2);
     assert_eq!(fit.capture.request.document.project, before);
-    for id in before.source_ids() {
+    for id in before.photo_ids() {
         assert_eq!(
             fit.capture
                 .request
@@ -40,9 +40,9 @@ fn cold_fit_acquires_capture_facts_before_computation_and_needs_no_loader_afterw
                 .image_recipe(id)
                 .unwrap()
                 .neutral
-                .binding
-                .info(),
-            &expected.known_info(id).unwrap()
+                .source
+                .transforms(),
+            &expected.known_info(id).unwrap().transforms
         );
     }
     loader.close();
@@ -80,7 +80,7 @@ fn acquired_rasters_establish_facts_before_matching_captured_region_evidence() {
     let mut document = uninspected(&request);
     let before = document.project.clone();
     let (loader, loads) = observed();
-    assert!(document.known_info(document.project.sources[0].id).is_err());
+    assert!(document.known_info(document.project.photos[0].id).is_err());
     let retained = crate::editor::source_sampling::SamplingInputs::fixture(&document);
     let prepared = pollster::block_on(crate::editor::spatial::preparation::prepare(
         Arc::new(document.clone()),
@@ -92,17 +92,13 @@ fn acquired_rasters_establish_facts_before_matching_captured_region_evidence() {
     .unwrap()
     .unwrap();
     document.spatial_metadata = Arc::new(prepared);
-    assert!(
-        document
-            .image_recipe(document.project.sources[0].id)
-            .is_ok()
-    );
+    assert!(document.image_recipe(document.project.photos[0].id).is_ok());
     assert_eq!(document.project, before);
     request.document = document;
     request.areas = approved(&request.document);
     loader.close();
     let resources = Resources {
-        sources: loader.provider(),
+        captures: loader.provider(),
         sampling_inputs: retained.access(),
         device: device.clone(),
         queue,
@@ -128,8 +124,8 @@ fn fitting_uses_each_acquired_camera_mapping_across_capture_whites_and_correctio
         let paths: Vec<_> = request
             .document
             .project
-            .source_ids()
-            .map(|id| request.document.source_path(id).unwrap())
+            .photo_ids()
+            .map(|id| request.document.capture_path(id).unwrap())
             .collect();
         let mut bytes = std::fs::read(&paths[1]).unwrap();
         let ifd = u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize;
@@ -178,33 +174,33 @@ fn fitting_uses_each_acquired_camera_mapping_across_capture_whites_and_correctio
 
         document.project.input = request.document.project.input.clone();
         let mut scope: DocumentScope = document.into();
-        let scheduler = source_loading::SourceLoader::new();
-        let sources = scheduler.provider(None);
+        let scheduler = capture_loading::CaptureLoader::new();
+        let captures = scheduler.provider(None);
         let retained = crate::editor::source_sampling::SamplingInputs::fixture(&scope.accepted());
         let sampling_inputs = retained.access();
         let document = scope.accepted();
         let mut acquired_matrices = Vec::new();
-        for id in document.project.source_ids() {
+        for id in document.project.photo_ids() {
             let photo = pollster::block_on(
-                crate::editor::source::acquire(&document, id, sources.clone()).unwrap(),
+                crate::editor::source::acquire(&document, id, captures.clone()).unwrap(),
             )
             .unwrap();
-            let matrix = photo.capture.info().transforms.unity;
+            let matrix = photo.info().transforms.unity;
             let samples = pollster::block_on(sampling_inputs.acquire(
                 &document,
                 id,
-                sources.clone(),
+                captures.clone(),
                 &Cancellation::default(),
             ))
             .unwrap()
             .unwrap();
-            assert_eq!(samples.key.info(), photo.capture.info());
+            assert_eq!(samples.key.info(), photo.info());
             assert_eq!(matrix, samples.key.info().transforms.unity);
             acquired_matrices.push(matrix);
             assert_eq!(&samples.key, &document.source_key(id).unwrap());
         }
         assert_eq!(acquired_matrices[0] != acquired_matrices[1], mixed_matrices);
-        for (id, matrix) in document.project.source_ids().zip(&acquired_matrices) {
+        for (id, matrix) in document.project.photo_ids().zip(&acquired_matrices) {
             let resolved = document.known_info(id).unwrap();
             assert_eq!(resolved.transforms.unity, *matrix);
         }
@@ -226,7 +222,7 @@ fn fitting_uses_each_acquired_camera_mapping_across_capture_whites_and_correctio
             Arc::new(testing::AuthoredRebate::Roll.metadata(&request.document));
         request.areas = approved(&request.document);
         let resources = Resources {
-            sources,
+            captures,
             sampling_inputs,
             device: device.clone(),
             queue,
@@ -254,10 +250,10 @@ fn fitting_uses_each_acquired_camera_mapping_across_capture_whites_and_correctio
                 .all(|value| (value - (3000. / 4031.) * gain).abs() <= (2. / 65535.) * gain)
         );
         assert_eq!(request.document.project, before);
-        for (after, before) in outcome.project(&before).sources.iter().zip(&before.sources) {
+        for (after, before) in outcome.project(&before).photos.iter().zip(&before.photos) {
             assert_eq!(
-                (after.id, &after.path, after.orientation),
-                (before.id, &before.path, before.orientation)
+                (after.id, &after.source, after.orientation),
+                (before.id, &before.source, before.orientation)
             );
         }
         scheduler.close();

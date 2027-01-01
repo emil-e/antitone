@@ -96,19 +96,19 @@ pub fn read_grid(
 pub fn proxy(
     context: &Context,
     queue: &Queue,
-    source: &crate::scan::CapturedSource,
-) -> Result<crate::source::SourceProxy, Error> {
+    source: &crate::scan::LoadedCapture,
+) -> Result<crate::capture::CaptureProxy, Error> {
     proxy_with_cancel(context, queue, source, || false)
 }
 
 pub(crate) fn proxy_with_cancel(
     context: &Context,
     queue: &Queue,
-    source: &crate::scan::CapturedSource,
+    source: &crate::scan::LoadedCapture,
     cancelled: impl Fn() -> bool,
-) -> Result<crate::source::SourceProxy, Error> {
-    use crate::source::SourceProxy;
-    let size = SourceProxy::dimensions_for(source.area())?;
+) -> Result<crate::capture::CaptureProxy, Error> {
+    use crate::capture::CaptureProxy;
+    let size = CaptureProxy::dimensions_for(source.area())?;
     let pixels = read_grid(
         context,
         queue,
@@ -117,7 +117,7 @@ pub(crate) fn proxy_with_cancel(
         size,
         cancelled,
     )?;
-    Ok(SourceProxy::from_samples(source, pixels)?)
+    Ok(CaptureProxy::from_samples(source, pixels)?)
 }
 
 #[cfg(test)]
@@ -170,7 +170,7 @@ mod tests {
     fn camera(fixture: &Fixture) -> Value {
         let file = fixture.write();
         let capture = antitone_raw::capture::decode(file.path()).unwrap();
-        super::super::develop(crate::source::FileKey::new(file.path()), Arc::new(capture)).unwrap()
+        super::super::develop(crate::capture::FileKey::new(file.path()), Arc::new(capture)).unwrap()
     }
 
     #[test]
@@ -185,7 +185,7 @@ mod tests {
             ..Default::default()
         }
         .write();
-        let source = crate::scan::CapturedSource::open(file.path()).unwrap();
+        let source = crate::scan::LoadedCapture::open(file.path()).unwrap();
         let (device, queue) = crate::gpu::test_device();
         let context = Context::new(&device, CachePolicy::default());
         let proxy = proxy(&context, &queue, &source).unwrap();

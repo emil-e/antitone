@@ -328,7 +328,7 @@ fn failed_open_and_successful_import_preserve_the_selected_tab() {
                 editor.inspector_tab,
                 crate::editor::ui::InspectorTab::Rendering
             );
-            assert_eq!(editor.document.accepted().project.sources.len(), 1);
+            assert_eq!(editor.document.accepted().project.photos.len(), 1);
         });
     });
 }
@@ -342,7 +342,7 @@ fn section_scope_and_filmstrip_preferences_restore_in_a_fresh_context_without_pr
     editor
         .document
         .viewer
-        .reset(editor.document.accepted().project.source_ids().next());
+        .reset(editor.document.accepted().project.photo_ids().next());
     editor
         .document
         .fixture()
@@ -389,7 +389,7 @@ fn section_scope_and_filmstrip_preferences_restore_in_a_fresh_context_without_pr
             .document
             .accepted()
             .project
-            .sources
+            .photos
             .first()
             .map(|source| source.id),
     );

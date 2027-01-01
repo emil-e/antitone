@@ -119,7 +119,7 @@ impl CameraFixture {
             },
         );
         let matrix = source.camera_matrix();
-        validate_camera_range(matrix, field.as_deref(), source.continuous).unwrap();
+        validate_camera_range(matrix, field.as_deref(), source.source_gain()).unwrap();
         let corrected = camera_image(camera, field, Mapping::Resident(source.geometry())).unwrap();
         let view = crate::photographic::stages::interpretation::InspectionView::from_parameters(
             parameters,

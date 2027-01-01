@@ -28,13 +28,13 @@ The workspace supplies the chosen path. [Flat-field](../crates/editor/src/editor
 
 Apply takes the reference capture and an integer source rectangle, then closes the tool immediately. The document’s Flat-field component holds a [project edit](../crates/editor/src/editor/editing/session.rs) while it estimates the map and prepares its GPU copy. Only then does it commit the correction and record history. Reset uses the same edit path. Failure preserves the previous correction and working photo, with [acknowledged feedback](editor.md#dialogs-return-answers-to-their-workflows).
 
-Map preparation depends on the map and GPU limits. Photographic consumers check their captured source identity, geometry and numerical execution when using it. The reference filename is descriptive provenance.
+Map preparation depends on the map and GPU limits. Photographic consumers check capture identity, geometry and numerical execution when using it. The reference filename is descriptive provenance.
 
 ## Apply gains before inversion
 
 The rectangle limits measurement, not correction. On the original grid, Antitone applies the map across the whole scan at developed pixel centres. Inside the rectangle it interpolates the measured gains. Beyond each edge the gain follows the local slope, gradually levelling off to avoid a visible step or an unbounded correction. At corners both slopes contribute. The extension is limited to one stop per channel relative to the nearest edge or corner. Include as much clean illumination as possible to minimise reliance on extrapolation.
 
-Correction belongs in camera RGB because it compensates the light measured by the scan; inversion is nonlinear, so a gain applied afterward to the positive would mean something different. Crop, turn and straightening do not relocate the illumination pattern in source coordinates, and the retained camera source is unchanged by illumination gains.
+Correction belongs in source RGB because it compensates the light measured by the scan; inversion is nonlinear, so a gain applied afterward to the positive would mean something different. For an [RGB source](processing.md#ordered-rgb-source-measurements), the existing RGB map applies after uncorrected combination. Each output-channel gain is equivalent to one scalar gain on all three channels of its corresponding constituent before summation. The reference tool measures one capture. Crop, turn and straightening do not relocate the illumination pattern in source coordinates, and the retained captures are unchanged by illumination gains.
 
 For each [proxy cell](geometry.md#process-before-averaging), the [correction stage](../crates/core/src/photographic/stages/flat_field/apply.wgsl) multiplies the mean camera RGB by the gains at the original pixel nearest the cell centre. Use original-grid measurements for calibration. Remeasure the field when the physical setup changes.
 
@@ -50,7 +50,7 @@ Correction owns shared GPU preparation of the accepted numeric map. Processing r
 
 **Bypass in preview** compares the working photograph or source inspection without the map. It does not change the saved project or enter undo history. Tools suspend the comparison: measurements and Analyze use the accepted map, as do thumbnails and exports. The comparison is off after reopening.
 
-Importing or removing the reference as a photo is independent of correction. Switching to Digital discards the Film settings, including correction, after confirmation. Applying, bypassing in preview or resetting correction preserves composition and inspection mode. [Projects](projects.md#source-interpretation-and-identity) owns stage switching and source identity.
+Importing or removing the reference as a photo is independent of correction. Switching to Digital discards the Film settings, including correction, after confirmation. Applying, bypassing in preview or resetting correction preserves composition and inspection mode. [Projects](projects.md#source-interpretation-and-identity) owns stage switching and capture identity.
 
 ## Working on this area
 

@@ -18,7 +18,7 @@ fn documented_states_render() {
         harness.enter(|editor, cx| editor.add_raws(roll.scans.clone(), cx));
         wait_for_photo(&mut harness);
         assert_eq!(
-            harness.read(|editor| editor.document.accepted().project.sources.len()),
+            harness.read(|editor| editor.document.accepted().project.photos.len()),
             roll_size,
             "all scans must be imported"
         );
@@ -133,8 +133,8 @@ impl CaptureRoll {
         };
         let project = crate::project::Project::load(&path).unwrap();
         let scans: Vec<_> = project
-            .source_ids()
-            .map(|id| project.resolve_path(id, &path).unwrap())
+            .captures()
+            .map(|capture| capture.resolve(Some(&path)))
             .collect();
         assert!(scans.len() >= 2, "the walkthrough needs a roll");
         let find = |variable: &str| {
@@ -183,7 +183,7 @@ fn wait_for_photo(harness: &mut Harness<'_, Editor>) {
 
 fn visit(harness: &mut Harness<'_, Editor>, index: usize) {
     harness.enter(|e, cx| {
-        let id = e.document.accepted().project.sources[index].id;
+        let id = e.document.accepted().project.photos[index].id;
         e.browse_photo(id, cx);
     });
     wait_for_photo(harness);
@@ -273,7 +273,7 @@ fn settle_positive(harness: &mut Harness<'_, Editor>) {
         e.document
             .thumbnails
             .ready_count(&e.document.accepted(), e.preview_target())
-            == e.document.accepted().project.sources.len()
+            == e.document.accepted().project.photos.len()
     });
     settle_view(harness);
 }

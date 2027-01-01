@@ -88,7 +88,10 @@ fn assert_matched_reference_in_views(film_enabled: bool) {
                 0.
             );
             assert_eq!(editor.photo_settings().exposure, 0.);
-            let reference = editor.document.view().loaded().unwrap().reference.unwrap();
+            assert!(editor.document.view().loaded().is_some());
+            let id = editor.document.view().id().unwrap();
+            let document = editor.document.accepted();
+            let reference = document.exposure_slot(id).get().unwrap();
             assert!(matches!(
                 reference,
                 crate::exposure_reference::ReferenceExposure::Matched(_)
@@ -152,11 +155,13 @@ fn explicit_digital_switch_prepares_reused_negative_pixels_before_ready() {
             !editor.interaction_blocked()
                 && editor.document.view().preview().working.support_ready()
         });
-        let (selected, native, capture_key) = h.read(|editor| {
-            assert!(editor.document.accepted().project.input.is_negative());
+        let (selected, native, source_key) = h.read(|editor| {
+            let document = editor.document.accepted();
+            assert!(document.project.input.is_negative());
+            let id = editor.document.view().id().unwrap();
             let ready = editor.document.view().loaded().unwrap();
-            assert!(ready.reference.is_none());
-            (editor.document.view().id(), ready.capture, ready.key)
+            assert!(document.exposure_slot(id).get().is_none());
+            (id, ready, document.source_key(id).unwrap())
         });
         h.enter(|editor, cx| editor.add_raws(vec![second], cx));
         wait_for(&mut h, |editor| {
@@ -164,11 +169,12 @@ fn explicit_digital_switch_prepares_reused_negative_pixels_before_ready() {
                 && editor.document.view().preview().working.support_ready()
         });
         h.read(|editor| {
-            assert!(editor.document.accepted().project.input.is_negative());
-            assert_eq!(editor.document.view().id(), selected);
+            let document = editor.document.accepted();
+            assert!(document.project.input.is_negative());
+            assert_eq!(editor.document.view().id(), Some(selected));
             let ready = editor.document.view().loaded().unwrap();
-            assert!(ready.reference.is_none());
-            assert!(Arc::ptr_eq(&native, &ready.capture));
+            assert!(document.exposure_slot(selected).get().is_none());
+            assert!(Arc::ptr_eq(&native, &ready));
         });
 
         stage(&mut h, "Conversion");
@@ -193,19 +199,21 @@ fn explicit_digital_switch_prepares_reused_negative_pixels_before_ready() {
                 editor.document.accepted().project.input,
                 crate::processing::InputSettings::Digital {}
             );
-            assert_eq!(editor.document.view().id(), selected);
+            assert_eq!(editor.document.view().id(), Some(selected));
             let ready = editor.document.view().loaded().unwrap();
             assert_eq!(
-                ready.key, capture_key,
+                ready.key(),
+                &source_key,
                 "changing interpretation must keep the original capture key"
             );
             assert!(
-                Arc::ptr_eq(&native, &ready.capture),
+                Arc::ptr_eq(&native, &ready),
                 "Digital must meter the same selected capture"
             );
-            let reference = ready
-                .reference
-                .as_ref()
+            let document = editor.document.accepted();
+            let reference = document
+                .exposure_slot(selected)
+                .get()
                 .expect("Digital readiness must include preparation");
             assert!((reference.ev() - 1.3).abs() < 0.03, "{reference:?}");
             assert!(!editor.document.view().showing_source());
@@ -237,15 +245,16 @@ fn opening_same_source_with_different_normalization_replaces_navigation_pixels_a
     let mut document = Document::default();
     document.project.input = crate::processing::InputSettings::Digital {};
     document.import(&[file.path().to_owned()]).unwrap();
-    let id = document.project.sources[0].id;
+    let id = document.project.photos[0].id;
     let document: crate::editor::document_scope::DocumentScope = document.into();
-    let loader = crate::source::SourceLoader::new();
-    crate::editor::prepare_source(&document.accepted(), id, &loader, None);
+    let loader = crate::capture::CaptureLoader::new();
+    crate::editor::prepare_photo(&document.accepted(), id, &loader, None);
     document.capture().save(&first, Save::New).unwrap();
     let mut saved = Project::load(&first).unwrap();
-    let source = saved.source_mut(id).unwrap();
-    assert!((source.starting_ev.unwrap() - 1.3).abs() < 0.03);
-    source.starting_ev = Some(0.);
+    let photo = saved.photo_mut(id).unwrap();
+    let capture = photo.source.first_capture();
+    assert!((capture.starting_ev.unwrap() - 1.3).abs() < 0.03);
+    photo.source.set_starting_ev(Some(0.));
     saved.save(&second, Save::New).unwrap();
 
     editor_harness_with_thumbnails(true, |mut h, capture| {
@@ -285,9 +294,11 @@ fn opening_same_source_with_different_normalization_replaces_navigation_pixels_a
             h.render().unwrap();
             let center = h.read(|editor| {
                 if stage > 0 {
+                    assert!(editor.document.view().loaded().is_some());
+                    assert_eq!(editor.document.view().id(), Some(id));
                     assert_eq!(
-                        editor.document.view().loaded().unwrap().reference,
-                        Some(ReferenceExposure::Recorded(0.))
+                        editor.document.accepted().exposure_slot(id).get(),
+                        Some(&ReferenceExposure::Recorded(0.))
                     );
                 }
                 editor.canvas_layout().unwrap().0.image.center()
@@ -321,7 +332,7 @@ fn opening_same_source_with_different_normalization_replaces_navigation_pixels_a
 fn unusable_recorded_digital_ev_leaves_source_view_and_other_photos_available() {
     use crate::{
         exposure_reference::ReferenceExposure,
-        project::{Project, Save, Source},
+        project::{Photo, Project, Save},
     };
 
     let directory = tempfile::tempdir().unwrap();
@@ -331,13 +342,21 @@ fn unusable_recorded_digital_ev_leaves_source_view_and_other_photos_available() 
         ..Default::default()
     };
     let bad = project
-        .add_source(Source::new(fixture("roll-0.dng")))
+        .add_photo(Photo::from_capture(fixture("roll-0.dng")))
         .unwrap();
     let good = project
-        .add_source(Source::new(fixture("roll-1.dng")))
+        .add_photo(Photo::from_capture(fixture("roll-1.dng")))
         .unwrap();
-    project.source_mut(bad).unwrap().starting_ev = Some(1000.);
-    project.source_mut(good).unwrap().starting_ev = Some(0.);
+    project
+        .photo_mut(bad)
+        .unwrap()
+        .source
+        .set_starting_ev(Some(1000.));
+    project
+        .photo_mut(good)
+        .unwrap()
+        .source
+        .set_starting_ev(Some(0.));
     project.save(&path, Save::New).unwrap();
 
     editor_harness(|mut h, _| {
@@ -355,8 +374,11 @@ fn unusable_recorded_digital_ev_leaves_source_view_and_other_photos_available() 
         });
         h.read(|editor| {
             assert_eq!(editor.document.view().id(), Some(bad));
-            let ready = editor.document.view().loaded().unwrap();
-            assert_eq!(ready.reference, Some(ReferenceExposure::Recorded(1000.)));
+            assert!(editor.document.view().loaded().is_some());
+            assert_eq!(
+                editor.document.accepted().exposure_slot(bad).get(),
+                Some(&ReferenceExposure::Recorded(1000.))
+            );
             assert!(!editor.document.dirty());
         });
 
@@ -382,7 +404,8 @@ fn unusable_recorded_digital_ev_leaves_source_view_and_other_photos_available() 
             assert!(!painted.view().capture().is_inspection());
             assert!(!editor.document.dirty());
             let saved = crate::editor::tests::project_for_save(&editor.document.capture());
-            assert_eq!(saved.source(bad).unwrap().starting_ev, Some(1000.));
+            let capture = saved.photo(bad).unwrap().source.first_capture();
+            assert_eq!(capture.starting_ev, Some(1000.));
         });
     });
 }
@@ -406,8 +429,8 @@ fn cold_open_preserves_metadata_and_valid_extreme_normalized_layers_render() {
     let mut document = Document::default();
     document.project.input = crate::processing::InputSettings::Digital {};
     document.import(&[first, second]).unwrap();
-    let id = document.project.sources[0].id;
-    let other_id = document.project.sources[1].id;
+    let id = document.project.photos[0].id;
+    let other_id = document.project.photos[1].id;
     let mut layers = AdjustmentLayers::default();
     for exposure in [16., 16., 16., 16., 16., 16., 16., 5.5] {
         layers
@@ -420,12 +443,12 @@ fn cold_open_preserves_metadata_and_valid_extreme_normalized_layers_render() {
             )
             .unwrap();
     }
-    document.project.source_mut(id).unwrap().adjustment_layers = Some(layers);
+    document.project.photo_mut(id).unwrap().adjustment_layers = Some(layers);
     super::super::processing::source_stages(
         None,
         document.project.input.clone(),
         document.project.input.film_baseline(),
-        document.project.source(id).unwrap(),
+        document.project.photo(id).unwrap(),
         document.fixture_area(id),
     )
     .expect("the authored controls are valid before source preparation");
@@ -433,10 +456,11 @@ fn cold_open_preserves_metadata_and_valid_extreme_normalized_layers_render() {
     assert!(
         crate::project::Project::load(&path)
             .unwrap()
-            .source(id)
+            .photo(id)
             .unwrap()
-            .starting_ev
-            .is_none()
+            .source
+            .captures()
+            .all(|capture| capture.starting_ev.is_none())
     );
     let accepted =
         Document::open(&path).expect("metadata Open defers this unresolved numerical domain");
@@ -503,7 +527,7 @@ fn cold_open_preserves_metadata_and_valid_extreme_normalized_layers_render() {
             let mut fixture = editor.document.fixture();
             let layers = fixture
                 .project
-                .source_mut(id)
+                .photo_mut(id)
                 .unwrap()
                 .adjustment_layers
                 .as_mut()

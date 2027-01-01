@@ -11,7 +11,7 @@ pub(super) fn depart(harness: &mut Harness<'_, Editor>, keyboard: bool) {
     harness.read(|editor| {
         assert_eq!(
             editor.document.view().id(),
-            Some(editor.document.accepted().project.sources[1].id)
+            Some(editor.document.accepted().project.photos[1].id)
         );
     });
     wait_for(harness, |editor| !editor.document.view().loading());
@@ -161,7 +161,7 @@ fn flat_reference_survives_browsing_and_apply_uses_its_captured_reference() {
                         .view()
                         .loaded()
                         .unwrap()
-                        .key
+                        .key()
                         .path()
                         .file_name()
                         .unwrap(),
@@ -203,9 +203,9 @@ fn flat_reference_survives_browsing_and_apply_uses_its_captured_reference() {
                     .document
                     .accepted()
                     .project
-                    .source_ids()
+                    .photo_ids()
                     .collect::<Vec<_>>(),
-                before.source_ids().collect::<Vec<_>>()
+                before.photo_ids().collect::<Vec<_>>()
             );
             assert_eq!(editor.history_label(Direction::Undo), Some("Correction"));
         });

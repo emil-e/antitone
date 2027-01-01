@@ -14,7 +14,7 @@ use crate::{
     canvas::Canvas,
     crop::Crop,
     geometry::SourcePoint,
-    project::SourceId,
+    project::PhotoId,
     spatial_metadata::Metadata,
     viewport::{CanvasLayout, Viewport},
 };
@@ -42,7 +42,7 @@ impl Suggestions {
     /// A one-photo suggestion seeds the caller's existing draft without installing a batch review.
     pub(super) fn propose_photo_crop<'s>(
         &self,
-        photo: SourceId,
+        photo: PhotoId,
         cx: &Context<'s>,
     ) -> Option<impl Future<Output = Option<Result<Crop, String>>> + use<'s>> {
         let selected = self.viewer.selected()?;
@@ -122,17 +122,17 @@ impl AutoCrop {
             && self.viewer.current().selected().is_some()
             && self.writer.reader().accepted().is_ok_and(|document| {
                 document.project.input.capabilities().auto_crop
-                    && !document.project.sources.is_empty()
+                    && !document.project.photos.is_empty()
             })
     }
 
     pub(super) fn start_roll(&self, cx: &Context<'_>) {
         if let Ok(document) = self.writer.reader().accepted() {
-            self.start_review(document.project.source_ids().collect(), cx);
+            self.start_review(document.project.photo_ids().collect(), cx);
         }
     }
 
-    pub(super) fn start_review(&self, photos: Vec<SourceId>, cx: &Context<'_>) -> Option<()> {
+    pub(super) fn start_review(&self, photos: Vec<PhotoId>, cx: &Context<'_>) -> Option<()> {
         if photos.is_empty() || !self.review_available() || !cx.input_available() {
             return None;
         }
@@ -147,7 +147,7 @@ impl AutoCrop {
             let installation = receipt.await.ok()?;
             let draft = regions.await.and_then(|metadata| {
                 let document = reader.accepted().ok()?;
-                if !cx.input_available() || document.project.sources.is_empty() {
+                if !cx.input_available() || document.project.photos.is_empty() {
                     return None;
                 }
                 let inputs = Inputs::new(document, metadata, viewer.current().selected());
@@ -299,24 +299,21 @@ impl tool::Tool for ReviewTool {
                     Some("Crop proposals are out of date")
                 };
                 if let Some(warning) = warning {
-                    preview.warnings.push((entry.source, warning.into()));
-                } else if let Ok(source) = project.source(entry.source)
+                    preview.warnings.push((entry.photo, warning.into()));
+                } else if let Ok(photo) = project.photo(entry.photo)
                     && let Ok(composition) = source_composition(
                         &inputs.document,
                         inputs.selected.as_ref(),
-                        source,
-                        entry.info.area.into(),
+                        photo,
+                        entry.key.info().area.into(),
                     )
                     .and_then(|composition| composition.cropped(entry.crop()))
                 {
-                    preview
-                        .images
-                        .compositions
-                        .push((entry.source, composition));
+                    preview.images.compositions.push((entry.photo, composition));
                 }
             }
             for (id, reason) in &draft.problems {
-                if !preview.warnings.iter().any(|(source, _)| source == id) {
+                if !preview.warnings.iter().any(|(photo, _)| photo == id) {
                     let warning = if current {
                         reason.as_str()
                     } else {
@@ -399,12 +396,12 @@ impl tool::Tool for ReviewTool {
                         ));
                         return tool::Outcome::Finish;
                     }
-                    Err(Rejection { source, error }) => {
+                    Err(Rejection { photo, error }) => {
                         let reason = reason(error);
-                        if let Some(source) = source
+                        if let Some(photo) = photo
                             && let Some(draft) = self.draft_mut()
                         {
-                            draft.record_problem(source, reason.clone());
+                            draft.record_problem(photo, reason.clone());
                         }
                         self.session.status.set(format!(
                             "Auto-crop not applied: {reason}. Cancel and start again."
@@ -499,18 +496,18 @@ impl Draft {
                 .set("Auto-crop margin rejected: invalid percentage");
             return;
         }
-        let mut failed_source = None;
+        let mut failed_photo = None;
         let proposals = self
             .entries
             .iter()
             .map(|entry| {
-                failed_source = Some(entry.source);
-                if !inputs.loaded_source_matches(entry.source, &entry.file) {
+                failed_photo = Some(entry.photo);
+                if !inputs.loaded_source_matches(entry.photo, &entry.key) {
                     return Err(Error::UnusableSample(
                         "source changed; Cancel and start Auto-crop again",
                     ));
                 }
-                let active = entry.info.area.into();
+                let active = entry.key.info().area.into();
                 framing::inward_margin(entry.proposal, active, percent)
                     .map(|crop| accepted(crop, active))
             })
@@ -528,7 +525,7 @@ impl Draft {
             Err(error) => {
                 let reason = reason(error);
                 self.record_problem(
-                    failed_source.expect("failed proposal retains source"),
+                    failed_photo.expect("failed proposal retains source"),
                     reason.clone(),
                 );
                 session
@@ -541,7 +538,7 @@ impl Draft {
 
 #[derive(Clone, Copy)]
 struct MarginDrag {
-    source: SourceId,
+    photo: PhotoId,
     proposal: Crop,
     handle: [i8; 2],
     start: [f64; 2],
@@ -629,7 +626,7 @@ impl Draft {
             .and_then(|point| hit(outline, point).map(|handle| (point, handle)));
         if response.drag_started_by(egui::PointerButton::Primary) {
             *active_drag = press.map(|(point, handle)| MarginDrag {
-                source: entry.source,
+                photo: entry.photo,
                 proposal: entry.proposal,
                 handle,
                 start: entry.proposal.local_point(
@@ -640,8 +637,8 @@ impl Draft {
                 percent: self.margin,
             });
         }
-        let drag = active_drag
-            .filter(|drag| drag.source == entry.source && drag.proposal == entry.proposal);
+        let drag =
+            active_drag.filter(|drag| drag.photo == entry.photo && drag.proposal == entry.proposal);
         let claimed = drag.is_some() && response.dragged_by(egui::PointerButton::Primary)
             || press.is_some() && response.clicked_by(egui::PointerButton::Primary);
         if let Some(drag) = drag

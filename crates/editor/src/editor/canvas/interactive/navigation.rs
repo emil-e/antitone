@@ -89,7 +89,7 @@ mod tests {
             OutputTarget,
             preview::{PhotographRequest, PreviewRenderer},
         },
-        scan::CapturedSource,
+        scan::LoadedCapture,
     };
 
     #[test]
@@ -100,7 +100,7 @@ mod tests {
             let (device, queue) = gpu::submission::request_device(&adapter, &Default::default())
                 .await
                 .unwrap();
-            let source = CapturedSource::open(
+            let source = LoadedCapture::open(
                 &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                     .join("../../tests/fixtures/raw/patches.dng"),
             )
@@ -120,6 +120,7 @@ mod tests {
             let renderer = PreviewRenderer::new(context.clone(), queue.clone(), looks.clone());
             let compositor = ViewCompositor::new(&device).await.unwrap();
             let capture = PhotographRequest::inspection(ProcessingParameters::source()).unwrap();
+            let source = crate::source_recipe::LoadedSource::capture(source);
             let request = renderer
                 .working_view(&source, &capture, detail_area, OutputTarget::Srgb, [64, 48])
                 .await

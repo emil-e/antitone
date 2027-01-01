@@ -179,14 +179,14 @@ fn pickers_paint_the_normal_source_and_positive_in_straightened_frames() {
                 // A uniform placeholder cannot supply the authored native patch colours.
                 let preview = e.display.renderer.as_ref().unwrap();
                 let ready = e.document.view().loaded().unwrap();
-                let pixels = crate::scan::SourceProxy::from_cached(
+                let pixels = crate::scan::CaptureProxy::from_cached(
                     [2, 2],
                     vec![[0.125, 0.125, 0.125, 0.]; 4],
-                    ready.key.info().transforms.unity,
+                    ready.key().info().transforms.unity,
                 )
                 .unwrap();
                 let proxy =
-                    crate::editor::tests::fixture_proxy(preview, Arc::new(pixels), &ready.key);
+                    crate::editor::tests::fixture_proxy(preview, Arc::new(pixels), ready.key());
                 e.document.view().preview_mut().set_proxy(proxy);
             });
             let (tab, label, kind) = if angle == 0. {
@@ -218,7 +218,7 @@ fn pickers_paint_the_normal_source_and_positive_in_straightened_frames() {
                     .view()
                     .loaded()
                     .unwrap()
-                    .key
+                    .key()
                     .info()
                     .transforms
                     .unity;
@@ -229,7 +229,7 @@ fn pickers_paint_the_normal_source_and_positive_in_straightened_frames() {
                     matches!(kind, PickerCase::Wb).then(|| {
                         e.document
                             .project_snapshot()
-                            .source(e.document.view().id().unwrap())
+                            .photo(e.document.view().id().unwrap())
                             .map(|source| source.grade_snapshot())
                             .and_then(|layers| {
                                 crate::adjustment_layers::AdjustmentLayerPipeline::new(
@@ -310,7 +310,7 @@ fn viewer_tools_use_widget_drafts_cancel_and_apply_at_both_layouts() {
             let mut expected = before;
             harness.read(|editor| {
                 expected
-                    .source_mut(editor.document.view().id().unwrap())
+                    .photo_mut(editor.document.view().id().unwrap())
                     .unwrap()
                     .crop = Some(draft)
             });
@@ -400,7 +400,7 @@ fn viewer_tools_use_widget_drafts_cancel_and_apply_at_both_layouts() {
                     });
                     harness.read(|editor| {
                         let layers = expected
-                            .source_mut(editor.document.view().id().unwrap())
+                            .photo_mut(editor.document.view().id().unwrap())
                             .unwrap()
                             .adjustment_layers
                             .as_mut()
@@ -600,9 +600,9 @@ fn flat_reference_support_fits_both_layouts_and_widgets_cancel_or_apply() {
                     .document
                     .accepted()
                     .project
-                    .source_ids()
+                    .photo_ids()
                     .collect::<Vec<_>>(),
-                before.source_ids().collect::<Vec<_>>()
+                before.photo_ids().collect::<Vec<_>>()
             )
         });
         harness.read(|editor| assert_eq!(editor.document.accepted().project.dmin(), before.dmin()));

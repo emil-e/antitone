@@ -1,4 +1,6 @@
-use super::{CameraIdentity, CapturedSource};
+#[cfg(test)]
+use super::LoadedCapture;
+use crate::source_recipe::{SourceKey, SourcePixels, SourceRecipe};
 use crate::{
     Error,
     evaluation::{Context, Value},
@@ -28,10 +30,10 @@ pub struct CameraReference<'a> {
 }
 
 impl<'a> CameraReference<'a> {
-    pub fn new(source: &CapturedSource, context: &'a Context, queue: &'a Queue) -> Result<Self> {
+    pub fn new(source: &impl SourcePixels, context: &'a Context, queue: &'a Queue) -> Result<Self> {
         Ok(Self {
-            area: source.area(),
-            light: camera::camera_source(source)?,
+            area: source.source_key().info().area.into(),
+            light: SourceRecipe::from_pixels(source, None).original(source, None)?,
             context,
             queue,
             tiles: RefCell::default(),
@@ -95,7 +97,7 @@ pub struct ImageSource<'a> {
 /// Output identity retains source provenance without retaining native pixel ownership.
 #[derive(Clone)]
 pub struct ImageIdentity {
-    camera: CameraIdentity,
+    camera: SourceKey,
     input: InputInterpretation,
     matrix: DMat3,
     correction: Option<Arc<FlatField>>,
@@ -112,7 +114,7 @@ impl PartialEq for ImageIdentity {
 
 impl<'a> ImageSource<'a> {
     pub fn new(
-        source: &CapturedSource,
+        source: &impl SourcePixels,
         input: impl Into<InputInterpretation>,
         reference_ev: Option<f64>,
         correction: Option<Arc<FlatField>>,
@@ -120,31 +122,31 @@ impl<'a> ImageSource<'a> {
         queue: &'a Queue,
     ) -> Result<Self> {
         let input = input.into();
-        let matrix = input.camera_matrix(&source.info().transforms, reference_ev)?;
+        let matrix = input.camera_matrix(&source.source_key().info().transforms, reference_ev)?;
         Self::with_transform(source, input, matrix, correction, context, queue)
     }
 
     #[cfg(feature = "project")]
     pub fn from_recipe(
-        source: &CapturedSource,
-        recipe: &crate::image_recipe::SourceRecipe,
+        source: &impl SourcePixels,
+        recipe: &crate::image_recipe::NeutralRecipe,
         context: &'a Context,
         queue: &'a Queue,
     ) -> Result<Self> {
-        recipe.require_source(source)?;
+        recipe.source.require_source(source)?;
         let (input, matrix) = recipe.processing_transform()?;
         Self::with_transform(
             source,
             input,
             matrix,
-            recipe.correction().cloned(),
+            recipe.source.correction().cloned(),
             context,
             queue,
         )
     }
 
     fn with_transform(
-        source: &CapturedSource,
+        source: &impl SourcePixels,
         input: InputInterpretation,
         matrix: DMat3,
         correction: Option<Arc<FlatField>>,
@@ -153,7 +155,7 @@ impl<'a> ImageSource<'a> {
     ) -> Result<Self> {
         let pipeline = InputPipeline::new(input, matrix)?;
         let identity = ImageIdentity {
-            camera: source.identity(),
+            camera: source.source_key(),
             input,
             matrix,
             correction,
@@ -198,7 +200,7 @@ mod tests {
         let (device, queue) = crate::gpu::test_device();
         let context = Context::new(&device, Default::default());
         let file = crate::raw::fixture::bayer_dng();
-        let native = CapturedSource::open(file.path()).unwrap();
+        let native = LoadedCapture::open(file.path()).unwrap();
         let first = ImageSource::new(
             &native,
             InputInterpretation::Digital,
@@ -224,7 +226,7 @@ mod tests {
         assert!(first.identity() != second.identity());
         assert!(first.identity() == &identity);
         assert_eq!(first.sample([32, 32]).unwrap(), before);
-        let reloaded = CapturedSource::open(file.path()).unwrap();
+        let reloaded = LoadedCapture::open(file.path()).unwrap();
         let image = ImageSource::new(
             &reloaded,
             InputInterpretation::Digital,
@@ -245,8 +247,8 @@ mod tests {
         let (device, queue) = crate::gpu::test_device();
         let context = Context::new(&device, Default::default());
         let file = crate::raw::fixture::bayer_dng();
-        let first = CapturedSource::open(file.path()).unwrap();
-        let second = CapturedSource::open(file.path()).unwrap();
+        let first = LoadedCapture::open(file.path()).unwrap();
+        let second = LoadedCapture::open(file.path()).unwrap();
         let image = ImageSource::new(
             &first,
             InputInterpretation::Digital,
@@ -278,7 +280,7 @@ mod tests {
         let context = Context::new(&device, Default::default());
         let file = crate::raw::fixture::bayer_dng();
         let (identity, native) = {
-            let scan = CapturedSource::open(file.path()).unwrap();
+            let scan = LoadedCapture::open(file.path()).unwrap();
             let image = ImageSource::new(
                 &scan,
                 InputInterpretation::Digital,

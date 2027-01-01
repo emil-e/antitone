@@ -440,7 +440,7 @@ fn one_photographic_grade_runs_on_independently_resolved_digital_and_negative_in
                             )
                             .unwrap();
                         assert!(
-                            pipeline.require_source(&source).is_err(),
+                            pipeline.require_capture(&source).is_err(),
                             "pairs must remain within the actual composed source, not the grade's old extent"
                         );
                     }

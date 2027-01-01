@@ -19,7 +19,7 @@ use antitone::{
     profiles,
     raw::Rect,
     rendering::OutputTarget,
-    scan::{CameraReference, CapturedSource},
+    scan::{CameraReference, LoadedCapture},
 };
 use glam::DVec3;
 use std::{path::Path, time::Instant};
@@ -39,7 +39,7 @@ fn corrected_full_size_tiff_and_ap0_exr_reopen() {
     });
     let context = antitone::evaluation::Context::new(&device, Default::default());
     let map = {
-        let reference = CapturedSource::open(&root.join("samples/DSC01739.ARW")).unwrap();
+        let reference = LoadedCapture::open(&root.join("samples/DSC01739.ARW")).unwrap();
         let light = camera_source(&reference).unwrap();
         let support = reference_field::suggest_from_light(
             &context,
@@ -52,7 +52,7 @@ fn corrected_full_size_tiff_and_ap0_exr_reopen() {
         .unwrap();
         reference_field::estimate_from_light(&context, &queue, light, support, || false).unwrap()
     };
-    let scan = CapturedSource::open(&root.join("samples/DSC01737.ARW")).unwrap();
+    let scan = LoadedCapture::open(&root.join("samples/DSC01737.ARW")).unwrap();
     let a = scan.area();
     // This diagnostic base exercises signed/HDR export rather than calibrating the film.
     let dmin = antitone::sampling::camera::reference(

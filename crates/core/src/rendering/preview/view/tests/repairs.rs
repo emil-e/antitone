@@ -11,7 +11,7 @@ use crate::{
 };
 
 fn repaired(
-    scan: &CapturedSource,
+    scan: &LoadedCapture,
     camera: &crate::scan::CameraReference<'_>,
 ) -> (Vec<Replacement>, Arc<crate::repair::EvaluatedRepair>) {
     let roll = FilmBaseline::default();
@@ -199,7 +199,7 @@ fn repaired_materialization_joins_live_consumers_after_one_waiter_retires() {
 fn render_repaired(
     device: &wgpu::Device,
     queue: &crate::gpu::submission::Queue,
-    scan: &Arc<CapturedSource>,
+    scan: &Arc<LoadedCapture>,
     renderer: &Arc<crate::render_fixture::RenderFixture>,
     base: Arc<PreparedRaster>,
     replacements: &[Replacement],

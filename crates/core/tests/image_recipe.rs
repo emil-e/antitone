@@ -4,13 +4,13 @@ mod recipe_fixture;
 use antitone::{
     flat_field::{FlatField, FlatFieldSettings},
     processing::InputSettings,
-    project::{Project, Save, Source, SourceId},
+    project::{Photo, PhotoId, Project, Save},
     repair::{RepairMask, RepairOrigin},
 };
 use recipe_fixture::RecipeFixture;
 use std::sync::Arc;
 
-fn project() -> (Project, SourceId) {
+fn project() -> (Project, PhotoId) {
     let mut project = Project {
         input: InputSettings::negative(antitone::processing::Calibration {
             dmin: glam::DVec3::splat(0.8),
@@ -18,16 +18,9 @@ fn project() -> (Project, SourceId) {
         ..Default::default()
     };
     let id = project
-        .add_source(Source {
-            id: SourceId(0),
-
-            starting_ev: None,
-            path: "negative.ARW".into(),
-
+        .add_photo(Photo {
             orientation: Some(Default::default()),
-            crop: None,
-            repairs: Default::default(),
-            adjustment_layers: Some(antitone::project::AdjustmentLayers::with_default_global()),
+            ..Photo::from_capture("negative.ARW".into())
         })
         .unwrap();
     (project, id)
@@ -63,9 +56,9 @@ fn saved_negative_noise_reduction_is_roll_wide_and_leaves_the_neutral_prefix_unc
         Some(Default::default())
     );
 
-    let mut second = project.source(first).unwrap().clone();
-    second.path = "other.ARW".into();
-    let second = project.add_source(second).unwrap();
+    let mut second = project.photo(first).unwrap().clone();
+    second.source = antitone::project::Source::capture("other.ARW".into());
+    let second = project.add_photo(second).unwrap();
     let unfiltered = project
         .fixture_recipe(first, [12, 12, 864, 576].into())
         .unwrap();
@@ -142,7 +135,7 @@ fn saved_negative_noise_reduction_is_roll_wide_and_leaves_the_neutral_prefix_unc
 }
 
 #[test]
-fn source_identity_includes_only_active_interpretation_controls() {
+fn changing_interpretation_preserves_the_resolved_source() {
     use antitone::processing::{Illumination, Material};
 
     let (mut project, id) = project();
@@ -154,7 +147,8 @@ fn source_identity_includes_only_active_interpretation_controls() {
     let white = capture(&project);
     project.input.scan_mut().unwrap().illumination = Illumination::NarrowbandRgb {};
     let rgb = capture(&project);
-    assert_ne!(white.neutral, rgb.neutral);
+    assert_eq!(white.neutral.source, rgb.neutral.source);
+    assert_ne!(white.neutral.interpretation, rgb.neutral.interpretation);
     project.input.film_baseline_mut().unwrap().exposure = -1.5;
     project.input.film_baseline_mut().unwrap().wb.tint = 0.45;
     let InputSettings::Film {
@@ -170,12 +164,17 @@ fn source_identity_includes_only_active_interpretation_controls() {
     assert_ne!(rgb.baseline, graded.baseline);
     project.input.set_material(Material::BlackAndWhite {});
     let silver = capture(&project);
-    assert_ne!(rgb.neutral, silver.neutral);
+    assert_eq!(rgb.neutral.source, silver.neutral.source);
+    assert_ne!(rgb.neutral.interpretation, silver.neutral.interpretation);
     assert_eq!(silver.baseline.exposure, -1.5);
     assert_eq!(silver.baseline.wb, Default::default());
     assert_eq!(silver.denoise.unwrap().chroma, 0.);
     assert_eq!(silver.denoise.unwrap().luminance, 0.2);
-    project.source_mut(id).unwrap().starting_ev = Some(2.);
+    project
+        .photo_mut(id)
+        .unwrap()
+        .source
+        .set_starting_ev(Some(2.));
     project.input.scan_mut().unwrap().illumination = Illumination::default();
     project.input.film_baseline_mut().unwrap().wb.tint = -0.5;
     assert_eq!(silver, capture(&project));
@@ -186,8 +185,9 @@ fn source_identity_includes_only_active_interpretation_controls() {
     assert_eq!(colour.baseline.wb.tint, -0.5);
     project.input = InputSettings::Digital {};
     let digital = capture(&project);
+    assert_eq!(digital.neutral.source, white.neutral.source);
     assert_eq!(digital.neutral.starting_exposure().unwrap().ev(), 2.);
-    assert!(digital.neutral.correction().is_none());
+    assert!(digital.neutral.source.correction().is_none());
     assert_eq!(digital.baseline, Default::default());
 }
 
@@ -224,7 +224,7 @@ fn accepted_recipes_capture_grades_composition_and_repair_metadata() {
         .fixture_recipe(id, [12, 12, 864, 576].into())
         .unwrap();
     let repair = project
-        .source_mut(id)
+        .photo_mut(id)
         .unwrap()
         .repairs
         .insert(
@@ -239,7 +239,7 @@ fn accepted_recipes_capture_grades_composition_and_repair_metadata() {
     assert_ne!(empty, repaired);
     assert!(empty.neutral == repaired.neutral);
     let layers = project
-        .source_mut(id)
+        .photo_mut(id)
         .unwrap()
         .adjustment_layers
         .as_mut()
@@ -285,8 +285,8 @@ fn accepted_recipes_capture_grades_composition_and_repair_metadata() {
     );
     project.input = original_gamma;
     let mut metadata = serde_json::to_value(&project).unwrap();
-    metadata["sources"][0]["repairs"][0]["id"] = 4.into();
-    metadata["sources"][0]["repairs"][0]["origin"] = "detected".into();
+    metadata["photos"][0]["repairs"][0]["id"] = 4.into();
+    metadata["photos"][0]["repairs"][0]["origin"] = "detected".into();
     let metadata: Project = serde_json::from_value(metadata).unwrap();
     let captured_metadata = metadata
         .fixture_recipe(id, [12, 12, 864, 576].into())
@@ -295,7 +295,7 @@ fn accepted_recipes_capture_grades_composition_and_repair_metadata() {
     assert_eq!(captured_metadata.repairs[0].id.0, 4);
     assert_eq!(captured_metadata.repairs[0].origin, RepairOrigin::Detected);
     project
-        .source_mut(id)
+        .photo_mut(id)
         .unwrap()
         .repairs
         .remove(repair)
@@ -313,19 +313,19 @@ fn accepted_recipes_capture_grades_composition_and_repair_metadata() {
 #[test]
 fn recipe_capture_uses_the_requested_photo_and_deleted_photos_leave_only_correction_provenance() {
     let (mut project, first) = project();
-    let mut second = project.source(first).unwrap().clone();
-    second.path = "other.ARW".into();
+    let mut second = project.photo(first).unwrap().clone();
+    second.source = antitone::project::Source::capture("other.ARW".into());
     let layers = second.adjustment_layers.as_mut().unwrap();
     layers
         .edit(layers.records()[0].id, |layer| layer.grade.exposure = 2.)
         .unwrap();
-    let second = project.add_source(second).unwrap();
+    let second = project.add_photo(second).unwrap();
     let map = Arc::new(
         FlatField::from_nodes([12, 12, 864, 576], [2, 2], vec![glam::DVec3::ONE; 4]).unwrap(),
     );
-    let field = FlatFieldSettings::new(project.source(second).unwrap().path.clone(), map);
+    let field = FlatFieldSettings::new("other.ARW", map);
     *project.input.flat_field_mut().unwrap() = Some(field.clone());
-    assert!(project.contains_source(first) && project.contains_source(second));
+    assert!(project.contains_photo(first) && project.contains_photo(second));
     let a = project
         .fixture_recipe(first, [12, 12, 864, 576].into())
         .unwrap();
@@ -447,7 +447,7 @@ fn emulation_resolves_from_the_captured_crop_not_its_source_bounds_or_orientatio
     let full = project
         .fixture_recipe(id, [12, 12, 864, 576].into())
         .unwrap();
-    project.source_mut(id).unwrap().crop = Some(antitone::crop::Crop {
+    project.photo_mut(id).unwrap().crop = Some(antitone::crop::Crop {
         center: [444., 300.],
         size: [432, 288],
         angle: 0.21,
@@ -487,7 +487,7 @@ fn emulation_resolves_from_the_captured_crop_not_its_source_bounds_or_orientatio
             .unwrap(),
         0.1152,
     );
-    project.source_mut(id).unwrap().crop = None;
+    project.photo_mut(id).unwrap().crop = None;
     check(&cropped, 0.1152); // An in-flight recipe retains its accepted crop.
 }
 
@@ -497,7 +497,7 @@ fn accepted_look_identity_is_numeric_immutable_and_downstream_of_neutral_repairs
     use std::sync::Arc;
     let (mut project, id) = project();
     project
-        .source_mut(id)
+        .photo_mut(id)
         .unwrap()
         .repairs
         .insert(

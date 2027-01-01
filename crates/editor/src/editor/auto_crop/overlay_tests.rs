@@ -58,7 +58,7 @@ fn margin_drag_uses_source_axes_through_all_turns_reflections_and_nonzero_origin
                         let start = proposal
                             .local_point(composition.frame_to_source(layout.frame_point(point)));
                         let drag = MarginDrag {
-                            source: SourceId(1),
+                            photo: PhotoId(1),
                             proposal,
                             handle,
                             start,
@@ -99,7 +99,7 @@ fn drag_clamps_the_shared_margin_and_outside_points_do_not_hit_an_edge() {
         angle: 0.,
     };
     let drag = MarginDrag {
-        source: SourceId(1),
+        photo: PhotoId(1),
         proposal,
         handle: [-1, 0],
         start: [2., 200.],
@@ -182,8 +182,7 @@ fn batch_view_and_margin_edits_preserve_accepted_composition_and_normal_navigati
         let (project, viewport, area) = app.update(|editor| {
             let project = editor.document.accepted().project.clone();
             let viewport = editor.document.view().viewport();
-            editor
-                .begin_auto_crop_review(editor.document.accepted().project.source_ids().collect());
+            editor.begin_auto_crop_review(editor.document.accepted().project.photo_ids().collect());
             assert!(editor.auto_crop_context());
             let area = editor.document.view().loaded().unwrap().area();
 
@@ -238,8 +237,7 @@ fn batch_view_and_margin_edits_preserve_accepted_composition_and_normal_navigati
             assert_eq!(editor.document.view().viewport(), viewport);
             assert_eq!(editor.document.accepted().project, project);
 
-            editor
-                .begin_auto_crop_review(editor.document.accepted().project.source_ids().collect());
+            editor.begin_auto_crop_review(editor.document.accepted().project.photo_ids().collect());
             editor.begin_crop();
             assert!(editor.document.crop_edit().is_some() && !editor.auto_crop_context());
             editor.finish_auto_crop(false);

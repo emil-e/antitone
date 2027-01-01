@@ -7,7 +7,7 @@ fn a_completed_reply_cannot_publish_after_a_peer_changes_or_the_roll_grows() {
         let (scheduler, _) = observed();
         let mut editor = fixture(scheduler.clone());
         let accepted = editor.document.accepted().project.clone();
-        let peer = accepted.sources[1].id;
+        let peer = accepted.photos[1].id;
         let metadata = supplied(&mut editor);
         *editor.document.spatial.store() = crate::spatial_metadata::Store::default();
         let reply = programmed(&mut editor);
@@ -21,7 +21,7 @@ fn a_completed_reply_cannot_publish_after_a_peer_changes_or_the_roll_grows() {
                         .document
                         .accepted()
                         .project
-                        .source_ids()
+                        .photo_ids()
                         .filter(|id| editor.document.selection().contains(*id))
                         .collect(),
                     cx,
@@ -39,15 +39,18 @@ fn a_completed_reply_cannot_publish_after_a_peer_changes_or_the_roll_grows() {
                         .document
                         .accepted()
                         .project
-                        .source(peer)
+                        .photo(peer)
                         .unwrap()
                         .clone();
-                    new_peer.path = new_peer.path.with_file_name("patches.dng");
+                    let crate::project::Source::Capture(capture) = &mut new_peer.source else {
+                        unreachable!()
+                    };
+                    capture.path = capture.path.with_file_name("patches.dng");
                     editor
                         .document
                         .fixture()
                         .project
-                        .add_source(new_peer)
+                        .add_photo(new_peer)
                         .unwrap();
                     // Only the two original developments are known. Their bindings still match.
                     assert_eq!(editor.document.accepted().spatial_inputs().len(), 2);
@@ -56,9 +59,9 @@ fn a_completed_reply_cannot_publish_after_a_peer_changes_or_the_roll_grows() {
                         .document
                         .fixture()
                         .project
-                        .source_mut(peer)
+                        .photo_mut(peer)
                         .unwrap()
-                        .path = "unavailable.dng".into();
+                        .source = crate::project::Source::capture("unavailable.dng".into());
                 }
             });
             reply.send(Ok(Some(metadata))).unwrap();
@@ -74,10 +77,10 @@ fn a_completed_reply_cannot_publish_after_a_peer_changes_or_the_roll_grows() {
                         .document
                         .accepted()
                         .project
-                        .source(accepted.sources[0].id)
+                        .photo(accepted.photos[0].id)
                         .unwrap()
                         .crop,
-                    accepted.sources[0].crop
+                    accepted.photos[0].crop
                 );
                 assert!(
                     editor
@@ -100,7 +103,7 @@ fn a_ready_waiter_cannot_resume_against_a_replacement_publication() {
     let original = supplied(&mut editor);
     with_application(editor, |app| {
         app.enter(|editor, cx| {
-            let photos = editor.document.accepted().project.source_ids().collect();
+            let photos = editor.document.accepted().project.photo_ids().collect();
             auto_crop::start_review(editor, photos, cx);
             assert!(editor.document.auto_crop.active());
             assert!(!editor.document.spatial.preparing());
@@ -119,14 +122,15 @@ fn a_ready_waiter_cannot_resume_against_a_replacement_publication() {
 fn analysis_verification_checks_offscreen_supporting_geometry_before_review() {
     let (scheduler, _) = observed();
     let mut editor = fixture(scheduler.clone());
-    let peer = editor.document.accepted().project.sources[1].id;
+    let peer = editor.document.accepted().project.photos[1].id;
     supplied(&mut editor);
     let mut request = analysis::testing::reviewed(editor.analysis_request().unwrap(), |_| {
         crate::scan_regions::Areas::default()
     });
     assert_ne!(editor.document.view().id(), Some(peer));
     assert!(analysis::verify(&request).is_ok());
-    request.document.project.source_mut(peer).unwrap().path = "unavailable.dng".into();
+    request.document.project.photo_mut(peer).unwrap().source =
+        crate::project::Source::capture("unavailable.dng".into());
     assert!(matches!(
         analysis::verify(&request),
         Err(crate::Error::UnusableSample(
@@ -138,7 +142,7 @@ fn analysis_verification_checks_offscreen_supporting_geometry_before_review() {
             .document
             .accepted()
             .project
-            .sources
+            .photos
             .iter()
             .all(|source| source.crop.is_none())
     );
@@ -155,10 +159,10 @@ fn save_as_rebased_relative_locators_do_not_retire_a_completed_shared_result() {
     {
         let mut document = editor.document.fixture();
         document.path = Some(root.join("origin.antitone"));
-        for source in &mut document.project.sources {
-            source.path = source.path.file_name().unwrap().into();
+        for capture in document.project.captures_mut() {
+            capture.path = capture.path.file_name().unwrap().into();
         }
-        document.capture_source_files().unwrap();
+        document.register_photos();
     }
 
     let metadata = supplied(&mut editor);
@@ -178,7 +182,7 @@ fn save_as_rebased_relative_locators_do_not_retire_a_completed_shared_result() {
         app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.accepted().project.source_ids().collect(),
+                editor.document.accepted().project.photo_ids().collect(),
                 cx,
             );
             let written = editor.document.capture().save(&path, Save::New).unwrap();
@@ -188,9 +192,8 @@ fn save_as_rebased_relative_locators_do_not_retire_a_completed_shared_result() {
                     .document
                     .accepted()
                     .project
-                    .sources
-                    .iter()
-                    .all(|source| source.path.is_relative())
+                    .captures()
+                    .all(|capture| capture.path.is_relative())
             );
         });
         reply.send(Ok(Some(metadata.clone()))).unwrap();

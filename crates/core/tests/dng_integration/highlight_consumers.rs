@@ -15,7 +15,7 @@ fn repaired_source_supplies_measurements_proxies_and_scene_linear_export() {
     };
     fixture.lists[2].push(Opcode::warp(&[[0.98, 0.015, 0., 0., 0., 0.]], [0.5, 0.5]));
     let file = fixture.write();
-    let scan = CapturedSource::open(file.path()).unwrap();
+    let scan = LoadedCapture::open(file.path()).unwrap();
     let (device, queue) = test_device();
     let renderer =
         pollster::block_on(crate::render_fixture::RenderFixture::new(&device, &queue)).unwrap();

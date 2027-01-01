@@ -10,7 +10,7 @@ use super::{
 use crate::{
     application::Task,
     cancellation::Cancellation,
-    source::SourceProvider,
+    capture::CaptureProvider,
     spatial_metadata::{Metadata, Request, Store},
 };
 use futures_channel::oneshot;
@@ -33,7 +33,7 @@ pub(super) struct Service(Rc<State>);
 struct State {
     reader: Reader,
     sampler: Sampler,
-    sources: RefCell<Option<Arc<dyn SourceProvider>>>,
+    captures: RefCell<Option<Arc<dyn CaptureProvider>>>,
     store: RefCell<Store>,
     pending: RefCell<Option<Pending>>,
     #[cfg(test)]
@@ -58,13 +58,13 @@ impl Service {
     pub(super) fn new(
         editing: &Editing,
         sampler: Sampler,
-        sources: Option<Arc<dyn SourceProvider>>,
+        captures: Option<Arc<dyn CaptureProvider>>,
     ) -> Self {
         let metadata = (*editing.accepted().spatial_metadata).clone();
         Self(Rc::new(State {
             reader: editing.reader(),
             sampler,
-            sources: RefCell::new(sources),
+            captures: RefCell::new(captures),
             store: RefCell::new(Store::restored(metadata)),
             pending: RefCell::default(),
             #[cfg(test)]
@@ -82,8 +82,8 @@ impl Service {
 
     /// Use the same provider as the viewer. Acquisition already wraps it in
     /// the document cache; wrapping again could join our own in-flight load.
-    pub(super) fn set_sources(&self, sources: Option<Arc<dyn SourceProvider>>) {
-        self.0.sources.replace(sources);
+    pub(super) fn set_captures(&self, captures: Option<Arc<dyn CaptureProvider>>) {
+        self.0.captures.replace(captures);
     }
 
     pub(super) fn handle(&self) -> Regions {
@@ -184,7 +184,7 @@ impl Regions {
         cx.status("Preparing film and picture regions…");
 
         let owner = self.state.clone();
-        let sources = state.sources.borrow().clone();
+        let captures = state.captures.borrow().clone();
         let sampler = state.sampler.clone();
         let detection = cancelled.clone();
         let retire = cancelled.cancel_on_drop();
@@ -197,10 +197,10 @@ impl Regions {
                     .await
                     .unwrap_or_else(|_| Err("Programmed preparation dropped".into()));
             }
-            let sources = sources.ok_or_else(|| "Source provider unavailable".to_owned())?;
+            let captures = captures.ok_or_else(|| "Source provider unavailable".to_owned())?;
             preparation::prepare(
                 current,
-                sources,
+                captures,
                 sampler,
                 detection,
                 move |phase| match phase {

@@ -1,20 +1,20 @@
 use super::*;
 use crate::{
     application::test_support::with_application,
-    editor::source::provider_fixture::{HeldSources, ProviderFixture},
+    editor::source::provider_fixture::{HeldCaptures, ProviderFixture},
 };
 
-fn held_second_photo() -> (Editor, HeldSources) {
+fn held_second_photo() -> (Editor, HeldCaptures) {
     let mut editor = crate::editor::tests::authored_fixture(&["roll-0.dng", "roll-1.dng"]);
     *editor.document.editing.history_mut() = History::default();
     editor.disable_thumbnails();
     let (provider, held) = ProviderFixture::holding_after_acquisition(
-        editor.source_backend.clone().unwrap(),
+        editor.capture_backend.clone().unwrap(),
         |key, priority| {
-            key.path().ends_with("roll-1.dng") && priority == source_loading::Priority::Foreground
+            key.path().ends_with("roll-1.dng") && priority == capture_loading::Priority::Foreground
         },
     );
-    editor.set_source_backend(Some(provider), None);
+    editor.set_capture_backend(Some(provider), None);
     (editor, held)
 }
 
@@ -23,7 +23,7 @@ fn grading_history_preserves_the_pending_visit_and_its_source_request() {
     let (editor, held) = held_second_photo();
     with_application(editor, |app| {
         app.enter(|editor, cx| {
-            let second = editor.document.accepted().project.sources[1].id;
+            let second = editor.document.accepted().project.photos[1].id;
             editor.browse_photo(second, cx);
             let before = editor.history_snapshot();
             editor
@@ -85,7 +85,7 @@ fn grading_history_preserves_the_pending_visit_and_its_source_request() {
                     .view()
                     .loaded()
                     .unwrap()
-                    .key
+                    .key()
                     .path()
                     .ends_with("roll-1.dng")
             );
@@ -109,7 +109,7 @@ fn grading_history_keeps_a_failed_source_visit_without_retrying() {
     let (editor, held) = held_second_photo();
     with_application(editor, |app| {
         let (id, visit) = app.enter(|editor, cx| {
-            let id = editor.document.accepted().project.sources[1].id;
+            let id = editor.document.accepted().project.photos[1].id;
             editor.browse_photo(id, cx);
             let before = editor.history_snapshot();
             editor
@@ -125,7 +125,7 @@ fn grading_history_keeps_a_failed_source_visit_without_retrying() {
             (id, editor.visit_lifetime())
         });
         let failed = held.wait_in(app, Duration::from_secs(15));
-        let error = source_loading::Error::Unavailable("fixture source delivery failed");
+        let error = capture_loading::Error::Unavailable("fixture source delivery failed");
         let message = error.to_string();
         assert!(failed.complete(Err(error)));
         app.run_until(Duration::from_secs(15), |editor| {
@@ -171,12 +171,12 @@ fn undoing_the_input_mode_retires_the_visit_but_shares_the_pending_capture() {
     with_application(editor, |app| {
         let (id, visit) = app.enter(|editor, cx| {
             editor.apply_input(crate::processing::InputSettings::Digital {}, cx);
-            let id = editor.document.accepted().project.sources[1].id;
+            let id = editor.document.accepted().project.photos[1].id;
             editor.browse_photo(id, cx);
             (id, editor.visit_lifetime())
         });
         let digital = held.wait_in(app, Duration::from_secs(15));
-        let physical = digital.key.clone();
+        let expected = crate::source_recipe::SourceKey::from(digital.key.clone());
 
         app.enter(|editor, cx| editor.restore_history(Direction::Undo, cx));
         assert!(!visit.is_live());
@@ -189,9 +189,9 @@ fn undoing_the_input_mode_retires_the_visit_but_shares_the_pending_capture() {
             assert_eq!(editor.document.view().id(), Some(id));
             assert!(editor.document.accepted().project.input.is_negative());
             let ready = editor.document.view().loaded().unwrap();
-            assert_eq!(ready.key, physical);
+            assert_eq!(ready.key(), &expected);
             assert!(
-                ready.reference.is_none(),
+                editor.document.accepted().exposure_slot(id).get().is_none(),
                 "Film did not meter a Digital reference"
             );
             assert!(held.take().is_none());
@@ -204,8 +204,8 @@ fn history_replaces_the_visit_when_the_same_photo_points_to_another_file() {
     let (editor, held) = held_second_photo();
     let directory = tempfile::tempdir().unwrap();
     let copy = directory.path().join("copy.dng");
-    let id = editor.document.accepted().project.sources[1].id;
-    let original = editor.document.accepted().source_path(id).unwrap();
+    let id = editor.document.accepted().project.photos[1].id;
+    let original = editor.document.accepted().capture_path(id).unwrap();
     std::fs::copy(&original, &copy).unwrap();
 
     with_application(editor, |app| {
@@ -215,9 +215,9 @@ fn history_replaces_the_visit_when_the_same_photo_points_to_another_file() {
                 .document
                 .fixture()
                 .project
-                .source_mut(id)
+                .photo_mut(id)
                 .unwrap()
-                .path = copy.clone();
+                .source = crate::project::Source::capture(copy.clone());
             editor.record_edit(before, "Change source file", None);
             editor.browse_photo(id, cx);
             editor.visit_lifetime()
@@ -225,7 +225,7 @@ fn history_replaces_the_visit_when_the_same_photo_points_to_another_file() {
         app.run_until(Duration::from_secs(15), |editor| {
             !editor.document.view().loading()
         });
-        app.read(|editor| assert_eq!(editor.document.view().loaded().unwrap().key.path(), copy));
+        app.read(|editor| assert_eq!(editor.document.view().loaded().unwrap().key().path(), copy));
 
         app.enter(|editor, cx| editor.restore_history(Direction::Undo, cx));
         let restored = held.wait_in(app, Duration::from_secs(15));
@@ -238,7 +238,7 @@ fn history_replaces_the_visit_when_the_same_photo_points_to_another_file() {
         app.read(|editor| {
             assert_eq!(editor.document.view().id(), Some(id));
             assert_eq!(
-                editor.document.view().loaded().unwrap().key.path(),
+                editor.document.view().loaded().unwrap().key().path(),
                 original
             );
         });
@@ -253,7 +253,7 @@ fn rapid_history_retires_old_photo_presentation_in_both_source_delivery_orders()
             .document
             .accepted()
             .project
-            .source_ids()
+            .photo_ids()
             .collect::<Vec<_>>();
         let original = editor.history_snapshot();
         for (id, value) in [(ids[0], 0.5), (ids[1], 0.75)] {
@@ -262,7 +262,7 @@ fn rapid_history_retires_old_photo_presentation_in_both_source_delivery_orders()
                 .document
                 .fixture()
                 .project
-                .source_mut(id)
+                .photo_mut(id)
                 .unwrap()
                 .orientation
                 .get_or_insert_default()
@@ -306,7 +306,7 @@ fn rapid_history_retires_old_photo_presentation_in_both_source_delivery_orders()
                             .view()
                             .loaded()
                             .unwrap()
-                            .key
+                            .key()
                             .path()
                             .ends_with("roll-1.dng")
                     )
@@ -337,7 +337,7 @@ fn rapid_history_retires_old_photo_presentation_in_both_source_delivery_orders()
                         .view()
                         .loaded()
                         .unwrap()
-                        .key
+                        .key()
                         .path()
                         .ends_with("roll-0.dng")
                 )
@@ -362,7 +362,7 @@ fn rapid_history_retires_old_photo_presentation_in_both_source_delivery_orders()
                         .view()
                         .loaded()
                         .unwrap()
-                        .key
+                        .key()
                         .path()
                         .ends_with("roll-0.dng")
                 );

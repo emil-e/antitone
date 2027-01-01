@@ -2,7 +2,7 @@ use super::super::{lines::Group, opening::Shared, rectangles::project};
 use super::*;
 
 use crate::{
-    project::SourceId,
+    project::PhotoId,
     scan_regions::{Evidence, FrameInput, prepare_spatial},
     spatial_metadata::Input,
 };
@@ -115,8 +115,8 @@ fn shared_preparation_publishes_holder_safe_support_and_keeps_a_nonrecurring_dar
                 let path = directory.path().join(format!("{i}.raw"));
                 std::fs::write(&path, [i as u8; 16]).unwrap();
                 let input = Input {
-                    source: SourceId(i as u64 + 1),
-                    source_path: path,
+                    photo: PhotoId(i as u64 + 1),
+                    source: crate::source_recipe::Inputs::Capture(path),
                     correction: None,
                     area: [12, 20, 768, 512],
                 };

@@ -36,7 +36,7 @@ pub(in crate::editor) fn declared_picture_regions(
 
 pub(in crate::editor) fn start_review(
     editor: &mut Editor,
-    photos: Vec<SourceId>,
+    photos: Vec<PhotoId>,
     cx: &UiContext<'_, Editor>,
 ) {
     editor.start_auto_crop(photos, cx);
@@ -69,7 +69,7 @@ impl Editor {
             .margin
     }
 
-    pub(in crate::editor) fn begin_auto_crop_review(&mut self, photos: Vec<SourceId>) {
+    pub(in crate::editor) fn begin_auto_crop_review(&mut self, photos: Vec<PhotoId>) {
         if photos.is_empty() || !self.document.auto_crop.review_available() || !self.prepare_tool()
         {
             return;
@@ -105,7 +105,7 @@ impl Editor {
         Some(inspect(state.draft()?, &state.session.inputs()?))
     }
 
-    pub(in crate::editor) fn auto_crop_preview(&self, id: SourceId) -> Option<Option<Crop>> {
+    pub(in crate::editor) fn auto_crop_preview(&self, id: PhotoId) -> Option<Option<Crop>> {
         self.with_review(|draft, inputs| {
             if !draft.belongs_to(inputs) {
                 return None;
@@ -113,13 +113,13 @@ impl Editor {
             draft
                 .entries
                 .iter()
-                .find(|entry| entry.source == id)
+                .find(|entry| entry.photo == id)
                 .filter(|entry| entry.current(inputs))
                 .map(|entry| entry.draft)
         })?
     }
 
-    pub(in crate::editor) fn auto_crop_problem(&self, id: SourceId) -> Option<String> {
+    pub(in crate::editor) fn auto_crop_problem(&self, id: PhotoId) -> Option<String> {
         self.with_review(|draft, inputs| draft.problem(inputs, id, !self.interaction_blocked()))?
     }
 

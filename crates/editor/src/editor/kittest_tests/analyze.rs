@@ -160,15 +160,15 @@ fn confirm(harness: &mut Harness<'_, Editor>) {
     harness.read(|editor| assert!(editor.interaction_blocked()));
 }
 
-fn visit_photo(harness: &mut Harness<'_, Editor>, id: SourceId) {
+fn visit_photo(harness: &mut Harness<'_, Editor>, id: PhotoId) {
     let label = harness.read(|editor| {
         editor
             .document
             .accepted()
             .project
-            .source(id)
+            .photo(id)
             .unwrap()
-            .path
+            .source
             .file_name()
             .unwrap()
             .to_str()
@@ -271,7 +271,7 @@ fn exercise_analyze(
             .document
             .accepted()
             .project
-            .source(editor.document.view().id().unwrap())
+            .photo(editor.document.view().id().unwrap())
             .unwrap()
             .adjustment_layers
             .clone()
@@ -286,14 +286,14 @@ fn exercise_analyze(
             .document
             .accepted()
             .project
-            .source_ids()
+            .photo_ids()
             .collect::<Vec<_>>()
         {
             editor
                 .document
                 .fixture()
                 .project
-                .source_mut(id)
+                .photo_mut(id)
                 .unwrap()
                 .adjustment_layers = Some(layers.clone());
             editor.document.accepted().seed_fixture_ids(id);
@@ -346,7 +346,7 @@ fn exercise_analyze(
     harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
 
     open_recovery(harness);
-    let selected = before.sources[1].id;
+    let selected = before.photos[1].id;
     visit_photo(harness, selected);
     draw_region(harness, picture);
     harness.update(|editor| rebate.install(editor));
@@ -363,7 +363,7 @@ fn exercise_analyze(
     });
     harness.read(|editor| {
         let document = editor.document.accepted();
-        let photo = document.project.source(selected).unwrap();
+        let photo = document.project.photo(selected).unwrap();
         let global = &photo.adjustment_layers.as_ref().unwrap().records()[0];
         assert_eq!(
             editor.adjustment_layer_target(),
@@ -373,8 +373,8 @@ fn exercise_analyze(
     harness.read(|editor| {
         let after = &editor.document.accepted().project;
         assert_eq!(
-            after.source_ids().collect::<Vec<_>>(),
-            before.source_ids().collect::<Vec<_>>()
+            after.photo_ids().collect::<Vec<_>>(),
+            before.photo_ids().collect::<Vec<_>>()
         );
         assert!(editor.document.analysis_review().is_none());
         let ev = after.input.film_baseline().exposure;
@@ -394,8 +394,8 @@ fn exercise_analyze(
         );
         assert_eq!(after.input.flat_field(), before.input.flat_field());
         assert_eq!(editor.document.view().id(), Some(selected));
-        for (mut source, prior) in after.sources.clone().into_iter().zip(&before.sources) {
-            if after.contains_source(source.id) {
+        for (mut source, prior) in after.photos.clone().into_iter().zip(&before.photos) {
+            if after.contains_photo(source.id) {
                 assert_eq!(
                     source.adjustment_layers.as_ref().unwrap().records()[0]
                         .adjustment
@@ -455,7 +455,7 @@ fn exercise_analyze(
     settled_targets(harness, case);
     harness.update(|editor| {
         let adjustment = before
-            .source(selected)
+            .photo(selected)
             .unwrap()
             .adjustment_layers
             .as_ref()
@@ -498,10 +498,10 @@ fn exercise_analyze(
 }
 
 // Keep the authored clear film, but let picture detection abstain on some or all scans.
-fn install_roll_support(editor: &mut Editor, picture: Option<SourceId>) {
+fn install_roll_support(editor: &mut Editor, picture: Option<PhotoId>) {
     let mut metadata = AuthoredRebate::Roll.metadata(&editor.document.capture());
     for row in &mut metadata.roll.as_mut().unwrap().sources {
-        if Some(row.input.source) != picture {
+        if Some(row.input.photo) != picture {
             row.picture = None;
             assert!(row.sampling_areas().picture.is_none());
         }
@@ -518,10 +518,10 @@ fn automatic_analysis_confirms_replacing_edits_on_another_photo_and_undo_restore
         wait_opened_photo(&mut h);
         h.update(|editor| editor.set_test_photo_settings(|photo| photo.exposure = 1.25));
         let before = h.read(|editor| editor.document.accepted().project.clone());
-        let selected = before.sources[1].id;
+        let selected = before.photos[1].id;
         visit_photo(&mut h, selected);
         // Only the unselected scan has picture support. The fit still grades both.
-        h.update(|editor| install_roll_support(editor, Some(before.sources[0].id)));
+        h.update(|editor| install_roll_support(editor, Some(before.photos[0].id)));
         set_layout(&mut h, egui::vec2(800., 600.), 270.);
 
         for action in ["Cancel", "Analyze roll"] {
@@ -559,7 +559,7 @@ fn automatic_analysis_confirms_replacing_edits_on_another_photo_and_undo_restore
         h.read(|editor| {
             assert!(editor.calibration().is_some(), "{}", editor.status);
             assert_eq!(editor.document.view().id(), Some(selected));
-            for source in &editor.document.accepted().project.sources {
+            for source in &editor.document.accepted().project.photos {
                 let layers = source.adjustment_layers.as_ref().unwrap().records();
                 assert_eq!(layers.len(), 1);
                 assert_eq!(
@@ -618,7 +618,7 @@ fn automatic_analysis_without_picture_support_requires_one_area_not_one_per_phot
         });
         wait_opened_photo(&mut h);
         let before = h.read(|editor| editor.document.accepted().project.clone());
-        visit_photo(&mut h, before.sources[1].id);
+        visit_photo(&mut h, before.photos[1].id);
         h.update(|editor| install_roll_support(editor, None));
         click_analyze(&mut h);
         wait_for_recovery(&mut h);
@@ -632,7 +632,7 @@ fn automatic_analysis_without_picture_support_requires_one_area_not_one_per_phot
             assert!(!editor.analysis_fitting());
             assert_eq!(editor.document.accepted().project, before);
         });
-        visit_photo(&mut h, before.sources[0].id);
+        visit_photo(&mut h, before.photos[0].id);
         h.get_by_label("Draw inside the film borders.");
         assert!(h.query_by_label("Tool warning").is_none());
         assert!(h.query_by_label("Photo warning").is_none());
@@ -645,16 +645,16 @@ fn automatic_analysis_without_picture_support_requires_one_area_not_one_per_phot
         h.run_steps(3);
         h.get_by_label("Z to A").click();
         h.step();
-        let reversed = [before.sources[1].id, before.sources[0].id];
-        h.read(|editor| assert!(editor.document.accepted().project.source_ids().eq(reversed)));
+        let reversed = [before.photos[1].id, before.photos[0].id];
+        h.read(|editor| assert!(editor.document.accepted().project.photo_ids().eq(reversed)));
 
         confirm(&mut h);
         wait_for(&mut h, |editor| !editor.interaction_blocked());
         h.read(|editor| {
-            assert!(editor.document.accepted().project.source_ids().eq(reversed));
+            assert!(editor.document.accepted().project.photo_ids().eq(reversed));
             assert!(editor.calibration().is_some(), "{}", editor.status);
             assert!(editor.document.analysis_operation().is_none());
-            assert_eq!(editor.document.view().id(), Some(before.sources[0].id));
+            assert_eq!(editor.document.view().id(), Some(before.photos[0].id));
         });
     });
 }
@@ -697,7 +697,7 @@ fn recovery_scales_the_drawn_source_rectangle_for_every_active_area_before_fitti
             height: 190,
         };
         draw_region(&mut h, first);
-        visit_photo(&mut h, before.sources[1].id);
+        visit_photo(&mut h, before.photos[1].id);
         h.read(|editor| {
             let active = editor.document.view().loaded().unwrap().area();
             assert_eq!(
@@ -710,7 +710,7 @@ fn recovery_scales_the_drawn_source_rectangle_for_every_active_area_before_fitti
         confirm(&mut h);
         let request = testing::request(&mut h.application, &mut fit);
         assert_eq!(request.areas.entries.len(), 2);
-        for (source, expected) in before.source_ids().zip([first, second]) {
+        for (source, expected) in before.photo_ids().zip([first, second]) {
             let areas = &request.areas.entry(source).unwrap().areas;
             assert!(areas.picture_edited);
             let coverage = crate::scan_regions::Areas::coverage(areas.picture.unwrap()).unwrap();
@@ -810,10 +810,10 @@ fn recovery_shares_one_editable_outline_across_layouts_and_photo_visits() {
         open_recovery(&mut harness);
         draw_region(&mut harness, ROLL_PICTURE);
         let preview = harness.read(Editor::roll_preview);
-        assert_eq!(preview.images.compositions.len(), before.sources.len());
-        assert_eq!(preview.outlines.len(), before.sources.len());
+        assert_eq!(preview.images.compositions.len(), before.photos.len());
+        assert_eq!(preview.outlines.len(), before.photos.len());
         assert!(preview.warnings.is_empty());
-        for id in before.source_ids() {
+        for id in before.photo_ids() {
             let (_, outline) = preview
                 .outlines
                 .iter()
@@ -824,7 +824,7 @@ fn recovery_shares_one_editable_outline_across_layouts_and_photo_visits() {
             assert_eq!(coverage.exact_rectangle(active.into()), Some(ROLL_PICTURE));
         }
         for (id, composition) in &preview.images.compositions {
-            let source = before.source(*id).unwrap();
+            let source = before.photo(*id).unwrap();
             assert_eq!(
                 *composition,
                 Composition::new(
@@ -951,15 +951,15 @@ fn recovery_shares_one_editable_outline_across_layouts_and_photo_visits() {
         assert_ne!(edited, prior);
         harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
         let visit = harness.read(|editor| editor.visit_lifetime());
-        let original = harness.read(|editor| editor.document.view().loaded().unwrap().capture);
-        visit_photo(&mut harness, before.sources[1].id);
+        let original = harness.read(|editor| editor.document.view().loaded().unwrap());
+        visit_photo(&mut harness, before.photos[1].id);
         harness.read(|editor| assert_ne!(editor.document.view().id(), first));
         assert!(!visit.is_live());
         wait_for(&mut harness, |editor| {
             let working = &editor.document.view().preview().working;
             working.displayed.as_ref().is_some_and(|view| {
                 view.is_inspection()
-                    && view.matches_camera(&editor.document.view().loaded().unwrap().capture)
+                    && view.matches_camera(&editor.document.view().loaded().unwrap())
                     && !view.matches_camera(&original)
             })
         });
@@ -975,7 +975,7 @@ fn recovery_shares_one_editable_outline_across_layouts_and_photo_visits() {
             harness.read(|editor| {
                 assert_eq!(
                     editor.document.view().id(),
-                    Some(editor.document.accepted().project.sources[index].id)
+                    Some(editor.document.accepted().project.photos[index].id)
                 );
                 assert!(editor.document.analysis_review().is_some());
                 assert_eq!(editor.test_pick_region(), Some(edited));
@@ -988,7 +988,7 @@ fn recovery_shares_one_editable_outline_across_layouts_and_photo_visits() {
         harness.read(|editor| {
             assert_eq!(
                 editor.document.view().id(),
-                Some(editor.document.accepted().project.sources[1].id)
+                Some(editor.document.accepted().project.photos[1].id)
             )
         });
         harness.read(|editor| assert_eq!(editor.scopes.visible, scopes_visible));

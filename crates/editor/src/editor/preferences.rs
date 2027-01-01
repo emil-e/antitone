@@ -5,7 +5,7 @@ use super::{
     recent_projects::RecentProjects,
     roll_panel, ui,
 };
-use crate::source::source_proxies::disk;
+use crate::capture::capture_proxies::disk;
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use std::{collections::BTreeMap, io::Write, path::PathBuf};

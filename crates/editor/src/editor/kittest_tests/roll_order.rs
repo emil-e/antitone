@@ -32,7 +32,7 @@ fn filmstrip_sort_controls_navigation_and_reordering() {
                 e.document
                     .accepted()
                     .project
-                    .source_ids()
+                    .photo_ids()
                     .collect::<Vec<_>>(),
                 e.visit_lifetime(),
             )
@@ -75,7 +75,7 @@ fn filmstrip_sort_controls_navigation_and_reordering() {
                 e.document
                     .accepted()
                     .project
-                    .source_ids()
+                    .photo_ids()
                     .collect::<Vec<_>>(),
                 [d, b, c, a]
             );
@@ -138,7 +138,7 @@ fn filmstrip_sort_controls_navigation_and_reordering() {
                 e.document
                     .accepted()
                     .project
-                    .source_ids()
+                    .photo_ids()
                     .collect::<Vec<_>>(),
                 [d, b, c, a]
             );
@@ -156,7 +156,7 @@ fn filmstrip_sort_controls_navigation_and_reordering() {
                 e.document
                     .accepted()
                     .project
-                    .source_ids()
+                    .photo_ids()
                     .collect::<Vec<_>>(),
                 [b, c, d, a]
             );
@@ -174,7 +174,7 @@ fn filmstrip_sort_controls_navigation_and_reordering() {
         assert_eq!(
             crate::project::Project::load(&path)
                 .unwrap()
-                .source_ids()
+                .photo_ids()
                 .collect::<Vec<_>>(),
             [b, c, d, a]
         );
@@ -184,7 +184,7 @@ fn filmstrip_sort_controls_navigation_and_reordering() {
                 e.document
                     .accepted()
                     .project
-                    .source_ids()
+                    .photo_ids()
                     .collect::<Vec<_>>(),
                 [d, b, c, a]
             );
@@ -236,7 +236,7 @@ fn capture_sort_and_edge_scroll_use_the_saved_sequence() {
             e.document
                 .accepted()
                 .project
-                .source_ids()
+                .photo_ids()
                 .collect::<Vec<_>>()
         });
 
@@ -257,7 +257,7 @@ fn capture_sort_and_edge_scroll_use_the_saved_sequence() {
             e.document
                 .accepted()
                 .project
-                .source_ids()
+                .photo_ids()
                 .collect::<Vec<_>>()
         });
         let start = h.get_by_label("frame-10.dng").rect().center();
@@ -279,7 +279,7 @@ fn capture_sort_and_edge_scroll_use_the_saved_sequence() {
                 e.document
                     .accepted()
                     .project
-                    .source_ids()
+                    .photo_ids()
                     .collect::<Vec<_>>(),
                 sorted
             );
@@ -299,7 +299,7 @@ fn capture_sort_and_edge_scroll_use_the_saved_sequence() {
                 e.document
                     .accepted()
                     .project
-                    .source_ids()
+                    .photo_ids()
                     .collect::<Vec<_>>(),
                 sorted
             );
@@ -310,7 +310,7 @@ fn capture_sort_and_edge_scroll_use_the_saved_sequence() {
                 e.document
                     .accepted()
                     .project
-                    .source_ids()
+                    .photo_ids()
                     .collect::<Vec<_>>(),
                 sorted
             )

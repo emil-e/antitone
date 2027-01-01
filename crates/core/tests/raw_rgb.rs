@@ -4,7 +4,7 @@ use antitone::raw::capture;
 use antitone::{
     evaluation::Context,
     gpu::test_device,
-    scan::{CameraReference, CapturedSource},
+    scan::{CameraReference, LoadedCapture},
 };
 #[cfg(feature = "gpu")]
 use glam::DVec3;
@@ -35,8 +35,8 @@ fn prebalanced_rgb_removes_the_applied_gains_once_before_optional_shading() {
     for shading in [false, true] {
         let file = sony_ycc::source_with_profile(Some([2048, 1024, 1536]), shading);
         let original = fs::read(file.path()).unwrap();
-        let scan = CapturedSource::open(file.path()).unwrap();
-        let capture = scan.capture();
+        let scan = LoadedCapture::open(file.path()).unwrap();
+        let capture = scan.raw();
         assert!(matches!(capture.samples(), capture::Samples::CameraRgb(_)));
         assert_eq!(capture.calibration().applied_balance, Some([2., 1., 1.5]));
         assert_eq!(scan.area(), [0, 0, 128, 64].into());
@@ -98,7 +98,7 @@ fn digital_export_restores_the_as_shot_balance_of_prebalanced_camera_light() {
     let renderer = pollster::block_on(render_fixture::RenderFixture::new(&device, &queue)).unwrap();
     let fixture = sony_ycc::source();
     let directory = tempfile::tempdir().unwrap();
-    let scan = CapturedSource::open(fixture.path()).unwrap();
+    let scan = LoadedCapture::open(fixture.path()).unwrap();
     let composition =
         Composition::new(scan.area(), Default::default(), Default::default()).unwrap();
     let path = directory.path().join("prebalanced.exr");
@@ -158,7 +158,7 @@ fn prebalanced_source_save_open_and_cold_decode_preserve_one_camera_basis_for_bo
     let path = fixture.path();
     let directory = tempfile::tempdir().unwrap();
     let (device, queue) = test_device();
-    let samples = |source: &CapturedSource| {
+    let samples = |source: &LoadedCapture| {
         let context = Context::new(&device, Default::default());
         let camera = CameraReference::new(source, &context, &queue).unwrap();
         [32, 96].map(|x| camera.sample([x, 32]).unwrap())
@@ -169,32 +169,32 @@ fn prebalanced_source_save_open_and_cold_decode_preserve_one_camera_basis_for_bo
             dmin: DVec3::splat(0.7),
         }),
     ] {
-        let scan = CapturedSource::open(path).unwrap();
+        let scan = LoadedCapture::open(path).unwrap();
         let pixels = samples(&scan);
         let mut project = Project {
             input,
             ..Default::default()
         };
-        let mut source = antitone::project::Source::new(path.into());
-        source.orientation = Some(
+        let mut photo = antitone::project::Photo::from_capture(path.into());
+        photo.orientation = Some(
             antitone::raw::photo_orientation_from_libraw_flip(scan.capture_flip().unwrap())
                 .unwrap(),
         );
-        source.adjustment_layers = None;
-        let id = project.add_source(source).unwrap();
+        photo.adjustment_layers = None;
+        let id = project.add_photo(photo).unwrap();
         let recipe = project.image_recipe_for_capture(id, &scan, None).unwrap();
         let saved = directory.path().join("prebalanced.antitone");
         project.save(&saved, Save::Replace).unwrap();
         drop(scan);
         let loaded = Project::load(&saved).unwrap();
-        let source = loaded.source(id).unwrap();
-        assert_eq!(source, project.source(id).unwrap());
-        let cold = CapturedSource::open(&source.path).unwrap();
+        let photo = loaded.photo(id).unwrap();
+        assert_eq!(photo, project.photo(id).unwrap());
+        let cold = LoadedCapture::open(&photo.source.first_capture().path).unwrap();
         assert_eq!(
             loaded.image_recipe_for_capture(id, &cold, None).unwrap(),
             recipe
         );
-        recipe.neutral.require_source(&cold).unwrap();
+        recipe.neutral.source.require_capture(&cold).unwrap();
         assert_eq!(samples(&cold), pixels);
         assert!(
             !fs::read_to_string(&saved)

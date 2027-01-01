@@ -2,7 +2,7 @@
 use super::preparation::Photo;
 use super::*;
 use crate::{
-    project::SourceId,
+    project::PhotoId,
     spatial_metadata::{Boundary, CommonSize, Region},
 };
 
@@ -72,7 +72,7 @@ impl Search<'_> {
                 CommonSize::from_observations(self.photos.iter().zip(&observations).map(
                     |(photo, observation)| {
                         (
-                            photo.frame.input.source,
+                            photo.frame.input.photo,
                             photo.frame.capture.area,
                             observation.region.as_ref(),
                         )
@@ -395,15 +395,15 @@ fn qualify_opposite(
         .then(|| (bound, line.clone())))
 }
 
-type Measurements = [(SourceId, f64)];
+type Measurements = [(PhotoId, f64)];
 
 fn axis_hypotheses(values: &Measurements, pitch: f64) -> Vec<&Measurements> {
     let mut result = vec![values];
     if values.len() < 3 {
         return result;
     }
-    let centre = |v: &[(SourceId, f64)]| 0.5 * (v[(v.len() - 1) / 2].1 + v[v.len() / 2].1);
-    let loss = |v: &[(SourceId, f64)]| {
+    let centre = |v: &[(PhotoId, f64)]| 0.5 * (v[(v.len() - 1) / 2].1 + v[v.len() / 2].1);
+    let loss = |v: &[(PhotoId, f64)]| {
         let centre = centre(v);
         v.iter()
             .map(|&(_, width)| (width - centre).abs())
@@ -432,7 +432,7 @@ fn axis_hypotheses(values: &Measurements, pitch: f64) -> Vec<&Measurements> {
 }
 
 fn size_hypotheses(
-    [widths, heights]: [Vec<(SourceId, f64)>; 2],
+    [widths, heights]: [Vec<(PhotoId, f64)>; 2],
     pitch: [f64; 2],
 ) -> Vec<CommonSize> {
     if widths.is_empty() || heights.is_empty() {
@@ -456,11 +456,11 @@ mod tests {
     #[test]
     fn competing_native_extents_are_not_averaged_into_the_only_trial() {
         let values = [
-            (SourceId(1), 60.),
-            (SourceId(2), 60.5),
-            (SourceId(3), 64.),
-            (SourceId(4), 70.),
-            (SourceId(5), 71.),
+            (PhotoId(1), 60.),
+            (PhotoId(2), 60.5),
+            (PhotoId(3), 64.),
+            (PhotoId(4), 70.),
+            (PhotoId(5), 71.),
         ];
         let trials = axis_hypotheses(&values, 1.);
         assert_eq!(trials, [&values[..], &values[..3], &values[3..]]);

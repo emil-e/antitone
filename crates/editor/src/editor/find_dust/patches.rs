@@ -11,8 +11,8 @@ use std::sync::Arc;
 // An odd side keeps the nominated source cell centred on exact orientations.
 const PATCH_SIZE: [u32; 2] = [65; 2];
 
-pub(super) struct Capture {
-    pub(super) source: Arc<crate::scan::CapturedSource>,
+pub(super) struct Inputs {
+    pub(super) source: Arc<crate::source_recipe::LoadedSource>,
     pub(super) recipe: Result<ImageRecipe, String>,
 }
 
@@ -57,7 +57,7 @@ async fn read(
 pub(super) fn load_visible(
     needed: Vec<(usize, [u32; 2])>,
     phase: Rc<RefCell<Phase>>,
-    capture: Arc<Capture>,
+    inputs: Arc<Inputs>,
     renderer: Option<Arc<PreviewRenderer>>,
     photo: Photo,
     ui: egui::Context,
@@ -67,8 +67,8 @@ pub(super) fn load_visible(
         let result = async {
             let renderer = renderer.ok_or("Missing display services")?;
             let points = needed.iter().map(|(_, p)| *p).collect();
-            let recipe = capture.recipe.as_ref().map_err(Clone::clone)?;
-            render(points, &capture.source, recipe, &renderer)
+            let recipe = inputs.recipe.as_ref().map_err(Clone::clone)?;
+            render(points, &inputs.source, recipe, &renderer)
                 .await
                 .map_err(|e| e.to_string())
         }
@@ -102,14 +102,14 @@ pub(super) fn load_visible(
 
 pub(super) async fn render(
     proposals: Vec<[u32; 2]>,
-    source: &Arc<crate::scan::CapturedSource>,
+    source: &Arc<crate::source_recipe::LoadedSource>,
     recipe: &ImageRecipe,
     renderer: &PreviewRenderer,
 ) -> Result<Vec<Vec<u8>>, Error> {
     let graded = renderer.graded_positive(source, recipe)?;
     let target = OutputTarget::Srgb;
     let mut graphs = std::collections::BTreeMap::new();
-    let area = source.area();
+    let area = recipe.neutral.source.area();
     let mut output = Vec::new();
     for [x, y] in proposals {
         if x < area.x || y < area.y || x >= area.right() || y >= area.bottom() {

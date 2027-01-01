@@ -2,7 +2,7 @@ use super::*;
 use crate::editor::history::Direction;
 use crate::editor::source::provider_fixture::ProviderFixture;
 
-fn calibrated_roll(harness: &mut Harness<'_, Editor>) -> Vec<SourceId> {
+fn calibrated_roll(harness: &mut Harness<'_, Editor>) -> Vec<PhotoId> {
     harness.enter(|editor, cx| {
         editor.add_raws(vec![fixture("roll-0.dng"), fixture("roll-1.dng")], cx)
     });
@@ -16,7 +16,7 @@ fn calibrated_roll(harness: &mut Harness<'_, Editor>) -> Vec<SourceId> {
             .document
             .accepted()
             .project
-            .source_ids()
+            .photo_ids()
             .collect::<Vec<_>>()
     })
 }
@@ -145,7 +145,7 @@ fn reordering_during_recovery_preserves_the_area_and_accepts_in_the_new_order() 
                     .document
                     .accepted()
                     .project
-                    .source_ids()
+                    .photo_ids()
                     .collect::<Vec<_>>(),
                 [ids[1], ids[0]]
             );
@@ -166,7 +166,7 @@ fn reordering_during_recovery_preserves_the_area_and_accepts_in_the_new_order() 
                     .document
                     .accepted()
                     .project
-                    .source_ids()
+                    .photo_ids()
                     .collect::<Vec<_>>(),
                 [ids[1], ids[0]]
             );
@@ -289,15 +289,15 @@ fn cancelling_recovery_or_fit_keeps_the_pending_photo_and_ordinary_view_preferen
             let held = harness.update(|editor| {
                 editor.document.cache.set_budget(0);
                 let (provider, held) = ProviderFixture::holding(
-                    editor.source_backend.clone().unwrap(),
+                    editor.capture_backend.clone().unwrap(),
                     |key, priority| {
                         key.path()
                             .file_name()
                             .is_some_and(|name| name == "roll-1.dng")
-                            && priority == source_loading::Priority::Foreground
+                            && priority == capture_loading::Priority::Foreground
                     },
                 );
-                editor.set_source_backend(Some(provider), None);
+                editor.set_capture_backend(Some(provider), None);
                 held
             });
             harness.get_by_label("roll-1.dng").click();

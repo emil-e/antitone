@@ -3,8 +3,8 @@
 use crate::evaluation::{
     self, CellRegion, Domain, Error, Grid, ImageFormat, RetainedKey, Source, Value,
 };
+use antitone_capture::FileKey;
 use antitone_raw::capture::{Capture, Samples};
-use antitone_source::FileKey;
 use std::sync::Arc;
 
 #[derive(PartialEq, Hash)]

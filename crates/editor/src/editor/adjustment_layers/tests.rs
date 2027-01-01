@@ -9,7 +9,7 @@ use crate::{
     grade::GradeSettings,
     image_recipe::ImageRecipe,
     processing::FilmBaseline,
-    project::{AdjustmentLayerId, AdjustmentLayers, SourceId},
+    project::{AdjustmentLayerId, AdjustmentLayers, PhotoId},
     viewport::Viewport,
 };
 
@@ -38,7 +38,7 @@ impl Editor {
         self.document
             .accepted()
             .project
-            .source(self.document.view().id()?)
+            .photo(self.document.view().id()?)
             .ok()?
             .adjustment_layers
             .as_ref()?
@@ -190,12 +190,19 @@ fn film_seed_routing_uses_source_identity_not_visit_identity() {
             .document
             .accepted()
             .project
-            .source(source)
+            .photo(source)
             .unwrap()
             .clone();
-        other.id = SourceId(0);
-        other.path = "another-film-seed.ARW".into();
-        let development = editor.document.view().loaded().unwrap().key.info().clone();
+        other.id = PhotoId(0);
+        other.source = crate::project::Source::capture("another-film-seed.ARW".into());
+        let development = editor
+            .document
+            .view()
+            .loaded()
+            .unwrap()
+            .key()
+            .info()
+            .clone();
         let other = editor
             .document
             .fixture()
@@ -212,7 +219,7 @@ fn next_layer_id(editor: &Editor) -> u64 {
     let document = editor.document.accepted();
     let source = document
         .project
-        .source(editor.document.view().id().unwrap())
+        .photo(editor.document.view().id().unwrap())
         .unwrap();
     document.ids.next_layer(source)
 }
@@ -222,7 +229,7 @@ fn ids(editor: &Editor) -> Vec<AdjustmentLayerId> {
         .document
         .accepted()
         .project
-        .source(editor.document.view().id().unwrap())
+        .photo(editor.document.view().id().unwrap())
         .unwrap()
         .adjustment_layers
         .as_ref()
@@ -264,7 +271,7 @@ fn list_actions_keep_identity_and_reject_candidates_without_mutating_accepted_re
         );
         editor.set_layer_enabled(order[0], false);
         let document = editor.document.accepted();
-        let source = document.project.source(id).unwrap();
+        let source = document.project.photo(id).unwrap();
         assert!(
             !source.adjustment_layers.as_ref().unwrap().records()[1]
                 .adjustment
@@ -321,7 +328,7 @@ fn drop_uses_current_order_and_preserves_edits_made_during_the_drag() {
 
         let mut expected = editor.document.accepted().project.clone();
         let source = expected
-            .source_mut(editor.document.view().id().unwrap())
+            .photo_mut(editor.document.view().id().unwrap())
             .unwrap();
         source
             .adjustment_layers
@@ -358,7 +365,7 @@ fn undo_during_layer_drag_only_blocks_drop_if_the_destination_disappears() {
             edit.update(|project| {
                 if added_destination {
                     let layers = project
-                        .source_mut(source)
+                        .photo_mut(source)
                         .unwrap()
                         .adjustment_layers
                         .as_mut()
@@ -542,7 +549,7 @@ fn selection_makes_itself_valid_after_arbitrary_stack_changes_without_resurrecti
             .document
             .fixture()
             .project
-            .source_mut(source)
+            .photo_mut(source)
             .unwrap()
             .adjustment_layers
             .as_mut()
@@ -560,7 +567,7 @@ fn selection_makes_itself_valid_after_arbitrary_stack_changes_without_resurrecti
             .document
             .fixture()
             .project
-            .source_mut(source)
+            .photo_mut(source)
             .unwrap()
             .adjustment_layers
             .as_mut()
@@ -660,7 +667,7 @@ fn input_switch_keeps_the_photo_and_accepted_layers_but_resets_its_workspace() {
                     .layers
                     .set_show_coverage(true);
                 editor.document.view().viewport_mut().zoom = Some(2.);
-                let accepted = editor.document.accepted().project.sources.clone();
+                let accepted = editor.document.accepted().project.photos.clone();
                 let source = editor.document.view().id();
                 let drag = begin_reorder(editor, layers[0]);
                 editor.request_input(crate::processing::InputSettings::Digital {}, cx);
@@ -683,7 +690,7 @@ fn input_switch_keeps_the_photo_and_accepted_layers_but_resets_its_workspace() {
                 assert_eq!(editor.inspector_tab, crate::editor::ui::InspectorTab::Photo);
                 apply_drop(editor, drag, DropPosition::Above(fallback));
                 assert!(!editor.document.viewer.visit.panel.layers.show_coverage());
-                assert_eq!(editor.document.accepted().project.sources, accepted);
+                assert_eq!(editor.document.accepted().project.photos, accepted);
             });
         });
     });
@@ -695,7 +702,7 @@ fn deletion_confirmation_belongs_to_the_visit_that_opened_it() {
     let mut editor = Editor::state();
     crate::editor::tests::with_registered_photo(&mut editor);
     let document = editor.document.accepted();
-    let source = document.project.source_ids().next().unwrap();
+    let source = document.project.photo_ids().next().unwrap();
     editor.replace_photo_scope(Some(source));
     editor.reveal_adjustment_layers();
     let layer = ids(&editor)[0];
@@ -824,7 +831,7 @@ fn deep_stack_reorder_and_reenable_preserve_selection_allocator_and_viewport() {
             assert_eq!(editor.gamma(), 0.6);
             let id = editor.document.view().id().unwrap();
             let document = editor.document.accepted();
-            let source = document.project.source(id).unwrap();
+            let source = document.project.photo(id).unwrap();
             let base = source.adjustment_layers.as_ref().unwrap().records()[0].adjustment;
             let photos = if reorder {
                 let mut photos = vec![
@@ -873,7 +880,7 @@ fn deep_stack_reorder_and_reenable_preserve_selection_allocator_and_viewport() {
                 .document
                 .fixture()
                 .project
-                .source_mut(id)
+                .photo_mut(id)
                 .unwrap()
                 .adjustment_layers = Some(layers);
             let next_id = next_layer_id(&editor);
@@ -893,7 +900,7 @@ fn deep_stack_reorder_and_reenable_preserve_selection_allocator_and_viewport() {
             assert_ne!(editor.document.accepted().project, before);
             assert_eq!(editor.adjustment_layer_target(), Target::Layer(subject));
             let document = editor.document.accepted();
-            let source = document.project.source(id).unwrap();
+            let source = document.project.photo(id).unwrap();
             let updated = source.adjustment_layers.as_ref().unwrap();
             assert_eq!(document.ids.next_layer(source), next_id);
             if reorder {
@@ -930,7 +937,7 @@ fn reenabling_a_finite_stack_is_not_blocked_by_a_precision_budget() {
         editor.set_test_photo_settings(|photo| *photo = GradeSettings::default());
         let id = editor.document.view().id().unwrap();
         let document = editor.document.accepted();
-        let source = document.project.source(id).unwrap();
+        let source = document.project.photo(id).unwrap();
         let base = source.adjustment_layers.as_ref().unwrap().records()[0].adjustment;
         let mut layers = AdjustmentLayers::default();
         for index in 0..4 {
@@ -954,7 +961,7 @@ fn reenabling_a_finite_stack_is_not_blocked_by_a_precision_budget() {
             .document
             .fixture()
             .project
-            .source_mut(id)
+            .photo_mut(id)
             .unwrap()
             .adjustment_layers = Some(layers);
         let allocator = next_layer_id(&editor);
@@ -963,7 +970,7 @@ fn reenabling_a_finite_stack_is_not_blocked_by_a_precision_budget() {
         let viewport = editor.document.view().viewport();
         editor.set_layer_enabled(subject, true);
         let document = editor.document.accepted();
-        let source = document.project.source(id).unwrap();
+        let source = document.project.photo(id).unwrap();
         let layers = source.adjustment_layers.as_ref().unwrap();
         assert!(layers.records()[3].adjustment.enabled);
         assert!(
@@ -989,7 +996,7 @@ fn disabling_and_editing_an_inactive_record_does_not_drop_its_mask_or_controls()
             .document
             .accepted()
             .project
-            .source(editor.document.view().id().unwrap())
+            .photo(editor.document.view().id().unwrap())
             .unwrap()
             .adjustment_layers
             .as_ref()
@@ -1006,7 +1013,7 @@ fn disabling_and_editing_an_inactive_record_does_not_drop_its_mask_or_controls()
             .document
             .accepted()
             .project
-            .source(editor.document.view().id().unwrap())
+            .photo(editor.document.view().id().unwrap())
             .unwrap()
             .adjustment_layers
             .as_ref()
@@ -1023,7 +1030,7 @@ fn disabling_and_editing_an_inactive_record_does_not_drop_its_mask_or_controls()
                 .document
                 .accepted()
                 .project
-                .source(editor.document.view().id().unwrap())
+                .photo(editor.document.view().id().unwrap())
                 .unwrap()
                 .adjustment_layers
                 .as_ref()

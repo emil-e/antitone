@@ -14,7 +14,7 @@ antitone-dinov2 = { path = "../dinov2", optional = true }
 antitone-evaluation = { path = "../evaluation", optional = true }
 antitone-gpu = { path = "../gpu", optional = true }
 antitone-raw = { path = "../raw", default-features = false }
-antitone-source = { path = "../source", default-features = false }
+antitone-capture = { path = "../capture", default-features = false }
 burn = { workspace = true, features = ["std", "flex"], optional = true }
 burn-store = { workspace = true, optional = true }
 log.workspace = true
@@ -60,9 +60,9 @@ sha2 = { workspace = true, optional = true }
 test-fixtures = ["antitone-evaluation?/test-fixtures"]
 photo-inference = ["dep:antitone-dinov2", "dep:burn", "dep:burn-store", "dep:burn-onnx", "dep:sha2"]
 logging = ["dep:serde_json", "dep:tempfile"]
-project = ["antitone-source/metadata", "dep:serde", "dep:serde_json", "dep:tempfile", "dep:blake3", "dep:base64", "dep:flate2", "dep:libc", "dep:rayon", "glam/serde"]
-raw = ["antitone-source/native", "dep:libc", "dep:blake3", "dep:image", "dep:lcms2"]
-dng-sdk = ["antitone-source/dng-sdk"]
+project = ["antitone-capture/metadata", "dep:serde", "dep:serde_json", "dep:tempfile", "dep:blake3", "dep:base64", "dep:flate2", "dep:libc", "dep:rayon", "glam/serde"]
+raw = ["antitone-capture/native", "dep:libc", "dep:blake3", "dep:image", "dep:lcms2"]
+dng-sdk = ["antitone-capture/dng-sdk"]
 render = ["dep:lcms2"]
 # Comparison tests opt in to the dev-dependency’s native bridge.
 ocio-reference = ["render", "antitone-ocio-reference/native"]

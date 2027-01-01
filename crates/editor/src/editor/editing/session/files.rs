@@ -76,7 +76,7 @@ mod tests {
             history::Direction::{Redo, Undo},
         },
         exposure_reference::ReferenceExposure,
-        project::{Project, Save as Policy, Source},
+        project::{Photo, Project, Save as Policy},
     };
     use pollster::block_on;
     use std::{path::Path, sync::Arc};
@@ -108,14 +108,14 @@ mod tests {
         assert!(editing.restore(Undo).is_err());
         drop(pending);
         assert!(add(&editing, &[raw.clone(), dir.path().into()]).is_err());
-        assert!(reader.accepted().unwrap().project.sources.is_empty());
+        assert!(reader.accepted().unwrap().project.photos.is_empty());
         assert_eq!(editing.label(Undo), None);
         add(&editing, &[raw.clone(), other.clone(), raw.clone()]).unwrap();
         let imported = reader.accepted().unwrap();
-        assert_eq!(imported.project.sources.len(), 2);
-        let first = &imported.project.sources[0];
+        assert_eq!(imported.project.photos.len(), 2);
+        let first = &imported.project.photos[0];
         let first_facts = imported.photo_facts(first);
-        assert_eq!(first_facts.file.path(), raw);
+        assert_eq!(first_facts.files().first().path(), raw);
         assert!(imported.dirty());
         assert_eq!(editing.label(Undo), Some("Import photos"));
         add(&editing, &[raw.clone(), other]).unwrap();
@@ -129,20 +129,16 @@ mod tests {
         assert!(editing.restore(Redo).unwrap().is_some());
         let restored = reader.accepted().unwrap();
         assert!(Arc::ptr_eq(
-            &restored.photo_facts(restored.project.source(first.id).unwrap()),
+            &restored.photo_facts(restored.project.photo(first.id).unwrap()),
             &first_facts
         ));
         assert!(editing.restore(Undo).unwrap().is_some());
         add(&editing, &[raw]).unwrap();
         let fresh = reader.accepted().unwrap();
-        assert!(
-            !imported
-                .project
-                .contains_source(fresh.project.sources[0].id)
-        );
+        assert!(!imported.project.contains_photo(fresh.project.photos[0].id));
         assert!(
             fresh
-                .photo_facts(&fresh.project.sources[0])
+                .photo_facts(&fresh.project.photos[0])
                 .reference
                 .get()
                 .is_none()
@@ -151,11 +147,11 @@ mod tests {
     }
 
     #[test]
-    fn an_ordinary_writer_cannot_install_an_unregistered_or_retargeted_source() {
+    fn an_ordinary_writer_cannot_install_an_unregistered_or_retargeted_photo() {
         let mut document = Document::default();
         document
             .project
-            .add_source(Source::new("not-registered.dng".into()))
+            .add_photo(Photo::from_capture("not-registered.dng".into()))
             .unwrap();
         assert!(Editing::new(document).is_err());
         let dir = tempfile::tempdir().unwrap();
@@ -166,21 +162,29 @@ mod tests {
         let mut edit = editing.writer().edit("Bad edit").unwrap();
         assert!(
             edit.try_update(|project| {
-                project.sources[0].path = "replacement.dng".into();
+                project.photos[0].source =
+                    crate::project::Source::capture("replacement.dng".into());
                 Ok(())
             })
             .is_err()
         );
         assert!(
             edit.try_update(|project| {
-                project.sources.push(project.sources[0].clone());
+                project.photos[0].source.set_starting_ev(Some(0.));
                 Ok(())
             })
             .is_err()
         );
         assert!(
             edit.try_update(|project| {
-                project.add_source(Source::new("sneaked-in.dng".into()))?;
+                project.photos.push(project.photos[0].clone());
+                Ok(())
+            })
+            .is_err()
+        );
+        assert!(
+            edit.try_update(|project| {
+                project.add_photo(Photo::from_capture("sneaked-in.dng".into()))?;
                 Ok(())
             })
             .is_err()
@@ -196,7 +200,7 @@ mod tests {
         let editing = Editing::new(Document::default()).unwrap();
         add(&editing, &[dir.path().join("one.dng")]).unwrap();
         let registered = editing.accepted();
-        let photo = &registered.project.sources[0];
+        let photo = &registered.project.photos[0];
         editing.restore(Undo).unwrap().unwrap();
         let mut edit = editing.edit_document("Replace").unwrap();
         edit.replace_document(Document::default());
@@ -225,7 +229,7 @@ mod tests {
         assert!(block_on(save.write(path.clone(), Policy::New, |_| ())).is_err());
         assert!(!path.exists());
         let current = replacement.reader().accepted().unwrap();
-        assert!(current.project.sources.is_empty());
+        assert!(current.project.photos.is_empty());
         assert_eq!(current.project.grade.exposure, 0.);
         assert!(current.path.is_none());
         assert_eq!(replacement.label(Undo), None);
@@ -291,7 +295,7 @@ mod tests {
         let path = dir.join("original.antitone");
         let mut project = Project::default();
         for name in ["one.dng", "two.dng"] {
-            project.add_source(Source::new(name.into())).unwrap();
+            project.add_photo(Photo::from_capture(name.into())).unwrap();
         }
         project.save(&path, Policy::New).unwrap();
         Editing::new(Document::open(&path).unwrap()).unwrap()
@@ -311,7 +315,10 @@ mod tests {
         edit.update(|p| p.grade.exposure = 0.75).unwrap();
         writer.commit(edit).unwrap();
         let accepted = editing.accepted();
-        assert_eq!(accepted.project.sources[0].path, Path::new("../one.dng"));
+        assert_eq!(
+            accepted.project.photos[0].source,
+            crate::project::Source::capture("../one.dng".into())
+        );
         assert_eq!(accepted.project.grade.exposure, 0.75);
     }
 
@@ -323,7 +330,7 @@ mod tests {
         let destination = dir.path().join("nested/next.antitone");
         expose(&editing, 0.25);
         let before = reader.accepted().unwrap();
-        let first = &before.project.sources[0];
+        let first = &before.project.photos[0];
         let facts = before.photo_facts(first);
         assert!(
             block_on(editing.begin_save(Default::default()).unwrap().write(
@@ -359,20 +366,25 @@ mod tests {
 
         let written = Project::load(&destination).unwrap();
         assert_eq!(written.grade.exposure, 0.25);
-        assert_eq!(written.sources[0].starting_ev, None);
-        assert_eq!(written.sources[0].path, Path::new("../one.dng"));
-        assert_eq!(held.sources[0].path, Path::new("one.dng"));
+        assert_eq!(
+            written.photos[0].source,
+            crate::project::Source::capture("../one.dng".into())
+        );
+        assert_eq!(
+            held.photos[0].source,
+            crate::project::Source::capture("one.dng".into())
+        );
         let accepted = reader.accepted().unwrap();
         assert_eq!(accepted.path.as_ref(), Some(&destination));
         assert_eq!(accepted.project.grade.exposure, 0.5);
         assert!(accepted.dirty());
         assert!(Arc::ptr_eq(
             &facts,
-            &accepted.photo_facts(&accepted.project.sources[0])
+            &accepted.photo_facts(&accepted.project.photos[0])
         ));
         assert_eq!(
-            reader.effective().unwrap().sources[0].path,
-            written.sources[0].path
+            reader.effective().unwrap().photos[0].source,
+            written.photos[0].source
         );
         assert_eq!(reader.effective().unwrap().grade.exposure, 0.75);
         editing.writer().commit(live).unwrap();
@@ -381,7 +393,7 @@ mod tests {
             let current = reader.accepted().unwrap();
             assert_eq!(current.project.grade.exposure, ev);
             assert_eq!(current.dirty(), ev != 0.25);
-            assert_eq!(current.project.sources[0].path, written.sources[0].path);
+            assert_eq!(current.project.photos[0].source, written.photos[0].source);
         }
         assert!(editing.restore(Redo).unwrap().is_some());
         assert!(!reader.accepted().unwrap().dirty());
@@ -391,10 +403,8 @@ mod tests {
             |_| (),
         ))
         .unwrap();
-        assert_eq!(
-            Project::load(&destination).unwrap().sources[0].starting_ev,
-            Some(1.5)
-        );
+        let saved = Project::load(&destination).unwrap();
+        assert_eq!(saved.photos[0].source.starting_ev(), Some(1.5));
         assert!(!reader.accepted().unwrap().dirty());
     }
 
@@ -404,7 +414,7 @@ mod tests {
         let editing = opened(dir.path());
         let reader = editing.reader();
         let before = reader.accepted().unwrap();
-        let second = &before.project.sources[1];
+        let second = &before.project.photos[1];
         let facts = before.photo_facts(second);
         let mut remove = editing.writer().edit("Remove").unwrap();
         remove
@@ -421,19 +431,22 @@ mod tests {
             |_| (),
         ))
         .unwrap();
-        assert_eq!(Project::load(&destination).unwrap().sources.len(), 1);
+        assert_eq!(Project::load(&destination).unwrap().photos.len(), 1);
         assert!(editing.restore(Redo).unwrap().is_some());
         assert_eq!(
-            reader.accepted().unwrap().project.sources[0].path,
-            Path::new("../one.dng")
+            reader.accepted().unwrap().project.photos[0].source,
+            crate::project::Source::capture("../one.dng".into())
         );
         assert!(editing.restore(Undo).unwrap().is_some());
         assert!(!reader.accepted().unwrap().dirty());
         assert!(editing.restore(Undo).unwrap().is_some());
         let restored = reader.accepted().unwrap();
-        assert_eq!(restored.project.sources[1].path, Path::new("../two.dng"));
+        assert_eq!(
+            restored.project.photos[1].source,
+            crate::project::Source::capture("../two.dng".into())
+        );
         assert!(Arc::ptr_eq(
-            &restored.photo_facts(&restored.project.sources[1]),
+            &restored.photo_facts(&restored.project.photos[1]),
             &facts
         ));
         assert_eq!(restored.path.as_ref(), Some(&destination));

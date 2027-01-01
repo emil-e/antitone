@@ -83,9 +83,9 @@ The document owns [Analyze](../crates/editor/src/editor/analysis.rs), which inst
 
 Automatic Analyze acquires a [project edit](editor.md#accepted-state-and-drafts) before preparing regions, after any replacement confirmation. If no picture window is available it drops the edit and opens manual review.
 
-Manual review holds only a draft. Undo during review affects the fit. **Analyze roll** checks the source-keyed windows against the current roll and acquires the edit with the accepted settings and correction.
+Manual review holds only a draft. Undo during review affects the fit. **Analyze roll** checks each photo’s window against the current roll and acquires the edit with the accepted settings and correction.
 
-The document’s [source sampler](../crates/editor/src/editor/source_sampling.rs) joins requests for the same capture and publishes both grids together after tiled readback. They retain up to 13.69 MiB of RGB per source on the CPU without pinning decoded sensor data.
+The document’s [source sampler](../crates/editor/src/editor/source_sampling.rs) joins requests for the same capture and publishes both grids together after tiled readback. They retain up to 13.69 MiB of RGB per photo on the CPU without pinning decoded sensor data.
 
 Changing the flat field, interpretation, picture support or pose can require a new prediction while reusing the grids. Reopening starts without retained grids or analysis.
 
@@ -109,7 +109,7 @@ Faint/off-image or scene-confounded boundaries can defeat area suggestions; hold
 
 - [Original camera evidence](../crates/core/src/scan/analysis/input.rs) and [GPU camera sampling](../crates/core/src/roll_analysis/gpu/sampling.rs): eligible original pixels.
 - [Core Film fit](../crates/core/src/roll_analysis/gpu/fit.rs) and [photo inference](../crates/core/src/photo_inference.rs): eligible sites, provisional inversion, photo heads, and numerical grade validation.
-- [Spatial hypotheses](../crates/core/src/scan_regions.rs), [shared preparation](../crates/editor/src/editor/spatial/preparation.rs) and [document retention](../crates/editor/src/editor/document_scope.rs): reusable source-owned support and original sampling inputs.
+- [Spatial hypotheses](../crates/core/src/scan_regions.rs), [shared preparation](../crates/editor/src/editor/spatial/preparation.rs) and [document retention](../crates/editor/src/editor/document_scope.rs): reusable per-photo support and original sampling inputs.
 - [Editor Analyze](../crates/editor/src/editor/analysis.rs): tool interaction, review assembly, awaited preparation, cancellation acknowledgement and atomic installation of the grade.
 - [Editor fit orchestration](../crates/editor/src/editor/roll_fit.rs): captured inputs, worker scheduling and prediction reuse.
 - [Density and baseline tests](../crates/core/src/roll_analysis/anchor_spans/tests.rs), [GPU camera sampling tests](../crates/core/src/roll_analysis/gpu/sampling/tests.rs) and [editor tests](../crates/editor/src/editor/analysis/tests.rs): synthetic recovery, abstention, original-coordinate eligibility and transaction behavior.

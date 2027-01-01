@@ -10,14 +10,14 @@ pub(super) fn source_stages(
     device: Option<&wgpu::Device>,
     input: impl Into<InputSettings>,
     roll: FilmBaseline,
-    source: &Source,
+    photo: &Photo,
     area: [u32; 4],
 ) -> Result<(InputTransform, Grading), Error> {
     source_stages_with_matrix(
         device,
         input.into(),
         roll,
-        source,
+        photo,
         area,
         glam::DMat3::IDENTITY,
     )
@@ -28,7 +28,7 @@ pub(super) fn source_stages_with_matrix(
     device: Option<&wgpu::Device>,
     input: InputSettings,
     roll: FilmBaseline,
-    source: &Source,
+    photo: &Photo,
     area: [u32; 4],
     matrix: glam::DMat3,
 ) -> Result<(InputTransform, Grading), Error> {
@@ -37,7 +37,7 @@ pub(super) fn source_stages_with_matrix(
         Grading::new(
             &device.map(wgpu::Device::limits).unwrap_or_default(),
             roll,
-            source.grade_snapshot(),
+            photo.grade_snapshot(),
             area.into(),
         )?,
     ))

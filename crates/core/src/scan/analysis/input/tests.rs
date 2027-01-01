@@ -5,10 +5,12 @@ fn capture_owns_one_original_rgb_raster_without_a_native_lease() {
     let file = crate::raw::fixture::bayer_dng_with_rgb([6000, 12000, 9000]);
     let (device, queue) = crate::gpu::test_device();
     let context = Context::new(&device, Default::default());
-    let scan = CapturedSource::open(file.path()).unwrap();
+    let scan = LoadedCapture::open(file.path()).unwrap();
     let native = Arc::downgrade(&scan);
+    let source = SourceRecipe::from_capture(&scan, None);
+    let light = source.original(&scan, None).unwrap();
     let (input, photo_grid) =
-        AnalysisInput::capture_with_photo_grid(&scan, &context, &queue, || false)
+        AnalysisInput::capture_with_photo_grid(&source, light, &context, &queue, || false)
             .unwrap()
             .unwrap();
     assert!(
@@ -17,6 +19,7 @@ fn capture_owns_one_original_rgb_raster_without_a_native_lease() {
     );
     let area = scan.area();
     assert_eq!(input.size(), [area.width, area.height]);
+    assert_eq!(input.source_gain(), crate::capture::MAX_SOURCE_GAIN);
     assert_eq!(
         input.retained_bytes(),
         (size_of::<AnalysisInput>() + area.width as usize * area.height as usize * 12) as u64
@@ -53,6 +56,76 @@ fn capture_owns_one_original_rgb_raster_without_a_native_lease() {
         })
         .collect();
     assert_eq!(selected, expected);
+}
+
+#[cfg(all(feature = "project", feature = "render"))]
+#[test]
+fn analysis_grids_preserve_constructed_source_range_for_correction_admission() {
+    use crate::{
+        capture::{CaptureKey, CaptureLoader, Priority},
+        source_recipe::{Inputs, SourceKey},
+    };
+
+    let file = crate::raw::fixture::bayer_dng_with_rgb([6000, 12000, 9000]);
+    let (device, queue) = crate::gpu::test_device();
+    let context = Context::new(&device, Default::default());
+    let scan = LoadedCapture::open(file.path()).unwrap();
+    let physical = SourceRecipe::from_capture(&scan, None);
+    let light = physical.original(&scan, None).unwrap();
+    let key = CaptureKey::new(scan.path(), scan.info());
+    let key = SourceKey::new(Inputs::Rgb(Box::new(std::array::from_fn(|_| {
+        Inputs::Capture(key.clone())
+    }))))
+    .unwrap();
+    let loader = CaptureLoader::new();
+    let loaded = pollster::block_on(key.load(&loader, Priority::Foreground)).unwrap();
+    let rgb = SourceRecipe::from_pixels(&loaded, None);
+    let combined = rgb.original(&loaded, None).unwrap();
+    let field = Arc::new(
+        crate::photographic::stages::flat_field::GpuFlatField::new(
+            &device,
+            Arc::new(
+                crate::flat_field::FlatField::from_nodes(
+                    scan.info().area,
+                    [2, 2],
+                    vec![DVec3::splat(5e34); 4],
+                )
+                .unwrap(),
+            ),
+        )
+        .unwrap(),
+    );
+    for (source, light, gain, admitted) in [
+        (physical, light, crate::capture::MAX_SOURCE_GAIN, true),
+        (rgb, combined, 3. * crate::capture::MAX_SOURCE_GAIN, false),
+    ] {
+        let (grid, photo_grid) =
+            AnalysisInput::capture_with_photo_grid(&source, light, &context, &queue, || false)
+                .unwrap()
+                .unwrap();
+        assert_eq!(grid.source_gain(), gain);
+        assert_eq!(photo_grid.source_gain(), gain);
+        assert_eq!(
+            crate::roll_analysis::gpu::CameraSampler::captured(
+                &context,
+                &queue,
+                grid,
+                Some(field.clone()),
+            )
+            .is_ok(),
+            admitted
+        );
+    }
+}
+
+#[test]
+fn original_measurements_require_matching_camera_properties() {
+    let file = crate::raw::fixture::bayer_dng();
+    let scan = LoadedCapture::open(file.path()).unwrap();
+    let mut info = scan.info().clone();
+    info.transforms.unity *= 2.;
+    let source = SourceRecipe::capture(info.into(), None);
+    assert!(matches!(source.original(&scan, None), Err(Error::Raw(_))));
 }
 
 #[test]
@@ -99,15 +172,32 @@ fn analysis_gathers_signed_sites_across_tiles_in_the_original_coordinate_system(
     let light = evaluation::source(ramp.clone());
     let (device, queue) = crate::gpu::test_device();
     let context = Context::new(&device, Default::default()).with_source_texture_limit(0);
-    let stopped = AnalysisInput::capture_at(light.clone(), area, &context, &queue, 1024, || {
-        ramp.reads.load(Ordering::Relaxed) != 0
-    })
+    let stopped = AnalysisInput::capture_at(
+        light.clone(),
+        area,
+        crate::capture::MAX_SOURCE_GAIN,
+        &context,
+        &queue,
+        1024,
+        || ramp.reads.load(Ordering::Relaxed) != 0,
+    )
     .unwrap();
     assert!(stopped.is_none(), "never publish a partially captured grid");
     let interrupted = ramp.reads.swap(0, Ordering::Relaxed);
-    let input = AnalysisInput::capture_at(light, area, &context, &queue, 1024, || false)
-        .unwrap()
-        .unwrap();
+    let info = crate::capture::CaptureInfo::synthetic(
+        [area.x, area.y, area.width, area.height],
+        glam::DMat3::IDENTITY.to_cols_array_2d(),
+    );
+    let source = SourceRecipe::capture(info.into(), None);
+    let sample = |cancelled| {
+        AnalysisInput::capture_with_photo_grid(&source, light.clone(), &context, &queue, || {
+            cancelled
+        })
+    };
+    assert!(sample(true).unwrap().is_none());
+    let (input, photo) = sample(false).unwrap().unwrap();
+    assert_eq!(photo.area(), area);
+    assert_eq!(photo.size(), [384, 12]);
     assert!(interrupted > 0 && interrupted < ramp.reads.load(Ordering::Relaxed));
     // Exactly six source pixels across: on a tie the centre selects the later pixel.
     assert_eq!(input.size(), [1024, 32]);
@@ -132,11 +222,17 @@ fn direct_grids_and_regional_selection_keep_original_source_positions() {
     .write();
     let (device, queue) = crate::gpu::test_device();
     let context = Context::new(&device, Default::default());
-    let scan = CapturedSource::open(file.path()).unwrap();
-    let (input, photo_grid) =
-        AnalysisInput::capture_with_photo_grid(&scan, &context, &queue, || false)
-            .unwrap()
-            .unwrap();
+    let scan = LoadedCapture::open(file.path()).unwrap();
+    let source = SourceRecipe::from_capture(&scan, None);
+    let (input, photo_grid) = AnalysisInput::capture_with_photo_grid(
+        &source,
+        source.original(&scan, None).unwrap(),
+        &context,
+        &queue,
+        || false,
+    )
+    .unwrap()
+    .unwrap();
     let active = scan.area();
     let extent = [active.width, active.height].map(u64::from);
     let maximum = extent[0].max(extent[1]);
@@ -192,7 +288,7 @@ fn eligible_ranks_cover_thin_strips_without_locking_to_periodic_columns() {
     let file = crate::raw::fixture::bayer_dng_with_rgb([2; 3]);
     let (device, queue) = crate::gpu::test_device();
     let context = Context::new(&device, Default::default());
-    let scan = CapturedSource::open(file.path()).unwrap();
+    let scan = LoadedCapture::open(file.path()).unwrap();
     let input = AnalysisInput::capture(&scan, &context, &queue, || false)
         .unwrap()
         .unwrap();
@@ -254,7 +350,7 @@ fn selection_does_not_read_excluded_pixels() {
     let file = crate::raw::fixture::bayer_dng_with_rgb([2; 3]);
     let (device, queue) = crate::gpu::test_device();
     let context = Context::new(&device, Default::default());
-    let scan = CapturedSource::open(file.path()).unwrap();
+    let scan = LoadedCapture::open(file.path()).unwrap();
     let mut input = AnalysisInput::capture(&scan, &context, &queue, || false)
         .unwrap()
         .unwrap();

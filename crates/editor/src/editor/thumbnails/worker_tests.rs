@@ -11,30 +11,30 @@ use std::{
 #[test]
 fn disk_pixels_are_shared_but_digital_exposure_is_lazy_per_registration() {
     use crate::{
+        capture::{self, CaptureProvider},
         exposure_reference::ReferenceExposure,
-        source::{self, SourceProvider},
     };
     struct Camera {
-        backend: Arc<dyn SourceProvider>,
+        backend: Arc<dyn CaptureProvider>,
         decodes: AtomicUsize,
         previews: AtomicUsize,
     }
-    impl SourceProvider for Camera {
-        fn load_source(
+    impl CaptureProvider for Camera {
+        fn load_capture(
             &self,
-            key: source::SourceKey,
-            priority: source::Priority,
-        ) -> source::SourceFuture<'_> {
+            key: capture::CaptureKey,
+            priority: capture::Priority,
+        ) -> capture::CaptureFuture<'_> {
             self.decodes.fetch_add(1, Ordering::Relaxed);
-            self.backend.load_source(key, priority)
+            self.backend.load_capture(key, priority)
         }
-        fn load_preview(&self, key: source::SourceKey) -> source::PreviewFuture<'_> {
+        fn load_preview(&self, key: capture::CaptureKey) -> capture::PreviewFuture<'_> {
             self.previews.fetch_add(1, Ordering::Relaxed);
             let [_, _, w, h] = key.info().area;
             let rgb = image::RgbImage::from_pixel(w, h, image::Rgb([89; 3]));
             Box::pin(async move {
                 Ok(Some(Arc::new(
-                    source::embedded_preview::Preview::from_srgb(rgb, 0),
+                    capture::embedded_preview::Preview::from_srgb(rgb, 0),
                 )))
             })
         }
@@ -43,7 +43,7 @@ fn disk_pixels_are_shared_but_digital_exposure_is_lazy_per_registration() {
     let disk = tempfile::tempdir().unwrap();
     let (device, queue) = super::recipe_tests::gpu();
     let display = crate::editor::display::DisplayFixture::for_device(&device);
-    let loader = source_loading::SourceLoader::new();
+    let loader = capture_loading::CaptureLoader::new();
     let camera = Arc::new(Camera {
         backend: loader.provider(None),
         decodes: 0.into(),
@@ -52,9 +52,12 @@ fn disk_pixels_are_shared_but_digital_exposure_is_lazy_per_registration() {
     let visit = |recorded: Option<f64>, grade: bool| {
         let mut document = Document::default();
         document.project.input = crate::processing::InputSettings::Digital {};
-        let mut source = crate::project::Source::new(file.path().into());
-        source.starting_ev = recorded;
-        let id = document.register(source).unwrap();
+        let mut photo = crate::project::Photo::from_capture(file.path().into());
+        let crate::project::Source::Capture(capture) = &mut photo.source else {
+            panic!("expected a single-capture fixture");
+        };
+        capture.starting_ev = recorded;
+        let id = document.register(photo).unwrap();
         let thumbnails = ThumbnailImages::with_provider(
             &device,
             &queue,
@@ -128,10 +131,10 @@ fn cold_positive_captures_resolved_starting_exposure_before_authoring_its_graph(
     let mut document = Document::default();
     document.project.input = crate::processing::InputSettings::Digital {};
     document.import(&[file.path().to_owned()]).unwrap();
-    let id = document.project.sources[0].id;
+    let id = document.project.photos[0].id;
     let as_shot = document.known_info(id).unwrap().transforms.as_shot.unwrap();
     let (device, queue) = super::recipe_tests::gpu();
-    let loader = source_loading::SourceLoader::new();
+    let loader = capture_loading::CaptureLoader::new();
     let thumbnails = ThumbnailImages::with_loader(
         device.clone(),
         queue.clone(),
@@ -199,9 +202,9 @@ fn retained_negative_pixels_do_not_skip_the_first_digital_exposure_binding() {
     let mut document = Document::default();
     document.project.set_dmin(Some([0.8; 3]));
     document.import(&[file.path().to_owned()]).unwrap();
-    let id = document.project.sources[0].id;
+    let id = document.project.photos[0].id;
     let (device, queue) = super::recipe_tests::gpu();
-    let loader = source_loading::SourceLoader::new();
+    let loader = capture_loading::CaptureLoader::new();
     let thumbnails = ThumbnailImages::with_loader(
         device.clone(),
         queue,
@@ -262,8 +265,8 @@ fn retiring_the_document_releases_retention_while_its_physical_thumbnail_job_fin
     document.import(&[file.path().to_owned()]).unwrap();
     let editing = editing::session::Editing::new(document).unwrap();
     let document = editing.accepted();
-    let id = document.project.sources[0].id;
-    let scan = CapturedSource::open(file.path()).unwrap();
+    let id = document.project.photos[0].id;
+    let scan = LoadedCapture::open(file.path()).unwrap();
     let proxy = Arc::new(crate::editor::tests::camera_proxy(&scan));
     let pixels = Arc::downgrade(&proxy);
     let (device, queue) = pollster::block_on(async {
@@ -275,7 +278,7 @@ fn retiring_the_document_releases_retention_while_its_physical_thumbnail_job_fin
             .await
             .unwrap()
     });
-    let loader = source_loading::SourceLoader::new();
+    let loader = capture_loading::CaptureLoader::new();
     let mut thumbnails = ThumbnailImages::with_loader(
         device.clone(),
         queue,
@@ -283,9 +286,9 @@ fn retiring_the_document_releases_retention_while_its_physical_thumbnail_job_fin
         None,
         loader.clone(),
     );
-    let cache = Arc::downgrade(&thumbnails.sources);
+    let cache = Arc::downgrade(&thumbnails.captures);
     thumbnails.seed(
-        document.source_key(id).unwrap().info(),
+        document.capture_key(id).unwrap().info(),
         document.file_key(file.path()),
         proxy,
     );
@@ -314,7 +317,7 @@ fn retiring_the_document_releases_retention_while_its_physical_thumbnail_job_fin
         thumbnails.request(
             super::tests::key(&document, id),
             true,
-            source_loading::Priority::Visible,
+            capture_loading::Priority::Visible,
             &app.access().executor(),
             &DisplayTarget::default(),
         );
@@ -327,7 +330,7 @@ fn retiring_the_document_releases_retention_while_its_physical_thumbnail_job_fin
         let next = editing::session::Editing::new(Document::default()).unwrap();
         let replacement = thumbnails.for_document(
             next.reader(),
-            Arc::new(crate::source::PixelCache::new(0)),
+            Arc::new(crate::capture::PixelCache::new(0)),
             None,
         );
         drop(thumbnails);
@@ -350,7 +353,7 @@ fn retiring_the_document_releases_retention_while_its_physical_thumbnail_job_fin
         finishes.recv_timeout(Duration::from_secs(5)).unwrap();
         assert!(pixels.upgrade().is_none());
         app.pump();
-        assert!(next.accepted().project.sources.is_empty());
+        assert!(next.accepted().project.photos.is_empty());
         assert!(
             replacement
                 .images
@@ -378,7 +381,7 @@ fn ready_thumbnail_processing_is_serial_and_visible_work_precedes_queued_eager_w
         .unwrap();
     let scope: super::super::document_scope::DocumentScope = document.into();
     let document = scope.accepted();
-    let ids = document.project.source_ids().collect::<Vec<_>>();
+    let ids = document.project.photo_ids().collect::<Vec<_>>();
     let (device, queue) = pollster::block_on(async {
         let adapter = crate::gpu::instance()
             .request_adapter(&Default::default())
@@ -388,7 +391,7 @@ fn ready_thumbnail_processing_is_serial_and_visible_work_precedes_queued_eager_w
             .await
             .unwrap()
     });
-    let loader = source_loading::SourceLoader::new();
+    let loader = capture_loading::CaptureLoader::new();
     let mut thumbnails = ThumbnailImages::with_loader(
         device.clone(),
         queue,
@@ -396,13 +399,13 @@ fn ready_thumbnail_processing_is_serial_and_visible_work_precedes_queued_eager_w
         None,
         loader.clone(),
     );
-    thumbnails = thumbnails.with_sources(scope.cache.clone());
-    thumbnails.sources.set_budget(64 << 20);
+    thumbnails = thumbnails.with_captures(scope.cache.clone());
+    thumbnails.captures.set_budget(64 << 20);
     for id in &ids {
-        let path = document.source_path(*id).unwrap();
-        let scan = CapturedSource::open(&path).unwrap();
+        let path = document.capture_path(*id).unwrap();
+        let scan = LoadedCapture::open(&path).unwrap();
         thumbnails.seed(
-            document.source_key(*id).unwrap().info(),
+            document.capture_key(*id).unwrap().info(),
             document.file_key(&path),
             Arc::new(crate::editor::tests::camera_proxy(&scan)),
         );
@@ -440,7 +443,7 @@ fn ready_thumbnail_processing_is_serial_and_visible_work_precedes_queued_eager_w
     let job = |id, priority| {
         let mut job = super::tests::service_job(
             super::tests::key(&document, id),
-            document.source_path(id).unwrap(),
+            document.capture_path(id).unwrap(),
             true,
         );
         job.priority = priority;
@@ -449,7 +452,7 @@ fn ready_thumbnail_processing_is_serial_and_visible_work_precedes_queued_eager_w
     with_application(Vec::new(), |app| {
         let _first = super::tests::start_service_request(
             &thumbnails,
-            job(ids[0], source_loading::Priority::Visible),
+            job(ids[0], capture_loading::Priority::Visible),
             &app.access(),
         );
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -467,7 +470,7 @@ fn ready_thumbnail_processing_is_serial_and_visible_work_precedes_queued_eager_w
         }
         let _eager = super::tests::start_service_request(
             &thumbnails,
-            job(ids[1], source_loading::Priority::Eager),
+            job(ids[1], capture_loading::Priority::Eager),
             &app.access(),
         );
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -481,7 +484,7 @@ fn ready_thumbnail_processing_is_serial_and_visible_work_precedes_queued_eager_w
         }
         let _visible = super::tests::start_service_request(
             &thumbnails,
-            job(ids[2], source_loading::Priority::Visible),
+            job(ids[2], capture_loading::Priority::Visible),
             &app.access(),
         );
         let deadline = Instant::now() + Duration::from_secs(5);

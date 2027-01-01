@@ -178,7 +178,7 @@ fn proxy_then_rendering(repaired: bool) {
                     .document
                     .fixture()
                     .project
-                    .source_mut(id)
+                    .photo_mut(id)
                     .unwrap()
                     .repairs
                     .insert(

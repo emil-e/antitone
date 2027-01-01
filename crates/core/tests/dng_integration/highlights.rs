@@ -9,9 +9,9 @@ fn warp() -> Opcode {
 
 fn develop(fixture: &Fixture, context: &Context, queue: &Queue) -> Vec<DVec3> {
     let file = fixture.write();
-    let source = CapturedSource::open(file.path()).unwrap();
+    let source = LoadedCapture::open(file.path()).unwrap();
     assert_eq!(
-        source.capture().header().corrections.reconstructed.len(),
+        source.raw().header().corrections.reconstructed.len(),
         fixture.lists[2].len()
     );
     let pixels = originals(&source, context, queue);
@@ -90,7 +90,7 @@ fn unclipped_nearwhite_colour_stays_measured_despite_distant_clipping() {
             }
             fixture.clipped_corner = true;
             let file = fixture.write();
-            let source = CapturedSource::open(file.path()).unwrap();
+            let source = LoadedCapture::open(file.path()).unwrap();
             let light = CameraReference::new(&source, &context, &queue).unwrap();
             let centre = light.sample([28, 28]).unwrap();
             assert!((centre - expected).abs().max_element() < 2e-6, "{centre}");
@@ -112,7 +112,7 @@ fn single_clipped_green_site_lifts_nearby_green_but_not_distant_green() {
         ..Default::default()
     }
     .write();
-    let source = CapturedSource::open(file.path()).unwrap();
+    let source = LoadedCapture::open(file.path()).unwrap();
     let light = CameraReference::new(&source, &context, &queue).unwrap();
     let peak = light.sample([26, 27]).unwrap().y;
     let adjacent = light.sample([27, 28]).unwrap().y;
@@ -140,7 +140,7 @@ fn gain_that_lowers_clipped_sites_below_nominal_white_does_not_hide_saturation()
     fixture.lists[1].push(gain);
     fixture.lists[2].push(warp());
     let file = fixture.write();
-    let source = CapturedSource::open(file.path()).unwrap();
+    let source = LoadedCapture::open(file.path()).unwrap();
     let light = CameraReference::new(&source, &context, &queue).unwrap();
     let expected = DVec3::splat(2. * 3686. / 4096.) / BALANCE;
     for (y, gain) in [(12, 1.), (44, 0.5)] {
@@ -163,7 +163,7 @@ fn missing_capture_balance_leaves_clipped_colour_untreated() {
     let file = fixture.write();
     let header = capture::inspect(file.path()).unwrap();
     assert_eq!(header.colour.capture_balance(), None);
-    let source = CapturedSource::open(file.path()).unwrap();
+    let source = LoadedCapture::open(file.path()).unwrap();
     assert!(source.info().transforms.as_shot.is_none());
     for pixel in originals(&source, &context, &queue) {
         let [r, g, b, _] = pixel.map(f64::from);

@@ -3,7 +3,7 @@ use super::*;
 use crate::{photographic::stages::flat_field::GpuFlatField, scan::AnalysisInput};
 
 #[cfg(test)]
-use crate::scan::CapturedSource;
+use crate::scan::LoadedCapture;
 
 #[cfg(test)]
 mod tests;
@@ -42,7 +42,7 @@ impl<'a> CameraSampler<'a> {
     pub(crate) fn new(
         context: &'a evaluation::Context,
         gpu: &'a crate::gpu::submission::Queue,
-        source: &CapturedSource,
+        source: &LoadedCapture,
         field: Option<Arc<crate::flat_field::FlatField>>,
     ) -> Result<Self, Error> {
         let input = AnalysisInput::capture(source, context, gpu, || false)?
@@ -70,7 +70,7 @@ impl<'a> CameraSampler<'a> {
         field: Option<Arc<GpuFlatField>>,
     ) -> Result<Self, Error> {
         if let Some(field) = &field {
-            field.validate_matrix(glam::DMat3::IDENTITY, crate::source::MAX_SOURCE_GAIN)?;
+            field.validate_matrix(glam::DMat3::IDENTITY, input.source_gain())?;
         }
         Ok(Self {
             input,
@@ -90,7 +90,12 @@ impl<'a> CameraSampler<'a> {
             indices: indices.into(),
             domain,
         }));
-        crate::photographic::graph::camera_samples(sites, self.field.clone(), &positions)
+        crate::photographic::graph::camera_samples(
+            sites,
+            self.field.clone(),
+            &positions,
+            self.input.source_gain(),
+        )
     }
 
     pub fn sample(

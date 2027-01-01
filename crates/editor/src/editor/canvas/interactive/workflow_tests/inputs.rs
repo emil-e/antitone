@@ -23,7 +23,7 @@ fn changed_pixels(a: &[[f32; 4]], b: &[[f32; 4]]) -> bool {
 #[test]
 fn an_uncorrected_view_never_starts_the_documents_pending_correction() {
     let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
-    let pixels = editor.source_context().unwrap().source;
+    let pixels = editor.source_context().unwrap().pixels;
     let correction = pending_correction(&mut editor, &pixels);
     let composition =
         Composition::new(pixels.area(), Default::default(), Default::default()).unwrap();

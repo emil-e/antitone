@@ -51,14 +51,14 @@ fn retiring_a_view_wakes_waiters_and_a_new_view_can_publish() {
 fn source_and_visit_replacement_retire_old_publication_without_pinning_the_source() {
     for replace_visit in [false, true] {
         let (editor, base) = fixture();
-        let old_source = Arc::downgrade(&base.pixels);
+        let old_source = Arc::downgrade(base.pixels.inputs().first());
         let authored = crate::dng_fixture::Fixture {
             side: 128,
             ramp: true,
             ..Default::default()
         }
         .write();
-        let scan = CapturedSource::open(authored.path()).unwrap();
+        let scan = LoadedCapture::open(authored.path()).unwrap();
         let composition =
             Composition::new(scan.area(), Default::default(), Default::default()).unwrap();
         let frame = FrameRaster::new(
@@ -68,7 +68,7 @@ fn source_and_visit_replacement_retire_old_publication_without_pinning_the_sourc
             [64, 48],
         )
         .unwrap();
-        let next = demand(frame, scan, inspection(0.));
+        let next = demand(frame, LoadedSource::capture(scan), inspection(0.));
         assert!(!base.same_source(&next));
         let preview = editor.display.renderer.clone().unwrap();
         preview.evaluation().set_retention_limit(0);

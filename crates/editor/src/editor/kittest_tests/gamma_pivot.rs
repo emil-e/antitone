@@ -234,22 +234,24 @@ fn roll_colour(h: &Harness<'_, Editor>, patch: Rect) -> DVec3 {
     h.read(|editor| {
         let ready = editor.document.view().loaded().unwrap();
         let coverage = crate::coverage::Coverage::rectangle(patch);
-        let source = editor
+        let photo = editor
             .document
             .accepted()
-            .find_source(ready.key.path())
+            .find_photo(ready.key().path())
             .unwrap();
-        let capture = &ready.capture;
-        let recipe = editor.document.photograph_for(source).unwrap();
+        let capture = &ready;
+        let recipe = editor.document.photograph_for(photo).unwrap();
+        let source = &recipe.neutral.source;
         let samples = crate::editor::measurement::query::Samples::new(
             editor.gpu.as_ref().unwrap(),
-            capture,
-            editor.correction().gpu().unwrap(),
+            source,
             coverage,
             &|| false,
         )
         .unwrap();
-        let roll = samples.baseline(&recipe).unwrap();
+        let field = editor.correction().gpu().unwrap();
+        let light = source.original(capture, field.clone()).unwrap();
+        let roll = crate::photographic::graph::measured_baseline(light, field, &recipe).unwrap();
         let mean = samples.mean(roll, &|| false).unwrap();
         let cones = crate::color::ap1_to_cones() * mean;
         cones / cones.y
@@ -273,19 +275,19 @@ fn gamma_and_save_need_no_pixels_from_the_loading_photo() {
                 .document
                 .view()
                 .loaded()
-                .is_some_and(|ready| ready.key.path().file_name().unwrap() == "patches.dng")
+                .is_some_and(|ready| ready.key().path().file_name().unwrap() == "patches.dng")
         });
         stage(&mut h, "Conversion");
 
-        let backend = h.read(|editor| editor.source_backend.clone().unwrap());
+        let backend = h.read(|editor| editor.capture_backend.clone().unwrap());
         let path = second.clone();
         let (provider, held) = ProviderFixture::holding(backend, move |key, priority| {
-            key.path() == path && priority == source_loading::Priority::Foreground
+            key.path() == path && priority == capture_loading::Priority::Foreground
         });
         h.update(|editor| {
             editor.document.fixture().path = Some(destination.clone());
-            editor.document.cache = Arc::new(crate::source::PixelCache::new(0));
-            editor.set_source_backend(Some(provider), None);
+            editor.document.cache = Arc::new(crate::capture::PixelCache::new(0));
+            editor.set_capture_backend(Some(provider), None);
             set_relative_slopes(editor);
         });
         h.get_by_label("cold-source.dng").click();

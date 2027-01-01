@@ -283,7 +283,14 @@ fn original_endpoints_preserve_interpretation_and_order_post_grade_operations() 
     })])
     .unwrap();
     let grade = Arc::new(Grading::new(&device.limits(), roll, layers.clone(), area).unwrap());
-    let images = SourceImages::from_light(light, None, Mapping::Originals, true, &program).unwrap();
+    let images = SourceImages::from_light(
+        light,
+        None,
+        Mapping::Originals,
+        crate::capture::MAX_SOURCE_GAIN,
+        &program,
+    )
+    .unwrap();
 
     // Gamma-one, unshaped inversion reduces to a ratio, and the two exposures give 2 × ¼.
     // This fixture checks operation placement without a second photographic evaluator.

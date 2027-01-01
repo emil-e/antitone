@@ -15,12 +15,12 @@ fn pending_preview_pixels_follow_turn_and_flip_buttons_before_source_completion(
         wait_for(&mut h, |editor| {
             !editor.interaction_blocked() && editor.document.view().loaded().is_some()
         });
-        let first = h.read(|editor| editor.document.accepted().project.sources[0].id);
+        let first = h.read(|editor| editor.document.accepted().project.photos[0].id);
         wait_for(&mut h, |editor| {
             editor
                 .document
                 .accepted()
-                .source_key(first)
+                .capture_key(first)
                 .ok()
                 .and_then(|key| editor.document.cache.get_proxy(&key))
                 .is_some()
@@ -28,7 +28,7 @@ fn pending_preview_pixels_follow_turn_and_flip_buttons_before_source_completion(
         stage(&mut h, "Photo");
         let mut held = settling::HeldPhoto::revisit(&h, first);
         h.enter(|editor, cx| {
-            let second = editor.document.accepted().project.sources[1].id;
+            let second = editor.document.accepted().project.photos[1].id;
             editor.browse_photo(second, cx);
             editor.browse_photo(first, cx);
         });
@@ -147,7 +147,7 @@ fn pending_preview_pixels_follow_turn_and_flip_buttons_before_source_completion(
                     .document
                     .accepted()
                     .project
-                    .source(editor.document.view().id().unwrap())
+                    .photo(editor.document.view().id().unwrap())
                     .unwrap()
                     .orientation,
                 Some(orientation)

@@ -153,7 +153,7 @@ fn review_patches_show_the_grade_and_look_without_film_texture() {
     let render = |recipe: &ImageRecipe| {
         // The film-base transition and the interior ramp have different local exposures.
         let points = vec![[96, 160], [320, 320]];
-        pollster::block_on(patches::render(points, &ready.capture, recipe, renderer)).unwrap()
+        pollster::block_on(patches::render(points, &ready, recipe, renderer)).unwrap()
     };
 
     let mut recipe = editor.document.photograph().unwrap();
@@ -246,7 +246,7 @@ fn a_late_patch_uses_the_correction_captured_before_undo() {
             (
                 open(e, cx),
                 e.document.photograph().unwrap(),
-                e.document.view().loaded().unwrap().capture.clone(),
+                e.document.view().loaded().unwrap(),
                 e.display.renderer.clone().unwrap(),
             )
         });
@@ -300,7 +300,7 @@ fn a_late_patch_uses_the_correction_captured_before_undo() {
         };
         let expected = render(&recipe);
         let mut uncorrected = recipe;
-        uncorrected.neutral.set_correction(None);
+        uncorrected.neutral.source.set_correction(None);
         assert_ne!(expected.pixels, render(&uncorrected).pixels);
         assert!(
             actual.pixels == expected.pixels,
@@ -421,7 +421,7 @@ fn cold_detection_uses_the_canvas_frame_without_a_recorded_orientation() {
         .document
         .fixture()
         .project
-        .source_mut(source)
+        .photo_mut(source)
         .unwrap()
         .orientation = None;
     let info = editor.document.accepted().known_info(source).unwrap();

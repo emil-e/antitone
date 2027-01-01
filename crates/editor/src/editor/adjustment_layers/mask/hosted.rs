@@ -4,8 +4,8 @@ impl MaskTool {
     fn photograph(&self) -> Result<crate::image_recipe::ImageRecipe, Error> {
         let mut recipe = self.stack.viewer.photograph()?;
         let project = self.stack.effective()?;
-        let source = project.source(self.stack.id().ok_or(Error::Cancelled)?)?;
-        if let Some(preview) = self.edit.borrow().preview_source(source) {
+        let source = project.photo(self.stack.id().ok_or(Error::Cancelled)?)?;
+        if let Some(preview) = self.edit.borrow().preview_photo(source) {
             recipe.grade = preview.grade_snapshot().with_project_grade(project.grade)?;
         }
         Ok(recipe)

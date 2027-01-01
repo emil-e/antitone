@@ -12,7 +12,7 @@ fn document() -> Document {
 }
 
 fn set_map(document: &mut Document, gain: f64) {
-    let area = document.fixture_area(document.project.sources[0].id);
+    let area = document.fixture_area(document.project.photos[0].id);
     let map = Arc::new(
         crate::flat_field::FlatField::from_nodes(area, [2, 2], vec![DVec3::splat(gain); 4])
             .unwrap(),
@@ -52,7 +52,7 @@ fn correction_resources_ignore_lut_capacity_and_unrepresentable_photographic_con
             .is_err()
     );
     document.project.rendering.lut = Some(asset);
-    let source = &mut document.project.sources[0];
+    let source = &mut document.project.photos[0];
     let mut layers = crate::project::AdjustmentLayers::default();
     for _ in 0..10 {
         layers
@@ -75,8 +75,8 @@ fn correction_resources_ignore_lut_capacity_and_unrepresentable_photographic_con
             Some(&device),
             document.project.input.clone(),
             document.project.input.film_baseline(),
-            &document.project.sources[0],
-            document.fixture_area(document.project.sources[0].id),
+            &document.project.photos[0],
+            document.fixture_area(document.project.photos[0].id),
             glam::DMat3::IDENTITY,
         )
         .is_err(),
@@ -112,7 +112,7 @@ fn correction_resources_ignore_lut_capacity_and_unrepresentable_photographic_con
             .unwrap()
             .is_none()
     );
-    assert_eq!(document.project.sources, before.sources);
+    assert_eq!(document.project.photos, before.photos);
     assert_eq!(document.project.rendering, before.rendering);
 
     document.project = before.clone();
@@ -139,7 +139,7 @@ fn correction_resources_ignore_lut_capacity_and_unrepresentable_photographic_con
         });
         app.read(|editor| {
             assert!(!editor.dialogs.is_open(), "{}", editor.status);
-            assert_eq!(editor.document.accepted().project.sources, before.sources);
+            assert_eq!(editor.document.accepted().project.photos, before.photos);
             assert_eq!(
                 editor.document.accepted().project.rendering,
                 before.rendering
@@ -179,7 +179,7 @@ fn map_upload_failure_preserves_the_previous_correction_and_history() {
         .unwrap()
         .unwrap();
     let mut candidate = document.clone();
-    let area = candidate.fixture_area(candidate.project.sources[0].id);
+    let area = candidate.fixture_area(candidate.project.photos[0].id);
     let map = Arc::new(
         crate::flat_field::FlatField::from_nodes(area, [11, 11], vec![DVec3::ONE; 121]).unwrap(),
     );
@@ -234,9 +234,9 @@ fn preparing_and_reusing_a_map_are_independent_of_photo_camera_descriptors() {
     let prepared = pollster::block_on(resources.clone().acquire())
         .unwrap()
         .unwrap();
-    let mut second = document.project.sources[0].clone();
-    second.id = SourceId(0);
-    second.path = "second.dng".into();
+    let mut second = document.project.photos[0].clone();
+    second.id = PhotoId(0);
+    second.source = crate::project::Source::capture("second.dng".into());
     let id = document.register(second).unwrap();
     assert!(Arc::ptr_eq(
         &prepared,
@@ -245,7 +245,8 @@ fn preparing_and_reusing_a_map_are_independent_of_photo_camera_descriptors() {
             .prepared()
             .unwrap()
     ));
-    document.project.source_mut(id).unwrap().path = "other.dng".into();
+    document.project.photo_mut(id).unwrap().source =
+        crate::project::Source::capture("other.dng".into());
     serde_json::to_value(&document.project).unwrap();
     let before = document.project.clone();
     let map = &document.project.input.flat_field().unwrap().map;
@@ -275,8 +276,8 @@ fn correction_acceptance_does_not_preflight_the_photographic_stack() {
         .unwrap()
         .clone();
     let mut document = document();
-    let source = &document.project.sources[0];
-    let development = crate::source::SourceInfo::synthetic(
+    let source = &document.project.photos[0];
+    let development = crate::capture::CaptureInfo::synthetic(
         document.fixture_area(source.id),
         (glam::DMat3::IDENTITY * 1e15).to_cols_array_2d(),
     );

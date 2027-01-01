@@ -172,10 +172,10 @@ fn private_find_dust_review_and_repaired_canvas() {
         h.enter(|e, cx| e.add_raws(vec![raw], cx));
         wait_opened_photo(&mut h);
         h.update(|e| {
-            let source = e.document.view().loaded().unwrap().capture;
+            let photo_id = e.document.view().loaded().unwrap();
             let camera =
-                CameraReference::new(&source, fixture_evaluation(), &fixture_gpu().1).unwrap();
-            let area = source.area();
+                CameraReference::new(&photo_id, fixture_evaluation(), &fixture_gpu().1).unwrap();
+            let area = photo_id.area();
             let mut channels: [Vec<f64>; 3] = Default::default();
             for y in (area.y + area.height / 4..area.bottom() - area.height / 4).step_by(97) {
                 for x in (area.x + area.width / 4..area.right() - area.width / 4).step_by(97) {

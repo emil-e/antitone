@@ -8,7 +8,7 @@ use crate::photographic::stages::interpretation::InspectionView;
     feature = "render"
 ))]
 use crate::photographic::test_inputs::AuthoredPhotograph;
-use crate::project::{Project, Source, SourceId};
+use crate::project::{Photo, PhotoId, Project};
 use crate::recipe_fixture::RecipeFixture;
 use glam::{DMat3, DVec3};
 
@@ -35,12 +35,12 @@ fn original_grid_from_light(
 ) -> Result<Value, Error> {
     let image = graded(
         limits,
-        Camera::OriginalLight(light),
+        Measurements::Original(recipe.neutral.source.developed(light, field.clone())?),
         field,
         recipe,
-        Finish::CameraGrid,
+        Finish::SampleGrid,
     )?;
-    film_texture(image, recipe, Finish::CameraGrid)
+    film_texture(image, recipe, Finish::SampleGrid)
 }
 
 #[cfg(feature = "raw")]
@@ -52,7 +52,8 @@ fn physical_view(
     frame: FrameRaster,
 ) -> Result<Value, Error> {
     let finish = Finish::View(frame);
-    let image = graded(limits, Camera::OriginalLight(light), field, recipe, finish)?;
+    let light = recipe.neutral.source.developed(light, field.clone())?;
+    let image = graded(limits, Measurements::Original(light), field, recipe, finish)?;
     film_texture(image, recipe, finish)
 }
 
@@ -120,22 +121,16 @@ impl evaluation::Source for CameraLight {
     }
 }
 
-fn project(input: crate::processing::InputSettings) -> (Project, SourceId) {
+fn project(input: crate::processing::InputSettings) -> (Project, PhotoId) {
     let mut project = Project {
         input,
         ..Default::default()
     };
     let id = project
-        .add_source(Source {
-            starting_ev: None,
-
-            id: SourceId(0),
-            path: "graph-input.dng".into(),
-
+        .add_photo(Photo {
             orientation: Some(Default::default()),
-            crop: None,
-            repairs: Default::default(),
             adjustment_layers: None,
+            ..Photo::from_capture("graph-input.dng".into())
         })
         .unwrap();
     (project, id)
@@ -162,7 +157,8 @@ fn a_gamma_question_is_an_independent_intent_evaluated_by_the_same_graph() {
     let (project, id) = project(silver_negative());
     let captured = Arc::new(fixture_recipe(&project, id));
     let mut question = (*captured).clone();
-    let crate::image_recipe::SourceInput::Scan { interpretation, .. } = &mut question.neutral.input
+    let crate::image_recipe::Interpretation::Negative(interpretation) =
+        &mut question.neutral.interpretation
     else {
         panic!("expected a negative scan");
     };
@@ -217,15 +213,18 @@ fn a_film_baseline_prefix_does_not_admit_or_author_later_layers() {
     near(&read(&renderer, &queue, graded), baseline * 4.);
 }
 
-fn fixture_recipe(project: &Project, id: SourceId) -> ImageRecipe {
+fn fixture_recipe(project: &Project, id: PhotoId) -> ImageRecipe {
     fixture_recipe_in(project, id, [0, 0, 3, 1])
 }
 
-fn fixture_recipe_in(project: &Project, id: SourceId, area: [u32; 4]) -> ImageRecipe {
+fn fixture_recipe_in(project: &Project, id: PhotoId, area: [u32; 4]) -> ImageRecipe {
     let mut recipe = project.fixture_recipe(id, area.into()).unwrap();
     let matrix = DMat3::from_diagonal(DVec3::new(1.2, 0.8, 0.4));
-    let development = crate::source::SourceInfo::synthetic(area, matrix.to_cols_array_2d());
-    recipe.neutral.binding = development.into();
+    let development = crate::capture::CaptureInfo::synthetic(area, matrix.to_cols_array_2d());
+    recipe.neutral.source = crate::source_recipe::SourceRecipe::capture(
+        development.into(),
+        recipe.neutral.source.correction().cloned(),
+    );
     recipe
 }
 
@@ -317,19 +316,49 @@ fn camera_light_does_not_require_resources_for_a_later_corrected_prefix() {
         .unwrap(),
     );
     let mut recipe = fixture_recipe(&project, id);
-    recipe.neutral.set_correction(Some(correction.clone()));
+    recipe
+        .neutral
+        .source
+        .set_correction(Some(correction.clone()));
     let light = evaluation::source(Arc::new(CameraLight));
     assert_eq!(
         read(&renderer, &queue, light.clone()),
         vec![[0.25, 0.5, 0.75, 0.]; 3]
     );
-    assert!(original_camera(light.clone(), None, &recipe).is_err());
+    assert!(
+        recipe
+            .neutral
+            .source
+            .developed(light.clone(), None)
+            .is_err()
+    );
     let field = Arc::new(GpuFlatField::new(&device, correction).unwrap());
-    let corrected = original_camera(light, Some(field), &recipe).unwrap();
+    let corrected = recipe.neutral.source.developed(light, Some(field)).unwrap();
     near(
         &read(&renderer, &queue, corrected),
         DVec3::new(0.5, 0.25, 0.9375),
     );
+}
+
+#[test]
+fn a_reduced_proxy_must_still_cover_the_original_source_frame() {
+    let (device, _, _) = crate::photographic::test_support::render_context();
+    let (project, id) = project(silver_negative());
+    let recipe = fixture_recipe_in(&project, id, [11, 17, 64, 48]);
+    let source = &recipe.neutral.source;
+    let sample = |area| {
+        let proxy = ProcessingSource::new_continuous(
+            &device,
+            &[[0.25, 0.5, 0.75, 0.]; 12],
+            source.transforms().unity,
+            Some(crate::photographic::camera::SourceGeometry::new(area, [4, 3]).unwrap()),
+        )
+        .unwrap();
+        source.sampled(&proxy, [4, 3], None)
+    };
+    assert!(sample([11, 17, 64, 48]).is_ok());
+    assert!(matches!(sample([12, 17, 64, 48]), Err(Error::Gpu(_))));
+    assert!(matches!(sample([11, 17, 63, 48]), Err(Error::Gpu(_))));
 }
 
 #[test]
@@ -338,8 +367,10 @@ fn a_silver_proxy_needs_no_invertible_colour_basis_but_inspection_does() {
     let (project, id) = project(silver_negative());
     let mut recipe = fixture_recipe(&project, id);
     let area = [0, 0, 3, 1];
-    recipe.neutral.binding =
-        crate::source::SourceInfo::synthetic(area, DMat3::ZERO.to_cols_array_2d()).into();
+    recipe.neutral.source = crate::source_recipe::SourceRecipe::capture(
+        crate::capture::CaptureInfo::synthetic(area, DMat3::ZERO.to_cols_array_2d()).into(),
+        recipe.neutral.source.correction().cloned(),
+    );
     let proxy = ProcessingSource::new_continuous(
         &device,
         &[[0.25, 0.5, 0.75, 0.]; 3],
@@ -349,10 +380,10 @@ fn a_silver_proxy_needs_no_invertible_colour_basis_but_inspection_does() {
     .unwrap();
     let image = pollster::block_on(photograph(
         &device.limits(),
-        Camera::Proxy(&proxy, [3, 1]),
+        recipe.neutral.source.sampled(&proxy, [3, 1], None).unwrap(),
         None,
         &recipe,
-        Finish::CameraGrid,
+        Finish::SampleGrid,
         renderer.looks(),
         Fidelity::AllowOmissions,
     ))
@@ -392,20 +423,33 @@ fn matrix_range_is_required_only_for_paths_that_apply_it_to_camera_light() {
 
     let recipe = |project: &Project, gain: f64| {
         let mut recipe = project.fixture_recipe(id, [0, 0, 3, 1].into()).unwrap();
-        recipe.neutral.binding = crate::source::SourceInfo::synthetic(
-            [0, 0, 3, 1],
-            (DMat3::IDENTITY * gain).to_cols_array_2d(),
-        )
-        .into();
+        recipe.neutral.source = crate::source_recipe::SourceRecipe::capture(
+            crate::capture::CaptureInfo::synthetic(
+                [0, 0, 3, 1],
+                (DMat3::IDENTITY * gain).to_cols_array_2d(),
+            )
+            .into(),
+            recipe.neutral.source.correction().cloned(),
+        );
         recipe
     };
     let large = correction(&mut project, 1e30);
     let scan = recipe(&project, 1e15);
-    assert!(original_camera(light.clone(), large.clone(), &scan).is_ok());
+    assert!(
+        scan.neutral
+            .source
+            .developed(light.clone(), large.clone())
+            .is_ok()
+    );
     assert!(original_unrepaired(light.clone(), large.clone(), &scan).is_ok());
     let view = InspectionView::new(DMat3::IDENTITY, 0.).unwrap();
     assert!(matches!(
-        inspection_original(light.clone(), large.clone(), recipe_basis(&scan), view),
+        inspection_original(
+            light.clone(),
+            large.clone(),
+            scan.neutral.source.transforms().unity,
+            view
+        ),
         Err(Error::Gpu(_))
     ));
     assert!(inspection_original(light.clone(), large, DMat3::IDENTITY, view).is_ok());
@@ -425,7 +469,11 @@ fn an_uncalibrated_negative_has_camera_and_inspection_endpoints_but_no_positive(
     let recipe = recipe();
     assert!(!recipe.neutral.input().ready());
     let source = evaluation::source(Arc::new(CameraLight));
-    let camera = original_camera(source.clone(), None, &recipe).unwrap();
+    let camera = recipe
+        .neutral
+        .source
+        .developed(source.clone(), None)
+        .unwrap();
     near(
         &read(&renderer, &queue, camera),
         DVec3::new(0.25, 0.5, 0.75),
@@ -433,7 +481,7 @@ fn an_uncalibrated_negative_has_camera_and_inspection_endpoints_but_no_positive(
     let inspection = inspection_original(
         source.clone(),
         None,
-        recipe_basis(&recipe),
+        recipe.neutral.source.transforms().unity,
         InspectionView::new(DMat3::from_diagonal(DVec3::new(0.5, 1.1, 1.4)), 1.).unwrap(),
     )
     .unwrap();
@@ -456,14 +504,18 @@ fn an_uncalibrated_negative_has_camera_and_inspection_endpoints_but_no_positive(
 fn recorded_digital_exposure_applies_only_to_the_positive() {
     let (_, queue, renderer) = crate::photographic::test_support::render_context();
     let (mut project, id) = project(crate::processing::InputSettings::Digital {});
-    project.source_mut(id).unwrap().starting_ev = Some(1.);
+    project
+        .photo_mut(id)
+        .unwrap()
+        .source
+        .set_starting_ev(Some(1.));
     let recipe = fixture_recipe(&project, id);
     let source = evaluation::source(Arc::new(CameraLight));
     let positive = original_unrepaired(source.clone(), None, &recipe).unwrap();
     let inspection = inspection_original(
         source,
         None,
-        recipe_basis(&recipe),
+        recipe.neutral.source.transforms().unity,
         InspectionView::new(DMat3::IDENTITY, 0.).unwrap(),
     )
     .unwrap();
@@ -490,15 +542,22 @@ fn scan_correction_is_shared_upstream_of_positive_and_inspection() {
         .unwrap(),
     );
     let mut recipe = fixture_recipe(&project, id);
-    recipe.neutral.set_correction(Some(correction.clone()));
+    recipe
+        .neutral
+        .source
+        .set_correction(Some(correction.clone()));
     let field = Arc::new(GpuFlatField::new(&device, correction).unwrap());
     let source = evaluation::source(Arc::new(CameraLight));
-    let camera = original_camera(source.clone(), Some(field.clone()), &recipe).unwrap();
+    let camera = recipe
+        .neutral
+        .source
+        .developed(source.clone(), Some(field.clone()))
+        .unwrap();
     let positive = original_unrepaired(source.clone(), Some(field.clone()), &recipe).unwrap();
     let inspection = inspection_original(
         source.clone(),
         Some(field),
-        recipe_basis(&recipe),
+        recipe.neutral.source.transforms().unity,
         InspectionView::new(DMat3::IDENTITY, 0.).unwrap(),
     )
     .unwrap();
@@ -587,7 +646,7 @@ fn recipe_quality_preserves_the_direct_operations_and_pixels_for_original_and_ph
     use crate::grade::GradeSettings;
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let (mut project, id) = project(crate::processing::InputSettings::Digital {});
-    let source = project.source_mut(id).unwrap();
+    let source = project.photo_mut(id).unwrap();
 
     source.adjustment_layers = Some(
         crate::project::AdjustmentLayers::with_global(GradeSettings {
@@ -632,7 +691,7 @@ fn recipe_quality_preserves_the_direct_operations_and_pixels_for_original_and_ph
     let complete = |recipe: &ImageRecipe, finish| {
         pollster::block_on(photograph(
             &device.limits(),
-            Camera::OriginalLight(light.clone()),
+            Measurements::Original(light.clone()),
             None,
             recipe,
             finish,
@@ -641,7 +700,7 @@ fn recipe_quality_preserves_the_direct_operations_and_pixels_for_original_and_ph
         ))
         .unwrap()
     };
-    let original = complete(&recipe, Finish::CameraGrid);
+    let original = complete(&recipe, Finish::SampleGrid);
     let original_direct = authoring::PhotographTaps::authored(
         light.clone(),
         None,
@@ -666,7 +725,7 @@ fn recipe_quality_preserves_the_direct_operations_and_pixels_for_original_and_ph
     clean.rendering.grain.enabled = false;
     clean.rendering.halation.enabled = false;
     let clean = fixture_recipe_in(&clean, id, [0, 0, 1000, 800]);
-    let clean = complete(&clean, Finish::CameraGrid);
+    let clean = complete(&clean, Finish::SampleGrid);
     let clean_pixels = read(&renderer, &queue, window(clean, probe).unwrap());
     assert!(
         original_pixels
@@ -716,7 +775,7 @@ fn proxy_and_measurement_omit_repairs_without_stripping_the_captured_intent() {
     };
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let (mut project, id) = project(crate::processing::InputSettings::Digital {});
-    let source = project.source_mut(id).unwrap();
+    let source = project.photo_mut(id).unwrap();
 
     source
         .repairs
@@ -770,7 +829,7 @@ fn proxy_and_measurement_omit_repairs_without_stripping_the_captured_intent() {
         "measurements must bypass repairs"
     );
 
-    let matrix = recipe.neutral.binding.info().transforms.unity;
+    let matrix = recipe.neutral.source.transforms().unity;
     let camera = ProcessingSource::new_continuous(
         &device,
         &vec![[0.25, 0.5, 0.75, 0.]; 32 * 24],
@@ -785,7 +844,11 @@ fn proxy_and_measurement_omit_repairs_without_stripping_the_captured_intent() {
     let view = |camera: &ProcessingSource, recipe: &ImageRecipe| {
         pollster::block_on(photograph(
             &device.limits(),
-            Camera::Proxy(camera, [32, 24]),
+            recipe
+                .neutral
+                .source
+                .sampled(camera, [32, 24], None)
+                .unwrap(),
             None,
             recipe,
             Finish::View(frame),
@@ -805,7 +868,7 @@ fn proxy_and_measurement_omit_repairs_without_stripping_the_captured_intent() {
         let actual = DVec3::from_array([pixel[0].into(), pixel[1].into(), pixel[2].into()]);
         assert!((actual - DVec3::new(0.3, 0.4, 0.3)).abs().max_element() < 2e-6);
     }
-    project.source_mut(id).unwrap().repairs.clear();
+    project.photo_mut(id).unwrap().repairs.clear();
     let clean = fixture_recipe_in(&project, id, [0, 0, 64, 48]);
     assert_ne!(recipe, clean);
     let clean_request = super::super::request::PhotographRequest::Recipe(Arc::new(clean));
@@ -871,7 +934,7 @@ fn display_grid_grading_preserves_the_photographs_mask_extent() {
     };
     let mut layers = crate::project::AdjustmentLayers::default();
     layers.add("Radial".into(), layer).unwrap();
-    project.source_mut(id).unwrap().adjustment_layers = Some(layers);
+    project.photo_mut(id).unwrap().adjustment_layers = Some(layers);
     let recipe = fixture_recipe(&project, id);
     let light = evaluation::source(Arc::new(CameraLight));
     let neutral = original_unrepaired(light, None, &recipe).unwrap();

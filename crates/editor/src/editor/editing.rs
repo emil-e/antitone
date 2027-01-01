@@ -102,7 +102,7 @@ impl<T> Draft<T> {
 pub(in crate::editor) struct Edit<T> {
     values: Rc<RefCell<Draft<T>>>,
     label: &'static str,
-    photo: Option<crate::project::SourceId>,
+    photo: Option<crate::project::PhotoId>,
 }
 
 pub(in crate::editor) struct Preview<T> {
@@ -129,7 +129,7 @@ impl<T> Edit<T> {
     pub(in crate::editor) fn from_snapshot(
         values: Arc<T>,
         label: &'static str,
-        photo: Option<crate::project::SourceId>,
+        photo: Option<crate::project::PhotoId>,
     ) -> Self {
         Self {
             values: Rc::new(RefCell::new(Draft {
@@ -149,7 +149,7 @@ impl<T> Edit<T> {
             values: Rc::downgrade(&self.values),
         }
     }
-    pub(super) fn description(&self) -> (&'static str, Option<crate::project::SourceId>) {
+    pub(super) fn description(&self) -> (&'static str, Option<crate::project::PhotoId>) {
         (self.label, self.photo)
     }
 
@@ -262,7 +262,7 @@ impl Editor {
             return Default::default();
         };
         project
-            .source(source)
+            .photo(source)
             .ok()
             .and_then(|s| s.adjustment_layers.as_ref())
             .and_then(|layers| layers.get(layer))
@@ -279,7 +279,7 @@ impl Editor {
         self.document
             .fixture()
             .project
-            .source_mut(source)
+            .photo_mut(source)
             .expect("selected source")
             .adjustment_layers
             .as_mut()
@@ -304,7 +304,7 @@ impl Editor {
         std::cell::RefMut::map(self.document.fixture(), |document| {
             &mut document
                 .project
-                .source_mut(id)
+                .photo_mut(id)
                 .expect("selected source")
                 .crop
         })
@@ -324,7 +324,7 @@ impl Editor {
         std::cell::RefMut::map(self.document.fixture(), |document| {
             document
                 .project
-                .source_mut(id)
+                .photo_mut(id)
                 .expect("selected source")
                 .orientation
                 .get_or_insert(orientation)
@@ -371,7 +371,7 @@ pub(super) fn edit_photo_geometry(
     if let Some(candidate) = crop {
         let area =
             match &photo.loaded {
-                Some(key) => key.info().area.into(),
+                Some(key) => crate::source_recipe::SourceRecipe::from_key(key).area(),
                 None => photo.area(writer.reader().accepted()?.as_ref()).ok_or(
                     Error::InvalidParameter("Photo geometry source is unavailable"),
                 )?,
@@ -382,7 +382,7 @@ pub(super) fn edit_photo_geometry(
         return Ok(false);
     }
     draft.try_update(|project| {
-        let source = project.source_mut(photo.id)?;
+        let source = project.photo_mut(photo.id)?;
         if orientation != photo.orientation {
             source.orientation = Some(orientation);
         }

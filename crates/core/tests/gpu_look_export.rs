@@ -26,7 +26,7 @@ use antitone::{
     grade::GradingSnapshot,
     processing::{Calibration, FilmBaseline, InputSettings},
     rendering::OutputTarget,
-    scan::{CameraReference, CapturedSource},
+    scan::{CameraReference, LoadedCapture},
 };
 use authored_export::{Format, Request};
 use glam::DVec3;
@@ -58,14 +58,14 @@ fn fixture<'a>(
     renderer: &'a render_fixture::RenderFixture,
     queue: &'a antitone::gpu::submission::Queue,
 ) -> (
-    Arc<CapturedSource>,
+    Arc<LoadedCapture>,
     CameraReference<'a>,
     Calibration,
     FilmBaseline,
     GradingSnapshot,
     Composition,
 ) {
-    let scan = CapturedSource::open(
+    let scan = LoadedCapture::open(
         &Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("tests/fixtures/raw/patches.dng"),
     )
@@ -117,7 +117,7 @@ fn look(minimum: [f32; 3], maximum: [f32; 3]) -> Arc<LutAsset> {
 }
 
 fn repairs(
-    scan: &CapturedSource,
+    scan: &LoadedCapture,
     renderer: &crate::render_fixture::RenderFixture,
     queue: &antitone::gpu::submission::Queue,
     calibration: Calibration,

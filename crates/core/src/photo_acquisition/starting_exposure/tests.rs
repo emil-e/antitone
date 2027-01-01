@@ -1,8 +1,8 @@
 use super::*;
+#[cfg(feature = "ocio-reference")]
+use crate::capture::{FileKey, PixelCache};
 #[cfg(all(feature = "gpu", feature = "render"))]
 use crate::processing::{InputInterpretation, InputSettings};
-#[cfg(feature = "ocio-reference")]
-use crate::source::{FileKey, PixelCache};
 
 fn estimate(samples: &[[f32; 4]], preview: &Preview) -> ReferenceExposure {
     estimate_grid([96, 64], glam::DMat3::IDENTITY, preview, || {
@@ -18,25 +18,25 @@ fn estimate(samples: &[[f32; 4]], preview: &Preview) -> ReferenceExposure {
 #[test]
 fn a_native_lease_and_embedded_reference_suffice_without_any_thumbnail_or_retention() {
     use crate::{
+        capture::{CaptureFuture, CaptureKey, CaptureProvider, PreviewFuture, Priority},
         photo_acquisition::{PhotoFacts, Photos},
-        source::{PreviewFuture, Priority, SourceFuture, SourceKey, SourceProvider},
     };
     use futures_lite::future::block_on;
 
     struct Embedded(PreviewResult);
-    impl SourceProvider for Embedded {
-        fn load_source(&self, _: SourceKey, _: Priority) -> SourceFuture<'_> {
+    impl CaptureProvider for Embedded {
+        fn load_capture(&self, _: CaptureKey, _: Priority) -> CaptureFuture<'_> {
             panic!("a supplied lease, resolved value or absent reference needs no new development")
         }
-        fn load_preview(&self, _: SourceKey) -> PreviewFuture<'_> {
+        fn load_preview(&self, _: CaptureKey) -> PreviewFuture<'_> {
             Box::pin(async { self.0.clone() })
         }
     }
     let file = crate::raw::fixture::bayer_dng();
     let (device, queue) = crate::gpu::test_device();
     let context = Context::new(&device, Default::default());
-    let source = CapturedSource::open(file.path()).unwrap();
-    let key = SourceKey::new(file.path(), source.info());
+    let source = LoadedCapture::open(file.path()).unwrap();
+    let key = CaptureKey::new(file.path(), source.info());
     let facts = || Arc::new(PhotoFacts::new(key.file().clone(), None));
     let [w, h] = crate::photographic::camera::measurement::size(source.area());
     let preview = Arc::new(Preview::from_srgb(
@@ -46,9 +46,16 @@ fn a_native_lease_and_embedded_reference_suffice_without_any_thumbnail_or_retent
     let run = |reference, facts, lease| {
         block_on(async {
             Photos {
-                sources: Arc::new(Embedded(reference)),
+                captures: Arc::new(Embedded(reference)),
             }
-            .starting_exposure(&key, facts, lease, Priority::Visible, &context, &queue)
+            .starting_exposure(
+                &key.clone().into(),
+                facts,
+                lease,
+                Priority::Visible,
+                &context,
+                &queue,
+            )
             .await
             .unwrap()
         })
@@ -140,26 +147,19 @@ fn binding_acquired_exposure_preserves_the_recipe_and_prefers_its_supplied_value
             spread: 0.,
         })
     };
-    let source = CapturedSource::open(file.path()).unwrap();
+    let source = LoadedCapture::open(file.path()).unwrap();
     let available = reference(-2.);
     let mut project = Project {
         input: InputSettings::Digital {},
         ..Default::default()
     };
-    let record = crate::project::Source {
-        starting_ev: None,
-
-        id: crate::project::SourceId(0),
-        path: file.path().to_owned(),
-
-        adjustment_layers: Some(crate::project::AdjustmentLayers::with_default_global()),
-        repairs: Default::default(),
+    let record = crate::project::Photo {
         orientation: Some(
             crate::raw::photo_orientation_from_libraw_flip(source.capture_flip().unwrap()).unwrap(),
         ),
-        crop: None,
+        ..crate::project::Photo::from_capture(file.path().to_owned())
     };
-    let id = project.add_source(record).unwrap();
+    let id = project.add_photo(record).unwrap();
 
     for (recorded, expected_ev) in [
         (None, -2.),

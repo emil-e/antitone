@@ -1,6 +1,6 @@
 use super::*;
 use crate::editor::{
-    document::Document, source::provider_fixture::ProviderFixture, source_loading,
+    capture_loading, document::Document, source::provider_fixture::ProviderFixture,
     working_view::WorkingView,
 };
 use std::sync::Mutex;
@@ -19,7 +19,7 @@ fn cold_editor(limits: wgpu::Limits) -> (Editor, Arc<Mutex<Vec<PathBuf>>>) {
     let reads = Arc::new(Mutex::new(Vec::new()));
     let observed = reads.clone();
     let loader = ProviderFixture::observing(
-        Arc::new(source_loading::SourceLoader::new()),
+        Arc::new(capture_loading::CaptureLoader::new()),
         move |key, _| observed.lock().unwrap().push(key.path().to_owned()),
     );
     let mut document = Document::default();
@@ -31,7 +31,7 @@ fn cold_editor(limits: wgpu::Limits) -> (Editor, Arc<Mutex<Vec<PathBuf>>>) {
         }))
         .unwrap();
     document.project.set_dmin(Some([0.8; 3]));
-    for source in document.project.sources.iter_mut() {
+    for source in document.project.photos.iter_mut() {
         source.crop = Some(crate::crop::Crop {
             center: [200., 200.],
             size: [16, 16],
@@ -41,10 +41,10 @@ fn cold_editor(limits: wgpu::Limits) -> (Editor, Arc<Mutex<Vec<PathBuf>>>) {
     let mut editor = Editor::new(&device, &queue);
     editor.document = document.into();
     let document = editor.document.accepted();
-    let selected = document.project.sources[1].id;
+    let selected = document.project.photos[1].id;
     editor.document.viewer.reset(Some(selected));
     let renderers = Arc::new(crate::editor::display::DisplayFixture::for_device(&device));
-    editor.set_source_backend(Some(loader), None);
+    editor.set_capture_backend(Some(loader), None);
     editor.display.renderer = Some(renderers.renderer(&queue));
     editor.document.view().preview_mut().working = WorkingView::new(renderers.renderer(&queue));
     (editor, reads)
@@ -111,9 +111,9 @@ fn failed_bayer_acquisition_preserves_the_destination_and_allows_cold_retry() {
     std::fs::write(&destination, b"original").unwrap();
 
     let mut constrained = editor.output_services().unwrap();
-    let stopped = source_loading::SourceLoader::new();
+    let stopped = capture_loading::CaptureLoader::new();
     stopped.close();
-    constrained.sources = stopped.provider(None);
+    constrained.captures = stopped.provider(None);
     let failed =
         pollster::block_on(constrained.export_batch(request, Cancellation::default(), |_, _| {}));
     assert!(matches!(&failed.outcomes[..],
@@ -236,7 +236,7 @@ fn cold_export_binds_captured_framing_and_flat_field_after_acquisition() {
     let input = project.input.interpretation();
     let roll = project.input.film_baseline();
     let roll_orientation = project.input.scan_orientation();
-    let source = project.source_mut(id).unwrap();
+    let source = project.photo_mut(id).unwrap();
     source.crop = Some(crate::crop::Crop::from_region(crop.into()));
     let orientation = source.orientation.get_or_insert_default();
     orientation.turn_clockwise();
@@ -252,9 +252,9 @@ fn cold_export_binds_captured_framing_and_flat_field_after_acquisition() {
     drop(document);
     editor.document = editor.replacement(Document::open(&path).unwrap());
     editor.document.viewer.reset(Some(id));
-    let source_path = {
+    let capture_path = {
         let document = editor.document.accepted();
-        document.source_path(id).unwrap()
+        document.capture_path(id).unwrap()
     };
 
     let mut options = draft(directory.path());
@@ -267,7 +267,7 @@ fn cold_export_binds_captured_framing_and_flat_field_after_acquisition() {
 
     {
         let project = &mut editor.document.fixture().project;
-        project.source_mut(id).unwrap().crop = None;
+        project.photo_mut(id).unwrap().crop = None;
         *project.input.flat_field_mut().unwrap() = None;
     }
     let services = editor.output_services().unwrap();
@@ -285,7 +285,7 @@ fn cold_export_binds_captured_framing_and_flat_field_after_acquisition() {
     let image = read_first_flat_layer_from_file(output).unwrap();
     let (width, height) = (image.layer_data.size.0, image.layer_data.size.1);
     assert_eq!([width, height], [16, 24]);
-    let scan = crate::scan::CapturedSource::open(&source_path).unwrap();
+    let scan = crate::scan::LoadedCapture::open(&capture_path).unwrap();
     let light =
         crate::scan::CameraReference::new(&scan, renderer.evaluation(), renderer.queue()).unwrap();
     let pipeline = Pipeline::new(input, roll, scan.info().transforms.unity).unwrap();
@@ -339,19 +339,20 @@ fn selected_cold_export_ignores_unselected_render_failure_and_all_scope_reports_
         let directory = tempfile::tempdir().unwrap();
         let good = {
             let mut document = editor.document.fixture();
-            let bad = document.project.sources[0].id;
-            let unavailable = document.project.source_mut(bad).unwrap();
+            let bad = document.project.photos[0].id;
+            let unavailable = document.project.photo_mut(bad).unwrap();
             if missing {
-                unavailable.path = directory.path().join("unavailable.dng");
+                unavailable.source =
+                    crate::project::Source::capture(directory.path().join("unavailable.dng"));
             } else {
                 // A saved crop can outlive the source geometry it was authored against.
                 unavailable.crop = Some(crate::crop::Crop::from_region(
                     [100_000, 100_000, 16, 16].into(),
                 ));
             }
-            document.project.sources[1].id
+            document.project.photos[1].id
         };
-        let expected_read = editor.document.accepted().source_path(good).unwrap();
+        let expected_read = editor.document.accepted().capture_path(good).unwrap();
         let before = editor.document.accepted().project.clone();
         let selected = editor.document.view().id();
         let mut selected_draft = draft(directory.path());
@@ -403,8 +404,8 @@ fn cold_digital_export_reports_a_bad_recorded_baseline_and_continues() {
     {
         let project = &mut editor.document.fixture().project;
         project.input = crate::processing::InputSettings::Digital {};
-        project.sources[0].starting_ev = Some(1000.);
-        project.sources[1].starting_ev = Some(0.);
+        project.photos[0].source.set_starting_ev(Some(1000.));
+        project.photos[1].source.set_starting_ev(Some(0.));
     }
 
     let bad = directory.path().join("roll-0.exr");

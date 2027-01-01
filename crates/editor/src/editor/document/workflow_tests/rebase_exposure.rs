@@ -19,7 +19,7 @@ fn reference(ev: f64) -> ReferenceExposure {
     })
 }
 
-fn range_stack(document: &mut Document, id: crate::project::SourceId) {
+fn range_stack(document: &mut Document, id: crate::project::PhotoId) {
     let mut layers = crate::project::AdjustmentLayers::default();
     for exposure in [16., 16., 16., 16., 16., 16., 16., 4.] {
         layers
@@ -33,10 +33,9 @@ fn range_stack(document: &mut Document, id: crate::project::SourceId) {
             .unwrap();
     }
     let area = document.fixture_area(id);
-    let source = document.project.source_mut(id).unwrap();
-    source.adjustment_layers = Some(layers);
+    document.project.photo_mut(id).unwrap().adjustment_layers = Some(layers);
     // Isolate packed conversion admission from the bounded shader's exposure arithmetic.
-    let info = crate::source::SourceInfo::synthetic(
+    let info = crate::capture::CaptureInfo::synthetic(
         area,
         (glam::DMat3::IDENTITY * 1e38).to_cols_array_2d(),
     );
@@ -53,7 +52,7 @@ fn opening_without_saved_exposure_is_independent_of_the_previous_documents_refer
     let forced = directory.path().join("forced.antitone");
     let document = digital(&[raw.path().to_owned()]);
     document.save(&plain, crate::project::Save::New).unwrap();
-    let source = &document.project.sources[0];
+    let source = &document.project.photos[0];
     let unavailable = ReferenceExposure::Unavailable(UnavailableReference::NoUsablePreview);
     document
         .exposure_slot(source.id)
@@ -62,7 +61,7 @@ fn opening_without_saved_exposure_is_independent_of_the_previous_documents_refer
     document.save(&forced, crate::project::Save::New).unwrap();
 
     let open = |paths: &[PathBuf]| {
-        let loader = source_loading::SourceLoader::new();
+        let loader = capture_loading::CaptureLoader::new();
         let mut values = Vec::new();
         let mut leases = Vec::new();
         with_application(editor(loader.clone()), |app| {
@@ -73,8 +72,10 @@ fn opening_without_saved_exposure_is_independent_of_the_previous_documents_refer
                 });
                 app.read(|e| {
                     let ready = e.document.view().loaded().expect("opened source");
-                    values.push(ready.reference.as_ref().unwrap().clone());
-                    leases.push(ready.capture.clone());
+                    let id = e.document.view().id().unwrap();
+                    let document = e.document.accepted();
+                    values.push(document.exposure_slot(id).get().unwrap().clone());
+                    leases.push(ready);
                 });
             }
         });
@@ -96,25 +97,22 @@ fn reopening_and_saving_again_keep_the_source_baseline() {
     let project = directory.path().join("recorded.antitone");
     let saved_again = directory.path().join("saved-again.antitone");
     let document = digital(&[raw.path().to_owned()]);
-    let id = document.project.sources[0].id;
+    let id = document.project.photos[0].id;
     let baseline = reference(2.75);
     document.exposure_slot(id).set(baseline.clone()).unwrap();
     document.save(&project, crate::project::Save::New).unwrap();
 
-    let loader = source_loading::SourceLoader::new();
+    let loader = capture_loading::CaptureLoader::new();
     with_application(editor(loader.clone()), |app| {
         app.enter(|e, cx| e.open_project(project, cx));
         app.run_until(Duration::from_secs(15), |e| {
             !e.interaction_blocked() && !e.document.view().loading()
         });
         app.read(|e| {
+            e.document.view().loaded().expect("opened photo");
+            assert_eq!(e.document.view().id(), Some(id));
             assert_eq!(
-                e.document
-                    .view()
-                    .loaded()
-                    .expect("opened photo")
-                    .reference
-                    .as_ref(),
+                e.document.accepted().exposure_slot(id).get(),
                 Some(&ReferenceExposure::Recorded(baseline.ev()))
             );
             assert_eq!(
@@ -129,16 +127,121 @@ fn reopening_and_saving_again_keep_the_source_baseline() {
     });
     let restored = crate::project::Project::load(&saved_again).unwrap();
     assert_eq!(
-        restored.source(id).unwrap().starting_ev,
+        restored.photo(id).unwrap().source.starting_ev(),
         Some(baseline.ev())
     );
     loader.close();
 }
 
-fn assert_zero_baseline_admits(document: &Document, id: crate::project::SourceId) {
+fn assert_zero_baseline_admits(document: &Document, id: crate::project::PhotoId) {
     let mut control = document.clone();
-    control.project.source_mut(id).unwrap().starting_ev = Some(0.);
+    control.freeze_for_save();
+    control
+        .exposure_slot(id)
+        .set(ReferenceExposure::Recorded(0.))
+        .unwrap();
     crate::editor::tests::photograph(&control, id, &Default::default()).unwrap();
+}
+
+#[test]
+fn rgb_save_as_rebases_every_input_without_changing_leaf_exposures_or_overwriting_a_raw() {
+    use crate::project::{Capture, Photo, Project, Save, Source};
+    let dir = tempfile::tempdir().unwrap();
+    let original = dir.path().join("original.antitone");
+    let nested = dir.path().join("nested");
+    std::fs::create_dir(&nested).unwrap();
+    let destination = nested.join("copy.antitone");
+    let inputs = [
+        ("red.dng", Some(1.)),
+        ("green.dng", None),
+        ("blue.antitone", Some(-2.)),
+    ];
+    let mut project = Project::default();
+    let source = Source::Rgb {
+        inputs: Box::new(inputs.map(|(path, starting_ev)| {
+            Source::Capture(Capture {
+                path: path.into(),
+                starting_ev,
+            })
+        })),
+    };
+    let id = project.add_photo(Photo::new(source)).unwrap();
+    project.save(&original, Save::New).unwrap();
+    let document = Document::open(&original).unwrap();
+    let third = dir.path().join("blue.antitone");
+    std::fs::write(&third, b"raw").unwrap();
+    assert!(document.save(&third, Save::Replace).is_err());
+    assert_eq!(std::fs::read(&third).unwrap(), b"raw");
+    let saved = document.save(&destination, Save::New).unwrap();
+    let reopened = Document::open(&destination).unwrap();
+    for doc in [&saved, &reopened] {
+        let photo = doc.project.photo(id).unwrap();
+        assert!(matches!(photo.source, Source::Rgb { .. }));
+        assert_eq!(
+            photo
+                .source
+                .captures()
+                .map(|c| (c.path.clone(), c.starting_ev))
+                .collect::<Vec<_>>(),
+            inputs.map(|(name, ev)| (PathBuf::from("..").join(name), ev))
+        );
+        assert_eq!(doc.exposure_slot(id).get().unwrap().ev(), 0.);
+        assert_eq!(doc.find_photo(&third), Some(id));
+        assert!(!doc.dirty());
+    }
+}
+
+#[test]
+fn shared_raw_references_keep_independent_exposures_across_save_as() {
+    use crate::project::{Capture, Photo, Project, Save, Source};
+
+    let dir = tempfile::tempdir().unwrap();
+    let original = dir.path().join("original.antitone");
+    let nested = dir.path().join("nested");
+    std::fs::create_dir(&nested).unwrap();
+    let destination = nested.join("copy.antitone");
+    let mut project = Project::default();
+    for starting_ev in [Some(0.), None] {
+        project
+            .add_photo(Photo::new(Source::Capture(Capture {
+                path: "frame.dng".into(),
+                starting_ev,
+            })))
+            .unwrap();
+    }
+    project.save(&original, Save::New).unwrap();
+    let document = Document::open(&original).unwrap();
+    let first = document.project.photos[0].id;
+    let second = document.project.photos[1].id;
+    assert_eq!(
+        document.exposure_slot(first).get(),
+        Some(&ReferenceExposure::Recorded(0.))
+    );
+    assert!(document.exposure_slot(second).get().is_none());
+    document.exposure_slot(second).set(reference(1.5)).unwrap();
+    assert!(!document.dirty());
+
+    document.save(&destination, Save::New).unwrap();
+    let saved = Project::load(&destination).unwrap();
+    assert_eq!(
+        saved
+            .captures()
+            .map(|capture| capture.starting_ev)
+            .collect::<Vec<_>>(),
+        [Some(0.), Some(1.5)]
+    );
+    for capture in saved.captures() {
+        assert_eq!(capture.path, std::path::Path::new("../frame.dng"));
+    }
+    let reopened = Document::open(&destination).unwrap();
+    assert_eq!(
+        reopened.exposure_slot(first).get(),
+        Some(&ReferenceExposure::Recorded(0.))
+    );
+    assert_eq!(
+        reopened.exposure_slot(second).get(),
+        Some(&ReferenceExposure::Recorded(1.5))
+    );
 }
 
 #[test]
@@ -148,10 +251,11 @@ fn relative_save_as_preserves_recorded_normalization_without_render_admission() 
     let old = raw.path().parent().unwrap().join("original.antitone");
     let new = destination.path().join("relocated.antitone");
     let mut document = digital(&[raw.path().to_owned()]);
-    let id = document.project.sources[0].id;
+    let id = document.project.photos[0].id;
     document.path = Some(old.clone());
-    document.project.source_mut(id).unwrap().path = raw.path().file_name().unwrap().into();
-    document.capture_source_files().unwrap();
+    document.project.photo_mut(id).unwrap().source =
+        crate::project::Source::capture(raw.path().file_name().unwrap().into());
+    document.register_photos();
     range_stack(&mut document, id);
     assert_zero_baseline_admits(&document, id);
     let scope: crate::editor::document_scope::DocumentScope = document.into();
@@ -183,13 +287,13 @@ fn relative_save_as_preserves_recorded_normalization_without_render_admission() 
 fn history_and_persistence_preserve_settings_while_known_normalization_guards_rendering() {
     let first = crate::exposure_fixture::neutral_dng(0.3);
     let second = crate::exposure_fixture::neutral_dng(1.3);
-    let loader = source_loading::SourceLoader::new();
+    let loader = capture_loading::CaptureLoader::new();
     let mut editor = editor(loader.clone());
     let mut document = digital(&[first.path().to_owned(), second.path().to_owned()]);
     let destination = tempfile::tempdir().unwrap();
     let output = destination.path().join("unsafe.antitone");
-    let selected = document.project.sources[0].id;
-    let offscreen = document.project.sources[1].id;
+    let selected = document.project.photos[0].id;
+    let offscreen = document.project.photos[1].id;
     range_stack(&mut document, offscreen);
     assert_zero_baseline_admits(&document, offscreen);
     editor.document.install(document);
@@ -208,9 +312,17 @@ fn history_and_persistence_preserve_settings_while_known_normalization_guards_re
         .remove_from_filmstrip(offscreen)
         .unwrap();
     let mut target = editor.document.capture();
-    assert!(!target.project.contains_source(offscreen));
+    assert!(!target.project.contains_photo(offscreen));
     target.project = historical;
-    assert_eq!(target.project.source(offscreen).unwrap().starting_ev, None);
+    assert_eq!(
+        target
+            .project
+            .photo(offscreen)
+            .unwrap()
+            .source
+            .starting_ev(),
+        None
+    );
     assert_eq!(target.exposure_slot(offscreen).get(), Some(&reference(3.)));
     editor.document.viewer.reset(Some(selected));
     *editor.document.editing.history_mut() = Default::default();
@@ -255,7 +367,7 @@ fn undoing_an_import_then_adding_another_photo_does_not_reuse_the_removed_baseli
     let first = crate::exposure_fixture::neutral_dng(0.3);
     let removed = crate::exposure_fixture::neutral_dng(1.3);
     let replacement = crate::exposure_fixture::neutral_dng(2.3);
-    let loader = source_loading::SourceLoader::new();
+    let loader = capture_loading::CaptureLoader::new();
     let mut editor = editor(loader.clone());
     editor.document.fixture().project.input = InputSettings::Digital {};
     with_application(editor, |app| {
@@ -265,56 +377,42 @@ fn undoing_an_import_then_adding_another_photo_does_not_reuse_the_removed_baseli
                 !e.interaction_blocked() && !e.document.view().loading()
             });
         }
-        let removed_id = app.read(|e| e.document.accepted().project.sources[1].id);
+        let removed_id = app.read(|e| e.document.accepted().project.photos[1].id);
         app.enter(|e, cx| e.browse_photo(removed_id, cx));
         app.run_until(Duration::from_secs(15), |e| {
             !e.interaction_blocked() && !e.document.view().loading()
         });
         app.read(|e| {
-            assert!(
-                (e.document
-                    .view()
-                    .loaded()
-                    .unwrap()
-                    .reference
-                    .as_ref()
-                    .unwrap()
-                    .ev()
-                    - 1.3)
-                    .abs()
-                    < 0.03
-            )
+            let document = e.document.accepted();
+            let id = e.document.view().id().unwrap();
+            assert_eq!(id, removed_id);
+            assert!(e.document.view().loaded().is_some());
+            let reference = document.exposure_slot(id).get().unwrap();
+            assert!((reference.ev() - 1.3).abs() < 0.03)
         });
         app.enter(|e, cx| e.restore_history(crate::editor::history::Direction::Undo, cx));
         app.run_until(Duration::from_secs(15), |e| {
             !e.interaction_blocked() && !e.document.view().loading()
         });
-        app.read(|e| assert_eq!(e.document.accepted().project.sources.len(), 1));
+        app.read(|e| assert_eq!(e.document.accepted().project.photos.len(), 1));
         app.enter(|e, cx| e.add_raws(vec![replacement.path().to_owned()], cx));
         app.run_until(Duration::from_secs(15), |e| {
             !e.interaction_blocked() && !e.document.view().loading()
         });
         app.read(|e| {
-            assert!(e.document.accepted().project.sources[1].id.0 > removed_id.0);
+            assert!(e.document.accepted().project.photos[1].id.0 > removed_id.0);
         });
-        app.enter(|e, cx| e.browse_photo(e.document.accepted().project.sources[1].id, cx));
+        app.enter(|e, cx| e.browse_photo(e.document.accepted().project.photos[1].id, cx));
         app.run_until(Duration::from_secs(15), |e| {
             !e.interaction_blocked() && !e.document.view().loading()
         });
         app.read(|e| {
-            assert!(
-                (e.document
-                    .view()
-                    .loaded()
-                    .unwrap()
-                    .reference
-                    .as_ref()
-                    .unwrap()
-                    .ev()
-                    - 2.3)
-                    .abs()
-                    < 0.03
-            );
+            let document = e.document.accepted();
+            let id = e.document.view().id().unwrap();
+            assert_eq!(id, document.project.photos[1].id);
+            assert!(e.document.view().loaded().is_some());
+            let reference = document.exposure_slot(id).get().unwrap();
+            assert!((reference.ev() - 2.3).abs() < 0.03);
             assert!(
                 e.history_label(crate::editor::history::Direction::Redo)
                     .is_none()

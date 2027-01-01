@@ -8,7 +8,7 @@ use antitone::{
     processing::Calibration,
     raw::Rect,
     sampling::camera::reference as measure_reference,
-    scan::{CameraReference, CapturedSource},
+    scan::{CameraReference, LoadedCapture},
 };
 use glam::DVec3;
 use std::{fs, path::PathBuf, sync::Arc};
@@ -19,9 +19,9 @@ fn fixture(name: &str) -> PathBuf {
         .join(name)
 }
 
-fn correction_fixture(context: &Context, queue: &Queue) -> (Arc<CapturedSource>, Arc<FlatField>) {
-    let reference = CapturedSource::open(&fixture("bare-light.dng")).unwrap();
-    assert_eq!(reference.capture().header().geometry.raster, [384, 320]);
+fn correction_fixture(context: &Context, queue: &Queue) -> (Arc<LoadedCapture>, Arc<FlatField>) {
+    let reference = LoadedCapture::open(&fixture("bare-light.dng")).unwrap();
+    assert_eq!(reference.raw().header().geometry.raster, [384, 320]);
     assert_eq!(reference.area(), Rect::from([8, 8, 368, 304]));
     let light = camera::camera_source(&reference).unwrap();
     // The full reference is lit. Discarding one boundary cell on the
@@ -45,8 +45,8 @@ fn correction_fixture(context: &Context, queue: &Queue) -> (Arc<CapturedSource>,
         || false,
     )
     .unwrap();
-    let scan = CapturedSource::open(&fixture("illuminated-patches.dng")).unwrap();
-    assert_eq!(scan.capture().header().geometry.raster, [384, 320]);
+    let scan = LoadedCapture::open(&fixture("illuminated-patches.dng")).unwrap();
+    assert_eq!(scan.raw().header().geometry.raster, [384, 320]);
     assert_eq!(scan.area(), reference.area());
     assert_eq!(scan.camera_model(), reference.camera_model());
     assert_eq!(scan.info(), reference.info());
@@ -54,7 +54,7 @@ fn correction_fixture(context: &Context, queue: &Queue) -> (Arc<CapturedSource>,
 }
 
 fn calibration(
-    scan: &CapturedSource,
+    scan: &LoadedCapture,
     map: &FlatField,
     context: &Context,
     queue: &Queue,
@@ -80,7 +80,7 @@ fn calibration(
 fn authored_bare_light_corrected_by_itself_matches_its_original_center() {
     let (device, queue) = test_device();
     let context = Context::new(&device, Default::default());
-    let reference = CapturedSource::open(&fixture("bare-light.dng")).unwrap();
+    let reference = LoadedCapture::open(&fixture("bare-light.dng")).unwrap();
     let light = camera::camera_source(&reference).unwrap();
     // Offset the rectangle so its midpoint is not the image centre.
     let map = Arc::new(
@@ -123,7 +123,7 @@ fn authored_bare_light_corrected_by_itself_matches_its_original_center() {
 fn reference_estimation_bounds_the_support_to_the_developed_image() {
     let (device, queue) = test_device();
     let context = Context::new(&device, Default::default());
-    let reference = CapturedSource::open(&fixture("bare-light.dng")).unwrap();
+    let reference = LoadedCapture::open(&fixture("bare-light.dng")).unwrap();
     let light = camera::camera_source(&reference).unwrap();
     let area = reference.area();
     let estimate = |region| {
@@ -153,7 +153,7 @@ fn authored_bare_light_corrects_known_illumination_and_persists_the_measured_map
     let context = Context::new(&device, Default::default());
     let (scan, map) = correction_fixture(&context, &queue);
     let image = CameraReference::new(&scan, &context, &queue).unwrap();
-    let plain = CapturedSource::open(&fixture("illuminated-patches.dng")).unwrap();
+    let plain = LoadedCapture::open(&fixture("illuminated-patches.dng")).unwrap();
     let plain = CameraReference::new(&plain, &context, &queue).unwrap();
     let patches = [
         [3000., 3000., 3000.],
@@ -233,7 +233,7 @@ fn authored_bare_light_corrects_known_illumination_and_persists_the_measured_map
         use antitone::{
             flat_field::FlatFieldSettings,
             processing::InputSettings,
-            project::{Project, Save, Source, SourceId},
+            project::{Photo, Project, Save},
         };
         let mut project = Project {
             input: InputSettings::negative(calibration),
@@ -243,16 +243,9 @@ fn authored_bare_light_corrects_known_illumination_and_persists_the_measured_map
         for name in ["illuminated-patches.dng", "bare-light.dng"] {
             let is_reference = name == "bare-light.dng";
             let id = project
-                .add_source(Source {
-                    starting_ev: None,
-                    id: SourceId(0),
-                    path: fixture(name),
-                    adjustment_layers: Some(
-                        antitone::project::AdjustmentLayers::with_default_global(),
-                    ),
-                    repairs: Default::default(),
+                .add_photo(Photo {
                     orientation: Some(Default::default()),
-                    crop: None,
+                    ..Photo::from_capture(fixture(name))
                 })
                 .unwrap();
             if is_reference {
@@ -261,18 +254,18 @@ fn authored_bare_light_corrects_known_illumination_and_persists_the_measured_map
         }
         let reference_id = reference_id.unwrap();
         *project.input.flat_field_mut().unwrap() = Some(FlatFieldSettings::new(
-            project.source(reference_id).unwrap().path.clone(),
+            fixture("bare-light.dng"),
             map.clone(),
         ));
         project.remove_from_filmstrip(reference_id).unwrap();
-        assert!(project.source(reference_id).is_err());
+        assert!(project.photo(reference_id).is_err());
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("corrected.antitone.json");
         project.save(&path, Save::New).unwrap();
         let reopened = Project::load(&path).unwrap();
         assert_eq!(reopened, project);
         assert_eq!(reopened.calibration().unwrap().unwrap(), calibration);
-        let restored = CapturedSource::open(&fixture("illuminated-patches.dng")).unwrap();
+        let restored = LoadedCapture::open(&fixture("illuminated-patches.dng")).unwrap();
         let restored = CameraReference::new(&restored, &context, &queue).unwrap();
         let restored_map = &reopened.input.flat_field().unwrap().map;
         for y in (8..312).step_by(7) {

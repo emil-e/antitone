@@ -36,7 +36,7 @@ impl Editor {
     pub(in crate::editor) fn view_mode_available(&self) -> bool {
         !self.has_hosted_tool()
             && !self.interaction_blocked()
-            && !self.document.accepted().project.sources.is_empty()
+            && !self.document.accepted().project.photos.is_empty()
     }
 
     pub(in crate::editor) fn set_view_mode(&mut self, mode: Mode) {
@@ -65,12 +65,12 @@ impl Editor {
     #[cfg(test)]
     pub(in crate::editor) fn source_parameters_for(
         &self,
-        source: &Source,
+        photo: &Photo,
         exposure: f64,
     ) -> Result<ProcessingParameters, Error> {
         let mut viewing = self.document.view().viewing();
         viewing.exposure = exposure;
-        viewing.parameters(&self.input(), self.document.source_preview(source))
+        viewing.parameters(&self.input(), self.document.source_preview(photo))
     }
 
     pub(in crate::editor) fn photo_toolbar(&mut self) -> photo_toolbar::PhotoToolbar<'_> {

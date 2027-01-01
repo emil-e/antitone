@@ -8,7 +8,7 @@ use crate::{
     Error,
     adjustment_layers::AdjustmentLayer,
     application::Task,
-    project::{AdjustmentLayerId, AdjustmentLayers, Project, SourceId},
+    project::{AdjustmentLayerId, AdjustmentLayers, PhotoId, Project},
 };
 use std::{
     cell::{Cell, RefCell},
@@ -29,7 +29,7 @@ pub(super) enum Target {
 
 /// The displayed adjustment and the authority to edit that same layer on this visit.
 pub(super) struct SelectedLayer {
-    pub photo: SourceId,
+    pub photo: PhotoId,
     pub id: AdjustmentLayerId,
     pub adjustment: AdjustmentLayer,
     writer: Writer,
@@ -49,8 +49,8 @@ pub(super) struct Layers {
 struct Stack {
     viewer: viewer::PhotoHandle,
     writer: Writer,
-    current: Cell<Option<(SourceId, AdjustmentLayerId)>>,
-    rename: RefCell<Option<(SourceId, AdjustmentLayerId, String)>>,
+    current: Cell<Option<(PhotoId, AdjustmentLayerId)>>,
+    rename: RefCell<Option<(PhotoId, AdjustmentLayerId, String)>>,
     rename_focus: Cell<bool>,
     reveal: Cell<bool>,
     show_coverage: Cell<bool>,
@@ -112,7 +112,7 @@ impl Layers {
         let photo = self.stack.id()?;
         let project = self.stack.effective().ok()?;
         let row = project
-            .source(photo)
+            .photo(photo)
             .ok()?
             .adjustment_layers
             .as_ref()?
@@ -172,7 +172,7 @@ impl Layers {
 }
 
 impl Stack {
-    fn id(&self) -> Option<SourceId> {
+    fn id(&self) -> Option<PhotoId> {
         self.viewer.id()
     }
 
@@ -190,7 +190,7 @@ impl Stack {
             return Target::None;
         };
         let layers = source
-            .and_then(|id| accepted.project.source(id).ok())
+            .and_then(|id| accepted.project.photo(id).ok())
             .and_then(|source| source.adjustment_layers.as_ref());
         if let Some((photo, id)) = self.current.get() {
             if Some(photo) == source && layers.is_some_and(|layers| layers.get(id).is_some()) {
@@ -236,7 +236,7 @@ impl Stack {
         let result = draft.try_update(|project| {
             edit(
                 project
-                    .source_mut(photo)?
+                    .photo_mut(photo)?
                     .adjustment_layers
                     .get_or_insert_with(Default::default),
             )

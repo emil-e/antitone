@@ -27,7 +27,7 @@ use antitone::{
     photographic::stages::flat_field::GpuFlatField,
     processing::{FilmBaseline, InputSettings},
     rendering::OutputTarget,
-    scan::CapturedSource,
+    scan::LoadedCapture,
 };
 use authored_export::{Format, Request};
 use glam::DVec3;
@@ -200,7 +200,7 @@ fn photographic_tiff_pairs() {
         ("DSC04522.ARW", 0.5),
         ("DSC04524.ARW", 0.75),
     ] {
-        let scan = CapturedSource::open(&root.join(name)).unwrap();
+        let scan = LoadedCapture::open(&root.join(name)).unwrap();
         let area = scan.area();
         let region = SourceRegion {
             x: area.x + ((area.width - 512) as f64 * fraction) as u32,

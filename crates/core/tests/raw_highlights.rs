@@ -3,7 +3,7 @@
 use antitone::{
     evaluation::{CachePolicy, Context},
     gpu::{submission::Queue, test_device},
-    scan::{CameraReference, CapturedSource},
+    scan::{CameraReference, LoadedCapture},
 };
 use glam::DVec3;
 use std::sync::OnceLock;
@@ -25,7 +25,7 @@ fn camera(file: &fixture::FixturePath) -> CameraReference<'static> {
             queue,
         )
     });
-    let scan = CapturedSource::open(file.path()).unwrap();
+    let scan = LoadedCapture::open(file.path()).unwrap();
     CameraReference::new(&scan, context, queue).unwrap()
 }
 

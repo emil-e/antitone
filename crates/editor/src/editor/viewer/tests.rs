@@ -2,11 +2,11 @@ use super::*;
 use crate::{
     application::test_support::with_application,
     canvas::Zoom,
+    capture::CaptureLoader,
     editor::{Document, canvas::preview::Display, editing::session::Editing, tests::fixture_gpu},
     photographic::stages::look::Looks,
     project_fixtures::ProjectFixture,
     rendering::{OutputTarget, preview::PreviewRenderer},
-    source::SourceLoader,
 };
 use egui_kittest::TestRenderer;
 use std::time::Duration;
@@ -38,9 +38,9 @@ impl Browser {
 
     pub(in crate::editor) fn select<'scope>(
         &mut self,
-        id: SourceId,
+        id: PhotoId,
         executor: &Executor<'scope>,
-        arrived: impl FnOnce(Result<&NativePhoto, String>) + 'scope,
+        arrived: impl FnOnce(source::Completion<'_>) + 'scope,
     ) -> Result<(), Error> {
         self.viewer.selection.activate(id);
         let previous = self.viewer.replace_visit();
@@ -53,7 +53,7 @@ impl Browser {
         self.viewer.handle()
     }
 
-    pub(in crate::editor) fn reset(&mut self, id: Option<SourceId>) {
+    pub(in crate::editor) fn reset(&mut self, id: Option<PhotoId>) {
         self.viewer.reset(id);
     }
 }
@@ -75,7 +75,7 @@ fn navigation_replaces_only_the_active_visit_and_restart_keeps_selection() {
     let mut document = Document::default();
     let [a, b] = ["a.dng", "b.dng"].map(|name| {
         document
-            .register_fixture(Source::new(name.into()), [0, 0, 900, 600])
+            .register_fixture(Photo::from_capture(name.into()), [0, 0, 900, 600])
             .unwrap()
     });
     let editing = Editing::new(document).unwrap();
@@ -184,9 +184,9 @@ fn viewers_share_edits_but_browse_paint_and_retire_independently() {
         .import(&files.each_ref().map(|file| file.path().to_owned()))
         .unwrap();
     document.project.set_dmin(Some([48000. / 65535.; 3]));
-    let [a, b] = [0, 1].map(|i| document.project.sources[i].id);
+    let [a, b] = [0, 1].map(|i| document.project.photos[i].id);
     let editing = Editing::new(document).unwrap();
-    let loader = SourceLoader::new();
+    let loader = CaptureLoader::new();
     let display = display();
     let [mut left, mut right] = [a, b].map(|_| {
         Browser::new(
@@ -194,7 +194,7 @@ fn viewers_share_edits_but_browse_paint_and_retire_independently() {
             display.photo_preview(),
             Some(crate::acquisition::Acquisition::new(
                 loader.provider(None),
-                Arc::new(crate::source::PixelCache::new(0)),
+                Arc::new(crate::capture::PixelCache::new(0)),
                 None,
             )),
         )
@@ -257,7 +257,7 @@ fn viewers_share_edits_but_browse_paint_and_retire_independently() {
         assert!(editing.writer().commit(drag).is_err());
         assert_eq!(right.photograph().unwrap(), original);
         app.run_until(Duration::from_secs(30), |_| ready(&left));
-        assert_eq!(left.loaded().unwrap().key.path(), files[1].path());
+        assert_eq!(left.loaded().unwrap().key().path(), files[1].path());
         assert_eq!(
             handle.current().photograph().unwrap(),
             editing.accepted().image_recipe(b).unwrap()
@@ -268,7 +268,7 @@ fn viewers_share_edits_but_browse_paint_and_retire_independently() {
         assert!(first.selected().is_none());
         assert!(editing.edit_photo("Expired", target).is_err());
         assert_eq!(right.viewport().zoom, Some(1.));
-        assert_eq!(right.loaded().unwrap().key.path(), files[0].path());
+        assert_eq!(right.loaded().unwrap().key().path(), files[0].path());
         drop(left);
         assert!(matches!(
             handle.current().photograph(),
@@ -288,15 +288,15 @@ fn one_viewer_paints_source_on_different_surfaces_without_switching_the_normal_v
     let mut document = Document::default();
     document.import(&[file.path().to_owned()]).unwrap();
     document.project.set_dmin(Some([48000. / 65535.; 3]));
-    let id = document.project.sources[0].id;
+    let id = document.project.photos[0].id;
     let editing = Editing::new(document).unwrap();
-    let loader = SourceLoader::new();
+    let loader = CaptureLoader::new();
     let mut viewer = Browser::new(
         editing.writer(),
         display().photo_preview(),
         Some(Acquisition::new(
             loader.provider(None),
-            Arc::new(crate::source::PixelCache::new(0)),
+            Arc::new(crate::capture::PixelCache::new(0)),
             None,
         )),
     );
@@ -423,15 +423,15 @@ fn retiring_the_visit_from_its_arrival_callback_cannot_start_a_proxy_for_its_suc
     let file = crate::raw_fixture::bayer_dng_with_rgb([350, 600, 450]);
     let mut document = Document::default();
     document.import(&[file.path().to_owned()]).unwrap();
-    let id = document.project.sources[0].id;
+    let id = document.project.photos[0].id;
     let editing = Editing::new(document).unwrap();
-    let loader = SourceLoader::new();
+    let loader = CaptureLoader::new();
     let viewer = Browser::new(
         editing.writer(),
         display().photo_preview(),
         Some(crate::acquisition::Acquisition::new(
             loader.provider(None),
-            Arc::new(crate::source::PixelCache::new(0)),
+            Arc::new(crate::capture::PixelCache::new(0)),
             None,
         )),
     );
@@ -460,7 +460,7 @@ fn only_the_current_visit_can_deliver_an_acquisition_failure() {
     let mut document = Document::default();
     let id = document
         .register_fixture(
-            crate::project::Source::new("negative.dng".into()),
+            crate::project::Photo::from_capture("negative.dng".into()),
             [0, 0, 900, 600],
         )
         .unwrap();

@@ -1,4 +1,5 @@
 use super::*;
+use crate::scan::LoadedCapture;
 use crate::{
     evaluation::{
         CachePolicy, Context, Image, ImageBacking, ImageFormat, ImageLayout, RetainedKey,
@@ -7,17 +8,17 @@ use crate::{
     gpu::submission::Queue,
     photographic::stages::look::Looks,
     processing::{Calibration, NegativeInput},
-    project::{Project, Source, SourceId},
+    project::{Photo, PhotoId, Project},
     rendering::OutputTarget,
     rendering::preview::PreviewRenderer,
 };
 use glam::DVec3;
 use std::path::Path;
 
-fn photo() -> (Arc<CapturedSource>, Project, SourceId, FrameRaster) {
+fn photo() -> (Arc<LoadedCapture>, Project, PhotoId, FrameRaster) {
     let path = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
         .join("tests/fixtures/raw/patches.dng");
-    let raw = CapturedSource::open(&path).unwrap();
+    let raw = LoadedCapture::open(&path).unwrap();
     let mut project = Project {
         input: Calibration {
             dmin: DVec3::splat(0.75),
@@ -26,16 +27,10 @@ fn photo() -> (Arc<CapturedSource>, Project, SourceId, FrameRaster) {
         ..Default::default()
     };
     let id = project
-        .add_source(Source {
-            id: SourceId(0),
-            path,
-
-            starting_ev: None,
-
+        .add_photo(Photo {
             orientation: Some(Default::default()),
-            crop: None,
-            repairs: Default::default(),
             adjustment_layers: None,
+            ..Photo::from_capture(path)
         })
         .unwrap();
     let composition = Composition::new(raw.area(), Default::default(), Default::default()).unwrap();
@@ -52,7 +47,7 @@ fn photo() -> (Arc<CapturedSource>, Project, SourceId, FrameRaster) {
 fn request(
     context: &Context,
     queue: &Queue,
-    raw: &Arc<CapturedSource>,
+    raw: &Arc<LoadedCapture>,
     capture: &PhotographRequest,
     frame: FrameRaster,
     looks: &Arc<Looks>,
@@ -100,7 +95,7 @@ fn graded_views_include_native_repairs_and_denoise_but_ignore_rendering_edits() 
     use crate::{
         colour_treatments::LutAsset,
         processing::FilmNoiseReduction,
-        rendering::preview::GpuSourceProxy,
+        rendering::preview::GpuCaptureProxy,
         repair::{RepairMask, RepairOrigin},
     };
 
@@ -113,7 +108,7 @@ fn graded_views_include_native_repairs_and_denoise_but_ignore_rendering_edits() 
     );
     let (raw, mut project, id, frame) = photo();
     let samples = crate::photographic::camera::proxy(renderer.evaluation(), &queue, &raw).unwrap();
-    let proxy = GpuSourceProxy::fixture(&device, &queue, &samples, raw.info().area).unwrap();
+    let proxy = GpuCaptureProxy::fixture(&device, &queue, &samples, raw.info().area).unwrap();
     let images = |request: &PhotographRequest, endpoint| {
         [
             pollster::block_on(renderer.working_image(&raw, request, frame, endpoint)).unwrap(),
@@ -129,7 +124,7 @@ fn graded_views_include_native_repairs_and_denoise_but_ignore_rendering_edits() 
     };
     let original = request(&project);
     project
-        .source_mut(id)
+        .photo_mut(id)
         .unwrap()
         .repairs
         .insert(
@@ -211,7 +206,7 @@ fn completed_repaired_and_plain_views_reuse_exact_budgeted_rasters() {
     for repaired in [false, true] {
         if repaired {
             project
-                .source_mut(id)
+                .photo_mut(id)
                 .unwrap()
                 .repairs
                 .insert(
@@ -371,7 +366,9 @@ fn smaller_effect_support_draws_from_the_larger_acquired_neighbourhood() {
         recipe.halation.size = size;
         let view = pollster::block_on(composition::photograph(
             &device.limits(),
-            composition::Camera::Capture(&raw),
+            composition::Measurements::Original(
+                recipe.neutral.source.original(&raw, None).unwrap(),
+            ),
             None,
             &recipe,
             composition::Finish::View(frame),
@@ -470,7 +467,7 @@ fn cancelled_view_keeps_sensor_samples_until_in_flight_submission_can_finish() {
     let (device, queue) = crate::gpu::test_device();
     let looks = Arc::new(Looks::new(&device));
     let (raw, project, id, frame) = photo();
-    let native = Arc::downgrade(raw.capture());
+    let native = Arc::downgrade(raw.raw());
     let capture = PhotographRequest::Recipe(Arc::new(
         project.image_recipe_for_capture(id, &raw, None).unwrap(),
     ));
@@ -567,7 +564,7 @@ fn downstream_grade_look_and_target_edits_use_ready_repaired_support() {
     let looks = Arc::new(Looks::new(&device));
     let (raw, mut project, id, frame) = photo();
     project
-        .source_mut(id)
+        .photo_mut(id)
         .unwrap()
         .repairs
         .insert(
@@ -654,7 +651,7 @@ fn deferred_proxy_produces_the_bound_capture_without_an_egui_painter() {
     use crate::{
         photographic::graph::authoring::with_suffix,
         processing::InputSettings,
-        rendering::preview::{GpuSourceProxy, PreviewRenderer, readback::image_pixels},
+        rendering::preview::{GpuCaptureProxy, PreviewRenderer, readback::image_pixels},
     };
 
     let (device, queue) = crate::gpu::test_device();
@@ -665,22 +662,16 @@ fn deferred_proxy_produces_the_bound_capture_without_an_egui_painter() {
         ..Default::default()
     }
     .write();
-    let scan = CapturedSource::open(file.path()).unwrap();
+    let scan = LoadedCapture::open(file.path()).unwrap();
     let mut project = Project {
         input: InputSettings::Digital {},
         ..Default::default()
     };
     let id = project
-        .add_source(Source {
-            id: SourceId(0),
-            path: file.path().into(),
-
-            starting_ev: None,
-
+        .add_photo(Photo {
             orientation: Some(Default::default()),
-            crop: None,
-            repairs: Default::default(),
             adjustment_layers: None,
+            ..Photo::from_capture(file.path().into())
         })
         .unwrap();
     project.rendering.grain.enabled = true;
@@ -693,7 +684,7 @@ fn deferred_proxy_produces_the_bound_capture_without_an_egui_painter() {
             .image_recipe_for_capture(id, &scan, Some(reference))
             .unwrap(),
     );
-    let proxy = GpuSourceProxy::fixture(
+    let proxy = GpuCaptureProxy::fixture(
         &device,
         &queue,
         &crate::photographic::camera::proxy(renderer.evaluation(), &queue, &scan).unwrap(),

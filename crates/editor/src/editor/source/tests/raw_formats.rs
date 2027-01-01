@@ -1,6 +1,7 @@
 //! Ordinary source acquisition and composed GPU consumers across RAW representations.
 use super::*;
 use crate::{
+    capture::CaptureProvider,
     export::{FloatPrecision, Overwrite},
     export_fixture::Format,
     frame_raster::FrameRaster,
@@ -9,7 +10,6 @@ use crate::{
     processing::{Calibration, InputSettings},
     raw::capture,
     rendering::{OutputTarget, preview::PhotographRequest},
-    source::SourceProvider,
 };
 use glam::DVec3;
 use std::sync::atomic::AtomicUsize;
@@ -32,23 +32,24 @@ fn authored_capture_balance_is_per_source_across_input_stage_switches() {
         .import(&[first.path().into(), second.path().into()])
         .unwrap();
     assert!(document.project.input.is_negative());
-    let loader = source_loading::SourceLoader::new();
+    let loader = capture_loading::CaptureLoader::new();
     for input in [InputSettings::Digital {}, InputSettings::default()] {
         document.project.input = input.clone();
         assert_eq!(document.project.input, input);
-        assert_eq!(document.project.sources.len(), 2);
+        assert_eq!(document.project.photos.len(), 2);
         for (source, balance) in document
             .project
-            .sources
+            .photos
             .iter()
             .zip([[2048., 1024., 1536.], [4096., 1024., 2048.]])
         {
-            let scan = crate::editor::prepare_source(&document, source.id, &loader, None).capture;
+            let loaded = crate::editor::prepare_photo(&document, source.id, &loader, None);
+            let scan = loaded.inputs().first().clone();
             assert_eq!(
-                scan.capture().header().colour.capture_balance(),
+                scan.raw().header().colour.capture_balance(),
                 Some([balance[0] / balance[1], 1., balance[2] / balance[1]])
             );
-            assert_eq!(document.source_key(source.id).unwrap().info(), scan.info());
+            assert_eq!(document.capture_key(source.id).unwrap().info(), scan.info());
             let recipe = document.image_recipe(source.id).unwrap();
             let transforms = &scan.info().transforms;
             let expected = if input.is_negative() {
@@ -153,30 +154,31 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
             document.import(std::slice::from_ref(path)).unwrap();
             let document: DocumentScope = document.into();
             let accepted = document.accepted();
-            let id = accepted.project.sources[0].id;
-            let expected = accepted.project.source(id).unwrap();
+            let id = accepted.project.photos[0].id;
+            let expected = accepted.project.photo(id).unwrap();
             assert_eq!(
                 expected.orientation.unwrap_or_default(),
                 crate::raw::photo_orientation_from_libraw_flip(header.capture_flip().unwrap())
                     .unwrap()
             );
-            let loader = source_loading::SourceLoader::new();
-            let load = |document: &DocumentScope, backend: Arc<dyn SourceProvider>| {
+            let loader = capture_loading::CaptureLoader::new();
+            let load = |document: &DocumentScope, backend: Arc<dyn CaptureProvider>| {
                 pollster::block_on(
                     acquire(&document.accepted(), id, document.cache.provider(backend)).unwrap(),
                 )
                 .unwrap()
             };
             let acquired = load(&document, loader.provider(None));
-            let scan = acquired.capture.clone();
+            let scan = acquired.inputs().first().clone();
+            let reference = accepted.exposure_slot(id).get();
             assert_eq!(scan.area(), header.developed_area());
-            assert_eq!(scan.capture().header().geometry, header.geometry);
+            assert_eq!(scan.raw().header().geometry, header.geometry);
             assert!(scan.info().transforms.unity.is_finite());
             if digital {
-                assert!(acquired.reference.is_some());
-                eprintln!("{} brightness={:?}", path.display(), acquired.reference);
+                assert!(reference.is_some());
+                eprintln!("{} brightness={reference:?}", path.display());
             }
-            let measure = |source: &CapturedSource| {
+            let measure = |source: &LoadedCapture| {
                 let area = source.area();
                 crate::photographic::camera::read(
                     display.evaluation(),
@@ -198,13 +200,13 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
                     crate::photographic::camera::proxy(display.evaluation(), &queue, &scan)
                         .unwrap(),
                 ),
-                &acquired.key,
+                acquired.key(),
             );
             assert!(
                 proxy
                     .size()
                     .into_iter()
-                    .all(|n| n > 0 && n <= crate::scan::SourceProxy::MAX_EDGE)
+                    .all(|n| n > 0 && n <= crate::scan::CaptureProxy::MAX_EDGE)
             );
             let composition = Composition::new(
                 scan.area(),
@@ -272,7 +274,7 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
             assert_eq!(reopened.accepted().project.input, accepted.project.input);
             let misses = Arc::new(AtomicUsize::new(0));
             let observed = misses.clone();
-            let reload = source_loading::SourceLoader::new();
+            let reload = capture_loading::CaptureLoader::new();
             let provider = ProviderFixture::observing(reload.provider(None), move |_, _| {
                 observed.fetch_add(1, Ordering::Relaxed);
             });
@@ -280,10 +282,10 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
             let reopened = load(&reopened_scope, provider);
             let mut export_recipe = reopened_scope.accepted().image_recipe(id).unwrap();
             assert_eq!(misses.load(Ordering::Relaxed), 1);
-            let reopened_scan = reopened.capture.clone();
+            let reopened_scan = reopened.inputs().first().clone();
             assert!(
                 !Arc::ptr_eq(&reopened_scan, &scan),
-                "cold reopen must acquire an independent source lease"
+                "cold reopen must acquire an independent physical capture lease"
             );
             let reopened_pixels = measure(&reopened_scan);
             assert!(
@@ -291,14 +293,12 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
                 "save/reopen must preserve acquired camera pixels"
             );
             assert_eq!(
-                reopened
-                    .reference
-                    .as_ref()
+                reopened_scope
+                    .accepted()
+                    .exposure_slot(id)
+                    .get()
                     .map(crate::exposure_reference::ReferenceExposure::ev),
-                acquired
-                    .reference
-                    .as_ref()
-                    .map(crate::exposure_reference::ReferenceExposure::ev)
+                reference.map(crate::exposure_reference::ReferenceExposure::ev)
             );
             let crop = composition.cropped(export_patch.unwrap()).unwrap();
             export_recipe.composition = crop;

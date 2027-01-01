@@ -1,11 +1,14 @@
 //! Project versions share a photograph's discoveries until persistence takes a snapshot.
 #[cfg(test)]
 use super::{Editor, history};
+#[cfg(test)]
+use crate::capture::CaptureInfo;
 use crate::{
     Error,
+    capture::FileKey,
     photo_acquisition::PhotoFacts,
-    project::{Project, Save, Source, SourceId},
-    source::{FileKey, SourceInfo, SourceKey},
+    project::{Photo, PhotoId, Project, Save, Source},
+    source_recipe::SourceKey,
 };
 
 use std::{
@@ -14,10 +17,10 @@ use std::{
 };
 
 impl crate::thumbnails::ThumbnailSourceKey {
-    pub(in crate::editor) fn for_document(source: &Source, document: &Document) -> Self {
+    pub(in crate::editor) fn for_document(photo: &Photo, document: &Document) -> Self {
         Self {
-            id: source.id,
-            facts: document.photo_facts(source),
+            id: photo.id,
+            facts: document.photo_facts(photo),
         }
     }
 }
@@ -37,22 +40,55 @@ pub(super) struct Document {
     pub spatial_metadata: Arc<crate::spatial_metadata::Metadata>,
     saved: super::editing::ProjectVersion,
 
-    // Keep identities for undo; each record locator follows project-path rebasing on Save As.
-    source_files: std::collections::HashMap<SourceId, (PathBuf, Arc<PhotoFacts>)>,
+    // Undo can restore a photo after it leaves the filmstrip.
+    registrations: std::collections::HashMap<PhotoId, Registration>,
     #[cfg(test)]
     pub(super) fixture_directory: Option<Arc<tempfile::TempDir>>,
     #[cfg(test)]
     pub(super) write_observer: Option<Arc<super::save::WriteObserver>>,
 }
 
+#[derive(Clone)]
+struct Registration {
+    source: Source,
+    facts: Arc<PhotoFacts>,
+}
+
+impl Registration {
+    /// Keep discoveries out of the editable project and its history.
+    fn bind(source: &mut Source, project: Option<&Path>, previous: Option<&Self>) -> Self {
+        let files = source.inputs(|capture| FileKey::new(&capture.resolve(project)));
+        let recorded = source.take_starting_ev();
+        let facts = match previous {
+            Some(known) if known.facts.files() == &files && recorded.is_none() => {
+                known.facts.clone()
+            }
+            _ => {
+                let facts = PhotoFacts::from_files(files, recorded);
+                if let Some(reference) = previous
+                    .filter(|known| known.facts.files() == facts.files())
+                    .and_then(|known| known.facts.reference.get())
+                {
+                    let _ = facts.reference.set(reference.clone());
+                }
+                Arc::new(facts)
+            }
+        };
+        Self {
+            source: source.clone(),
+            facts,
+        }
+    }
+}
+
 pub(super) fn registered_recipe(
     project: &Project,
-    source: &Source,
+    photo: &Photo,
     facts: &PhotoFacts,
 ) -> Result<crate::image_recipe::ImageRecipe> {
-    project.image_recipe_with_reference(
-        source,
-        facts.binding()?,
+    project.image_recipe_from_source(
+        photo,
+        facts.uncorrected_source()?,
         facts.reference.get().cloned(),
         facts.initial_orientation(),
     )
@@ -67,7 +103,7 @@ impl Default for Document {
             ids: Default::default(),
             path: None,
             spatial_metadata: Arc::default(),
-            source_files: Default::default(),
+            registrations: Default::default(),
             #[cfg(test)]
             fixture_directory: None,
             #[cfg(test)]
@@ -78,12 +114,11 @@ impl Default for Document {
 
 impl Document {
     pub(super) fn require_registrations(&self) -> Result<()> {
-        for source in &self.project.sources {
+        for photo in &self.project.photos {
             if self
-                .source_files
-                .get(&source.id)
-                .is_none_or(|(path, _)| path != &source.path)
-                || source.starting_ev.is_some()
+                .registrations
+                .get(&photo.id)
+                .is_none_or(|registered| registered.source != photo.source)
             {
                 return Err(Error::InvalidParameter("missing photo registration"));
             }
@@ -96,13 +131,10 @@ impl Document {
     pub(super) fn require_successor(&self, candidate: &Self) -> Result<()> {
         candidate.require_registrations()?;
         if self.path != candidate.path
-            || self.source_files.iter().any(|(id, (path, facts))| {
-                candidate
-                    .source_files
-                    .get(id)
-                    .is_none_or(|(next, registered)| {
-                        path != next || !Arc::ptr_eq(facts, registered)
-                    })
+            || self.registrations.iter().any(|(id, registered)| {
+                candidate.registrations.get(id).is_none_or(|next| {
+                    next.source != registered.source || !Arc::ptr_eq(&next.facts, &registered.facts)
+                })
             })
         {
             return Err(Error::InvalidParameter("document registrations changed"));
@@ -113,16 +145,20 @@ impl Document {
     /// The file worker has resolved the destination once, including registrations
     /// absent from this version but still reachable through Undo or Redo.
     pub(super) fn adopt_written_locators(&self, project: &mut Project) {
-        for source in &mut project.sources {
-            source.path.clone_from(&self.source_files[&source.id].0);
+        for photo in &mut project.photos {
+            photo
+                .source
+                .clone_from(&self.registrations[&photo.id].source);
         }
     }
 
     pub(super) fn accept_written(&mut self, written: Self) {
         if self.path != written.path {
             written.adopt_written_locators(&mut self.project);
-            for (id, (locator, _)) in &mut self.source_files {
-                locator.clone_from(&written.source_files[id].0);
+            for (id, registered) in &mut self.registrations {
+                registered
+                    .source
+                    .clone_from(&written.registrations[id].source);
             }
         }
         self.path = written.path;
@@ -133,20 +169,20 @@ impl Document {
 #[cfg(test)]
 impl Document {
     /// Seed the allocator when a test installs synthetic records directly.
-    pub(super) fn seed_fixture_ids(&self, source: SourceId) {
-        self.ids.registered(self.project.source(source).unwrap());
+    pub(super) fn seed_fixture_ids(&self, photo: PhotoId) {
+        self.ids.registered(self.project.photo(photo).unwrap());
     }
 
     /// Geometry for test fixtures, including explicitly inspected cold RAWs.
-    pub(super) fn fixture_area(&self, id: SourceId) -> [u32; 4] {
-        let facts = self.photo_facts(self.project.source(id).unwrap());
+    pub(super) fn fixture_area(&self, id: PhotoId) -> [u32; 4] {
+        let facts = self.photo_facts(self.project.photo(id).unwrap());
         if let Ok(info) = facts.info() {
             return info.area;
         }
         let photos = crate::photo_acquisition::Photos {
-            sources: crate::source::SourceLoader::new().provider(None),
+            captures: crate::capture::CaptureLoader::new().provider(None),
         };
-        pollster::block_on(photos.source_key(facts.file.path(), &facts))
+        pollster::block_on(photos.source_key(facts.files().first().path(), &facts))
             .unwrap()
             .info()
             .area
@@ -154,21 +190,21 @@ impl Document {
 
     pub(super) fn inspect_fixture(
         &self,
-        id: SourceId,
-        sources: Arc<dyn crate::source::SourceProvider>,
+        id: PhotoId,
+        captures: Arc<dyn crate::capture::CaptureProvider>,
     ) {
-        let facts = self.photo_facts(self.project.source(id).unwrap());
+        let facts = self.photo_facts(self.project.photo(id).unwrap());
         pollster::block_on(
-            crate::photo_acquisition::Photos { sources }
-                .source_key(&self.source_path(id).unwrap(), &facts),
+            crate::photo_acquisition::Photos { captures }
+                .source_key(&self.capture_path(id).unwrap(), &facts),
         )
         .unwrap();
     }
 
-    pub fn register_fixture(&mut self, mut source: Source, area: [u32; 4]) -> Result<SourceId> {
-        source.orientation.get_or_insert_default();
-        let info = SourceInfo::synthetic(area, glam::DMat3::IDENTITY.to_cols_array_2d());
-        self.register_resolved(source, info)
+    pub fn register_fixture(&mut self, mut photo: Photo, area: [u32; 4]) -> Result<PhotoId> {
+        photo.orientation.get_or_insert_default();
+        let info = CaptureInfo::synthetic(area, glam::DMat3::IDENTITY.to_cols_array_2d());
+        self.register_resolved(photo, info)
     }
 }
 
@@ -176,123 +212,111 @@ impl Document {
     #[cfg(test)]
     pub fn file_key(&self, path: &Path) -> FileKey {
         self.project
-            .sources
+            .photos
             .iter()
-            .find(|source| {
-                self.source_path(source.id)
+            .find(|photo| {
+                self.capture_path(photo.id)
                     .is_ok_and(|resolved| resolved == path)
             })
-            .map(|source| self.photo_facts(source).file.clone())
+            .map(|photo| self.photo_facts(photo).files().first().clone())
             .unwrap_or_else(|| FileKey::from_locator(path))
     }
 
-    pub(super) fn photo_facts(&self, source: &Source) -> Arc<PhotoFacts> {
-        if let Some((locator, facts)) = self.source_files.get(&source.id)
-            && *locator == source.path
+    pub(super) fn photo_facts(&self, photo: &Photo) -> Arc<PhotoFacts> {
+        if let Some(registered) = self.registrations.get(&photo.id)
+            && registered.source == photo.source
         {
-            return facts.clone();
+            return registered.facts.clone();
         }
-        let path = self
-            .source_path(source.id)
-            .unwrap_or_else(|_| source.path.clone());
-        Arc::new(PhotoFacts::new(
-            FileKey::from_locator(&path),
-            source.starting_ev,
-        ))
+        let files = photo
+            .source
+            .inputs(|capture| FileKey::from_locator(&capture.resolve(self.path.as_deref())));
+        Arc::new(PhotoFacts::from_files(files, photo.source.starting_ev()))
     }
 
     pub(super) fn photo_orientation_for(
         &self,
-        source: &crate::project::Source,
+        photo: &crate::project::Photo,
     ) -> crate::geometry::Orientation {
-        source
+        photo
             .orientation
-            .or_else(|| self.photo_facts(source).initial_orientation())
+            .or_else(|| self.photo_facts(photo).initial_orientation())
             .unwrap_or_default()
     }
 
-    pub(super) fn known_info(&self, id: SourceId) -> Result<SourceInfo> {
-        self.photo_facts(self.project.source(id)?).info().cloned()
+    #[cfg(test)]
+    pub(super) fn known_info(&self, id: PhotoId) -> Result<CaptureInfo> {
+        self.photo_facts(self.project.photo(id)?).info().cloned()
     }
 
-    pub(super) fn source_key(&self, id: SourceId) -> Result<SourceKey> {
-        let facts = self.photo_facts(self.project.source(id)?);
-        facts.known_key(&self.source_path(id)?)
+    pub(super) fn uncorrected_source(
+        &self,
+        id: PhotoId,
+    ) -> Result<crate::source_recipe::SourceRecipe> {
+        self.photo_facts(self.project.photo(id)?)
+            .uncorrected_source()
     }
 
-    pub(super) fn capture_source_files(&mut self) -> Result<()> {
-        self.source_files = self
+    #[cfg(test)]
+    pub(super) fn capture_key(&self, id: PhotoId) -> Result<crate::capture::CaptureKey> {
+        match self.source_key(id)?.inputs() {
+            crate::source_recipe::Inputs::Capture(key) => Ok(key.clone()),
+            _ => Err(failure("expected a single-capture fixture")),
+        }
+    }
+
+    pub(super) fn source_key(&self, id: PhotoId) -> Result<SourceKey> {
+        let facts = self.photo_facts(self.project.photo(id)?);
+        facts.known_key(&self.capture_path(id)?)
+    }
+
+    pub(super) fn register_photos(&mut self) {
+        self.registrations = self
             .project
-            .sources
-            .iter()
-            .map(|source| {
-                let file = FileKey::new(&self.source_path(source.id)?);
-                let facts = match self.source_files.get(&source.id) {
-                    Some((_, known)) if known.file == file => known.clone(),
-                    // A relocated project can supply a new physical identity for the same saved photo.
-                    previous => {
-                        let facts = PhotoFacts::new(file, source.starting_ev);
-                        if let Some(reference) =
-                            previous.and_then(|(_, known)| known.reference.get())
-                        {
-                            let _ = facts.reference.set(reference.clone());
-                        }
-                        Arc::new(facts)
-                    }
-                };
-                Ok((source.id, (source.path.clone(), facts)))
+            .photos
+            .iter_mut()
+            .map(|photo| {
+                let previous = self.registrations.get(&photo.id);
+                let registration =
+                    Registration::bind(&mut photo.source, self.path.as_deref(), previous);
+                (photo.id, registration)
             })
-            .collect::<Result<_>>()?;
-        Ok(())
+            .collect();
     }
 
     /// Save owns the facts known at dispatch, not discoveries made while the writer waits.
     pub(super) fn freeze_for_save(&mut self) {
-        for source in &self.project.sources {
-            if let Some((_, facts)) = self.source_files.get_mut(&source.id) {
-                Arc::make_mut(facts);
+        for photo in &self.project.photos {
+            if let Some(registered) = self.registrations.get_mut(&photo.id) {
+                Arc::make_mut(&mut registered.facts);
             }
         }
     }
 
-    fn rebase_source_files(&mut self, old: Option<&Path>, new: Option<&Path>) {
-        if old == new {
-            return;
-        }
-        let old_parent = old.and_then(Path::parent).unwrap_or(Path::new("."));
-        let new_parent = new.and_then(Path::parent).unwrap_or(Path::new("."));
-        for (locator, _) in self.source_files.values_mut() {
-            if locator.is_relative() {
-                *locator = rebase_relative(locator, old_parent, new_parent)
-                    .unwrap_or_else(|_| old_parent.join(&*locator));
-            }
-        }
-    }
-
-    pub(super) fn repairs(&self, id: SourceId) -> Option<&crate::repair::RepairSet> {
-        let repairs = &self.project.source(id).ok()?.repairs;
+    pub(super) fn repairs(&self, id: PhotoId) -> Option<&crate::repair::RepairSet> {
+        let repairs = &self.project.photo(id).ok()?.repairs;
         (!repairs.repairs().is_empty()).then_some(repairs)
     }
 
-    pub(super) fn image_recipe(&self, id: SourceId) -> Result<crate::image_recipe::ImageRecipe> {
+    pub(super) fn image_recipe(&self, id: PhotoId) -> Result<crate::image_recipe::ImageRecipe> {
         self.image_recipe_in(&self.project, id)
     }
 
     pub(super) fn image_recipe_in(
         &self,
         project: &Project,
-        id: SourceId,
+        id: PhotoId,
     ) -> Result<crate::image_recipe::ImageRecipe> {
-        let source = project.source(id)?;
-        registered_recipe(project, source, &self.photo_facts(source))
+        let photo = project.photo(id)?;
+        registered_recipe(project, photo, &self.photo_facts(photo))
     }
 
     #[cfg(test)]
     pub(super) fn exposure_slot(
         &self,
-        id: SourceId,
+        id: PhotoId,
     ) -> &std::sync::OnceLock<crate::exposure_reference::ReferenceExposure> {
-        &self.source_files.get(&id).unwrap().1.reference
+        &self.registrations[&id].facts.reference
     }
 
     pub fn dirty(&self) -> bool {
@@ -301,14 +325,15 @@ impl Document {
 
     pub fn spatial_inputs(&self) -> Vec<crate::spatial_metadata::Input> {
         self.project
-            .sources
+            .photos
             .iter()
-            .filter_map(|source| {
-                let facts = self.photo_facts(source);
+            .filter_map(|photo| {
+                let facts = self.photo_facts(photo);
+                let area = facts.uncorrected_source().ok()?.area();
                 Some(crate::spatial_metadata::Input {
-                    source: source.id,
-                    source_path: facts.file.path().to_path_buf(),
-                    area: facts.info().ok()?.area,
+                    photo: photo.id,
+                    source: facts.files().map(|file| file.path().to_path_buf()),
+                    area: [area.x, area.y, area.width, area.height],
                     correction: None,
                 })
             })
@@ -320,17 +345,18 @@ impl Document {
             .matching(&self.project, &self.spatial_inputs())
     }
 
-    pub fn source_path(&self, id: SourceId) -> Result<PathBuf> {
-        self.project
-            .resolve_path(id, self.path.as_deref().unwrap_or(Path::new(".")))
+    pub fn capture_path(&self, id: PhotoId) -> Result<PathBuf> {
+        let capture = self.project.photo(id)?.source.first_capture();
+        Ok(capture.resolve(self.path.as_deref()))
     }
 
-    pub fn find_source(&self, path: &Path) -> Option<SourceId> {
-        self.project.sources.iter().find_map(|source| {
-            self.source_path(source.id)
-                .ok()
-                .filter(|candidate| same_path(candidate, path))
-                .map(|_| source.id)
+    pub fn find_photo(&self, path: &Path) -> Option<PhotoId> {
+        self.project.photos.iter().find_map(|photo| {
+            photo
+                .source
+                .captures()
+                .any(|capture| same_path(&capture.resolve(self.path.as_deref()), path))
+                .then_some(photo.id)
         })
     }
 
@@ -343,11 +369,7 @@ impl Document {
             path: Some(path),
             ..Default::default()
         };
-        document.capture_source_files()?;
-        // Recorded exposure belongs to the registration, not to the editable history.
-        for source in &mut document.project.sources {
-            source.starting_ev = None;
-        }
+        document.register_photos();
         document.saved = document.project.clone();
         Ok(document)
     }
@@ -356,8 +378,8 @@ impl Document {
     #[cfg(test)]
     pub fn import(&mut self, paths: &[PathBuf]) -> Result<()> {
         for path in paths {
-            if self.find_source(path).is_none() {
-                let (photo, info) = open_source(path)?;
+            if self.find_photo(path).is_none() {
+                let (photo, info) = open_photo(path)?;
                 self.register_resolved(photo, info)?;
             }
         }
@@ -375,11 +397,11 @@ impl Document {
             if cancelled.is_cancelled() {
                 return Err(Error::Cancelled);
             }
-            if self.find_source(path).is_none() {
+            if self.find_photo(path).is_none() {
                 if std::fs::metadata(path).is_ok_and(|entry| !entry.is_file()) {
                     return Err(failure(format!("Not a file: {}", path.display())));
                 }
-                self.register(Source::new(absolute(path)?))?;
+                self.register(Photo::from_capture(absolute(path)?))?;
             }
             progress(index + 1, paths.len());
         }
@@ -390,43 +412,35 @@ impl Document {
     }
 
     #[cfg(test)]
-    pub fn register_resolved(&mut self, source: Source, info: SourceInfo) -> Result<SourceId> {
-        let id = self.register(source)?;
-        self.photo_facts(self.project.source(id)?).bind(info)?;
+    pub fn register_resolved(&mut self, photo: Photo, info: CaptureInfo) -> Result<PhotoId> {
+        let id = self.register(photo)?;
+        self.photo_facts(self.project.photo(id)?).bind(info)?;
         Ok(id)
     }
 
     #[cfg(test)]
-    pub(super) fn record_info(&mut self, source: SourceId, info: SourceInfo) {
-        let previous = self.photo_facts(self.project.source(source).unwrap());
-        let facts = PhotoFacts::new(previous.file.clone(), None);
+    pub(super) fn record_info(&mut self, photo: PhotoId, info: CaptureInfo) {
+        let previous = self.photo_facts(self.project.photo(photo).unwrap());
+        let facts = PhotoFacts::new(previous.files().first().clone(), None);
         if let Some(reference) = previous.reference.get() {
             facts.reference.set(reference.clone()).unwrap();
         }
         facts.bind(info).unwrap();
-        self.source_files.insert(
-            source,
-            (
-                self.project.source(source).unwrap().path.clone(),
-                Arc::new(facts),
-            ),
+        self.registrations.insert(
+            photo,
+            Registration {
+                source: self.project.photo(photo).unwrap().source.clone(),
+                facts: Arc::new(facts),
+            },
         );
     }
 
-    pub fn register(&mut self, mut source: Source) -> Result<SourceId> {
-        let id = self.ids.source(&self.project)?;
-        let starting_ev = source.starting_ev.take();
-        self.project.add_source_with_id(id, source)?;
-        let source = self.project.source(id)?;
-        self.ids.registered(source);
-        let file = FileKey::new(&self.source_path(id)?);
-        self.source_files.insert(
-            id,
-            (
-                source.path.clone(),
-                Arc::new(PhotoFacts::new(file, starting_ev)),
-            ),
-        );
+    pub fn register(&mut self, mut photo: Photo) -> Result<PhotoId> {
+        let id = self.ids.photo(&self.project)?;
+        let registration = Registration::bind(&mut photo.source, self.path.as_deref(), None);
+        self.project.add_photo_with_id(id, photo)?;
+        self.ids.registered(self.project.photo(id)?);
+        self.registrations.insert(id, registration);
         Ok(id)
     }
 
@@ -441,27 +455,21 @@ impl Document {
             ));
         }
         let mut candidate = self.clone();
-        for source in &mut candidate.project.sources {
-            let resolved = self.source_path(source.id)?;
-            if same_path(&path, &resolved) {
+        let old = self.path.as_deref();
+        let new = Some(path.as_path());
+        for capture in candidate.project.captures_mut() {
+            if same_path(&path, &capture.resolve(old)) {
                 return Err(failure("project destination is an input RAW"));
             }
-            if self.path.as_ref() != Some(&path) && source.path.is_relative() {
-                let old_parent = self
-                    .path
-                    .as_ref()
-                    .and_then(|path| path.parent())
-                    .unwrap_or(Path::new("."));
-                source.path = rebase_relative(
-                    &source.path,
-                    old_parent,
-                    path.parent().expect("absolute destination parent"),
-                )?;
-            }
+            rebase(&mut capture.path, old, new)?;
         }
 
         candidate.spatial_metadata = Arc::new(self.ready_spatial_metadata());
-        candidate.rebase_source_files(self.path.as_deref(), Some(&path));
+        if old != new {
+            for registered in candidate.registrations.values_mut() {
+                rebase_source(&mut registered.source, old, new);
+            }
+        }
         let snapshot = candidate.persisted_project();
         #[cfg(test)]
         if let Some(observer) = &self.write_observer {
@@ -480,11 +488,11 @@ impl Document {
 
     pub(super) fn persisted_project(&self) -> super::editing::ProjectVersion {
         let mut project = self.project.clone();
-        for source in &mut project.sources {
-            let facts = self.photo_facts(source);
-            source.orientation = source.orientation.or_else(|| facts.initial_orientation());
+        for photo in &mut project.photos {
+            let facts = self.photo_facts(photo);
+            photo.orientation = photo.orientation.or_else(|| facts.initial_orientation());
             if let Some(reference) = facts.reference.get() {
-                source.starting_ev = Some(reference.ev());
+                photo.source.set_starting_ev(Some(reference.ev()));
             }
         }
         project
@@ -508,23 +516,31 @@ pub(super) fn same_path(a: &Path, b: &Path) -> bool {
     {
         return true;
     }
-    // Missing source records are valid; canonical paths only supplement locator equality.
+    // Photos with missing captures are valid; canonical paths only supplement locator equality.
     matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
 }
 
 pub(super) fn rebase_project(project: &mut Project, old: Option<&Path>, new: Option<&Path>) {
-    if old == new {
-        return;
+    for photo in &mut project.photos {
+        rebase_source(&mut photo.source, old, new);
     }
-    let old_parent = old.and_then(Path::parent).unwrap_or(Path::new("."));
-    let new_parent = new.and_then(Path::parent).unwrap_or(Path::new("."));
-    for source in &mut project.sources {
-        if source.path.is_relative() {
-            // Resolve directories without requiring the photo itself to exist.
-            source.path = rebase_relative(&source.path, old_parent, new_parent)
-                .unwrap_or_else(|_| old_parent.join(&source.path));
+}
+
+fn rebase_source(source: &mut Source, old: Option<&Path>, new: Option<&Path>) {
+    for capture in source.captures_mut() {
+        if rebase(&mut capture.path, old, new).is_err() {
+            capture.path = capture.resolve(old);
         }
     }
+}
+
+fn rebase(path: &mut PathBuf, old: Option<&Path>, new: Option<&Path>) -> Result<()> {
+    if old != new && path.is_relative() {
+        let old_parent = old.and_then(Path::parent).unwrap_or(Path::new("."));
+        let new_parent = new.and_then(Path::parent).unwrap_or(Path::new("."));
+        *path = rebase_relative(path, old_parent, new_parent)?;
+    }
+    Ok(())
 }
 
 fn rebase_relative(path: &Path, old_parent: &Path, new_parent: &Path) -> Result<PathBuf> {
@@ -556,24 +572,24 @@ fn rebase_relative(path: &Path, old_parent: &Path, new_parent: &Path) -> Result<
 }
 
 #[cfg(test)]
-pub(super) fn open_source(path: &Path) -> Result<(Source, SourceInfo)> {
-    use crate::source::{InspectionRequest, SourceLoader, SourceProvider};
+pub(super) fn open_photo(path: &Path) -> Result<(Photo, CaptureInfo)> {
+    use crate::capture::{CaptureLoader, CaptureProvider, InspectionRequest};
 
     let path = absolute(path)?;
     let request = InspectionRequest::new(path.clone(), FileKey::new(&path));
-    let header = pollster::block_on(SourceLoader::new().inspect(request))
+    let header = pollster::block_on(CaptureLoader::new().inspect(request))
         .map_err(|error| failure(format!("{}: {error}", path.display())))?;
-    let mut source = Source::new(path);
+    let mut photo = Photo::from_capture(path);
     let info = header.key().info().clone();
-    source.orientation = Some(crate::raw::photo_orientation_from_libraw_flip(
+    photo.orientation = Some(crate::raw::photo_orientation_from_libraw_flip(
         header.capture_flip?,
     )?);
-    Ok((source, info))
+    Ok((photo, info))
 }
 
 #[cfg(test)]
-pub(super) fn read_source(path: &Path) -> Result<Source> {
-    open_source(path).map(|(source, _)| source)
+pub(super) fn read_photo(path: &Path) -> Result<Photo> {
+    open_photo(path).map(|(photo, _)| photo)
 }
 
 #[cfg(test)]

@@ -17,11 +17,11 @@ pub(crate) fn display_evaluation(context: &Context, value: Value) -> Result<Eval
 }
 
 pub(in crate::rendering::preview) fn native_spec(
-    source: &crate::scan::CapturedSource,
+    source: &impl crate::source_recipe::SourcePixels,
     frame: FrameRaster,
 ) -> Result<SourceRequest, Error> {
     Ok(SourceRequest::for_frame(frame)?.with_identity(
-        crate::photographic::camera::identity::Identity::camera(source.identity()),
+        crate::photographic::camera::identity::Identity::original(source),
     ))
 }
 
@@ -49,7 +49,7 @@ impl Request {
 
     pub(crate) async fn photograph(
         context: Context,
-        raw: &Arc<crate::scan::CapturedSource>,
+        raw: &impl crate::source_recipe::SourcePixels,
         preview: Preview<'_>,
         capture: &PhotographRequest,
         target: OutputTarget,

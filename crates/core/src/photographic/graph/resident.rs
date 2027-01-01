@@ -63,7 +63,7 @@ pub(crate) fn photograph(
         ));
     }
     let grading = grading.for_grid(0).with_camera_coordinates(geometry);
-    program.validate_range(field.as_deref(), source.continuous)?;
+    program.validate_source_range(field.as_deref(), source.source_gain())?;
     let mapping = Mapping::Resident(geometry);
     let corrected = camera_image(camera, field, mapping)?;
     composition::graded_source(corrected, program, mapping, &grading, repairs)
@@ -80,7 +80,7 @@ pub(crate) fn inspection(
         field,
         Mapping::Resident(source.geometry()),
         source.camera_matrix(),
-        source.continuous,
+        source.source_gain(),
         view,
     )
 }
@@ -91,6 +91,81 @@ mod tests {
     use crate::evaluation::Grid;
     use crate::photographic::camera::SourceGeometry;
     use glam::DMat3;
+
+    #[cfg(all(feature = "raw", feature = "project"))]
+    #[test]
+    fn constructed_resident_matrix_admission_uses_the_uploaded_source_range() {
+        let (device, _, _) = crate::photographic::test_support::render_context();
+        let geometry = SourceGeometry::new([0, 0, 2, 2], [1, 1]).unwrap();
+        let matrix = DMat3::IDENTITY * (f64::from(f32::MAX) / 512.);
+        let physical =
+            ProcessingSource::new_continuous(&device, &[[1., 1., 1., 0.]], matrix, Some(geometry))
+                .unwrap();
+        let constructed = ProcessingSource::new_constructed(
+            &device,
+            &[[1024., 1., 1., 0.]],
+            matrix,
+            Some(geometry),
+        )
+        .unwrap();
+        for (source, admitted) in [(&physical, true), (&constructed, false)] {
+            let light = camera_light(source, raster(source, [1, 1])).unwrap();
+            let program =
+                InputTransform::new(crate::processing::InputSettings::Digital {}, matrix).unwrap();
+            let grading = Grading::new(
+                &device.limits(),
+                Default::default(),
+                crate::grade::GradingSnapshot::new(Vec::new()).unwrap(),
+                geometry.region(),
+            )
+            .unwrap();
+            assert_eq!(
+                photograph(light.clone(), source, None, program, grading, &[]).is_ok(),
+                admitted
+            );
+            let view = InspectionView::new(DMat3::IDENTITY, 0.).unwrap();
+            assert_eq!(inspection(light, source, None, view).is_ok(), admitted);
+        }
+    }
+
+    #[cfg(all(feature = "raw", feature = "project"))]
+    #[test]
+    fn constructed_sampled_correction_admission_uses_the_uploaded_source_range() {
+        let (device, _, _) = crate::photographic::test_support::render_context();
+        let geometry = SourceGeometry::new([0, 0, 2, 2], [1, 1]).unwrap();
+        let field = Arc::new(
+            GpuFlatField::new(
+                &device,
+                Arc::new(
+                    crate::flat_field::FlatField::from_nodes(
+                        [0, 0, 2, 2],
+                        [2, 2],
+                        vec![glam::DVec3::splat(5e34); 4],
+                    )
+                    .unwrap(),
+                ),
+            )
+            .unwrap(),
+        );
+        let physical = ProcessingSource::new_continuous(
+            &device,
+            &[[1., 1., 1., 0.]],
+            DMat3::IDENTITY,
+            Some(geometry),
+        )
+        .unwrap();
+        let constructed = ProcessingSource::new_constructed(
+            &device,
+            &[[1024., 1., 1., 0.]],
+            DMat3::IDENTITY,
+            Some(geometry),
+        )
+        .unwrap();
+        assert!(
+            super::super::source::sampled_light(&physical, [1, 1], Some(field.clone())).is_ok()
+        );
+        assert!(super::super::source::sampled_light(&constructed, [1, 1], Some(field)).is_err());
+    }
 
     #[test]
     fn resident_camera_value_uses_the_uploaded_raster_geometry() {

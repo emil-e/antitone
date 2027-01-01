@@ -29,7 +29,7 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
             "{}",
             editor.status
         );
-        assert_eq!(editor.document.accepted().project.sources.len(), 2);
+        assert_eq!(editor.document.accepted().project.photos.len(), 2);
         let selected = editor.document.view().id();
         editor.set_dmin(Some(DVec3::splat(0.8)));
         editor.set_gamma(0.7);
@@ -72,9 +72,9 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
             .document
             .accepted()
             .project
-            .sources
+            .photos
             .iter()
-            .zip(&before.sources)
+            .zip(&before.photos)
         {
             assert_eq!(source.orientation, prior.orientation);
             assert_eq!(source.crop, prior.crop);
@@ -130,14 +130,14 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
             editor.status
         );
         assert_eq!(editor.document.accepted().project, sparse);
-        let unvisited = editor.document.accepted().project.sources[1].id;
-        let original_path = editor
+        let unvisited = editor.document.accepted().project.photos[1].id;
+        let original_source = editor
             .document
             .accepted()
             .project
-            .source(unvisited)
+            .photo(unvisited)
             .unwrap()
-            .path
+            .source
             .clone();
         // The review needs real geometry. Lose the file only after review, before fitting.
         let missing = directory.path().join("unavailable.dng");
@@ -146,9 +146,9 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
             .document
             .fixture()
             .project
-            .source_mut(unvisited)
+            .photo_mut(unvisited)
             .unwrap()
-            .path = missing.clone();
+            .source = crate::project::Source::capture(missing.clone());
         let reviewed = capture_request(&editor);
         std::fs::remove_file(missing).unwrap();
         let incompatible = editor.document.accepted().project.clone();
@@ -162,9 +162,9 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
             .document
             .fixture()
             .project
-            .source_mut(unvisited)
+            .photo_mut(unvisited)
             .unwrap()
-            .path = original_path;
+            .source = original_source;
         let before_cancel = editor.document.accepted().project.clone();
         editor = wait_with_limit(editor, Duration::from_secs(60), |e, cx| {
             e.begin_analysis(cx);
@@ -185,16 +185,9 @@ fn state() -> Editor {
         .document
         .fixture()
         .register_fixture(
-            Source {
-                starting_ev: None,
-
-                id: SourceId(0),
-                path: "scene.ARW".into(),
-
-                adjustment_layers: Some(crate::project::AdjustmentLayers::with_default_global()),
-                repairs: Default::default(),
+            Photo {
                 orientation: Some(Default::default()),
-                crop: None,
+                ..Photo::from_capture("scene.ARW".into())
             },
             [12, 12, 800, 600],
         )
@@ -261,7 +254,7 @@ fn captured_fit(editor: &Editor) -> (ProjectEdit, Outcome) {
 pub(super) fn outcome(document: &Document) -> Outcome {
     let project = &document.project;
     let layers = project
-        .sources
+        .photos
         .iter()
         .enumerate()
         .map(|(index, source)| {
@@ -295,9 +288,9 @@ pub(super) fn outcome(document: &Document) -> Outcome {
             },
             layers,
         },
-        frames: project.sources.len(),
+        frames: project.photos.len(),
         base_source: BaseSource::Rebate,
-        balance_source: BalanceSource::PhotoVotes(project.sources.len()),
+        balance_source: BalanceSource::PhotoVotes(project.photos.len()),
     }
 }
 
@@ -317,21 +310,21 @@ fn a_shadow_estimate_is_identified_when_the_grade_is_installed() {
 #[test]
 fn partial_shared_wb_contribution_is_reported_without_omitting_the_photo() {
     let mut editor = state();
-    let mut second = editor.document.accepted().project.sources[0].clone();
-    second.id = SourceId(0);
-    second.path = "second.ARW".into();
+    let mut second = editor.document.accepted().project.photos[0].clone();
+    second.id = PhotoId(0);
+    second.source = crate::project::Source::capture("second.ARW".into());
     editor
         .document
         .fixture()
         .register_fixture(second, [12, 12, 800, 600])
         .unwrap();
     let (edit, mut result) = captured_fit(&editor);
-    let rejected = edit.initial().sources[1].id;
+    let rejected = edit.initial().photos[1].id;
     result.balance_source = BalanceSource::PhotoVotes(1);
     let expected = result.project(&edit.initial());
     editor.accept_analysis(edit, Ok(Some(Box::new(result))), false);
     assert_eq!(editor.document.accepted().project, expected);
-    assert!(editor.document.accepted().project.contains_source(rejected));
+    assert!(editor.document.accepted().project.contains_photo(rejected));
     assert!(editor.status.get().contains("1/2"), "{}", editor.status);
 }
 
@@ -344,7 +337,7 @@ fn a_late_fit_cannot_replace_newer_film_or_photo_edits() {
         let mut edit = editor.edit_project("Later edit").unwrap();
         edit.update(|project| match change {
             0 => *project.input.film_baseline_mut().unwrap() = Default::default(),
-            1 => project.sources[0].adjustment_layers = None,
+            1 => project.photos[0].adjustment_layers = None,
             2 => project.input.set_material(Material::BlackAndWhite {}),
             _ => project.input.scan_mut().unwrap().illumination = Illumination::NarrowbandRgb {},
         })
@@ -423,9 +416,9 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
         .film_baseline_mut()
         .unwrap()
         .exposure = 2.1;
-    let mut second = editor.document.accepted().project.sources[0].clone();
-    second.id = SourceId(0);
-    second.path = "second.ARW".into();
+    let mut second = editor.document.accepted().project.photos[0].clone();
+    second.id = PhotoId(0);
+    second.source = crate::project::Source::capture("second.ARW".into());
     let layers = second.adjustment_layers.as_mut().unwrap();
     layers
         .edit(layers.records()[0].id, |layer| layer.grade.exposure = 0.)
@@ -478,7 +471,7 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
     );
     assert_eq!(
         editor.photo_settings(),
-        expected.sources[0]
+        expected.photos[0]
             .adjustment_layers
             .as_ref()
             .unwrap()
@@ -488,7 +481,7 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
     );
     assert_ne!(
         editor.photo_settings(),
-        before.sources[0]
+        before.photos[0]
             .adjustment_layers
             .as_ref()
             .unwrap()
@@ -497,7 +490,7 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
             .grade
     );
     assert_eq!(
-        editor.document.accepted().project.sources[1]
+        editor.document.accepted().project.photos[1]
             .adjustment_layers
             .as_ref()
             .unwrap()
@@ -511,10 +504,10 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
         .document
         .accepted()
         .project
-        .sources
+        .photos
         .clone()
         .into_iter()
-        .zip(&before.sources)
+        .zip(&before.photos)
     {
         assert_eq!(
             after.adjustment_layers.as_ref().unwrap().records()[0]
@@ -600,7 +593,7 @@ fn failure_and_cancel_preserve_all_processing_state() {
         );
         assert_eq!(
             editor.photo_settings(),
-            before.sources[0]
+            before.photos[0]
                 .adjustment_layers
                 .as_ref()
                 .unwrap()
@@ -703,7 +696,7 @@ fn nominal_picture_without_an_opening_uses_normal_inset_and_masks_film_samples()
     use crate::spatial_metadata::{Input, Region, SamplingAreas, SourceRegions};
     let editor = state();
     let request = capture_request(&editor);
-    let source = &request.document.project.sources[0];
+    let source = &request.document.project.photos[0];
     let active: Rect = request.document.fixture_area(source.id).into();
     let picture = Region::from_picture(
         &crate::scan_regions::PictureGeometry {
@@ -717,8 +710,12 @@ fn nominal_picture_without_an_opening_uses_normal_inset_and_masks_film_samples()
     .unwrap();
     let regions = SourceRegions {
         input: Input {
-            source: source.id,
-            source_path: source.path.clone(),
+            photo: source.id,
+            source: request
+                .document
+                .photo_facts(source)
+                .files()
+                .map(|file| file.path().to_path_buf()),
             area: request.document.fixture_area(source.id),
             correction: None,
         },
@@ -804,7 +801,7 @@ fn real_ambiguous_first_frame_uses_roll_opening_instead_of_holder() {
         let active = editor
             .document
             .accepted()
-            .fixture_area(before.sources[0].id)
+            .fixture_area(before.photos[0].id)
             .into();
         editor = wait_with_limit(editor, Duration::from_secs(180), |e, cx| {
             e.request_analysis(cx)
@@ -823,10 +820,10 @@ fn real_ambiguous_first_frame_uses_roll_opening_instead_of_holder() {
             .document
             .accepted()
             .project
-            .sources
+            .photos
             .clone()
             .into_iter()
-            .zip(&before.sources)
+            .zip(&before.photos)
         {
             let layers = after.adjustment_layers.as_ref().unwrap().records();
             assert_eq!(layers.len(), 1);
@@ -856,7 +853,7 @@ fn real_ambiguous_first_frame_uses_roll_opening_instead_of_holder() {
         // genuine content without testing what the sampler admits.
         let regions = document
             .spatial_metadata
-            .source(before.sources[0].id)
+            .source(before.photos[0].id)
             .unwrap();
         let eligible =
             crate::roll_analysis::gpu::fit::SamplingEligibility::new(active, areas, Some(regions))
@@ -886,7 +883,7 @@ fn real_ambiguous_first_frame_uses_roll_opening_instead_of_holder() {
         let resources = fit::Resources {
             correction: editor.correction(),
             hold_correction: None,
-            sources: editor.source_provider().unwrap(),
+            captures: editor.capture_provider().unwrap(),
             sampling_inputs: editor.document.sampling_inputs.access(),
         };
         let gpu = editor.gpu.as_ref().unwrap();
@@ -1060,7 +1057,7 @@ fn analysis_area_preparation_captures_accepted_photo_exposure() {
             assert_eq!(
                 snapshot
                     .project
-                    .source(e.document.view().id().unwrap())
+                    .photo(e.document.view().id().unwrap())
                     .unwrap()
                     .adjustment_layers
                     .as_ref()

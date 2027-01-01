@@ -16,7 +16,7 @@ fn cold_job_retains_one_look_across_input_sizes_and_releases_it_on_success_or_st
         ..Default::default()
     }
     .write();
-    let scan = CapturedSource::open(fixture.path()).unwrap();
+    let scan = LoadedCapture::open(fixture.path()).unwrap();
     let area = scan.area();
     let composition = Composition::with_crop(
         area,

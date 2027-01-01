@@ -153,17 +153,17 @@ fn workload(
         let header = crate::raw::capture::inspect(&path).map_err(|e| e.to_string())?;
         calibration::source_bound(&header)?;
         let flip = header.capture_flip().map_err(|e| e.to_string())?;
-        let mut source = Source::new(path);
-        source.orientation =
+        let mut photo = Photo::from_capture(path);
+        photo.orientation =
             Some(crate::raw::photo_orientation_from_libraw_flip(flip).map_err(|e| e.to_string())?);
-        let info = crate::source::SourceInfo::from(&header);
+        let info = crate::capture::CaptureInfo::from(&header);
         document
-            .register_resolved(source, info)
+            .register_resolved(photo, info)
             .map_err(|e| e.to_string())?;
     }
     let count = Arc::new(AtomicUsize::new(0));
     let observed = count.clone();
-    let scheduler = source_loading::SourceLoader::new();
+    let scheduler = capture_loading::CaptureLoader::new();
     let backend = ProviderFixture::observing(scheduler.provider(None), move |key, priority| {
         observed.fetch_add(1, Ordering::Relaxed);
         println!(
@@ -176,7 +176,7 @@ fn workload(
     let mut editor = Editor::state();
     let directory = tempfile::tempdir().map_err(|e| e.to_string())?;
     let disk =
-        crate::source::source_proxies::disk::DiskCache::at(directory.path().join("thumbnails"));
+        crate::capture::capture_proxies::disk::DiskCache::at(directory.path().join("thumbnails"));
     *editor.thumbnail_images_mut() = (thumbnails::ThumbnailImages::with_provider(
         device,
         queue,
@@ -184,14 +184,14 @@ fn workload(
         Some(disk.clone()),
         backend.clone(),
     ))
-    .with_sources(editor.document.cache.clone());
+    .with_captures(editor.document.cache.clone());
     editor.memory_pressure = crate::sys::memory_pressure();
     editor.gpu = Some(crate::editor::GpuHandles {
         evaluation: renderers.evaluation().clone(),
         queue: queue.clone(),
     });
     editor.document.install(document);
-    editor.source_loader = Some(scheduler.clone());
+    editor.capture_loader = Some(scheduler.clone());
     editor.set_cache_limits(cache_limits::CacheLimits {
         cpu_bytes: 1100 * cache_limits::MIB,
         gpu_bytes: 16 * cache_limits::MIB,
@@ -199,17 +199,17 @@ fn workload(
     editor.set_dmin(Some(DVec3::new(0.28, 0.20, 0.14)));
 
     editor.initialize_viewer(renderers.renderer(queue));
-    editor.set_source_backend(Some(backend), Some(disk));
+    editor.set_capture_backend(Some(backend), Some(disk));
     let exercise = crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| editor.start_memory_watch(cx));
         let exercise = (|| -> Result<()> {
             let mut paint = Paint::new(device);
             app.enter(|editor, access| {
-                editor.browse_photo(editor.document.accepted().project.sources[0].id, access);
+                editor.browse_photo(editor.document.accepted().project.photos[0].id, access);
             });
             let mut all_ui = Vec::new();
             let mut all_frame = Vec::new();
-            let mut accepted: [Option<std::sync::Weak<crate::scan::CapturedSource>>; 2] =
+            let mut accepted: [Option<std::sync::Weak<crate::scan::LoadedCapture>>; 2] =
                 [None, None];
             for step in 0..17 {
                 monitor.check()?;
@@ -243,7 +243,7 @@ fn workload(
                                 != e.document
                                     .accepted()
                                     .project
-                                    .sources
+                                    .photos
                                     .get(selected)
                                     .map(|source| source.id)
                             || e.interaction_blocked()
@@ -336,10 +336,10 @@ fn workload(
                 }
                 let accepted_view_seconds = selection_start.elapsed().as_secs_f64();
                 let selected_source = app
-                    .read(|e| e.document.view().loaded().map(|ready| ready.capture))
+                    .read(|e| e.document.view().loaded())
                     .ok_or("settled selection has no captured source")?;
-                calibration::source_bound(selected_source.capture().header())?;
-                let lease = Arc::downgrade(&selected_source);
+                calibration::source_bound(single_capture(&selected_source).raw().header())?;
+                let lease = Arc::downgrade(single_capture(&selected_source));
                 if accepted[selected]
                     .as_ref()
                     .is_some_and(|earlier| !earlier.ptr_eq(&lease))

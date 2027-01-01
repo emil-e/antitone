@@ -76,15 +76,17 @@ impl PreviewRenderer {
     /// Graded original samples for diagnostic patches, including repairs and denoising.
     pub fn graded_positive(
         &self,
-        source: &Arc<crate::scan::CapturedSource>,
+        source: &impl crate::source_recipe::SourcePixels,
         recipe: &crate::image_recipe::ImageRecipe,
     ) -> Result<crate::evaluation::Value, Error> {
+        let field = self.corrections.gpu(recipe.neutral.source.correction())?;
+        let light = recipe.neutral.source.original(source, field.clone())?;
         composition::graded(
             &self.limits,
-            composition::Camera::Capture(source),
-            self.corrections.gpu(recipe.neutral.correction())?,
+            composition::Measurements::Original(light),
+            field,
             recipe,
-            composition::Finish::CameraGrid,
+            composition::Finish::SampleGrid,
         )
     }
 
@@ -93,15 +95,16 @@ impl PreviewRenderer {
     #[cfg(feature = "export")]
     pub(crate) async fn export_scene(
         &self,
-        source: &Arc<crate::scan::CapturedSource>,
+        light: crate::evaluation::Value,
+        field: Option<Arc<crate::photographic::stages::flat_field::GpuFlatField>>,
         recipe: &crate::image_recipe::ImageRecipe,
     ) -> Result<crate::evaluation::Value, Error> {
         composition::photograph(
             &self.limits,
-            composition::Camera::Capture(source),
-            self.corrections.gpu(recipe.neutral.correction())?,
+            composition::Measurements::Original(light),
+            field,
             recipe,
-            composition::Finish::CameraGrid,
+            composition::Finish::SampleGrid,
             &self.looks,
             Fidelity::RequireAll,
         )
@@ -193,7 +196,7 @@ mod tests {
             Arc::new(Looks::new(&device)),
         );
         let file = crate::raw::fixture::bayer_dng_with_rgb([2949, 11796, 5898]);
-        let raw = crate::scan::CapturedSource::open(file.path()).unwrap();
+        let raw = crate::scan::LoadedCapture::open(file.path()).unwrap();
         let area = raw.area();
         let composition = Composition::new(area, Default::default(), Default::default()).unwrap();
         let frame = FrameRaster {

@@ -22,14 +22,14 @@ fn fixture_editor(test: impl FnOnce(Harness<'_, Editor>, tempfile::TempDir)) {
                 .document
                 .accepted()
                 .project
-                .source_ids()
+                .photo_ids()
                 .collect::<Vec<_>>()
             {
                 editor
                     .document
                     .fixture()
                     .project
-                    .source_mut(id)
+                    .photo_mut(id)
                     .unwrap()
                     .crop = editor.photo_crop();
             }

@@ -325,7 +325,7 @@ fn creation_release_is_one_undoable_layer_and_replacement_does_not_publish_a_hel
                 }
                 let source = editor.document.view().id().unwrap();
                 let previous = before
-                    .source(source)
+                    .photo(source)
                     .unwrap()
                     .adjustment_layers
                     .as_ref()
@@ -333,7 +333,7 @@ fn creation_release_is_one_undoable_layer_and_replacement_does_not_publish_a_hel
                 let document = editor.document.accepted();
                 let layers = document
                     .project
-                    .source(source)
+                    .photo(source)
                     .unwrap()
                     .adjustment_layers
                     .as_ref()

@@ -15,12 +15,13 @@ fn pixels(
     device: &wgpu::Device,
     queue: &crate::gpu::submission::Queue,
     context: &evaluation::Context,
-    scan: &Arc<CapturedSource>,
+    scan: &Arc<LoadedCapture>,
     recipe: &ImageRecipe,
     repair: &Repair,
 ) -> Vec<([u32; 2], [f32; 3])> {
     let field = recipe
         .neutral
+        .source
         .correction()
         .cloned()
         .map(|map| Arc::new(GpuFlatField::new(device, map).unwrap()));
@@ -58,7 +59,7 @@ fn pixels(
 
 #[test]
 fn corrected_repair_evaluation_uses_the_ungraded_positive_with_black_and_hdr() {
-    let scan = CapturedSource::open(&fixture()).unwrap();
+    let scan = LoadedCapture::open(&fixture()).unwrap();
     let area = scan.area();
     let field = Arc::new(
         crate::flat_field::FlatField::from_nodes(
@@ -102,7 +103,7 @@ fn corrected_repair_evaluation_uses_the_ungraded_positive_with_black_and_hdr() {
         ..calibration.into()
     };
     let mut recipe = super::recipe(&scan, negative.into());
-    recipe.neutral.set_correction(scan_field.clone());
+    recipe.neutral.source.set_correction(scan_field.clone());
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let pixels = |recipe| {
         pixels(
@@ -122,8 +123,8 @@ fn corrected_repair_evaluation_uses_the_ungraded_positive_with_black_and_hdr() {
     graded.grade = GradingSnapshot::new(layers).unwrap();
     assert_eq!(result, pixels(&graded));
     let mut interpreted = recipe.clone();
-    let crate::image_recipe::SourceInput::Scan { interpretation, .. } =
-        &mut interpreted.neutral.input
+    let crate::image_recipe::Interpretation::Negative(interpretation) =
+        &mut interpreted.neutral.interpretation
     else {
         panic!("negative fixture")
     };
@@ -180,7 +181,7 @@ fn corrected_repair_evaluation_uses_the_ungraded_positive_with_black_and_hdr() {
 fn failed_graph_region_does_not_poison_an_independent_repair_demand() {
     use crate::repair::BaseImage;
     let (_device, queue, renderer) = crate::photographic::test_support::render_context();
-    let scan = CapturedSource::open(&fixture()).unwrap();
+    let scan = LoadedCapture::open(&fixture()).unwrap();
     let a = scan.area();
     let mut recipe = super::recipe(
         &scan,
@@ -279,7 +280,7 @@ fn failed_graph_region_does_not_poison_an_independent_repair_demand() {
 fn healing_feedback_distinguishes_success_failure_and_cancellation_without_poisoning_composition() {
     let (device, queue, _) = crate::photographic::test_support::render_context();
     let context = evaluation::Context::new(&device, evaluation::CachePolicy { generated_bytes: 0 });
-    let scan = CapturedSource::open(&fixture()).unwrap();
+    let scan = LoadedCapture::open(&fixture()).unwrap();
     let recipe = recipe(&scan, InputSettings::Digital {});
     let mut original = Source::from_recipe(None, &context, &queue, &scan, &recipe).unwrap();
     let repair = |id, origin| Repair {

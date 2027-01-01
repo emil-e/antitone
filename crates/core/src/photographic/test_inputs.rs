@@ -163,7 +163,7 @@ impl AuthoredPhotograph {
             recipe.baseline,
             recipe.grade.clone(),
             matrix,
-            recipe.neutral.binding.info().area.into(),
+            recipe.neutral.source.area(),
         )?
         .with_luts(recipe.treatments.lut.clone())
         .with_definition({
@@ -215,7 +215,7 @@ impl AuthoredPhotograph {
 }
 
 impl AuthoredPhotograph {
-    pub(crate) fn require_source(&self, source: &ProcessingSource) -> Result<(), Error> {
+    pub(crate) fn require_capture(&self, source: &ProcessingSource) -> Result<(), Error> {
         if let Processing::Parameters(parameters) = &self.processing
             && parameters.graded()
         {
@@ -360,7 +360,7 @@ mod tests {
     ))]
     #[test]
     fn one_recipe_captures_film_interpretation_baseline_layers_crop_seed_and_look() {
-        use crate::project::{Project, Source, SourceId};
+        use crate::project::{Photo, Project};
         let mut project = Project {
             input: crate::processing::InputSettings::negative(crate::processing::Calibration {
                 dmin: DVec3::splat(0.8),
@@ -368,19 +368,13 @@ mod tests {
             ..Default::default()
         };
         let id = project
-            .add_source(Source {
-                starting_ev: None,
-
-                id: SourceId(0),
-                path: "authored.dng".into(),
-
+            .add_photo(Photo {
                 orientation: Some(Default::default()),
                 crop: Some(crate::crop::Crop {
                     center: [312., 212.],
                     size: [300, 200],
                     angle: 0.19,
                 }),
-                repairs: Default::default(),
                 adjustment_layers: Some(
                     crate::project::AdjustmentLayers::with_global(crate::grade::GradeSettings {
                         exposure: 0.2,
@@ -392,6 +386,7 @@ mod tests {
                     })
                     .unwrap(),
                 ),
+                ..Photo::from_capture("authored.dng".into())
             })
             .unwrap();
         project.input.film_baseline_mut().unwrap().exposure = 0.35;
@@ -408,8 +403,8 @@ mod tests {
                     .unwrap(),
             ),
         )));
-        let source = project.source(id).unwrap();
-        let development = crate::source::SourceInfo::synthetic(
+        let source = project.photo(id).unwrap();
+        let development = crate::capture::CaptureInfo::synthetic(
             [12, 12, 600, 400],
             DMat3::from_diagonal(DVec3::new(0.9, 1.1, 1.2)).to_cols_array_2d(),
         );
@@ -448,7 +443,7 @@ mod tests {
         assert_ne!(override_view.clone(), captured.clone());
         project.rendering.grain.enabled = false;
         project.rendering.lut = None;
-        project.source_mut(id).unwrap().crop = None;
+        project.photo_mut(id).unwrap().crop = None;
         assert!(captured.definition().same_authored(&pipeline));
         assert!(
             AuthoredPhotograph::from_recipe(

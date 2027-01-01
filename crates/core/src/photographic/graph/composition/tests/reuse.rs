@@ -66,10 +66,10 @@ fn changed_looks_request_a_new_photograph_but_reuse_the_upstream_gpu_product() {
     let display = |recipe| {
         let scene = pollster::block_on(photograph(
             &device.limits(),
-            Camera::OriginalLight(light.clone()),
+            Measurements::Original(light.clone()),
             None,
             recipe,
-            Finish::CameraGrid,
+            Finish::SampleGrid,
             renderer.looks(),
             Fidelity::AllowOmissions,
         ))
@@ -85,7 +85,7 @@ fn changed_looks_request_a_new_photograph_but_reuse_the_upstream_gpu_product() {
     );
 
     // Control: upstream changes must not inherit the downstream-only reuse above.
-    project.source_mut(id).unwrap().adjustment_layers = Some(
+    project.photo_mut(id).unwrap().adjustment_layers = Some(
         crate::project::AdjustmentLayers::with_global(crate::grade::GradeSettings {
             exposure: 1.,
             ..Default::default()

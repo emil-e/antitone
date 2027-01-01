@@ -140,7 +140,7 @@ impl InputTransform {
     }
 
     #[cfg(feature = "project")]
-    pub(crate) fn from_recipe(recipe: &crate::image_recipe::SourceRecipe) -> Result<Self, Error> {
+    pub(crate) fn from_recipe(recipe: &crate::image_recipe::NeutralRecipe) -> Result<Self, Error> {
         let (input, matrix) = recipe.processing_transform()?;
         Self::new(input, matrix)
     }
@@ -150,7 +150,7 @@ impl InputTransform {
     #[cfg(any(feature = "raw", feature = "project"))]
     pub fn from_camera(
         input: impl Into<InputInterpretation>,
-        camera: &crate::source::camera_basis::CameraTransforms,
+        camera: &crate::capture::camera_basis::CameraTransforms,
         reference_ev: Option<f64>,
     ) -> Result<Self, Error> {
         let input = input.into();
@@ -190,7 +190,7 @@ impl InputTransform {
 
     #[cfg(all(test, feature = "raw"))]
     pub(crate) fn for_source(
-        source: &crate::scan::CapturedSource,
+        source: &crate::scan::LoadedCapture,
         input: impl Into<InputInterpretation>,
         reference_ev: Option<f64>,
     ) -> Result<Self, Error> {
@@ -209,7 +209,7 @@ impl InputTransform {
     #[cfg(all(test, feature = "raw", feature = "project", feature = "render"))]
     pub(crate) fn matches_capture(
         &self,
-        source: &crate::scan::CapturedSource,
+        source: &crate::scan::LoadedCapture,
         reference_ev: Option<f64>,
     ) -> Result<bool, Error> {
         Ok(self

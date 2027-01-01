@@ -32,7 +32,7 @@ fn production_repairs_grades_look_and_area_match_independent_scalar_ocio_in_line
     }
     let path = fixture_directory.path().join("marked.dng");
     std::fs::write(&path, bytes).unwrap();
-    let scan = CapturedSource::open(&path).unwrap();
+    let scan = LoadedCapture::open(&path).unwrap();
     let a = scan.area();
     let composition = Composition::with_crop(
         a,

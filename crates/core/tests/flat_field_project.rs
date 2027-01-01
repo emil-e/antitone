@@ -4,7 +4,7 @@ mod recipe_fixture;
 use antitone::{
     flat_field::{FlatField, FlatFieldSettings},
     processing::{Characteristic, InputSettings, NegativeInput},
-    project::{Project, Save, Source, SourceId},
+    project::{Photo, Project, Save},
 };
 use glam::DVec3;
 use recipe_fixture::RecipeFixture;
@@ -17,18 +17,11 @@ fn fixture() -> Project {
         }),
         ..Project::default()
     };
-    let source = Source {
-        starting_ev: None,
-
-        id: SourceId(0),
-        path: "photo.ARW".into(),
-
-        adjustment_layers: Some(antitone::project::AdjustmentLayers::with_default_global()),
-        repairs: Default::default(),
+    let photo = Photo {
         orientation: Some(Default::default()),
-        crop: None,
+        ..Photo::from_capture("photo.ARW".into())
     };
-    let id = project.add_source(source).unwrap();
+    project.add_photo(photo).unwrap();
     let map = Arc::new(
         FlatField::from_nodes(
             [30, 30, 760, 550],
@@ -42,10 +35,7 @@ fn fixture() -> Project {
         )
         .unwrap(),
     );
-    *project.input.flat_field_mut().unwrap() = Some(FlatFieldSettings::new(
-        project.source(id).unwrap().path.clone(),
-        map,
-    ));
+    *project.input.flat_field_mut().unwrap() = Some(FlatFieldSettings::new("photo.ARW", map));
     project
 }
 
@@ -81,15 +71,15 @@ fn map_roundtrip_is_exact_and_does_not_require_reference_file_or_resample_rgb() 
         .scan_orientation_mut()
         .unwrap()
         .flip_horizontal = true;
-    project.sources[0]
+    project.photos[0]
         .orientation
         .get_or_insert_default()
         .turn_counterclockwise();
-    project.sources[0]
+    project.photos[0]
         .orientation
         .get_or_insert_default()
         .flip_vertical = true;
-    project.sources[0].crop = Some(antitone::crop::Crop {
+    project.photos[0].crop = Some(antitone::crop::Crop {
         center: [412., 312.],
         size: [420, 310],
         angle: 0.27,
@@ -158,10 +148,10 @@ fn map_survives_changes_to_source_records() {
         Arc::new(FlatField::from_nodes([0, 0, 10, 10], [2, 2], vec![DVec3::ONE; 4]).unwrap());
     changed.save(&path, Save::Replace).unwrap();
     changed = project.clone();
-    let mut other = changed.sources[0].clone();
+    let mut other = changed.photos[0].clone();
 
-    other.path = "other.ARW".into();
-    changed.add_source(other).unwrap();
+    other.source = antitone::project::Source::capture("other.ARW".into());
+    changed.add_photo(other).unwrap();
     changed.save(&path, Save::Replace).unwrap();
     let mut json = serde_json::to_value(&project).unwrap();
     json["input"]["scan"]["flat_field"]["map"]["size"] = serde_json::json!([0, 2]);
@@ -196,7 +186,7 @@ fn project_correction_does_not_change_the_saved_film_base_or_response() {
                     .unwrap(),
             );
             *project.input.flat_field_mut().unwrap() =
-                Some(FlatFieldSettings::new(project.sources[0].path.clone(), map));
+                Some(FlatFieldSettings::new("photo.ARW", map));
         }
 
         let InputSettings::Film { interpretation, .. } = &mut project.input else {
@@ -221,13 +211,13 @@ fn project_correction_does_not_change_the_saved_film_base_or_response() {
         assert!(dark.rgb.is_finite() && dark.rgb.min_element() > 1.);
 
         if flat_gain.is_none() {
-            let mut native_source = project.sources[0].clone();
-            native_source.path = "native.ARW".into();
+            let mut native_photo = project.photos[0].clone();
+            native_photo.source = antitone::project::Source::capture("native.ARW".into());
             let mut mixed = project.clone();
-            mixed.add_source(native_source).unwrap();
+            mixed.add_photo(native_photo).unwrap();
             serde_json::to_value(&mixed).unwrap();
             assert_eq!(mixed.input, project.input);
-            project.sources.clear();
+            project.photos.clear();
             assert_eq!(project.input.negative_input(), Some(negative));
         }
     }
@@ -245,9 +235,10 @@ fn digital_roundtrips_without_correction_and_rejects_a_flat_field_key() {
     assert_eq!(reopened, project);
     assert!(
         reopened
-            .fixture_recipe(reopened.sources[0].id, [12, 12, 800, 600].into())
+            .fixture_recipe(reopened.photos[0].id, [12, 12, 800, 600].into())
             .unwrap()
             .neutral
+            .source
             .correction()
             .is_none()
     );
@@ -264,20 +255,21 @@ fn digital_roundtrips_without_correction_and_rejects_a_flat_field_key() {
 #[test]
 fn film_recipes_capture_the_same_map_for_independent_active_areas() {
     let mut project = fixture();
-    let mut other = project.sources[0].clone();
-    other.path = "larger-same-camera.ARW".into();
+    let mut other = project.photos[0].clone();
+    other.source = antitone::project::Source::capture("larger-same-camera.ARW".into());
 
-    project.add_source(other).unwrap();
+    project.add_photo(other).unwrap();
 
     let map = &project.input.flat_field().unwrap().map;
     for (id, area) in project
-        .source_ids()
+        .photo_ids()
         .zip([[12, 12, 800, 600], [12, 12, 1000, 800]])
     {
         let correction = project
             .fixture_recipe(id, area.into())
             .unwrap()
             .neutral
+            .source
             .correction()
             .cloned()
             .unwrap();
@@ -288,10 +280,10 @@ fn film_recipes_capture_the_same_map_for_independent_active_areas() {
 #[test]
 fn removing_a_photo_deletes_its_record_without_removing_the_map() {
     let mut project = fixture();
-    let id = project.sources[0].id;
+    let id = project.photos[0].id;
     project.remove_from_filmstrip(id).unwrap();
     serde_json::to_value(&project).unwrap();
-    assert!(project.sources.is_empty());
+    assert!(project.photos.is_empty());
     assert!(project.input.flat_field().is_some());
-    assert!(project.source(id).is_err());
+    assert!(project.photo(id).is_err());
 }

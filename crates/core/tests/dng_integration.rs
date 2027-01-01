@@ -13,19 +13,19 @@ mod ocio;
 mod reference_export;
 
 use antitone::{
+    capture::{CaptureInfo, CaptureKey, PixelCache},
     evaluation::Context,
     flat_field::reference::estimate_from_light,
     gpu::{submission::Queue, test_device},
     photographic::camera,
     processing::InputSettings,
-    project::{Project, Save, Source},
+    project::{Photo, Project, Save},
     raw::{
         Rect,
         capture::{self, Colour, Samples},
     },
     sampling::camera::reference,
-    scan::{CameraReference, CapturedSource},
-    source::{PixelCache, SourceInfo, SourceKey},
+    scan::{CameraReference, LoadedCapture},
 };
 use glam::DVec3;
 use std::{path::Path, sync::Arc};
@@ -53,10 +53,10 @@ mod render_fixture;
 #[path = "dng_integration/exports.rs"]
 mod exports;
 
-fn record(path: &Path) -> Source {
-    let mut source = Source::new(path.into());
-    source.orientation = Some(Default::default());
-    source
+fn record(path: &Path) -> Photo {
+    let mut photo = Photo::from_capture(path.into());
+    photo.orientation = Some(Default::default());
+    photo
 }
 
 fn gpu() -> (Context, Queue) {
@@ -64,7 +64,7 @@ fn gpu() -> (Context, Queue) {
     (Context::new(&device, Default::default()), queue)
 }
 
-fn originals(source: &CapturedSource, context: &Context, queue: &Queue) -> Vec<[f32; 4]> {
+fn originals(source: &LoadedCapture, context: &Context, queue: &Queue) -> Vec<[f32; 4]> {
     let area = source.area();
     camera::read(
         context,
@@ -86,8 +86,8 @@ fn captured_opcodes_and_camera_basis_survive_the_decoder_and_file() {
     fixture.lists[1].push(Opcode::gain(0.5, 1));
     fixture.lists[2].push(Opcode::warp(&[[1., 0.02, 0., 0., 0., 0.]], [0.5, 0.5]));
     let file = fixture.write();
-    let scan = CapturedSource::open(file.path()).unwrap();
-    let header = scan.capture().header();
+    let scan = LoadedCapture::open(file.path()).unwrap();
+    let header = scan.raw().header();
     assert!(matches!(header.colour, Colour::Profile(_)));
     assert_eq!(scan.area(), Rect::from([3, 5, 48, 46]));
     assert_eq!(header.corrections.linear.len(), 1);
@@ -130,11 +130,11 @@ fn lossless_jpeg_14bit_preserves_sensor_and_developed_pixels() {
     };
     let plain = fixture(false);
     let compressed = fixture(true);
-    let a = CapturedSource::open(plain.path()).unwrap();
-    let b = CapturedSource::open(compressed.path()).unwrap();
+    let a = LoadedCapture::open(plain.path()).unwrap();
+    let b = LoadedCapture::open(compressed.path()).unwrap();
     assert_eq!(a.info(), b.info());
-    fn sites(source: &CapturedSource) -> &[u16] {
-        let Samples::Mosaic { sites, .. } = source.capture().samples() else {
+    fn sites(source: &LoadedCapture) -> &[u16] {
+        let Samples::Mosaic { sites, .. } = source.raw().samples() else {
             panic!("expected a mosaic")
         };
         sites
@@ -167,9 +167,9 @@ fn linear_rgb_header_describes_the_admitted_continuous_camera_source() {
         }
     );
 
-    let scan = CapturedSource::open(file.path()).unwrap();
-    assert_eq!(*scan.info(), SourceInfo::from(&header));
-    let Samples::CameraRgb(rgb) = scan.capture().samples() else {
+    let scan = LoadedCapture::open(file.path()).unwrap();
+    assert_eq!(*scan.info(), CaptureInfo::from(&header));
+    let Samples::CameraRgb(rgb) = scan.raw().samples() else {
         panic!("expected linear RGB")
     };
     assert_eq!(rgb[0], [256, 384, 512]);
@@ -194,14 +194,14 @@ fn measurements_use_repaired_in_range_and_sensor_black_bad_pixel_markers() {
         fixture.lists[0].push(Opcode::bad_pixels(code.into(), 2));
         let repaired = fixture.write();
         let area = Rect::from([24, 24, 1, 1]);
-        let original = CapturedSource::open(plain.path()).unwrap();
+        let original = LoadedCapture::open(plain.path()).unwrap();
         let red = CameraReference::new(&original, &context, &queue)
             .unwrap()
             .sample([24, 24])
             .unwrap()
             .x;
         assert_eq!(red, (f64::from(code) - 64.) / 4096.);
-        let scan = CapturedSource::open(repaired.path()).unwrap();
+        let scan = LoadedCapture::open(repaired.path()).unwrap();
         let measured = reference(&scan, None, area, &context, &queue).unwrap();
         assert!(
             (measured - DVec3::new(0.25, 0.375, 0.5))
@@ -219,7 +219,7 @@ fn developed_white_remains_usable_for_reference_and_flat_field_estimation() {
         ..Default::default()
     }
     .write();
-    let scan = CapturedSource::open(file.path()).unwrap();
+    let scan = LoadedCapture::open(file.path()).unwrap();
     let (context, queue) = gpu();
     let measure = || reference(&scan, None, scan.area(), &context, &queue).unwrap();
     assert_eq!(measure(), DVec3::ONE);
@@ -239,7 +239,7 @@ fn zero_signal_is_sampled_but_cannot_define_a_reference_or_flat_field() {
         ..Default::default()
     }
     .write();
-    let scan = CapturedSource::open(file.path()).unwrap();
+    let scan = LoadedCapture::open(file.path()).unwrap();
     let (context, queue) = gpu();
     assert!(matches!(
         reference(&scan, None, scan.area(), &context, &queue),
@@ -261,41 +261,45 @@ fn sdk_project_roundtrip_reacquires_as_shot_transform_and_rejects_stale_bindings
         ..Default::default()
     }
     .write();
-    let scan = CapturedSource::open(file.path()).unwrap();
+    let scan = LoadedCapture::open(file.path()).unwrap();
     let transforms = scan.info().transforms;
     let viewed = transforms.as_shot.unwrap() * DVec3::new(0.5, 1., 2. / 3.);
     assert!((viewed - DVec3::splat(viewed.y)).abs().max_element() < 2e-6);
     assert_ne!(transforms.as_shot.unwrap(), transforms.unity);
-    let source = record(file.path());
+    let photo = record(file.path());
     let mut project = Project {
         input: InputSettings::Digital {},
         ..Project::default()
     };
-    let id = project.add_source(source).unwrap();
+    let id = project.add_photo(photo).unwrap();
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("sdk.antitone");
     project.save(&path, Save::New).unwrap();
     let loaded = Project::load(&path).unwrap();
-    let source = loaded.source(id).unwrap();
+    let photo = loaded.photo(id).unwrap();
 
-    let reopened = CapturedSource::open(&source.path).unwrap();
+    let capture = photo.source.first_capture();
+    let reopened = LoadedCapture::open(&capture.path).unwrap();
     assert_eq!(reopened.info(), scan.info());
-    let key = SourceKey::new(file.path(), reopened.info());
+    let key = CaptureKey::new(file.path(), reopened.info());
     let store = PixelCache::new(u64::MAX);
-    store.publish_source(key.clone(), scan.clone()).unwrap();
+    store.publish_capture(key.clone(), scan.clone()).unwrap();
     assert!(Arc::ptr_eq(&store.get(&key).unwrap(), &scan));
     let mut recipe = loaded
         .image_recipe_for_capture(id, &reopened, None)
         .unwrap();
-    recipe.neutral.require_source(&reopened).unwrap();
+    recipe.neutral.source.require_capture(&reopened).unwrap();
     let mut wrong = reopened.info().clone();
     wrong.transforms.as_shot = Some(transforms.unity);
-    let stale = SourceKey::new(file.path(), &wrong);
+    let stale = CaptureKey::new(file.path(), &wrong);
     assert_ne!(stale, key);
     assert!(store.get(&stale).is_none());
-    assert!(store.publish_source(stale, scan.clone()).is_err());
-    recipe.neutral.binding = wrong.into();
-    assert!(recipe.neutral.require_source(&reopened).is_err());
+    assert!(store.publish_capture(stale, scan.clone()).is_err());
+    recipe.neutral.source = antitone::source_recipe::SourceRecipe::capture(
+        wrong.into(),
+        recipe.neutral.source.correction().cloned(),
+    );
+    assert!(recipe.neutral.source.require_capture(&reopened).is_err());
 }
 
 #[test]
@@ -304,12 +308,12 @@ fn sdk_flat_reference_uses_camera_coordinates_without_saved_opcode_fingerprints(
     let mut fixture = Fixture::default();
     fixture.lists[1].push(Opcode::gain(0.5, 1));
     let gained = fixture.write();
-    let a = CapturedSource::open(plain.path()).unwrap();
-    let b = CapturedSource::open(gained.path()).unwrap();
+    let a = LoadedCapture::open(plain.path()).unwrap();
+    let b = LoadedCapture::open(gained.path()).unwrap();
     assert_eq!(a.info(), b.info());
     let (context, queue) = gpu();
     let measure =
-        |source: &CapturedSource| reference(source, None, source.area(), &context, &queue).unwrap();
+        |source: &LoadedCapture| reference(source, None, source.area(), &context, &queue).unwrap();
     let plain_light = measure(&a);
     assert!(plain_light.min_element() > 0.);
     assert!((measure(&b) * 2. - plain_light).abs().max_element() < 1e-7);
@@ -343,7 +347,7 @@ fn large_corner_gain_keeps_picture_samples_usable() {
     gain.data[last..].copy_from_slice(&32_f32.to_be_bytes());
     fixture.lists[1].push(gain);
     let file = fixture.write();
-    let scan = CapturedSource::open(file.path()).unwrap();
+    let scan = LoadedCapture::open(file.path()).unwrap();
     let (context, queue) = gpu();
     let camera = CameraReference::new(&scan, &context, &queue).unwrap();
     let pixel = camera.sample([4, 6]).unwrap();
@@ -373,7 +377,7 @@ fn shared_source_open_rejects_required_instructions_before_any_libraw_fallback()
     let file = fixture.write();
     assert!(capture::inspect(file.path()).is_err());
     assert!(capture::decode(file.path()).is_err());
-    assert!(CapturedSource::open(file.path()).is_err());
+    assert!(LoadedCapture::open(file.path()).is_err());
 }
 
 #[test]
@@ -384,19 +388,19 @@ fn header_open_does_not_accept_missing_sensor_payload_as_a_completed_source() {
     std::fs::write(file.path(), bytes).unwrap();
     assert!(capture::inspect(file.path()).is_ok());
     assert!(capture::decode(file.path()).is_err());
-    assert!(CapturedSource::open(file.path()).is_err());
+    assert!(LoadedCapture::open(file.path()).is_err());
 }
 
 fn camera_roundtrip(path: &Path) {
     let (context, queue) = gpu();
     let started = std::time::Instant::now();
-    let scan = CapturedSource::open(path).unwrap();
-    let header = scan.capture().header();
+    let scan = LoadedCapture::open(path).unwrap();
+    let header = scan.raw().header();
     assert!(matches!(header.colour, Colour::Profile(_)));
     let info = scan.info().clone();
     let area = scan.area();
     let point = [area.x + area.width / 2, area.y + area.height / 2];
-    let sample = |source: &CapturedSource| {
+    let sample = |source: &LoadedCapture| {
         CameraReference::new(source, &context, &queue)
             .unwrap()
             .sample(point)
@@ -411,7 +415,7 @@ fn camera_roundtrip(path: &Path) {
         input: InputSettings::Digital {},
         ..Project::default()
     };
-    let id = project.add_source(record(path)).unwrap();
+    let id = project.add_photo(record(path)).unwrap();
     let directory = tempfile::tempdir().unwrap();
     let destination = directory.path().join("camera.antitone");
     project.save(&destination, Save::New).unwrap();
@@ -425,13 +429,16 @@ fn camera_roundtrip(path: &Path) {
     drop(scan);
     let loaded = Project::load(&destination).unwrap();
     serde_json::to_value(&loaded).unwrap();
-    let source = loaded.source(id).unwrap();
-    let reopened = CapturedSource::open(&source.path).unwrap();
+    let photo = loaded.photo(id).unwrap();
+    let capture = photo.source.first_capture();
+    let reopened = LoadedCapture::open(&capture.path).unwrap();
     assert_eq!(reopened.info(), &info);
     assert_eq!(sample(&reopened), before);
-    let key = SourceKey::new(&source.path, &info);
+    let key = CaptureKey::new(&capture.path, &info);
     let store = PixelCache::new(u64::MAX);
-    store.publish_source(key.clone(), reopened.clone()).unwrap();
+    store
+        .publish_capture(key.clone(), reopened.clone())
+        .unwrap();
     assert!(Arc::ptr_eq(&store.get(&key).unwrap(), &reopened));
 }
 

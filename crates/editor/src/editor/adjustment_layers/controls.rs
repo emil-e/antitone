@@ -15,7 +15,7 @@ impl SelectedLayer {
             Some(self.target.clone()),
             |project| {
                 project
-                    .source_mut(self.photo)?
+                    .photo_mut(self.photo)?
                     .adjustment_layers
                     .as_mut()
                     .ok_or(crate::Error::InvalidParameter(

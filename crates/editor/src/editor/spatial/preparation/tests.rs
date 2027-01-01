@@ -1,6 +1,6 @@
 use super::*;
 
-use crate::project::SourceId;
+use crate::project::PhotoId;
 
 #[derive(Clone)]
 struct AuthoredGeometry {
@@ -17,8 +17,8 @@ fn authored(
 ) -> AuthoredGeometry {
     assert_eq!(pixels.len(), (size[0] * size[1]) as usize);
     let input = crate::spatial_metadata::Input {
-        source: SourceId(id),
-        source_path: "authored".into(),
+        photo: PhotoId(id),
+        source: crate::source_recipe::Inputs::Capture("authored".into()),
         area: [area.x, area.y, area.width, area.height],
         correction: None,
     };
@@ -55,8 +55,8 @@ fn geometry_preserves_camera_units_fractions_and_hdr_independently_of_peer_preci
     )
     .unwrap();
     assert_eq!(frames.len(), 2);
-    assert_eq!(frames[0].input.source, SourceId(1));
-    assert_eq!(frames[1].input.source, SourceId(2));
+    assert_eq!(frames[0].input.photo, PhotoId(1));
+    assert_eq!(frames[1].input.photo, PhotoId(2));
     assert_eq!(frames[0].size, [1, 1]);
     assert_eq!(frames[0].rgb, [[-0.125, 0.125, 1.]]);
     assert_eq!(frames[1].rgb, [[4.125, 2.0625, 0.]]);

@@ -3,11 +3,12 @@ use super::{Document, GpuHandles};
 use crate::{
     Error, background,
     cancellation::Cancellation,
+    capture::{CaptureProvider, Priority},
     geometry::Orientation,
     photo_acquisition::{PhotoFacts, Photos},
-    project::SourceId,
-    scan::{AnalysisInput, CapturedSource},
-    source::{Priority, SourceKey, SourceProvider},
+    project::PhotoId,
+    scan::AnalysisInput,
+    source_recipe::{LoadedSource, SourceKey, SourceRecipe},
 };
 use futures_util::{
     FutureExt,
@@ -21,6 +22,7 @@ use std::{
 #[derive(Clone)]
 pub(super) struct SourceSamples {
     pub key: SourceKey,
+    pub camera_to_ap1: glam::DMat3,
     pub grid: Arc<AnalysisInput>,
     pub photo_grid: Arc<AnalysisInput>,
     /// Capture pose, independent of the current crop or edited orientation.
@@ -34,7 +36,7 @@ struct Slot {
 
 impl Slot {
     fn accepts(&self, key: &SourceKey) -> bool {
-        &self.facts.file == key.file() && self.facts.info().is_ok_and(|info| info == key.info())
+        self.facts.matches_key(key)
     }
 }
 
@@ -42,13 +44,13 @@ type LoadSamples = BoxFuture<'static, Result<Option<SourceSamples>, Error>>;
 
 #[derive(Default)]
 struct State {
-    slots: HashMap<SourceId, Slot>,
+    slots: HashMap<PhotoId, Slot>,
     // Only waiters own live work. Dropping the last one retires its provider demand.
     pending: Vec<(SourceKey, WeakShared<LoadSamples>)>,
 }
 
 impl State {
-    fn get(&self, id: SourceId, key: &SourceKey) -> Option<&SourceSamples> {
+    fn get(&self, id: PhotoId, key: &SourceKey) -> Option<&SourceSamples> {
         self.slots
             .get(&id)?
             .samples
@@ -59,7 +61,7 @@ impl State {
     fn request(
         &mut self,
         key: &SourceKey,
-        provider: Arc<dyn SourceProvider>,
+        provider: Arc<dyn CaptureProvider>,
         gpu: Option<GpuHandles>,
     ) -> Shared<LoadSamples> {
         self.pending
@@ -113,7 +115,7 @@ impl SamplingInputs {
     pub fn retain(&self, document: &Document) {
         let mut live: HashMap<_, _> = document
             .project
-            .sources
+            .photos
             .iter()
             .map(|source| {
                 (
@@ -138,16 +140,19 @@ impl SamplingInputs {
     }
 
     #[cfg(test)]
-    pub fn get(&self, id: SourceId, key: &SourceKey) -> Option<Arc<AnalysisInput>> {
+    pub fn get(&self, id: PhotoId, key: &SourceKey) -> Option<Arc<AnalysisInput>> {
         Some(self.state.lock().unwrap().get(id, key)?.grid.clone())
     }
 
     #[cfg(test)]
-    pub fn insert(&self, id: SourceId, key: SourceKey, grid: Arc<AnalysisInput>) {
+    pub fn insert(&self, id: PhotoId, key: SourceKey, grid: Arc<AnalysisInput>) {
+        let source = SourceRecipe::from_key(&key);
+        assert_eq!(grid.area(), source.area());
         self.access().record(
             id,
             SourceSamples {
                 key,
+                camera_to_ap1: source.transforms().unity,
                 photo_grid: grid.clone(),
                 grid,
                 capture_orientation: None,
@@ -206,16 +211,16 @@ impl Sampler {
     pub async fn acquire(
         &self,
         document: &Document,
-        id: SourceId,
-        sources: Arc<dyn SourceProvider>,
+        id: PhotoId,
+        captures: Arc<dyn CaptureProvider>,
         cancelled: &Cancellation,
     ) -> Result<Option<SourceSamples>, Error> {
         if cancelled.is_cancelled() {
             return Ok(None);
         }
         let gpu = self.gpu.lock().unwrap().clone();
-        let facts = document.photo_facts(document.project.source(id)?);
-        let photos = Photos { sources };
+        let facts = document.photo_facts(document.project.photo(id)?);
+        let photos = Photos { captures };
         let key = futures_lite::future::or(
             async {
                 cancelled.wait().await;
@@ -223,7 +228,7 @@ impl Sampler {
             },
             async {
                 photos
-                    .source_key(&document.source_path(id)?, &facts)
+                    .source_key(&document.capture_path(id)?, &facts)
                     .await
                     .map(Some)
             },
@@ -235,19 +240,14 @@ impl Sampler {
         let flight = if let Some(retained) = self.retained.upgrade() {
             let mut state = retained.lock().unwrap();
             if let Some(samples) = state.get(id, &key) {
-                if samples.grid.area() != key.info().area.into() {
-                    return Err(Error::InvalidParameter(
-                        "captured sample grid differs from source",
-                    ));
-                }
                 return Ok((!cancelled.is_cancelled()).then(|| SourceSamples {
                     key,
                     ..samples.clone()
                 }));
             }
-            state.request(&key, photos.sources, gpu)
+            state.request(&key, photos.captures, gpu)
         } else {
-            load_samples(key.clone(), photos.sources, gpu)
+            load_samples(key.clone(), photos.captures, gpu)
                 .boxed()
                 .shared()
         };
@@ -265,7 +265,7 @@ impl Sampler {
             .map(|samples| self.record(id, SourceSamples { key, ..samples })))
     }
 
-    fn record(&self, id: SourceId, samples: SourceSamples) -> SourceSamples {
+    fn record(&self, id: PhotoId, samples: SourceSamples) -> SourceSamples {
         let Some(retained) = self.retained.upgrade() else {
             return samples;
         };
@@ -296,18 +296,11 @@ impl Sampler {
 
 async fn load_samples(
     key: SourceKey,
-    provider: Arc<dyn SourceProvider>,
+    provider: Arc<dyn CaptureProvider>,
     gpu: Option<GpuHandles>,
 ) -> Result<Option<SourceSamples>, Error> {
     let gpu = gpu.ok_or_else(|| Error::Gpu("GPU resources unavailable for analysis".into()))?;
-    let native = provider
-        .load_source(key.clone(), Priority::Foreground)
-        .await?;
-    if !key.matches(&native) {
-        return Err(Error::Project(
-            "sample source differs from requested capture".into(),
-        ));
-    }
+    let native = key.load(provider.as_ref(), Priority::Foreground).await?;
     capture_grids(
         key,
         native,
@@ -320,22 +313,31 @@ async fn load_samples(
 
 async fn capture_grids(
     key: SourceKey,
-    native: Arc<CapturedSource>,
+    native: Arc<LoadedSource>,
     gpu: GpuHandles,
     #[cfg(test)] entering: impl FnOnce(&Cancellation) + Send + 'static,
 ) -> Result<Option<SourceSamples>, Error> {
     background::run(move |stop| {
         #[cfg(test)]
         entering(&stop);
-        let Some((grid, photo_grid)) =
-            AnalysisInput::capture_with_photo_grid(&native, &gpu.evaluation, &gpu.queue, || {
-                stop.is_cancelled()
-            })?
+        if stop.is_cancelled() {
+            return Ok(None);
+        }
+        let source = SourceRecipe::from_key(&key);
+        let light = source.original(&native, None)?;
+        let Some((grid, photo_grid)) = AnalysisInput::capture_with_photo_grid(
+            &source,
+            light,
+            &gpu.evaluation,
+            &gpu.queue,
+            || stop.is_cancelled(),
+        )?
         else {
             return Ok(None);
         };
         Ok(Some(SourceSamples {
             key,
+            camera_to_ap1: source.transforms().unity,
             grid,
             photo_grid,
             capture_orientation: native

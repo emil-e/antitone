@@ -45,7 +45,7 @@ impl CpuKernel for ObserveKernel {
 fn export_cancellation_reaches_the_real_healer_after_its_inputs_arrive_and_preserves_the_destination()
  {
     let (_, queue, renderer) = super::super::super::tests::context();
-    let scan = CapturedSource::open(
+    let scan = LoadedCapture::open(
         &Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("tests/fixtures/raw/patches.dng"),
     )
@@ -53,7 +53,7 @@ fn export_cancellation_reaches_the_real_healer_after_its_inputs_arrive_and_prese
     let (mut project, id) = fixture(&scan);
     let area = scan.area();
     project
-        .source_mut(id)
+        .photo_mut(id)
         .unwrap()
         .repairs
         .insert(
@@ -68,7 +68,7 @@ fn export_cancellation_reaches_the_real_healer_after_its_inputs_arrive_and_prese
         )
         .unwrap();
     let recipe = project.image_recipe_for_capture(id, &scan, None).unwrap();
-    recipe.neutral.require_source(&scan).unwrap();
+    recipe.neutral.source.require_capture(&scan).unwrap();
     let observation = Arc::new(Observation::default());
     let observed = observation.clone();
     let definition =

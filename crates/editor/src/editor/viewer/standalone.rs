@@ -4,6 +4,8 @@ use crate::{
     acquisition::Acquisition,
     application::test_support::{TestApplication, with_application},
     canvas::Canvas,
+    capture::capture_proxies::disk::DiskCache,
+    capture::{CaptureLoader, PixelCache, Priority},
     editor::{
         Document,
         canvas::preview::Display,
@@ -18,9 +20,7 @@ use crate::{
         OutputTarget,
         preview::{PhotographRequest, PreviewRenderer},
     },
-    scan::CapturedSource,
-    source::source_proxies::disk::DiskCache,
-    source::{PixelCache, Priority, SourceLoader},
+    scan::LoadedCapture,
 };
 use egui_kittest::TestRenderer;
 use std::{cell::RefCell, path::PathBuf, sync::Arc, time::Duration};
@@ -68,7 +68,7 @@ fn paint_selection(app: &mut TestApplication<'_, ()>, viewer: &Browser) {
         renderer.render(&context, &output).unwrap();
         native
             .as_ref()
-            .is_none_or(|photo| painted.view().matches_camera(&photo.capture))
+            .is_none_or(|photo| painted.view().matches_camera(photo))
     });
 }
 
@@ -79,16 +79,16 @@ fn a_disk_preview_survives_browsing_in_another_viewer_and_hands_off_to_native() 
     let mut document = Document::default();
     document.import(&paths).unwrap();
     document.project.set_dmin(Some([3000. / 4031.; 3]));
-    let [a, b] = [0, 1].map(|i| document.project.sources[i].id);
-    let native_key = document.source_key(a).unwrap();
+    let [a, b] = [0, 1].map(|i| document.project.photos[i].id);
+    let native_key = document.capture_key(a).unwrap();
     let directory = tempfile::tempdir().unwrap();
     let disk = DiskCache::at(directory.path().join("previews"));
     {
-        let scan = CapturedSource::open(&paths[0]).unwrap();
+        let scan = LoadedCapture::open(&paths[0]).unwrap();
         disk.store(&native_key, &camera_proxy(&scan)).unwrap();
     }
 
-    let loader = SourceLoader::new();
+    let loader = CaptureLoader::new();
     let (provider, control) = ProviderFixture::holding(loader.provider(None), |_, _| true);
     let cache = Arc::new(PixelCache::new(0));
     let previews = Acquisition::new(provider, cache.clone(), Some(disk));
@@ -141,7 +141,7 @@ fn a_disk_preview_survives_browsing_in_another_viewer_and_hands_off_to_native() 
         select(&mut left, b);
         assert!(left.pending_proxy().is_none());
         let away = control.wait_in(app, WAIT);
-        assert_eq!(away.key, editing.accepted().source_key(b).unwrap());
+        assert_eq!(away.key, editing.accepted().capture_key(b).unwrap());
         assert!(Arc::ptr_eq(
             &right.pending_proxy().unwrap(),
             &upload.upgrade().unwrap()
@@ -161,7 +161,7 @@ fn a_disk_preview_survives_browsing_in_another_viewer_and_hands_off_to_native() 
         assert!(returning.resume());
         app.run_until(WAIT, |_| !left.loading());
         let native = left.loaded().unwrap();
-        assert_eq!(native.key, native_key);
+        assert_eq!(native.key().inputs().first(), &native_key);
         assert!(
             left.preview()
                 .developed_proxy()
@@ -182,8 +182,8 @@ fn a_disk_preview_survives_browsing_in_another_viewer_and_hands_off_to_native() 
             !right.loading()
         });
         assert!(Arc::ptr_eq(
-            &native.capture,
-            &right.loaded().unwrap().capture
+            native.inputs().first(),
+            right.loaded().unwrap().inputs().first()
         ));
         drop(left);
         drop(right);
@@ -202,13 +202,13 @@ fn switching_visits_reuses_resident_samples_without_reserving_cpu_space() {
     document
         .import(&files.each_ref().map(|file| file.path().to_owned()))
         .unwrap();
-    let [a, b] = [0, 1].map(|i| document.project.sources[i].id);
-    let [first, next] = [a, b].map(|id| document.source_key(id).unwrap());
+    let [a, b] = [0, 1].map(|i| document.project.photos[i].id);
+    let [first, next] = [a, b].map(|id| document.capture_key(id).unwrap());
     let [left, right] = files
         .each_ref()
-        .map(|file| Arc::new(camera_proxy(&CapturedSource::open(file.path()).unwrap())));
+        .map(|file| Arc::new(camera_proxy(&LoadedCapture::open(file.path()).unwrap())));
     let cache = Arc::new(PixelCache::new(right.retained_bytes()));
-    let loader = SourceLoader::new();
+    let loader = CaptureLoader::new();
     let previews = Acquisition::new(loader.provider(None), cache.clone(), None);
     let editing = Editing::new(document).unwrap();
     let mut viewer = Browser::new(
@@ -253,23 +253,23 @@ fn switching_visits_reuses_resident_samples_without_reserving_cpu_space() {
 fn a_warm_digital_preview_cannot_supply_another_registrations_starting_exposure() {
     let file = crate::raw_fixture::bayer_dng_with_rgb([2949, 11796, 5898]);
     let input = crate::processing::InputSettings::Digital {};
-    let (source, info) = crate::editor::document::open_source(file.path()).unwrap();
+    let (photo, info) = crate::editor::document::open_photo(file.path()).unwrap();
     let register = |starting_ev| {
         let mut document = Document::default();
         document.project.input = input.clone();
-        let mut source = source.clone();
-        source.starting_ev = starting_ev;
-        let id = document.register_resolved(source, info.clone()).unwrap();
+        let mut photo = photo.clone();
+        photo.source.set_starting_ev(starting_ev);
+        let id = document.register_resolved(photo, info.clone()).unwrap();
         (Editing::new(document).unwrap(), id)
     };
     let (recorded, a) = register(Some(1.75));
     let (fresh, b) = register(None);
-    let native = recorded.accepted().source_key(a).unwrap();
-    assert_eq!(native, fresh.accepted().source_key(b).unwrap());
-    let pixels = Arc::new(camera_proxy(&CapturedSource::open(file.path()).unwrap()));
+    let native = recorded.accepted().capture_key(a).unwrap();
+    assert_eq!(native, fresh.accepted().capture_key(b).unwrap());
+    let pixels = Arc::new(camera_proxy(&LoadedCapture::open(file.path()).unwrap()));
     let cache = Arc::new(PixelCache::new(pixels.retained_bytes()));
     cache.publish_proxy(native, pixels).unwrap();
-    let loader = SourceLoader::new();
+    let loader = CaptureLoader::new();
     let (provider, control) = ProviderFixture::holding(loader.provider(None), |_, _| true);
     let previews = Acquisition::new(provider, cache, None);
     let display = super::tests::display();
@@ -308,7 +308,7 @@ fn a_warm_digital_preview_cannot_supply_another_registrations_starting_exposure(
             &upload,
             right.preview().developed_proxy().unwrap()
         ));
-        let reference = right.loaded().unwrap().reference.unwrap();
+        let reference = fresh.accepted().exposure_slot(b).get().unwrap().clone();
         assert_eq!(
             right.photograph().unwrap().neutral.starting_exposure(),
             Some(&reference)

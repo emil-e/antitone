@@ -9,7 +9,7 @@ fn calibrated(h: &mut Harness<'_, Editor>) {
             .document
             .fixture()
             .project
-            .source_mut(current)
+            .photo_mut(current)
             .unwrap()
             .crop = Some(Crop {
             center: [120., 100.],
@@ -243,14 +243,14 @@ fn lightroom_retirement_signals_a_return_waiting_on_cold_source_before_publicati
         wait_for(&mut h, |editor| {
             !editor.interaction_blocked() && !editor.document.view().loading()
         });
-        let backend = h.read(|editor| editor.source_backend.clone().unwrap());
+        let backend = h.read(|editor| editor.capture_backend.clone().unwrap());
         let target = paths[0].clone();
         let (provider, held) = ProviderFixture::holding(backend, move |key, priority| {
-            key.path() == target && priority == source_loading::Priority::Foreground
+            key.path() == target && priority == capture_loading::Priority::Foreground
         });
         h.update(|editor| {
             editor.document.cache.set_budget(0);
-            editor.set_source_backend(Some(provider), None);
+            editor.set_capture_backend(Some(provider), None);
         });
         h.step();
         button(&mut h);

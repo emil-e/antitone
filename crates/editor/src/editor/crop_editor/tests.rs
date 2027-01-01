@@ -61,7 +61,7 @@ impl DocumentScope {
 }
 
 pub(in crate::editor) fn request_auto_crop(
-    photo: SourceId,
+    photo: PhotoId,
     editor: &mut Editor,
     cx: &UiContext<'_, Editor>,
 ) {
@@ -214,7 +214,7 @@ fn crop_can_accept_its_draft_before_painting() {
             .document
             .accepted()
             .project
-            .source(source)
+            .photo(source)
             .unwrap()
             .crop,
         Some(draft)
@@ -790,7 +790,7 @@ impl Harness {
     fn new(turns: crate::geometry::QuarterTurns, roll: Orientation, ratio: Option<f64>) -> Self {
         let mut editor = Editor::state();
         crate::editor::tests::with_registered_photo(&mut editor);
-        let photo = editor.document.accepted().project.source_ids().next();
+        let photo = editor.document.accepted().project.photo_ids().next();
         editor.document.viewer.reset(photo);
         *editor
             .document

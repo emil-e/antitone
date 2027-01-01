@@ -28,7 +28,7 @@ use crate::raw::Rect;
 use crate::rendering::OutputTarget;
 use crate::rendering::preview::Presentation;
 #[cfg(test)]
-use crate::scan::CapturedSource;
+use crate::scan::LoadedCapture;
 #[cfg(test)]
 use crate::viewport::Viewport;
 #[cfg(test)]
@@ -40,7 +40,7 @@ use std::{path::PathBuf, sync::Arc, time::Duration};
 mod about;
 mod cache_limits;
 
-use crate::source as source_loading;
+use crate::capture as capture_loading;
 
 mod source;
 
@@ -55,8 +55,9 @@ mod preferences;
 mod recent_projects;
 mod tool;
 mod ui;
-use crate::photo_acquisition::NativePhoto;
-use crate::project::{Source, SourceId};
+use crate::project::{Photo, PhotoId};
+#[cfg(test)]
+use crate::source_recipe::LoadedSource;
 use document::Document;
 mod file_picker;
 mod files;
@@ -158,12 +159,12 @@ mod tests;
 use tests::{FailureCase, PickerCase};
 
 #[cfg(test)]
-fn prepare_source(
+fn prepare_photo(
     document: &Document,
-    id: SourceId,
-    loader: &source_loading::SourceLoader,
-    cache: Option<Arc<crate::source::PixelCache>>,
-) -> NativePhoto {
+    id: PhotoId,
+    loader: &capture_loading::CaptureLoader,
+    cache: Option<Arc<crate::capture::PixelCache>>,
+) -> Arc<LoadedSource> {
     pollster::block_on(source::acquire(document, id, loader.provider(cache)).unwrap()).unwrap()
 }
 
@@ -199,8 +200,8 @@ pub struct Editor {
     document: DocumentScope,
 
     // Shutdown closes the loader even if background jobs still hold a provider.
-    source_loader: Option<source_loading::SourceLoader>,
-    source_backend: Option<Arc<dyn source_loading::SourceProvider>>,
+    capture_loader: Option<capture_loading::CaptureLoader>,
+    capture_backend: Option<Arc<dyn capture_loading::CaptureProvider>>,
     gpu: Option<GpuHandles>,
     dust_search: antitone_dust_detection::search::FindDust,
 }
@@ -226,7 +227,7 @@ impl Editor {
     }
 
     #[cfg(test)]
-    fn start_auto_crop(&mut self, photos: Vec<SourceId>, cx: &UiContext<'_, Self>) {
+    fn start_auto_crop(&mut self, photos: Vec<PhotoId>, cx: &UiContext<'_, Self>) {
         self.document
             .auto_crop
             .start_review(photos, &self.context(cx));
@@ -253,8 +254,8 @@ impl Editor {
             looks,
         );
 
-        let loader = source_loading::SourceLoader::new();
-        let sources = loader.provider(None);
+        let loader = capture_loading::CaptureLoader::new();
+        let captures = loader.provider(None);
 
         let mut editor = Self::state();
         editor.initialize_viewer(display.clone());
@@ -262,13 +263,13 @@ impl Editor {
             evaluation,
             queue: queue.clone(),
         });
-        editor.source_loader = Some(loader);
+        editor.capture_loader = Some(loader);
         let disk = crate::sys::cache_dir("antitone").map(|root| {
-            crate::source::source_proxies::disk::DiskCache::at(root.join("thumbnails-v5"))
+            crate::capture::capture_proxies::disk::DiskCache::at(root.join("thumbnails-v5"))
         });
         let cache = editor.document.cache.clone();
-        let acquisition = crate::acquisition::Acquisition::new(sources.clone(), cache, disk);
-        editor.source_backend = Some(sources);
+        let acquisition = crate::acquisition::Acquisition::new(captures.clone(), cache, disk);
+        editor.capture_backend = Some(captures);
         editor.document.set_services(
             Some(acquisition.clone()),
             editor.gpu.clone(),
@@ -286,7 +287,7 @@ impl Editor {
     fn replacement(&self, document: Document) -> DocumentScope {
         self.document.replacement(
             document,
-            self.source_backend.clone(),
+            self.capture_backend.clone(),
             self.gpu.clone(),
             self.correction_cache(),
         )
@@ -304,12 +305,11 @@ impl Editor {
     fn activate_project(
         &mut self,
         document: Document,
-        selected: Option<SourceId>,
+        selected: Option<PhotoId>,
         cx: &UiContext<'_, Self>,
     ) {
         self.install_project(document);
-        if let Some(id) = selected.or_else(|| self.document.accepted().project.source_ids().next())
-        {
+        if let Some(id) = selected.or_else(|| self.document.accepted().project.photo_ids().next()) {
             self.browse_photo(id, cx);
         }
         if let Some(issue) = self.project_treatment_issue() {
@@ -329,12 +329,12 @@ impl Editor {
     }
 
     #[cfg(test)]
-    fn set_source_backend(
+    fn set_capture_backend(
         &mut self,
-        backend: Option<Arc<dyn source_loading::SourceProvider>>,
-        disk: Option<crate::source::source_proxies::disk::DiskCache>,
+        backend: Option<Arc<dyn capture_loading::CaptureProvider>>,
+        disk: Option<crate::capture::capture_proxies::disk::DiskCache>,
     ) {
-        self.source_backend = backend.clone();
+        self.capture_backend = backend.clone();
         let acquisition = backend.map(|backend| {
             crate::acquisition::Acquisition::new(backend, self.document.cache.clone(), disk)
         });
@@ -364,8 +364,8 @@ impl Editor {
         let mut preferences = preferences::Preferences::default();
         preferences.cache_limits = Some(cache_limits::Hardware::current(None).defaults());
         let mut editor = Self {
-            source_loader: None,
-            source_backend: None,
+            capture_loader: None,
+            capture_backend: None,
             gpu: None,
             dust_search: crate::inference::find_dust(),
             scopes: Scopes::default(),
@@ -585,7 +585,7 @@ impl host::App for Editor {
 
     fn on_exit(&mut self) {
         self.document.view().clear();
-        if let Some(loader) = &self.source_loader {
+        if let Some(loader) = &self.capture_loader {
             loader.close();
         }
         if let Some(store) = &mut self.preference_store

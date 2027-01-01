@@ -1,42 +1,42 @@
 use super::*;
-use crate::editor::source::provider_fixture::{HeldSource, HeldSources, ProviderFixture};
+use crate::editor::source::provider_fixture::{HeldCapture, HeldCaptures, ProviderFixture};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub(super) struct HeldPhoto {
     provider: Arc<ProviderFixture>,
-    held: HeldSources,
-    request: RefCell<Option<HeldSource>>,
+    held: HeldCaptures,
+    request: RefCell<Option<HeldCapture>>,
 }
 
 impl HeldPhoto {
     pub(super) fn new() -> Self {
         let first = AtomicBool::new(true);
         Self::holding(
-            source_loading::SourceLoader::new().provider(None),
+            capture_loading::CaptureLoader::new().provider(None),
             move |_, priority| {
-                priority == source_loading::Priority::Foreground
+                priority == capture_loading::Priority::Foreground
                     && first.swap(false, Ordering::AcqRel)
             },
         )
     }
 
-    pub(super) fn revisit(harness: &Harness<'_, Editor>, id: SourceId) -> Self {
+    pub(super) fn revisit(harness: &Harness<'_, Editor>, id: PhotoId) -> Self {
         let held = harness.update(|editor| {
-            let key = editor.document.accepted().source_key(id).unwrap();
+            let key = editor.document.accepted().capture_key(id).unwrap();
             let cache = &editor.document.cache;
             let proxy = cache
                 .get_proxy(&key)
                 .expect("fixture has a compatible warm thumbnail");
             // Eviction alone leaves active native leases reusable. Start with only
             // the actual warmed placeholder so the original request reaches the provider.
-            let cache = Arc::new(crate::source::PixelCache::new(proxy.retained_bytes()));
+            let cache = Arc::new(crate::capture::PixelCache::new(proxy.retained_bytes()));
             cache.publish_proxy(key.clone(), proxy).unwrap();
             editor.document.cache = cache.clone();
-            editor.thumbnail_images_mut().set_sources(cache);
+            editor.thumbnail_images_mut().set_captures(cache);
             Self::holding(
-                editor.source_backend.clone().unwrap(),
+                editor.capture_backend.clone().unwrap(),
                 move |request, priority| {
-                    *request == key && priority == source_loading::Priority::Foreground
+                    *request == key && priority == capture_loading::Priority::Foreground
                 },
             )
         });
@@ -45,8 +45,8 @@ impl HeldPhoto {
     }
 
     fn holding(
-        backend: Arc<dyn crate::source::SourceProvider>,
-        matches: impl Fn(&crate::source::SourceKey, source_loading::Priority) -> bool
+        backend: Arc<dyn crate::capture::CaptureProvider>,
+        matches: impl Fn(&crate::capture::CaptureKey, capture_loading::Priority) -> bool
         + Send
         + Sync
         + 'static,
@@ -61,7 +61,7 @@ impl HeldPhoto {
 
     pub(super) fn install(&self, harness: &Harness<'_, Editor>) {
         harness.update(|editor| {
-            editor.set_source_backend(Some(self.provider.clone()), None);
+            editor.set_capture_backend(Some(self.provider.clone()), None);
         });
     }
 
@@ -106,7 +106,7 @@ fn saved_roll(directory: &std::path::Path) -> (PathBuf, crate::project::Project)
     let mut project = crate::project::Project::default();
     for name in ["roll-0.dng", "roll-1.dng"] {
         project
-            .add_source(document::read_source(&fixture(name)).unwrap())
+            .add_photo(document::read_photo(&fixture(name)).unwrap())
             .unwrap();
     }
     let path = directory.join("pending-photos.antitone");

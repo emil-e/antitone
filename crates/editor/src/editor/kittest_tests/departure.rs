@@ -60,7 +60,7 @@ fn native_new_keeps_a_changed_crop_on_cancel_then_saves_only_accepted_changes_be
             h.step();
             wait_for(&mut h, |editor| !editor.document.files.pending());
             h.read(|editor| {
-                assert!(editor.document.accepted().project.sources.is_empty());
+                assert!(editor.document.accepted().project.photos.is_empty());
                 assert!(!editor.has_hosted_tool());
                 assert!(!editor.document.dirty() && !editor.dialogs.is_open());
                 assert_eq!(

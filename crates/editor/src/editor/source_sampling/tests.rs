@@ -1,5 +1,10 @@
 use super::*;
-use crate::{editor::tests::authored_fixture, processing::InputSettings, source};
+use crate::{
+    capture::{self, CaptureKey},
+    editor::tests::authored_fixture,
+    processing::InputSettings,
+    scan::LoadedCapture,
+};
 use futures_lite::future::{block_on, poll_once};
 use futures_util::future::BoxFuture;
 use std::{
@@ -11,7 +16,7 @@ use std::{
 };
 
 struct NativeOnly {
-    loader: source::SourceLoader,
+    loader: capture::CaptureLoader,
     inspections: AtomicUsize,
     loads: AtomicUsize,
 }
@@ -19,32 +24,32 @@ struct NativeOnly {
 impl Default for NativeOnly {
     fn default() -> Self {
         Self {
-            loader: source::SourceLoader::new(),
+            loader: capture::CaptureLoader::new(),
             inspections: 0.into(),
             loads: 0.into(),
         }
     }
 }
 
-impl SourceProvider for NativeOnly {
+impl CaptureProvider for NativeOnly {
     fn inspect(
         &self,
-        request: source::InspectionRequest,
-    ) -> BoxFuture<'_, Result<source::InspectedHeader, source::Error>> {
+        request: capture::InspectionRequest,
+    ) -> BoxFuture<'_, Result<capture::InspectedHeader, capture::Error>> {
         self.inspections.fetch_add(1, Ordering::Relaxed);
         Box::pin(async move {
             let mut header = self.loader.inspect(request).await?;
-            header.capture_flip = Err(source::Error::Unavailable("orientation unavailable"));
+            header.capture_flip = Err(capture::Error::Unavailable("orientation unavailable"));
             Ok(header)
         })
     }
 
-    fn load_source(&self, key: SourceKey, priority: Priority) -> source::SourceFuture<'_> {
+    fn load_capture(&self, key: CaptureKey, priority: Priority) -> capture::CaptureFuture<'_> {
         self.loads.fetch_add(1, Ordering::Relaxed);
-        self.loader.load_source(key, priority)
+        self.loader.load_capture(key, priority)
     }
 
-    fn load_preview(&self, _: SourceKey) -> source::PreviewFuture<'_> {
+    fn load_preview(&self, _: CaptureKey) -> capture::PreviewFuture<'_> {
         panic!("source sampling must not meter a positive")
     }
 }
@@ -60,10 +65,10 @@ fn cold_grids_and_capture_pose_come_from_one_native_lease_without_a_metering_pre
     .write();
     let mut document = Document::default();
     let id = document
-        .register(crate::project::Source::new(raw.path().into()))
+        .register(crate::project::Photo::from_capture(raw.path().into()))
         .unwrap();
     document.project.input = InputSettings::Digital {};
-    let facts = document.photo_facts(document.project.source(id).unwrap());
+    let facts = document.photo_facts(document.project.photo(id).unwrap());
     assert!(document.known_info(id).is_err());
     let retained = SamplingInputs::fixture(&document);
     let provider = Arc::new(NativeOnly::default());
@@ -85,8 +90,9 @@ fn cold_grids_and_capture_pose_come_from_one_native_lease_without_a_metering_pre
             .unwrap()
     };
     let sample = acquire();
-    let transforms = &sample.key.info().transforms;
+    let transforms = &facts.info().unwrap().transforms;
     assert_ne!(transforms.as_shot.unwrap(), transforms.unity);
+    assert_eq!(sample.camera_to_ap1, transforms.unity);
     assert!(facts.initial_orientation().is_none());
     assert_eq!(
         sample.capture_orientation,
@@ -126,13 +132,130 @@ fn cold_grids_and_capture_pose_come_from_one_native_lease_without_a_metering_pre
 }
 
 #[test]
+fn rgb_grids_sample_the_whole_source_and_reordering_a_nonfirst_input_retires_them() {
+    use crate::project::{Photo, Source};
+
+    let codes = [6000, 12000, 18000];
+    let captures = codes.map(|code| crate::raw_fixture::bayer_dng_with_rgb([code; 3]));
+    let mut photo = Photo::from_capture(captures[0].path().into());
+    photo.source = Source::Rgb {
+        inputs: Box::new(
+            captures
+                .each_ref()
+                .map(|capture| Source::capture(capture.path().into())),
+        ),
+    };
+    let mut document = Document::default();
+    let id = document.register(photo).unwrap();
+    let retained = SamplingInputs::fixture(&document);
+    let provider = Arc::new(NativeOnly::default());
+    let sampler = retained.access();
+    let acquire = |document: &Document| {
+        block_on(sampler.acquire(document, id, provider.clone(), &Cancellation::default()))
+            .unwrap()
+            .unwrap()
+    };
+
+    let original = acquire(&document);
+    assert_eq!(
+        (original.grid.source_light(0).unwrap() * 65535.)
+            .round()
+            .to_array(),
+        codes.map(|code| 3. * f64::from(code)),
+    );
+    assert_eq!(original.camera_to_ap1, original.key.info().transforms.unity);
+    assert_eq!(provider.loads.load(Ordering::Relaxed), 3);
+    let reused = acquire(&document);
+    assert!(Arc::ptr_eq(&original.grid, &reused.grid));
+    assert!(Arc::ptr_eq(&original.photo_grid, &reused.photo_grid));
+    assert_eq!(provider.loads.load(Ordering::Relaxed), 3);
+
+    let Source::Rgb { inputs } = &mut document.project.photo_mut(id).unwrap().source else {
+        unreachable!()
+    };
+    inputs.swap(1, 2);
+    retained.retain(&document);
+    assert_eq!(retained.retained_bytes(), 0);
+    let reordered = acquire(&document);
+    assert_ne!(original.key, reordered.key);
+    assert_eq!(
+        (reordered.grid.source_light(0).unwrap() * 65535.)
+            .round()
+            .to_array(),
+        [18000., 54000., 36000.],
+    );
+    assert!(!Arc::ptr_eq(&original.grid, &reordered.grid));
+    assert!(!Arc::ptr_eq(&original.photo_grid, &reordered.photo_grid));
+    assert_eq!(provider.loads.load(Ordering::Relaxed), 6);
+    provider.loader.close();
+}
+
+#[test]
+fn a_cold_grid_ignores_the_roll_flat_field_and_survives_its_removal() {
+    use crate::flat_field::{FlatField, FlatFieldSettings};
+
+    let codes = [8000, 16000, 24000];
+    let raw = crate::raw_fixture::bayer_dng_with_rgb(codes);
+    let mut document = Document::default();
+    document.import(&[raw.path().into()]).unwrap();
+    let id = document.project.photos[0].id;
+    let field = FlatField::from_nodes(
+        document.fixture_area(id),
+        [2, 2],
+        vec![glam::DVec3::splat(2.); 4],
+    )
+    .unwrap();
+    *document.project.input.flat_field_mut().unwrap() =
+        Some(FlatFieldSettings::new("reference.dng", Arc::new(field)));
+
+    let retained = SamplingInputs::fixture(&document);
+    let provider = Arc::new(NativeOnly::default());
+    let sampler = retained.access();
+    let acquire = |document: &Document| {
+        block_on(sampler.acquire(document, id, provider.clone(), &Cancellation::default()))
+            .unwrap()
+            .unwrap()
+    };
+    let samples = acquire(&document);
+    let measured = samples.grid.source_light(0).unwrap();
+    assert_eq!((measured * 65535.).round().to_array(), codes.map(f64::from));
+
+    *document.project.input.flat_field_mut().unwrap() = None;
+    retained.retain(&document);
+    let reused = acquire(&document);
+    assert!(Arc::ptr_eq(&samples.grid, &reused.grid));
+    assert!(Arc::ptr_eq(&samples.photo_grid, &reused.photo_grid));
+    assert_eq!(provider.loads.load(Ordering::Relaxed), 1);
+    provider.loader.close();
+}
+
+#[test]
+fn a_matching_locator_cannot_substitute_for_the_registered_file() {
+    let requested = crate::raw_fixture::bayer_dng();
+    let other = crate::raw_fixture::bayer_dng();
+    let native = LoadedCapture::open(other.path()).unwrap();
+    let key = CaptureKey::for_load(
+        native.path(),
+        capture::FileKey::new(requested.path()),
+        native.info(),
+    );
+    let result = block_on(capture_grids(
+        key.into(),
+        LoadedSource::capture(native),
+        fixture_gpu(),
+        |_| {},
+    ));
+    assert!(matches!(result, Err(Error::Raw(_))));
+}
+
+#[test]
 fn grading_keeps_both_grids_but_replacing_the_source_releases_them() {
     let editor = authored_fixture(&["roll-0.dng", "roll-1.dng"]);
     let mut document = editor.document.capture();
-    let id = document.project.sources[0].id;
+    let id = document.project.photos[0].id;
     let inputs = SamplingInputs::fixture(&document);
     let sampler = inputs.access();
-    let loader = source::SourceLoader::new();
+    let loader = capture::CaptureLoader::new();
     let acquire = |document: &Document| {
         block_on(sampler.acquire(
             document,
@@ -151,7 +274,8 @@ fn grading_keeps_both_grids_but_replacing_the_source_releases_them() {
     assert!(Arc::ptr_eq(&input.grid, &reused.grid));
     assert!(Arc::ptr_eq(&input.photo_grid, &reused.photo_grid));
 
-    document.project.source_mut(id).unwrap().path = "unavailable.dng".into();
+    document.project.photo_mut(id).unwrap().source =
+        crate::project::Source::capture("unavailable.dng".into());
     assert!(document.source_key(id).is_err());
     inputs.retain(&document);
     assert_eq!(inputs.retained_bytes(), 0);
@@ -160,8 +284,8 @@ fn grading_keeps_both_grids_but_replacing_the_source_releases_them() {
 #[test]
 fn document_install_releases_removed_inputs_without_reviving_stale_retention() {
     let mut editor = authored_fixture(&["roll-0.dng", "roll-1.dng"]);
-    let id = editor.document.accepted().project.sources[1].id;
-    let loader = source::SourceLoader::new();
+    let id = editor.document.accepted().project.photos[1].id;
+    let loader = capture::CaptureLoader::new();
     let captured = editor.document.capture();
     let job = editor.document.sampling_inputs.access();
     let samples = block_on(job.acquire(
@@ -210,10 +334,10 @@ fn unrelated_document_publication_keeps_a_pending_grid_eligible_for_retention() 
     use crate::editor::source::provider_fixture::ProviderFixture;
 
     let mut editor = authored_fixture(&["roll-0.dng"]);
-    let id = editor.document.accepted().project.sources[0].id;
+    let id = editor.document.accepted().project.photos[0].id;
     let captured = editor.document.capture();
     let sampler = editor.document.sampling_inputs.access();
-    let loader = source::SourceLoader::new();
+    let loader = capture::CaptureLoader::new();
     let (provider, control) = ProviderFixture::holding(loader.provider(None), |_, _| true);
     let cancelled = Cancellation::default();
     let sampling = sampler.acquire(&captured, id, provider, &cancelled);
@@ -236,6 +360,38 @@ fn unrelated_document_publication_keeps_a_pending_grid_eligible_for_retention() 
 }
 
 #[test]
+fn pending_grids_join_only_the_same_complete_ordered_source() {
+    use crate::{capture::CaptureInfo, source_recipe::Inputs};
+
+    let info = CaptureInfo::synthetic([0, 0, 16, 16], glam::DMat3::IDENTITY.to_cols_array_2d());
+    let leaf = |path: &str| Inputs::Capture(CaptureKey::new(std::path::Path::new(path), &info));
+    let key = SourceKey::new(Inputs::Rgb(Box::new([
+        leaf("red.dng"),
+        leaf("green.dng"),
+        leaf("blue.dng"),
+    ])))
+    .unwrap();
+    let reordered = SourceKey::new(Inputs::Rgb(Box::new([
+        leaf("red.dng"),
+        leaf("blue.dng"),
+        leaf("green.dng"),
+    ])))
+    .unwrap();
+    let replaced = SourceKey::new(Inputs::Rgb(Box::new([
+        leaf("red.dng"),
+        leaf("green.dng"),
+        leaf("replacement.dng"),
+    ])))
+    .unwrap();
+    let provider = Arc::new(NativeOnly::default());
+    let mut state = State::default();
+    let first = state.request(&key, provider.clone(), None);
+    assert!(first.ptr_eq(&state.request(&key, provider.clone(), None)));
+    assert!(!first.ptr_eq(&state.request(&reordered, provider.clone(), None)));
+    assert!(!first.ptr_eq(&state.request(&replaced, provider, None)));
+}
+
+#[test]
 fn cacheless_waiters_share_acquisition_and_both_grids_when_one_cancels() {
     use crate::editor::source::provider_fixture::ProviderFixture;
 
@@ -246,10 +402,10 @@ fn cacheless_waiters_share_acquisition_and_both_grids_when_one_cancels() {
     .write();
     let mut document = Document::default();
     document.import(&[raw.path().into()]).unwrap();
-    let id = document.project.sources[0].id;
+    let id = document.project.photos[0].id;
     let retained = SamplingInputs::fixture(&document);
     let sampler = retained.access();
-    let loader = source::SourceLoader::new();
+    let loader = capture::CaptureLoader::new();
     let (provider, control) = ProviderFixture::holding(loader.provider(None), |_, _| true);
 
     let first_stop = Cancellation::default();
@@ -286,15 +442,20 @@ fn cacheless_waiters_share_acquisition_and_both_grids_when_one_cancels() {
 #[test]
 fn retiring_a_running_capture_keeps_the_native_lease_until_the_worker_stops() {
     let raw = crate::raw_fixture::bayer_dng();
-    let native = CapturedSource::open(raw.path()).unwrap();
-    let key = SourceKey::capture(raw.path(), native.info()).unwrap();
+    let native = LoadedCapture::open(raw.path()).unwrap();
+    let key = CaptureKey::capture(raw.path(), native.info()).unwrap();
     let weak = Arc::downgrade(&native);
     let (entered, started) = mpsc::channel();
     let (release, resume) = mpsc::channel();
-    let mut capture = Box::pin(capture_grids(key, native, fixture_gpu(), move |stop| {
-        entered.send(stop.clone()).unwrap();
-        resume.recv_timeout(Duration::from_secs(5)).unwrap();
-    }));
+    let mut capture = Box::pin(capture_grids(
+        key.into(),
+        LoadedSource::capture(native),
+        fixture_gpu(),
+        move |stop| {
+            entered.send(stop.clone()).unwrap();
+            resume.recv_timeout(Duration::from_secs(5)).unwrap();
+        },
+    ));
     assert!(block_on(poll_once(&mut capture)).is_none());
     let stop = started.recv_timeout(Duration::from_secs(5)).unwrap();
     drop(capture);

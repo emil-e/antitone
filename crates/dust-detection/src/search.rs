@@ -7,7 +7,7 @@ use antitone::{
     geometry::{Composition, SourceRegion},
     gpu::submission::Queue,
     repair::{RepairMask, fit_defect_mask},
-    scan::CapturedSource,
+    source_recipe::SourcePixels,
 };
 use antitone_dinov2::Encoder;
 use rayon::prelude::*;
@@ -71,18 +71,18 @@ impl FindDust {
     /// Fitted masks are unpadded; display outlines are derived separately.
     pub fn find(
         &self,
-        source: &CapturedSource,
+        source: &impl SourcePixels,
         context: &Context,
         queue: &Queue,
         composition: Composition,
         repaired: &[RepairMask],
         cancelled: impl Fn() -> bool + Sync,
     ) -> Result<Vec<SuggestionGroup>, String> {
-        let area = source.area();
+        let photo = Photo::new(source, context, queue, &cancelled)?;
+        let area = photo.area();
         if composition.area() != area {
             return Err("Dust search and captured source have different frames".into());
         }
-        let photo = Photo::new(source, context, queue, &cancelled)?;
         let nomination = photo.nominate(corners(composition)?)?;
         if nomination.candidates.is_empty() {
             return Ok(vec![]);

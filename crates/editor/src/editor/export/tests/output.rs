@@ -54,7 +54,7 @@ fn supplied_m9_editor_import_save_open_and_bounded_exports() {
         );
         let visit = editor.document.view().loaded().unwrap();
         assert!(matches!(
-            visit.capture.capture().header().colour,
+            visit.inputs().first().raw().header().colour,
             crate::raw::capture::Colour::Profile(_)
         ));
         editor.set_dmin(Some(DVec3::splat(0.75)));
@@ -118,6 +118,107 @@ fn supplied_m9_editor_import_save_open_and_bounded_exports() {
             }
         }
     });
+}
+
+#[test]
+fn authored_rgb_photo_opens_inspects_and_exports_the_ordered_exposures() {
+    use crate::{
+        frame_raster::FrameRaster,
+        photographic::parameters::ProcessingParameters,
+        project::{Photo, Project, Save, Source},
+        rendering::preview::PhotographRequest,
+    };
+
+    let directory = tempfile::tempdir().unwrap();
+    let codes = [4000, 9000, 16000];
+    let inputs = codes.map(|code| {
+        let file = crate::raw_fixture::bayer_dng_with_rgb([code; 3]);
+        let name = format!("{code}.dng");
+        std::fs::copy(file.path(), directory.path().join(&name)).unwrap();
+        Source::capture(name.into())
+    });
+    let mut project = Project {
+        input: InputSettings::Digital {},
+        ..Default::default()
+    };
+    project.rendering.grain.enabled = false;
+    project.rendering.halation.enabled = false;
+    let id = project
+        .add_photo(Photo::new(Source::Rgb {
+            inputs: Box::new(inputs),
+        }))
+        .unwrap();
+    let path = directory.path().join("triple.antitone");
+    project.save(&path, Save::New).unwrap();
+    let editor = complete_document_operation(
+        authored_fixture(&[]),
+        Duration::from_secs(30),
+        |editor, cx| {
+            editor.open_project(path, cx);
+        },
+    );
+    let ready = editor.document.view().loaded().expect("opened triple");
+    let recipe = editor.document.accepted().image_recipe(id).unwrap();
+    assert_eq!(recipe.neutral.starting_exposure().unwrap().ev(), 0.);
+    let source = &recipe.neutral.source;
+    let renderer = editor.display.renderer.as_ref().unwrap();
+    let camera =
+        crate::scan::CameraReference::new(&ready, renderer.evaluation(), renderer.queue()).unwrap();
+    let area = source.area();
+    let center = [area.x + area.width / 2, area.y + area.height / 2];
+    let sample = camera.sample(center).unwrap();
+    assert_eq!(
+        (sample * 65535.).round().to_array(),
+        codes.map(|code| 3. * f64::from(code))
+    );
+    let frame = FrameRaster::full(recipe.composition).unwrap();
+    let inspection = PhotographRequest::inspection(
+        ProcessingParameters::source_preview(0., source.transforms().unity).unwrap(),
+    )
+    .unwrap();
+    use crate::project_fixtures::ProjectFixture;
+    project.set_dmin(Some([0.85; 3]));
+    let film = project
+        .image_recipe_from_source(
+            project.photo(id).unwrap(),
+            source.clone(),
+            None,
+            Some(Default::default()),
+        )
+        .unwrap();
+    assert!(film.neutral.input().is_negative());
+    assert!(film.neutral.starting_exposure().is_none());
+    for request in [
+        inspection,
+        PhotographRequest::Recipe(Arc::new(recipe)),
+        PhotographRequest::Recipe(Arc::new(film)),
+    ] {
+        let work = pollster::block_on(renderer.working_view(
+            &ready,
+            &request,
+            frame,
+            OutputTarget::Srgb,
+            frame.output,
+        ))
+        .unwrap();
+        let image = pollster::block_on(work).unwrap();
+        assert!(image.detail.matches_camera(&ready));
+        assert_eq!(image.detail.size(), frame.output);
+    }
+
+    let target = directory.path().join("triple.tif");
+    let mut editor = wait(editor, |editor, cx| {
+        editor.export(
+            target.clone(),
+            OutputFormat::Tiff(OutputTarget::Srgb),
+            Overwrite::Refuse,
+            cx,
+        );
+    });
+    acknowledge_export_summary(&mut editor);
+    let pixels = tiff_pixels(&target);
+    let at = (frame.output[1] / 2 * frame.output[0] + frame.output[0] / 2) as usize * 3;
+    assert!(pixels[at] < pixels[at + 1] && pixels[at + 1] < pixels[at + 2]);
 }
 
 #[test]
@@ -214,7 +315,7 @@ fn authored_gpu_export_worker_preserves_snapshots_files_and_operation_identity_w
         let captured = directory.path().join("captured.tif");
         let mut edited = editor.document.accepted().project.clone();
         let layers = edited
-            .source_mut(editor.document.view().id().unwrap())
+            .photo_mut(editor.document.view().id().unwrap())
             .unwrap()
             .adjustment_layers
             .as_mut()
@@ -315,7 +416,7 @@ fn authored_production_worker_keeps_captured_repairs_look_and_destination_safe_o
             .document
             .fixture()
             .project
-            .source_mut(id)
+            .photo_mut(id)
             .unwrap()
             .repairs
             .insert(

@@ -64,7 +64,7 @@ fn clean_new_and_close_accept_unapplied_crop_or_armed_mask_without_a_draft_loss_
                 app.read(|editor| {
                     assert!(!editor.dialogs.is_open() && !editor.document.write.pending());
                     if action == FileAction::New {
-                        assert!(editor.document.accepted().project.sources.is_empty());
+                        assert!(editor.document.accepted().project.photos.is_empty());
                         assert!(!editor.has_hosted_tool());
                         assert!(!editor.document.dirty());
                     } else {
@@ -115,7 +115,7 @@ fn dirty_departure_keeps_save_discard_cancel_and_never_applies_the_crop_proposal
                         assert!(editor.document.dirty());
                     } else if action == FileAction::New {
                         assert!(!editor.has_hosted_tool());
-                        assert!(editor.document.accepted().project.sources.is_empty());
+                        assert!(editor.document.accepted().project.photos.is_empty());
                     } else {
                         assert!(editor.document.files.allow_close());
                         assert_eq!(editor.document.accepted().project, accepted);
@@ -301,7 +301,7 @@ fn failed_open_keeps_a_picker_waiting_but_successful_new_retires_its_continuatio
                     .picker_task(crate::editor::PickerCase::Dmin)
                     .is_none_or(|task| task.is_finished())
             );
-            assert!(editor.document.accepted().project.sources.is_empty());
+            assert!(editor.document.accepted().project.photos.is_empty());
             assert_eq!(editor.history_label(history::Direction::Undo), None);
         });
     });
@@ -340,7 +340,7 @@ fn live_edit_and_input_reservation_reject_direct_departure_without_retiring_thei
             app.run_until(Duration::from_secs(15), |editor| editor.dialogs.is_open());
             app.update(|editor| editor.dialogs.answer_for_test("Discard changes"));
             settle(app);
-            app.read(|editor| assert!(editor.document.accepted().project.sources.is_empty()));
+            app.read(|editor| assert!(editor.document.accepted().project.photos.is_empty()));
         });
     }
 }

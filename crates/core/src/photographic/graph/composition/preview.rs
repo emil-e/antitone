@@ -1,11 +1,12 @@
 //! Compose only the resources requested by this preview, independently of presentation.
 use super::*;
-use crate::photographic::camera::camera_source;
+
 use crate::photographic::graph::{request::PhotographRequest, view_source::SourceRequest};
+use crate::photographic::stages::interpretation::InspectionView;
 use crate::photographic::stages::{
     display_rendering as drt, flat_field::resources::Cache, look::Looks,
 };
-use crate::scan::CapturedSource;
+use crate::source_recipe::{SourcePixels, SourceRecipe};
 
 pub(crate) struct Preview<'a> {
     pub limits: &'a wgpu::Limits,
@@ -13,18 +14,38 @@ pub(crate) struct Preview<'a> {
     pub display: Option<(&'a Looks, &'a drt::Target)>,
 }
 
+fn inspection_on_view(
+    light: Value,
+    field: Option<&GpuFlatField>,
+    matrix: glam::DMat3,
+    source_gain: f64,
+    frame: FrameRaster,
+    view: InspectionView,
+) -> Result<Value, Error> {
+    // Reconstruct in unity AP1 so inspection controls can reuse the filtered image.
+    let neutral = inspect_light(
+        light,
+        field,
+        matrix,
+        source_gain,
+        InspectionView::new(glam::DMat3::IDENTITY, 0.)?,
+    )?;
+    let filtered = request::reconstruct_view_input(neutral, frame)?;
+    inspection_view(filtered, view.parameters()?, frame)
+}
+
 impl Preview<'_> {
     async fn positive(
         &self,
-        camera: Camera<'_>,
+        measurements: Measurements,
         field: Option<Arc<GpuFlatField>>,
         recipe: &ImageRecipe,
         finish: Finish,
     ) -> Result<Value, Error> {
         let Some((looks, _)) = self.display else {
-            let image = graded(self.limits, camera, field, recipe, finish)?;
+            let image = graded(self.limits, measurements, field, recipe, finish)?;
             return match finish {
-                Finish::CameraGrid => Ok(image),
+                Finish::SampleGrid => Ok(image),
                 Finish::View(frame) => {
                     PresentationMapping::new(frame, frame, image.domain().grid.coverage)
                         .compose(image)
@@ -33,7 +54,7 @@ impl Preview<'_> {
         };
         photograph(
             self.limits,
-            camera,
+            measurements,
             field,
             recipe,
             finish,
@@ -93,31 +114,40 @@ impl Preview<'_> {
     pub(crate) async fn working(
         &self,
         capture: &PhotographRequest,
-        source: &Arc<CapturedSource>,
+        source: &impl SourcePixels,
         spec: &SourceRequest,
     ) -> Result<Value, Error> {
         let field = self.field(capture).await?;
         let frame = spec.frame();
         let scene = match capture {
             PhotographRequest::Recipe(recipe) => {
-                self.positive(Camera::Capture(source), field, recipe, Finish::View(frame))
-                    .await?
-            }
-            PhotographRequest::Inspection(view, _) => {
-                let neutral = capture.original_neutral(
-                    camera_source(source)?,
+                let light = recipe.neutral.source.original(source, field.clone())?;
+                self.positive(
+                    Measurements::Original(light),
                     field,
-                    source.info().transforms.unity,
-                )?;
-                let neutral = request::reconstruct_view_input(neutral, frame)?;
-                inspection_view(neutral, view.parameters()?, frame)?
+                    recipe,
+                    Finish::View(frame),
+                )
+                .await?
+            }
+            PhotographRequest::Inspection(view, correction) => {
+                let recipe = SourceRecipe::from_pixels(source, correction.clone());
+                let light = recipe.original(source, field.clone())?;
+                inspection_on_view(
+                    light,
+                    field.as_deref(),
+                    recipe.transforms().unity,
+                    recipe.source_gain(),
+                    frame,
+                    *view,
+                )?
             }
             #[cfg(test)]
             PhotographRequest::Fixture(input) => {
                 let input = &self.fixture(input);
                 let image = if input.is_positive() {
                     authoring::PhotographTaps::preview_with_input(
-                        camera_source(source)?,
+                        crate::photographic::graph::source::original_light(source)?,
                         field,
                         input,
                         frame,
@@ -145,16 +175,25 @@ impl Preview<'_> {
         let scene = match capture {
             PhotographRequest::Recipe(recipe) => {
                 self.positive(
-                    Camera::Proxy(source, layout),
+                    recipe
+                        .neutral
+                        .source
+                        .sampled(source, layout, field.clone())?,
                     field,
                     recipe,
-                    Finish::CameraGrid,
+                    Finish::SampleGrid,
                 )
                 .await?
             }
             PhotographRequest::Inspection(view, _) => {
-                let light = resident::camera_light(source, resident::raster(source, layout))?;
-                resident::inspection(light, source, field, *view)?
+                let light = source::sampled_light(source, layout, field.clone())?;
+                inspect_light(
+                    light,
+                    field.as_deref(),
+                    source.camera_matrix(),
+                    source.source_gain(),
+                    *view,
+                )?
             }
             #[cfg(test)]
             PhotographRequest::Fixture(input) => {
@@ -189,18 +228,21 @@ impl Preview<'_> {
         capture.require_sampled(Some(&spec.identity))?;
         let field = self.field(capture).await?;
         let frame = spec.frame();
+        let geometry = source
+            .geometry()
+            .ok_or_else(|| Error::Gpu("preview source has no geometry".into()))?;
+        if geometry.region() != frame.composition.area() {
+            return Err(Error::Gpu(
+                "preview source geometry differs from the view frame".into(),
+            ));
+        }
         let scene = match capture {
             PhotographRequest::Recipe(recipe) => {
-                let geometry = source
-                    .geometry()
-                    .ok_or_else(|| Error::Gpu("preview source has no geometry".into()))?;
-                if geometry.region() != frame.composition.area() {
-                    return Err(Error::Gpu(
-                        "preview source geometry differs from the view frame".into(),
-                    ));
-                }
                 self.positive(
-                    Camera::Proxy(source, geometry.size()),
+                    recipe
+                        .neutral
+                        .source
+                        .sampled(source, geometry.size(), field.clone())?,
                     field,
                     recipe,
                     Finish::View(frame),
@@ -208,8 +250,15 @@ impl Preview<'_> {
                 .await?
             }
             PhotographRequest::Inspection(view, _) => {
-                let neutral = capture.proxy_prefix(source, field, frame)?;
-                inspection_view(neutral, view.parameters()?, frame)?
+                let light = source::sampled_light(source, geometry.size(), field.clone())?;
+                inspection_on_view(
+                    light,
+                    field.as_deref(),
+                    source.camera_matrix(),
+                    source.source_gain(),
+                    frame,
+                    *view,
+                )?
             }
             #[cfg(test)]
             PhotographRequest::Fixture(input) => {

@@ -31,15 +31,16 @@ fn save_dialog_directory_uses_first_roll_member_then_saved_project() {
     let mut document = Document::default();
     assert_eq!(project_save_directory(&document), None);
     for folder in ["first", "second"] {
-        let mut source = editor.document.accepted().project.sources[0].clone();
-        source.path = directory.path().join(folder).join("photo.ARW");
-        document.register(source).unwrap();
+        let mut photo = editor.document.accepted().project.photos[0].clone();
+        photo.source =
+            crate::project::Source::capture(directory.path().join(folder).join("photo.ARW"));
+        document.register(photo).unwrap();
     }
     assert_eq!(
         project_save_directory(&document),
         Some(directory.path().join("first"))
     );
-    document.project.sources.reverse();
+    document.project.photos.reverse();
     assert_eq!(
         project_save_directory(&document),
         Some(directory.path().join("second"))
@@ -347,7 +348,7 @@ fn numeric_save(route: SaveInput) {
         assert_eq!(
             crate::project::Project::load(&path)
                 .unwrap()
-                .source(id)
+                .photo(id)
                 .unwrap()
                 .adjustment_layers
                 .as_ref()
@@ -420,7 +421,7 @@ fn numeric_save(route: SaveInput) {
         assert_eq!(
             crate::project::Project::load(&path)
                 .unwrap()
-                .source(id)
+                .photo(id)
                 .unwrap()
                 .adjustment_layers
                 .as_ref()
@@ -599,7 +600,7 @@ fn save_decision_queues_the_snapshot_with_its_original_continuation() {
         assert_eq!(
             crate::project::Project::load(&path)
                 .unwrap()
-                .source(id)
+                .photo(id)
                 .unwrap()
                 .adjustment_layers
                 .as_ref()
@@ -655,7 +656,7 @@ fn project_replace_decision_preserves_destination_snapshot_and_continuation() {
         assert_eq!(
             crate::project::Project::load(&path)
                 .unwrap()
-                .source(id)
+                .photo(id)
                 .unwrap()
                 .adjustment_layers
                 .as_ref()
@@ -717,7 +718,7 @@ fn export_replace_decision_dispatches_the_staged_format_and_current_accepted_gra
             .unwrap();
         assert!(Arc::ptr_eq(
             &expected.source,
-            &editor.document.view().loaded().unwrap().capture
+            &editor.document.view().loaded().unwrap()
         ));
         assert_eq!(
             expected.recipe.neutral.input().calibration().unwrap(),
@@ -829,16 +830,9 @@ fn fixture() -> Editor {
         .document
         .fixture()
         .register_fixture(
-            Source {
-                starting_ev: None,
-
-                id: SourceId(0),
-                path: "fixture.ARW".into(),
-
-                adjustment_layers: Some(crate::project::AdjustmentLayers::with_default_global()),
-                repairs: Default::default(),
+            Photo {
                 orientation: Some(Default::default()),
-                crop: None,
+                ..Photo::from_capture("fixture.ARW".into())
             },
             [0, 0, 900, 600],
         )
@@ -846,7 +840,7 @@ fn fixture() -> Editor {
     editor
         .document
         .viewer
-        .reset(Some(editor.document.accepted().project.sources[0].id));
+        .reset(Some(editor.document.accepted().project.photos[0].id));
     editor.set_dmin(Some(DVec3::new(0.2, 0.15, 0.1)));
     editor
 }
@@ -908,7 +902,7 @@ fn orientation_is_source_owned_and_restored_without_changing_grade_on_load() {
                     .document
                     .accepted()
                     .project
-                    .source(id)
+                    .photo(id)
                     .unwrap()
                     .orientation,
                 Some(orientation)
@@ -917,10 +911,10 @@ fn orientation_is_source_owned_and_restored_without_changing_grade_on_load() {
                 .document
                 .accepted()
                 .project
-                .source(id)
+                .photo(id)
                 .unwrap()
                 .clone();
-            other.path = "second.ARW".into();
+            other.source = crate::project::Source::capture("second.ARW".into());
             other.orientation = Some(Orientation::default());
             other.crop = None;
             let layers = other.adjustment_layers.as_mut().unwrap();
@@ -960,7 +954,7 @@ fn orientation_is_source_owned_and_restored_without_changing_grade_on_load() {
             let ungraded = editor
                 .document
                 .fixture()
-                .register(Source::new("ungraded.ARW".into()))
+                .register(Photo::from_capture("ungraded.ARW".into()))
                 .unwrap();
             editor.browse_photo(ungraded, cx);
             assert_eq!(editor.photo_settings(), GradeSettings::default());
@@ -1043,10 +1037,10 @@ fn save_snapshot_flushes_current_photo_and_retains_other_source_settings() {
         .document
         .accepted()
         .project
-        .source(one)
+        .photo(one)
         .unwrap()
         .clone();
-    other.path = "unvisited.ARW".into();
+    other.source = crate::project::Source::capture("unvisited.ARW".into());
     let two = editor.document.fixture().register(other).unwrap();
     editor.set_test_photo_settings(|photo| {
         *photo = GradeSettings {
@@ -1082,7 +1076,7 @@ fn save_snapshot_flushes_current_photo_and_retains_other_source_settings() {
         let snapshot = crate::project::Project::load(&path).unwrap();
         assert_eq!(
             snapshot
-                .source(one)
+                .photo(one)
                 .unwrap()
                 .adjustment_layers
                 .as_ref()
@@ -1094,7 +1088,7 @@ fn save_snapshot_flushes_current_photo_and_retains_other_source_settings() {
         );
         assert_eq!(
             snapshot
-                .source(two)
+                .photo(two)
                 .unwrap()
                 .adjustment_layers
                 .as_ref()
@@ -1136,7 +1130,7 @@ fn navigation_and_view_state_do_not_dirty_a_saved_document() {
             let second = editor
                 .document
                 .fixture()
-                .register(Source::new("second.ARW".into()))
+                .register(Photo::from_capture("second.ARW".into()))
                 .unwrap();
             let directory = tempfile::tempdir().unwrap();
             let path = directory.path().join("project.antitone.json");
@@ -1156,7 +1150,7 @@ fn navigation_and_view_state_do_not_dirty_a_saved_document() {
             })));
             let current = editor.document.view().id().unwrap();
             let document = editor.document.accepted();
-            let facts = document.photo_facts(document.project.source(current).unwrap());
+            let facts = document.photo_facts(document.project.photo(current).unwrap());
             editor.browse_photo(second, cx);
             assert_eq!(editor.document.view().id(), Some(second));
             editor.browse_photo(current, cx);
@@ -1165,7 +1159,7 @@ fn navigation_and_view_state_do_not_dirty_a_saved_document() {
             let document = editor.document.accepted();
             assert!(Arc::ptr_eq(
                 &facts,
-                &document.photo_facts(document.project.source(selected).unwrap())
+                &document.photo_facts(document.project.photo(selected).unwrap())
             ));
             assert_eq!(document.project, before);
             assert!(!editor.document.dirty());
@@ -1216,7 +1210,7 @@ fn shortcut_save_captures_the_current_accepted_document_after_edit_commit() {
             let document = e.document.accepted();
             let record = &document
                 .project
-                .source(id)
+                .photo(id)
                 .unwrap()
                 .adjustment_layers
                 .as_ref()
@@ -1246,7 +1240,7 @@ fn shortcut_save_captures_the_current_accepted_document_after_edit_commit() {
                 e.document
                     .accepted()
                     .project
-                    .source(id)
+                    .photo(id)
                     .unwrap()
                     .adjustment_layers
                     .as_ref()
@@ -1274,7 +1268,7 @@ fn shortcut_save_captures_the_current_accepted_document_after_edit_commit() {
         assert_eq!(
             crate::project::Project::load(&path)
                 .unwrap()
-                .source(id)
+                .photo(id)
                 .unwrap()
                 .adjustment_layers
                 .as_ref()

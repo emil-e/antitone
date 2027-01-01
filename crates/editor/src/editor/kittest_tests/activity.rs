@@ -157,12 +157,12 @@ fn region_preparation_blocks_stage_navigation_until_cancelled() {
             editor.document.sampling_inputs.evict_all();
             let (provider, held) =
                 crate::editor::source::provider_fixture::ProviderFixture::holding(
-                    editor.source_backend.clone().unwrap(),
+                    editor.capture_backend.clone().unwrap(),
                     |_, _| true,
                 );
             let cold = crate::acquisition::Acquisition::new(
                 provider,
-                Arc::new(crate::source::PixelCache::new(0)),
+                Arc::new(crate::capture::PixelCache::new(0)),
                 None,
             );
             editor

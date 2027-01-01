@@ -31,8 +31,8 @@ use crate::{
 };
 use std::{cell::Cell, path::Path};
 
-fn scan() -> Arc<CapturedSource> {
-    CapturedSource::open(
+fn scan() -> Arc<LoadedCapture> {
+    LoadedCapture::open(
         &Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("tests/fixtures/raw/patches.dng"),
     )
@@ -63,7 +63,7 @@ fn look() -> Arc<LutAsset> {
 }
 
 fn request(
-    scan: &Arc<CapturedSource>,
+    scan: &Arc<LoadedCapture>,
     output: OutputReference,
     encoding: SampleEncoding,
 ) -> Request<'_> {

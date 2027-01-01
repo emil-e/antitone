@@ -8,11 +8,11 @@ use crate::{
         graph::original_image,
         stages::{flat_field::GpuFlatField, grading::Grading, interpretation::InputTransform},
     },
-    scan::CapturedSource,
+    source_recipe::{LoadedSource, SourcePixels, SourceRecipe},
 };
 
 pub(super) fn repaired_pixels(
-    source: &Arc<CapturedSource>,
+    source: &impl SourcePixels,
     recipe: &ImageRecipe,
     repair: &Repair,
     correction: Option<Arc<GpuFlatField>>,
@@ -35,14 +35,16 @@ pub(super) fn repaired_pixels(
     let limits = gpu.evaluation.device().limits();
     let (input, matrix) = recipe.neutral.processing_transform().unwrap();
     let image = original_image(
-        crate::photographic::camera::camera_source(source).unwrap(),
+        SourceRecipe::from_pixels(source, None)
+            .original(source, None)
+            .unwrap(),
         correction,
         InputTransform::new(input, matrix).unwrap(),
         Grading::new(
             &limits,
             Default::default(),
             GradingSnapshot::new(Vec::new()).unwrap(),
-            source.area(),
+            source.source_key().info().area.into(),
         )
         .unwrap(),
         std::slice::from_ref(repair),
@@ -101,7 +103,7 @@ pub(super) fn repaired_pixels(
 pub(in crate::editor) struct Image {
     recipe: Arc<ImageRecipe>,
     repair: Repair,
-    source: Arc<CapturedSource>,
+    source: Arc<LoadedSource>,
     correction: Option<Arc<GpuFlatField>>,
     gpu: GpuHandles,
 }
@@ -116,7 +118,13 @@ impl std::ops::Deref for Image {
 
 impl Image {
     pub fn same_definition(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.source, &other.source)
+        self.source.key() == other.source.key()
+            && self
+                .source
+                .inputs()
+                .leaves()
+                .zip(other.source.inputs().leaves())
+                .all(|(a, b)| Arc::ptr_eq(a, b))
             && self.recipe.neutral == other.recipe.neutral
             && self.repair == other.repair
     }
@@ -156,7 +164,7 @@ impl Editor {
         };
         let prepared = Arc::new(
             completed
-                .with_acquired_reference(&context.source, context.reference.as_ref())
+                .with_acquired_reference(&context.pixels, context.reference.as_ref())
                 .unwrap(),
         );
         prepared
@@ -166,7 +174,7 @@ impl Editor {
                 Arc::new(Image {
                     recipe: prepared.clone(),
                     repair: repair.clone(),
-                    source: context.source.clone(),
+                    source: context.pixels.clone(),
                     correction: context.correction.gpu().unwrap(),
                     gpu: self.gpu.clone().expect("image-query GPU"),
                 })

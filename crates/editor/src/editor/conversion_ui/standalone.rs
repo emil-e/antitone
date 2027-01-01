@@ -5,7 +5,7 @@ use crate::{
         Activities, Document, DocumentScope, context::Context, dialogs::Dialogs,
         history::Direction, status::Status, workspace_input::WorkspaceInput,
     },
-    project::Source,
+    project::Photo,
 };
 use egui::accesskit::Role;
 use egui_kittest::{
@@ -17,7 +17,7 @@ use egui_kittest::{
 fn negative_edits_only_when_enabled_and_picks_from_each_presented_visit() {
     let mut document = Document::default();
     let id = document
-        .register(Source::new("unavailable.dng".into()))
+        .register(Photo::from_capture("unavailable.dng".into()))
         .unwrap();
     let mut scope = DocumentScope::from(document);
     scope.viewer.reset(Some(id));

@@ -1,20 +1,23 @@
 use super::*;
 use crate::geometry::SourceRaster;
+use crate::source_recipe::SourceRecipe;
 
 /// Bounded original sample sites shared by statistical and spatial analysis.
 /// Native RGB remains uncorrected; positions follow the full active-source grid.
 pub struct AnalysisInput {
     grid: SourceRaster,
     rgb: Box<[[f32; 3]]>,
+    source_gain: f64,
 }
 
 pub(crate) const ANALYSIS_LONG_EDGE: u32 = 1024;
 const PHOTO_ANALYSIS_LONG_EDGE: u32 = 384;
 
 impl AnalysisInput {
-    /// Evaluate bounded original sites without averaging across film and holder boundaries.
+    /// Physical capture fixture for single-grid measurements without a project.
+    #[cfg(any(test, feature = "test-fixtures"))]
     pub fn capture(
-        source: &CapturedSource,
+        source: &LoadedCapture,
         context: &Context,
         queue: &Queue,
         cancelled: impl Fn() -> bool,
@@ -22,10 +25,11 @@ impl AnalysisInput {
         if cancelled() {
             return Ok(None);
         }
-        let light = crate::photographic::camera::camera_source(source)?;
+        let recipe = SourceRecipe::from_capture(source, None);
         Self::capture_at(
-            light,
-            source.area(),
+            recipe.original(source, None)?,
+            recipe.area(),
+            recipe.source_gain(),
             context,
             queue,
             ANALYSIS_LONG_EDGE,
@@ -33,9 +37,11 @@ impl AnalysisInput {
         )
     }
 
-    /// The two grids independently select original camera sites, never each other's samples.
+    /// Independently select original sites for statistics and photo inference.
+    /// Use a source without a roll flat field; fits apply their own correction to the sites.
     pub fn capture_with_photo_grid(
-        source: &CapturedSource,
+        source: &SourceRecipe,
+        light: crate::evaluation::Value,
         context: &Context,
         queue: &Queue,
         cancelled: impl Fn() -> bool,
@@ -43,11 +49,12 @@ impl AnalysisInput {
         if cancelled() {
             return Ok(None);
         }
-        let light = crate::photographic::camera::camera_source(source)?;
+        source.require_original(&light, None)?;
         let capture = |maximum| {
             Self::capture_at(
                 light.clone(),
                 source.area(),
+                source.source_gain(),
                 context,
                 queue,
                 maximum,
@@ -76,6 +83,7 @@ impl AnalysisInput {
     fn capture_at(
         light: crate::evaluation::Value,
         area: Rect,
+        source_gain: f64,
         context: &Context,
         queue: &Queue,
         maximum: u32,
@@ -84,7 +92,17 @@ impl AnalysisInput {
         let scale = (f64::from(maximum) / f64::from(area.width.max(area.height))).min(1.);
         let size = [area.width, area.height].map(|n| (f64::from(n) * scale).round().max(1.) as u32);
         let grid = SourceRaster::new(area, size)?;
-        Ok(sites::read(context, queue, light, grid, cancelled)?.map(|rgb| Self { grid, rgb }))
+        Ok(
+            sites::read(context, queue, light, grid, cancelled)?.map(|rgb| Self {
+                grid,
+                rgb,
+                source_gain,
+            }),
+        )
+    }
+
+    pub fn source_gain(&self) -> f64 {
+        self.source_gain
     }
 
     pub fn area(&self) -> Rect {

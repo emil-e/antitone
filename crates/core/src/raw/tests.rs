@@ -12,7 +12,7 @@ fn a_camera_patch_mean_includes_every_developed_pixel() {
     use crate::photographic::camera;
     let (device, queue) = crate::gpu::test_device();
     let context = crate::evaluation::Context::new(&device, Default::default());
-    let source = crate::scan::CapturedSource::open(file.path()).unwrap();
+    let source = crate::scan::LoadedCapture::open(file.path()).unwrap();
     let area = Rect::from([31, 31, 2, 2]);
     let read = |area, size| {
         camera::read(
@@ -123,7 +123,7 @@ fn portrait_sources_seed_the_composition_orientation_setting() {
         env!("CARGO_MANIFEST_DIR"),
         "/../../samples/raw-downloads/negative-scans/negadoctor-challenge-canondslr.CR2"
     ));
-    let raw = crate::scan::CapturedSource::open(path).unwrap();
+    let raw = crate::scan::LoadedCapture::open(path).unwrap();
     assert_eq!(raw.capture_flip().unwrap(), 6);
     assert_eq!(
         photo_orientation_from_libraw_flip(raw.capture_flip().unwrap()).unwrap(),
@@ -135,5 +135,5 @@ fn portrait_sources_seed_the_composition_orientation_setting() {
     // The developed raster keeps native sensor orientation; only the setting rotates.
     let image = raw.area();
     assert!(image.width > image.height);
-    assert_eq!(image, raw.capture().header().developed_area());
+    assert_eq!(image, raw.raw().header().developed_area());
 }

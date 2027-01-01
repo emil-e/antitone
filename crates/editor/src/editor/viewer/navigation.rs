@@ -1,14 +1,14 @@
-use super::{Gesture, PhotoView, SourceId, Viewer, source};
+use super::{Gesture, PhotoId, PhotoView, Viewer, source};
 use crate::editor::{ActivityOptions, SelectionTiming, context::Context, status};
 use std::{sync::Arc, time::Instant};
 
 pub(in crate::editor) enum Navigation {
-    Browse(SourceId),
+    Browse(PhotoId),
     Select(usize, Gesture),
     Step(isize),
     AfterRemoval(usize),
     Restore {
-        photo: Option<SourceId>,
+        photo: Option<PhotoId>,
         previous_index: usize,
         stage_changed: bool,
     },
@@ -62,9 +62,9 @@ impl Viewer {
             return;
         };
         cx.status(
-            roll.source(id)
+            roll.photo(id)
                 .ok()
-                .and_then(|source| source.path.file_name())
+                .and_then(|photo| photo.source.file_name())
                 .map_or_else(String::new, |name| name.to_string_lossy().into_owned()),
         );
         self.restart(cx);
@@ -112,10 +112,10 @@ impl Viewer {
 }
 
 impl PhotoView {
-    fn record_switch(&self, id: SourceId, started: Instant) {
+    fn record_switch(&self, id: PhotoId, started: Instant) {
         self.set_selection_timing(Some(Arc::new(SelectionTiming::new(Some(id), started))));
         log::debug!(
-            source_id = id.0,
+            photo_id = id.0,
             cache_hit = self.pending_proxy().is_some(),
             boundary = "admission",
             elapsed_ms = started.elapsed().as_secs_f64() * 1000.;
@@ -139,7 +139,7 @@ impl PhotoView {
         let source = self.id().map(|source| source.0);
         if let Some(timing) = self.selection_timing() {
             log::debug!(
-                source_id = source,
+                photo_id = source,
                 success = result.is_ok(),
                 boundary = "source_ready",
                 elapsed_ms = timing.started.elapsed().as_secs_f64() * 1000.;
@@ -150,7 +150,7 @@ impl PhotoView {
         match result {
             Ok(ready) => {
                 log::info!(
-                    source_id = source,
+                    photo_id = source,
                     width = ready.area().width,
                     height = ready.area().height;
                     "source_ready"
@@ -159,7 +159,7 @@ impl PhotoView {
                 status.set(format!(
                     "{} • {} × {}",
                     ready
-                        .key
+                        .key()
                         .path()
                         .file_name()
                         .unwrap_or_default()
@@ -170,7 +170,7 @@ impl PhotoView {
             }
             Err(error) => {
                 log::warn!(
-                    source_id = source,
+                    photo_id = source,
                     error = error.as_str();
                     "source_load_failed"
                 );

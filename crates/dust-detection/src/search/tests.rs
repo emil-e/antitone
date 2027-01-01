@@ -1,4 +1,5 @@
 use super::*;
+use antitone::scan::LoadedCapture;
 use burn::tensor::Device;
 use std::{path::Path, sync::LazyLock};
 
@@ -199,7 +200,7 @@ struct SourceSuggestion {
 }
 
 fn spots_in_source(
-    source: &CapturedSource,
+    source: &LoadedCapture,
     context: &Context,
     queue: &Queue,
     composition: Composition,
@@ -224,7 +225,7 @@ fn native_matches_reference() {
     let crop = std::env::var("ANTITONE_DUST_REFERENCE_CROP")
         .ok()
         .map(|s| serde_json::from_str(&s).unwrap());
-    let source = CapturedSource::open(Path::new(&path)).unwrap();
+    let source = LoadedCapture::open(Path::new(&path)).unwrap();
     let (context, queue) = device();
     let composition =
         Composition::with_crop(source.area(), Default::default(), Default::default(), crop)
@@ -250,7 +251,7 @@ fn combined_groups_cover_spot_only_locations_across_sensitivity() {
     let path = std::env::var("ANTITONE_DUST_TEST_RAW").unwrap();
     let frame: [u32; 4] =
         serde_json::from_str(&std::env::var("ANTITONE_TRIAL_WINDOW").unwrap()).unwrap();
-    let source = CapturedSource::open(Path::new(&path)).unwrap();
+    let source = LoadedCapture::open(Path::new(&path)).unwrap();
     let (context, queue) = device();
     let composition = Composition::with_crop(
         source.area(),

@@ -75,7 +75,7 @@ impl AuthoredRebate {
         };
 
         let inputs = document.spatial_inputs();
-        assert_eq!(inputs.len(), document.project.sources.len());
+        assert_eq!(inputs.len(), document.project.photos.len());
         let mut sources = Vec::with_capacity(inputs.len());
         for input in inputs {
             let [x, y, w, h] = input.area;
@@ -108,7 +108,7 @@ impl AuthoredRebate {
             };
             let mut row = document
                 .spatial_metadata
-                .source(input.source)
+                .source(input.photo)
                 .filter(|row| row.input == input)
                 .cloned()
                 .unwrap_or_else(|| SourceRegions {
@@ -145,7 +145,7 @@ impl AuthoredRebate {
 
 pub(in crate::editor) fn reviewed(
     document: Document,
-    areas: impl FnMut(SourceId) -> Areas,
+    areas: impl FnMut(PhotoId) -> Areas,
 ) -> Request {
     let areas = authored_areas(&document, areas);
     Request { document, areas }
@@ -153,16 +153,19 @@ pub(in crate::editor) fn reviewed(
 
 pub(in crate::editor) fn authored_areas(
     document: &Document,
-    mut areas: impl FnMut(SourceId) -> Areas,
+    mut areas: impl FnMut(PhotoId) -> Areas,
 ) -> Approved {
     let entries = document
         .project
-        .source_ids()
-        .map(|source| ReviewedPhoto {
-            source,
-            active: document.fixture_area(source).into(),
-            areas: areas(source),
-            file: document.file_key(&document.source_path(source).unwrap()),
+        .photo_ids()
+        .map(|photo| ReviewedPhoto {
+            photo,
+            active: document.fixture_area(photo).into(),
+            areas: areas(photo),
+            sources: document
+                .photo_facts(document.project.photo(photo).unwrap())
+                .files()
+                .clone(),
         })
         .collect();
     Approved { entries }
@@ -261,7 +264,7 @@ impl Editor {
             .is_some_and(|op| op.phase.borrow().fitting())
     }
 
-    pub(in crate::editor) fn review_areas(&self, id: SourceId) -> Option<Areas> {
+    pub(in crate::editor) fn review_areas(&self, id: PhotoId) -> Option<Areas> {
         let operation = self.document.active_analysis()?;
         let phase = operation.phase.borrow();
         Some(phase.review()?.approved.entry(id)?.areas.clone())

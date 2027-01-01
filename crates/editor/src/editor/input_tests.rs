@@ -33,9 +33,9 @@ fn missing_photos_do_not_gate_input_intent_save_or_undo_without_services_or_gpu(
         .scan_orientation_mut()
         .unwrap()
         .turn_clockwise();
-    let selected = document.project.sources[1].id;
+    let selected = document.project.photos[1].id;
     let [x, y, width, height] = document.fixture_area(selected);
-    let source = document.project.source_mut(selected).unwrap();
+    let source = document.project.photo_mut(selected).unwrap();
     source.crop = Some(crate::crop::Crop {
         center: [f64::from(x + width / 2), f64::from(y + height / 2)],
         size: [16, 16],
@@ -54,7 +54,7 @@ fn missing_photos_do_not_gate_input_intent_save_or_undo_without_services_or_gpu(
     editor.document.view().viewport_mut().zoom = Some(2.25);
     editor.document.negative.hold_midtone_colour = false;
     let previous = editor.visit_lifetime();
-    assert!(editor.source_backend.is_none());
+    assert!(editor.capture_backend.is_none());
     assert!(editor.document.view().preview().working.device().is_none());
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.request_input(InputSettings::Digital {}, cx));
@@ -74,7 +74,7 @@ fn missing_photos_do_not_gate_input_intent_save_or_undo_without_services_or_gpu(
             );
             assert!(!previous.is_live());
             assert!(!editor.document.negative.hold_midtone_colour);
-            assert_eq!(editor.document.accepted().project.sources, before.sources);
+            assert_eq!(editor.document.accepted().project.photos, before.photos);
             assert!(
                 editor
                     .document
@@ -149,7 +149,7 @@ fn missing_photos_do_not_gate_input_intent_save_or_undo_without_services_or_gpu(
                 editor.document.accepted().project.input,
                 InputSettings::Digital {}
             );
-            assert_eq!(editor.document.accepted().project.sources, before.sources);
+            assert_eq!(editor.document.accepted().project.photos, before.photos);
             assert_eq!(editor.document.view().id(), Some(selected));
             assert!(editor.document.view().viewport().zoom.is_none());
         });
@@ -264,17 +264,17 @@ fn replacing_the_document_retires_the_input_continuation_but_not_its_unanswered_
 
 fn camera_thumbnail_proxy(
     document: &Document,
-    id: SourceId,
+    id: PhotoId,
     acquisition: &crate::acquisition::Acquisition,
-) -> Arc<crate::source::SourceProxy> {
-    let facts = document.photo_facts(document.project.source(id).unwrap());
+) -> crate::photo_acquisition::ProxySamples {
+    let facts = document.photo_facts(document.project.photo(id).unwrap());
     pollster::block_on(async {
         let request = acquisition
             .photos
             .proxy(
-                &document.source_path(id).unwrap(),
+                &document.capture_path(id).unwrap(),
                 facts,
-                source_loading::Priority::Visible,
+                capture_loading::Priority::Visible,
             )
             .await
             .unwrap();
@@ -308,23 +308,27 @@ fn acquisition_shares_inspection_in_session_and_resolves_again_after_reopen() {
         .unwrap();
     let scope: DocumentScope = document.into();
     let before = scope.accepted().project.clone();
-    let id = before.sources[0].id;
+    let id = before.photos[0].id;
     let second = scope.capture();
     assert!(scope.accepted().known_info(id).is_err());
     assert!(second.known_info(id).is_err());
     let starts = Arc::new(AtomicUsize::new(0));
     let observed = starts.clone();
-    let loader = source_loading::SourceLoader::new();
+    let loader = capture_loading::CaptureLoader::new();
     let backend =
         source::provider_fixture::ProviderFixture::observing(loader.provider(None), move |_, _| {
             observed.fetch_add(1, Ordering::SeqCst);
         });
     let acquisition = crate::acquisition::Acquisition::new(backend, scope.cache.clone(), None);
-    let load = source::acquire(&scope.accepted(), id, acquisition.photos.sources.clone()).unwrap();
-    let photo = pollster::block_on(load).unwrap();
-    let scan = photo.capture;
+    let load = source::acquire(&scope.accepted(), id, acquisition.photos.captures.clone()).unwrap();
+    let scan = pollster::block_on(load).unwrap();
     assert_eq!(
-        scan.capture().header().colour.capture_balance(),
+        scan.inputs()
+            .first()
+            .raw()
+            .header()
+            .colour
+            .capture_balance(),
         Some([2., 1., 3.])
     );
     assert_eq!(&second.known_info(id).unwrap(), scan.info());
@@ -336,7 +340,7 @@ fn acquisition_shares_inspection_in_session_and_resolves_again_after_reopen() {
         1,
         "the live source lease must satisfy proxy demand"
     );
-    let sample = |source: &Arc<CapturedSource>| {
+    let sample = |source: &Arc<crate::source_recipe::LoadedSource>| {
         let area = source.area();
         crate::sampling::camera::reference(
             source,
@@ -369,18 +373,21 @@ fn acquisition_shares_inspection_in_session_and_resolves_again_after_reopen() {
     assert!(reopened.image_recipe(id).is_err());
     std::fs::copy(changed.path(), &path).unwrap();
     let reopened: DocumentScope = reopened.into();
-    let cold = source_loading::SourceLoader::new();
-    let acquired = prepare_source(&reopened.accepted(), id, &cold, None);
+    let cold = capture_loading::CaptureLoader::new();
+    let acquired = prepare_photo(&reopened.accepted(), id, &cold, None);
     assert_eq!(
-        acquired.capture.capture().header().colour.capture_balance(),
+        acquired
+            .inputs()
+            .first()
+            .raw()
+            .header()
+            .colour
+            .capture_balance(),
         Some([4., 1., 2.])
     );
-    assert_ne!(
-        acquired.key.info().transforms.as_shot.unwrap(),
-        first_matrix
-    );
+    assert_ne!(acquired.info().transforms.as_shot.unwrap(), first_matrix);
     assert_eq!(
-        sample(&acquired.capture),
+        sample(&acquired),
         pixel,
         "as-shot balance belongs to interpretation"
     );
@@ -388,10 +395,10 @@ fn acquisition_shares_inspection_in_session_and_resolves_again_after_reopen() {
     loader.close();
 }
 
-fn editor_with_loader(loader: source_loading::SourceLoader, document: Document) -> Editor {
+fn editor_with_loader(loader: capture_loading::CaptureLoader, document: Document) -> Editor {
     let mut editor = super::tests::authored_fixture(&[]);
-    editor.set_source_backend(Some(loader.provider(None)), None);
-    editor.source_loader = Some(loader);
+    editor.set_capture_backend(Some(loader.provider(None)), None);
+    editor.capture_loader = Some(loader);
     editor.document = editor.replacement(document);
     assert!(editor.document.view().preview().working.device().is_some());
     editor
@@ -403,16 +410,16 @@ fn switching_to_digital_shares_the_inflight_capture_and_acquires_the_missing_ref
     let raw = crate::raw_fixture::bayer_dng_with_as_shot([1800, 2200, 2800], [2, 1, 3]);
     let mut document = Document::default();
     document.import(&[raw.path().into()]).unwrap();
-    let loader = source_loading::SourceLoader::new();
+    let loader = capture_loading::CaptureLoader::new();
     let mut editor = editor_with_loader(loader.clone(), document);
     let (provider, held) = ProviderFixture::holding_after_acquisition(
-        editor.source_backend.clone().unwrap(),
-        |_, priority| priority == source_loading::Priority::Foreground,
+        editor.capture_backend.clone().unwrap(),
+        |_, priority| priority == capture_loading::Priority::Foreground,
     );
-    editor.set_source_backend(Some(provider), None);
+    editor.set_capture_backend(Some(provider), None);
     with_application(editor, |app| {
         app.enter(|editor, cx| {
-            editor.browse_photo(editor.document.accepted().project.sources[0].id, cx)
+            editor.browse_photo(editor.document.accepted().project.photos[0].id, cx)
         });
         let old = held.wait_in(app, Duration::from_secs(15));
         let old_view = app.read(|editor| editor.visit_lifetime());
@@ -428,7 +435,7 @@ fn switching_to_digital_shares_the_inflight_capture_and_acquires_the_missing_ref
                 Some("Input stage")
             );
         });
-        let key = old.key.clone();
+        let key = crate::source_recipe::SourceKey::from(old.key.clone());
         assert!(
             old.resume(),
             "switching stages must not withdraw the physical request"
@@ -439,8 +446,10 @@ fn switching_to_digital_shares_the_inflight_capture_and_acquires_the_missing_ref
         app.read(|editor| {
             let ready = editor.document.view().loaded().expect("new interpretation");
             assert!(held.take().is_none(), "no second decode");
-            assert_eq!(ready.key, key);
-            assert!(ready.reference.is_some());
+            assert_eq!(ready.key(), &key);
+            let id = editor.document.view().id().unwrap();
+            let document = editor.document.accepted();
+            let reference = document.exposure_slot(id).get().unwrap();
             assert_eq!(
                 editor
                     .document
@@ -448,7 +457,7 @@ fn switching_to_digital_shares_the_inflight_capture_and_acquires_the_missing_ref
                     .unwrap()
                     .neutral
                     .starting_exposure(),
-                ready.reference.as_ref()
+                Some(reference)
             );
             assert_eq!(
                 editor.document.accepted().project.input,
@@ -467,8 +476,8 @@ fn stage_changes_and_history_reuse_the_lease_without_optional_retention() {
     let raw = crate::raw_fixture::bayer_dng_with_as_shot([1800, 2200, 2800], [2, 1, 3]);
     let mut document = Document::default();
     document.import(&[raw.path().into()]).unwrap();
-    let id = document.project.sources[0].id;
-    let loader = source_loading::SourceLoader::new();
+    let id = document.project.photos[0].id;
+    let loader = capture_loading::CaptureLoader::new();
     let mut editor = editor_with_loader(loader.clone(), document);
     let requests = Arc::new(AtomicUsize::new(0));
     let observed = requests.clone();
@@ -476,7 +485,7 @@ fn stage_changes_and_history_reuse_the_lease_without_optional_retention() {
         source::provider_fixture::ProviderFixture::observing(loader.provider(None), move |_, _| {
             observed.fetch_add(1, Ordering::SeqCst);
         });
-    editor.set_source_backend(Some(backend), None);
+    editor.set_capture_backend(Some(backend), None);
     editor.document.cache.set_budget(0);
     with_application(editor, |app| {
         let settled = |editor: &Editor| {
@@ -486,7 +495,7 @@ fn stage_changes_and_history_reuse_the_lease_without_optional_retention() {
         app.run_until(Duration::from_secs(15), settled);
         let film = app.read(|editor| {
             let film = editor.document.view().loaded().unwrap();
-            assert!(film.reference.is_none());
+            assert!(editor.document.accepted().exposure_slot(id).get().is_none());
             assert!(
                 editor.document.view().preview().developed_proxy().is_none(),
                 "a cold visit should not generate a provisional image"
@@ -497,10 +506,14 @@ fn stage_changes_and_history_reuse_the_lease_without_optional_retention() {
         app.run_until(Duration::from_secs(15), settled);
         let reference = app.read(|editor| {
             let digital = editor.document.view().loaded().unwrap();
-            assert!(Arc::ptr_eq(&film.capture, &digital.capture));
-            let reference = digital
-                .reference
-                .expect("Digital metered the retained capture");
+            assert!(Arc::ptr_eq(&film, &digital));
+            let reference = editor
+                .document
+                .accepted()
+                .exposure_slot(id)
+                .get()
+                .expect("Digital metered the retained capture")
+                .clone();
             #[cfg(target_os = "macos")]
             {
                 assert!(matches!(
@@ -516,7 +529,7 @@ fn stage_changes_and_history_reuse_the_lease_without_optional_retention() {
             app.run_until(Duration::from_secs(15), settled);
             app.read(|editor| {
                 let ready = editor.document.view().loaded().unwrap();
-                assert!(Arc::ptr_eq(&film.capture, &ready.capture));
+                assert!(Arc::ptr_eq(&film, &ready));
                 let recipe = editor.document.photograph().unwrap();
                 assert_eq!(
                     recipe.neutral.starting_exposure(),
@@ -548,22 +561,22 @@ fn missing_and_corrupt_photos_fail_locally_while_mixed_camera_photos_load_after_
     let mut document = Document::default();
     document.project.input = InputSettings::Digital {};
     document.import(&paths).unwrap();
-    let accepted_sources = document.project.sources.clone();
-    let ids: Vec<_> = document.project.source_ids().collect();
+    let accepted_sources = document.project.photos.clone();
+    let ids: Vec<_> = document.project.photo_ids().collect();
     std::fs::remove_file(&paths[1]).unwrap();
     std::fs::write(&paths[2], b"not a RAW file").unwrap();
-    let loader = source_loading::SourceLoader::new();
+    let loader = capture_loading::CaptureLoader::new();
     with_application(editor_with_loader(loader.clone(), document), |app| {
         app.enter(|editor, cx| editor.request_input(InputSettings::default(), cx));
         app.read(|editor| {
             assert!(editor.document.accepted().project.input.is_negative());
-            assert_eq!(editor.document.accepted().project.sources, accepted_sources);
+            assert_eq!(editor.document.accepted().project.photos, accepted_sources);
         });
         app.enter(|editor, cx| editor.browse_photo(ids[0], cx));
         app.run_until(Duration::from_secs(15), |editor| {
             !editor.document.view().loading()
         });
-        let pixels = app.read(|editor| editor.document.view().loaded().unwrap().capture.clone());
+        let pixels = app.read(|editor| editor.document.view().loaded().unwrap());
         for (&id, path) in ids[1..3].iter().zip(&paths[1..3]) {
             app.enter(|editor, cx| editor.browse_photo(id, cx));
             app.run_until(Duration::from_secs(15), |editor| {
@@ -584,7 +597,7 @@ fn missing_and_corrupt_photos_fail_locally_while_mixed_camera_photos_load_after_
                     editor.status
                 );
                 assert!(editor.document.accepted().project.input.is_negative());
-                assert_eq!(editor.document.accepted().project.sources, accepted_sources);
+                assert_eq!(editor.document.accepted().project.photos, accepted_sources);
                 assert_eq!(editor.document.view().id(), Some(id));
             });
         }
@@ -595,7 +608,7 @@ fn missing_and_corrupt_photos_fail_locally_while_mixed_camera_photos_load_after_
         app.read(|editor| {
             let ready = editor.document.view().loaded().unwrap();
             assert_ne!(
-                ready.key.info().transforms.unity,
+                ready.info().transforms.unity,
                 pixels.info().transforms.unity
             );
             assert!(editor.document.accepted().project.input.is_negative());
@@ -607,7 +620,7 @@ fn missing_and_corrupt_photos_fail_locally_while_mixed_camera_photos_load_after_
         app.read(|editor| {
             let ready = editor.document.view().loaded().unwrap();
             assert!(
-                Arc::ptr_eq(&pixels, &ready.capture),
+                Arc::ptr_eq(pixels.inputs().first(), ready.inputs().first()),
                 "compatible live cache inputs remain reusable after other photos fail"
             );
             assert_eq!(
@@ -619,7 +632,7 @@ fn missing_and_corrupt_photos_fail_locally_while_mixed_camera_photos_load_after_
                     .processing_transform()
                     .unwrap()
                     .1,
-                ready.key.info().transforms.unity
+                ready.info().transforms.unity
             );
             assert_eq!(
                 editor.history_label(history::Direction::Undo),

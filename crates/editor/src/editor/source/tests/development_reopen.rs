@@ -19,15 +19,15 @@ fn cold_uninspected_recipe_requires_header_orientation_unless_an_edit_supplies_i
         .unwrap();
     document.save(&path, Save::New).unwrap();
     let mut opened = Project::load(&path).unwrap();
-    let id = opened.sources[0].id;
+    let id = opened.photos[0].id;
     let facts =
-        crate::photo_acquisition::PhotoFacts::new(crate::source::FileKey::new(raw.path()), None);
+        crate::photo_acquisition::PhotoFacts::new(crate::capture::FileKey::new(raw.path()), None);
     let photos = crate::photo_acquisition::Photos {
-        sources: crate::source::SourceLoader::new().provider(None),
+        captures: crate::capture::CaptureLoader::new().provider(None),
     };
     let key = pollster::block_on(photos.source_key(raw.path(), &facts)).unwrap();
     let area = crate::geometry::SourceRegion::from(key.info().area);
-    opened.source_mut(id).unwrap().crop = Some(crate::crop::Crop::from_region(
+    opened.photo_mut(id).unwrap().crop = Some(crate::crop::Crop::from_region(
         [area.x + 8, area.y + 8, 24, 16].into(),
     ));
     assert!(matches!(
@@ -38,7 +38,7 @@ fn cold_uninspected_recipe_requires_header_orientation_unless_an_edit_supplies_i
     ));
     let composition = opened
         .image_recipe_with_reference(
-            opened.source(id).unwrap(),
+            opened.photo(id).unwrap(),
             facts.binding().unwrap(),
             None,
             facts.initial_orientation(),
@@ -47,7 +47,7 @@ fn cold_uninspected_recipe_requires_header_orientation_unless_an_edit_supplies_i
         .composition;
     assert_eq!(composition.size(), [16, 24]);
 
-    opened.source_mut(id).unwrap().orientation = Some(Default::default());
+    opened.photo_mut(id).unwrap().orientation = Some(Default::default());
     let recipe = opened.image_recipe(id, facts.binding().unwrap()).unwrap();
     assert_eq!(recipe.composition.size(), [24, 16]);
 }
@@ -63,10 +63,10 @@ fn cold_digital_reopen_uses_current_as_shot_wb_and_keeps_authored_wb() {
     let mut document = Document::default();
     document.project.input = InputSettings::Digital {};
     document.import(std::slice::from_ref(&path)).unwrap();
-    let id = document.project.sources[0].id;
+    let id = document.project.photos[0].id;
     let layers = document
         .project
-        .source_mut(id)
+        .photo_mut(id)
         .unwrap()
         .adjustment_layers
         .as_mut()
@@ -78,7 +78,7 @@ fn cold_digital_reopen_uses_current_as_shot_wb_and_keeps_authored_wb() {
         .unwrap();
     let project_path = directory.path().join("accepted.antitone");
     document.save(&project_path, Save::New).unwrap();
-    let baseline = CapturedSource::open(&path).unwrap();
+    let baseline = LoadedCapture::open(&path).unwrap();
     let pixels = camera_cells(&baseline);
     assert!(
         pixels
@@ -90,9 +90,9 @@ fn cold_digital_reopen_uses_current_as_shot_wb_and_keeps_authored_wb() {
     // Only the declared as-shot neutral changes; sensor samples and camera profile are identical.
     std::fs::remove_file(&path).unwrap();
     std::fs::copy(changed.path(), &path).unwrap();
-    let current_default = CapturedSource::open(&path).unwrap();
+    let current_default = LoadedCapture::open(&path).unwrap();
     assert_eq!(
-        current_default.capture().header().colour.capture_balance(),
+        current_default.raw().header().colour.capture_balance(),
         Some([4., 1., 2.])
     );
     assert_ne!(current_default.info().transforms.as_shot.unwrap(), previous);
@@ -104,16 +104,19 @@ fn cold_digital_reopen_uses_current_as_shot_wb_and_keeps_authored_wb() {
     let opened = Document::open(&project_path).unwrap();
     assert!(!opened.dirty());
     assert_eq!(
-        opened.project.source(id).unwrap().grade_snapshot().layers()[0]
+        opened.project.photo(id).unwrap().grade_snapshot().layers()[0]
             .grade
             .wb
             .warmth,
         0.125
     );
-    let loader = source_loading::SourceLoader::new();
-    let scan = crate::editor::prepare_source(&opened, id, &loader, None).capture;
+    let loader = capture_loading::CaptureLoader::new();
+    let scan = crate::editor::prepare_photo(&opened, id, &loader, None);
     assert_eq!(scan.info(), current_default.info());
-    assert_eq!(camera_cells(&scan), camera_cells(&current_default));
+    assert_eq!(
+        camera_cells(scan.inputs().first()),
+        camera_cells(&current_default)
+    );
     loader.close();
 }
 
@@ -127,7 +130,7 @@ fn alternate_wb_resolves_again_from_raw_on_reopen_without_remetering_digital() {
     std::fs::copy(original.path(), &raw).unwrap();
     let mut document = Document::default();
     document.import(std::slice::from_ref(&raw)).unwrap();
-    let id = document.project.sources[0].id;
+    let id = document.project.photos[0].id;
     document.project.input = InputSettings::Digital {};
     let scope: DocumentScope = document.into();
     let ev = 1.25;
@@ -136,45 +139,57 @@ fn alternate_wb_resolves_again_from_raw_on_reopen_without_remetering_digital() {
         .exposure_slot(id)
         .set(ReferenceExposure::Recorded(ev))
         .unwrap();
-    let loader = source_loading::SourceLoader::new();
+    let loader = capture_loading::CaptureLoader::new();
     let load = |scope: &DocumentScope| {
         pollster::block_on(acquire(&scope.accepted(), id, loader.provider(None)).unwrap()).unwrap()
     };
     let first = load(&scope);
     assert_eq!(
-        first.capture.capture().header().colour.capture_balance(),
+        first
+            .inputs()
+            .first()
+            .raw()
+            .header()
+            .colour
+            .capture_balance(),
         Some([2., 1., 3.])
     );
-    let original_matrix = first.key.info().transforms.as_shot.unwrap();
-    assert_eq!(first.key, scope.accepted().source_key(id).unwrap());
+    let original_matrix = first.info().transforms.as_shot.unwrap();
+    assert_eq!(first.key(), &scope.accepted().source_key(id).unwrap());
 
     let path = directory.path().join("roll.antitone");
     scope.capture().save(&path, Save::New).unwrap();
     let wire: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     assert!(wire.get("development_metadata").is_none());
-    assert_eq!(wire["sources"][0]["starting_ev"], ev);
+    assert_eq!(wire["photos"][0]["source"]["starting_ev"], ev);
 
     drop((first, scope));
     loader.close();
     std::fs::remove_file(&raw).unwrap();
     std::fs::copy(updated.path(), &raw).unwrap();
     let reopened: DocumentScope = Document::open(&path).unwrap().into();
-    let loader = source_loading::SourceLoader::new();
-    let second = crate::editor::prepare_source(&reopened.accepted(), id, &loader, None);
+    let loader = capture_loading::CaptureLoader::new();
+    let second = crate::editor::prepare_photo(&reopened.accepted(), id, &loader, None);
     assert_eq!(
-        second.capture.capture().header().colour.capture_balance(),
+        second
+            .inputs()
+            .first()
+            .raw()
+            .header()
+            .colour
+            .capture_balance(),
         Some([4., 1., 2.])
     );
-    assert_ne!(
-        second.key.info().transforms.as_shot.unwrap(),
-        original_matrix
+    assert_ne!(second.info().transforms.as_shot.unwrap(), original_matrix);
+    assert_eq!(
+        reopened.accepted().exposure_slot(id).get(),
+        Some(&ReferenceExposure::Recorded(ev))
     );
-    assert_eq!(second.reference, Some(ReferenceExposure::Recorded(ev)));
     let recipe = reopened.accepted().image_recipe(id).unwrap();
     let (_, matrix) = recipe.neutral.processing_transform().unwrap();
     assert_eq!(
         matrix,
-        second.key.info().transforms.as_shot.unwrap() * ev.exp2()
+        second.info().transforms.as_shot.unwrap() * ev.exp2()
     );
     assert!(!reopened.dirty());
     loader.close();
@@ -194,7 +209,7 @@ fn cold_acquisition_uses_the_current_dng_matrix_for_preview_and_export() {
     let mut document = Document::default();
     document.project.input = InputSettings::Digital {};
     document.import(std::slice::from_ref(&raw)).unwrap();
-    let id = document.project.sources[0].id;
+    let id = document.project.photos[0].id;
     let ev = 0.75;
     document
         .exposure_slot(id)
@@ -204,8 +219,8 @@ fn cold_acquisition_uses_the_current_dng_matrix_for_preview_and_export() {
     let path = dir.path().join("roll.antitone");
     document.save(&path, Save::New).unwrap();
     let wire: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    assert!(wire["sources"][0].get("white_balance").is_none());
-    assert!(wire["sources"][0].get("camera_to_ap1").is_none());
+    assert!(wire["photos"][0]["source"].get("white_balance").is_none());
+    assert!(wire["photos"][0]["source"].get("camera_to_ap1").is_none());
 
     std::fs::remove_file(&raw).unwrap();
     let missing = Document::open(&path).unwrap();
@@ -213,10 +228,10 @@ fn cold_acquisition_uses_the_current_dng_matrix_for_preview_and_export() {
     std::fs::copy(updated.path(), &raw).unwrap();
     let reopened: DocumentScope = Document::open(&path).unwrap().into();
 
-    let loader = source_loading::SourceLoader::new();
-    let acquired = crate::editor::prepare_source(&reopened.accepted(), id, &loader, None);
+    let loader = capture_loading::CaptureLoader::new();
+    let acquired = crate::editor::prepare_photo(&reopened.accepted(), id, &loader, None);
     let preview = reopened.accepted().image_recipe(id).unwrap();
-    let current_matrix = acquired.key.info().transforms.as_shot.unwrap();
+    let current_matrix = acquired.info().transforms.as_shot.unwrap();
     assert_ne!(original_matrix, current_matrix);
     assert_eq!(
         preview.neutral.processing_transform().unwrap().1,
@@ -225,7 +240,7 @@ fn cold_acquisition_uses_the_current_dng_matrix_for_preview_and_export() {
 
     let project = Project::load(&path).unwrap();
     let export = project
-        .image_recipe_for_capture(id, &acquired.capture, None)
+        .image_recipe_for_capture(id, acquired.inputs().first().as_ref(), None)
         .unwrap();
     assert_eq!(
         export.neutral.processing_transform().unwrap().1,
@@ -245,15 +260,21 @@ fn open_keeps_the_map_when_the_reference_is_unavailable() {
     }
     let mut document = Document::default();
     document.import(&[photo, reference.clone()]).unwrap();
-    let photo_id = document.project.sources[0].id;
-    let reference_id = document.project.sources[1].id;
+    let photo_id = document.project.photos[0].id;
+    let reference_id = document.project.photos[1].id;
     let actual = document.fixture_area(photo_id);
     let map = Arc::new(
         crate::flat_field::FlatField::from_nodes(actual, [2, 2], vec![DVec3::splat(1.1); 4])
             .unwrap(),
     );
     let settings = FlatFieldSettings::new(
-        document.project.source(reference_id).unwrap().path.clone(),
+        document
+            .project
+            .photo(reference_id)
+            .unwrap()
+            .source
+            .file_name()
+            .unwrap(),
         map.clone(),
     );
     *document.project.input.flat_field_mut().unwrap() = Some(settings);
@@ -262,16 +283,16 @@ fn open_keeps_the_map_when_the_reference_is_unavailable() {
         .remove_from_filmstrip(reference_id)
         .unwrap();
     document.project.input.film_baseline_mut().unwrap().exposure = 0.375;
-    let recorded = document.project.source(photo_id).unwrap().clone();
+    let recorded = document.project.photo(photo_id).unwrap().clone();
     let path = directory.path().join("map.antitone");
     document.save(&path, Save::New).unwrap();
     std::fs::remove_file(reference).unwrap();
     let opened = Document::open(&path).unwrap();
     assert!(!opened.dirty());
-    assert_eq!(opened.project.source(photo_id).unwrap(), &recorded);
+    assert_eq!(opened.project.photo(photo_id).unwrap(), &recorded);
     assert_eq!(opened.project.input.film_baseline().exposure, 0.375);
     assert_eq!(opened.project.input.flat_field().unwrap().map, map);
-    assert!(opened.project.source(reference_id).is_err());
+    assert!(opened.project.photo(reference_id).is_err());
 }
 
 #[test]
@@ -298,14 +319,14 @@ fn cold_preparation_and_export_acquire_captures_on_both_backends() {
                 .into()
             };
             document.import(std::slice::from_ref(&path)).unwrap();
-            let id = document.project.sources[0].id;
+            let id = document.project.photos[0].id;
             let expected = document.known_info(id).unwrap();
             assert_eq!(
                 crate::raw::capture::Decode::new(&path).unwrap().uses_sdk(),
                 sdk,
                 "the fixture must exercise the named decoder"
             );
-            let record = document.project.source_mut(id).unwrap();
+            let record = document.project.photo_mut(id).unwrap();
             let layers = record.adjustment_layers.as_mut().unwrap();
             layers
                 .edit(layers.records()[0].id, |layer| layer.grade.exposure = 0.375)
@@ -321,8 +342,16 @@ fn cold_preparation_and_export_acquire_captures_on_both_backends() {
                     )
                     .unwrap(),
                 );
-                let field =
-                    FlatFieldSettings::new(document.project.source(id).unwrap().path.clone(), map);
+                let field = FlatFieldSettings::new(
+                    document
+                        .project
+                        .photo(id)
+                        .unwrap()
+                        .source
+                        .file_name()
+                        .unwrap(),
+                    map,
+                );
                 *document.project.input.flat_field_mut().unwrap() = Some(field);
             }
             let baseline = ReferenceExposure::Matched(StartingExposure {
@@ -342,7 +371,7 @@ fn cold_preparation_and_export_acquire_captures_on_both_backends() {
             assert!(!opened.dirty(), "opening metadata must not edit the grade");
             assert_eq!(opened.project, saved.project);
             assert_eq!(
-                reopened_project.source(id).unwrap().starting_ev,
+                reopened_project.photo(id).unwrap().source.starting_ev(),
                 digital.then(|| baseline.ev())
             );
             let opened: DocumentScope = opened.into();
@@ -356,48 +385,51 @@ fn cold_preparation_and_export_acquire_captures_on_both_backends() {
             );
             pollster::block_on(correction.clone().wait_until_ready()).unwrap();
             assert_eq!(correction.prepared().is_some(), !digital);
-            let loader = source_loading::SourceLoader::new();
-            let ready = crate::editor::prepare_source(
+            let loader = capture_loading::CaptureLoader::new();
+            let ready = crate::editor::prepare_photo(
                 &opened.accepted(),
                 id,
                 &loader,
                 Some(opened.cache.clone()),
             );
-            assert!(
-                matches!(ready.capture.capture().samples(), crate::raw::capture::Samples::Mosaic {pattern,..} if pattern.period() == 2)
-            );
+            assert!(matches!(
+                ready.inputs().first().raw().samples(),
+                crate::raw::capture::Samples::Mosaic { pattern, .. } if pattern.period() == 2
+            ));
             let context = Context {
-                source: ready.capture.clone(),
-                reference: ready.reference.clone(),
+                pixels: ready,
+                reference: opened.accepted().exposure_slot(id).get().cloned(),
                 correction,
             };
-            assert_eq!(context.source.info(), &expected);
+            assert_eq!(context.pixels.info(), &expected);
             if digital {
                 assert_eq!(
-                    ready.reference,
+                    context.reference,
                     Some(ReferenceExposure::Recorded(baseline.ev()))
                 );
             }
-            assert_eq!(ready.area(), context.source.area());
+            let capture = context.pixels.inputs().first();
+            assert_eq!(context.pixels.area(), capture.area());
             let provider = loader.provider(None);
+            let key = context.pixels.key().inputs().first().clone();
             assert!(
-                pollster::block_on(provider.load_preview(ready.key.clone()))
+                pollster::block_on(provider.load_preview(key))
                     .unwrap()
                     .is_some()
             );
             let recipe = reopened_project
-                .image_recipe_for_capture(id, &ready.capture, None)
+                .image_recipe_for_capture(id, capture, None)
                 .unwrap();
-            assert_eq!(recipe.composition.area(), ready.area());
+            assert_eq!(recipe.composition.area(), context.pixels.area());
             let prepared_recipe = recipe
-                .with_acquired_reference(&context.source, context.reference.as_ref())
+                .with_acquired_reference(&context.pixels, context.reference.as_ref())
                 .unwrap();
             assert_eq!(
                 prepared_recipe.neutral.starting_exposure(),
                 context.reference.as_ref()
             );
             assert_eq!(
-                prepared_recipe.neutral.correction(),
+                prepared_recipe.neutral.source.correction(),
                 context.correction.map()
             );
             assert!(prepared_recipe.repairs.is_empty());
@@ -408,7 +440,7 @@ fn cold_preparation_and_export_acquire_captures_on_both_backends() {
             let request = pollster::block_on(
                 crate::gpu_export::PreparedExport::new(&renderer, plan)
                     .unwrap()
-                    .calculation(&context.source, &prepared_recipe),
+                    .calculation(&context.pixels, &prepared_recipe),
             )
             .unwrap();
             crate::gpu_export::write(

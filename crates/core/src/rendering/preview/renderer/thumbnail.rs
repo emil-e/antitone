@@ -8,14 +8,14 @@ use crate::{
     image_recipe::ImageRecipe,
     photographic::graph::view_source::SourceRequest,
     rendering::preview::{
-        CameraCalculation, DisplayTexture, GpuSourceProxy, view::rendering::display_evaluation,
+        CameraCalculation, DisplayTexture, GpuCaptureProxy, view::rendering::display_evaluation,
     },
 };
 use std::sync::Arc;
 
 /// A complete graded thumbnail calculation and the source retained for later edits.
 pub struct ThumbnailCalculation {
-    camera: Arc<GpuSourceProxy>,
+    camera: Arc<GpuCaptureProxy>,
     evaluation: crate::evaluation::Evaluation,
     target: OutputTarget,
 }
@@ -23,11 +23,11 @@ pub struct ThumbnailCalculation {
 /// Completed presentation pixels and the camera input for the next edit.
 /// The calculation and its submission are finished before this escapes the worker.
 pub struct FinishedThumbnail {
-    pub camera: Arc<GpuSourceProxy>,
+    pub camera: Arc<GpuCaptureProxy>,
     pub texture: Arc<DisplayTexture>,
 }
 
-impl GpuSourceProxy {
+impl GpuCaptureProxy {
     pub(crate) fn thumbnail_request(&self) -> Result<SourceRequest, Error> {
         let area = self.raster().region();
         let composition = Composition::new(area, Default::default(), Default::default())?;
@@ -42,7 +42,7 @@ impl GpuSourceProxy {
 impl PreviewRenderer {
     pub fn resident_proxy(
         &self,
-        proxy: Arc<GpuSourceProxy>,
+        proxy: Arc<GpuCaptureProxy>,
         target: OutputTarget,
     ) -> Result<Arc<CameraCalculation>, Error> {
         proxy.require_device(&self.queue)?;
@@ -57,7 +57,7 @@ impl PreviewRenderer {
 
     pub async fn thumbnail(
         &self,
-        camera: Arc<GpuSourceProxy>,
+        camera: Arc<GpuCaptureProxy>,
         recipe: Arc<ImageRecipe>,
         target: OutputTarget,
     ) -> Result<ThumbnailCalculation, Error> {

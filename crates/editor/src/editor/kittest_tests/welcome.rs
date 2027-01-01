@@ -112,7 +112,7 @@ fn picker_cancellation_keeps_welcome_and_successful_import_enters_the_workspace(
             );
             assert!(!editor.workspace_input.is_blocked());
             assert!(editor.welcome);
-            assert!(editor.document.accepted().project.sources.is_empty());
+            assert!(editor.document.accepted().project.photos.is_empty());
         });
 
         let scan = fixture("patches.dng");
@@ -123,7 +123,7 @@ fn picker_cancellation_keeps_welcome_and_successful_import_enters_the_workspace(
             .get_by_role_and_label(Role::Button, "Add Scans…")
             .click();
         wait_for(&mut harness, |editor| {
-            !editor.document.accepted().project.sources.is_empty()
+            !editor.document.accepted().project.photos.is_empty()
         });
         harness.read(|editor| {
             assert!(!editor.welcome);
@@ -182,7 +182,7 @@ fn menu_open_rechecks_availability_after_welcome_starts_an_import() {
         wait_for(&mut harness, |editor| !editor.welcome);
         harness.read(|editor| {
             assert!(editor.file_picker.file.is_some());
-            assert!(!editor.document.accepted().project.sources.is_empty());
+            assert!(!editor.document.accepted().project.photos.is_empty());
         });
     });
 }
@@ -246,7 +246,7 @@ fn welcome_open_button_and_native_menu_use_the_same_guarded_open() {
                 wait_for(&mut harness, |editor| !editor.document.dirty());
                 harness.read(|editor| {
                     assert_eq!(editor.document.accepted().path.as_ref(), Some(&path));
-                    assert!(editor.document.accepted().project.sources.is_empty());
+                    assert!(editor.document.accepted().project.photos.is_empty());
                     assert!(!editor.welcome);
                     assert!(!editor.workspace_input.is_blocked());
                 });
@@ -432,7 +432,7 @@ fn new_project_button_and_shortcut_leave_welcome_for_an_empty_workspace() {
             harness.read(|editor| {
                 assert!(!editor.workspace_input.is_blocked());
                 assert!(!editor.welcome);
-                assert!(editor.document.accepted().project.sources.is_empty());
+                assert!(editor.document.accepted().project.photos.is_empty());
                 assert_eq!(editor.inspector_tab, ui::InspectorTab::Conversion);
             });
         });

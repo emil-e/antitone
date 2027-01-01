@@ -17,7 +17,7 @@ fn project_and_photo_edits_publish_one_version_per_commit() {
     let mut edit = editor.edit_photo("Rotate").unwrap();
     for _ in 0..2 {
         edit.update(|project| {
-            let source = project.source_mut(photo).unwrap();
+            let source = project.photo_mut(photo).unwrap();
             source.orientation.get_or_insert_default().turn_clockwise();
         })
         .unwrap();
@@ -43,7 +43,7 @@ fn document_edits_share_admission_and_publish_registered_source_metadata_with_hi
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("reference.raw");
     std::fs::write(&path, b"file identity fixture").unwrap();
-    let expected = crate::source::FileKey::new(&path);
+    let expected = crate::capture::FileKey::new(&path);
     let mut edit = editor.edit_document("Document edit").unwrap();
     assert!(editor.edit_document("Another document").is_err());
     assert!(editor.edit_project("Project edit").is_err());
@@ -51,33 +51,28 @@ fn document_edits_share_admission_and_publish_registered_source_metadata_with_hi
     let reference = edit.update_fixture(|document| {
         let mut record = document
             .project
-            .source(document.project.sources[0].id)
+            .photo(document.project.photos[0].id)
             .unwrap()
             .clone();
-        record.path = path.clone();
+        record.source = crate::project::Source::capture(path.clone());
         let area = document.fixture_area(record.id);
         let reference = document.register_fixture(record, area).unwrap();
-        let record = document.project.source(reference).unwrap();
+        let record = document.project.photo(reference).unwrap();
         let map = Arc::new(
             crate::flat_field::FlatField::from_nodes(area, [2, 2], vec![DVec3::ONE; 4]).unwrap(),
         );
-        let field = crate::flat_field::FlatFieldSettings::new(record.path.clone(), map);
+        let field =
+            crate::flat_field::FlatFieldSettings::new(record.source.file_name().unwrap(), map);
         *document.project.input.flat_field_mut().unwrap() = Some(field);
         reference
     });
     assert_eq!(editor.document.accepted().project, before);
     let draft = editor.document.photograph_for(reference).unwrap();
-    assert!(draft.neutral.correction().is_some());
+    assert!(draft.neutral.source.correction().is_some());
     assert!(editor.document.accepted().image_recipe(reference).is_err());
     std::fs::remove_file(&path).unwrap();
     editor.commit_document(edit).unwrap();
-    assert!(
-        editor
-            .document
-            .accepted()
-            .project
-            .contains_source(reference)
-    );
+    assert!(editor.document.accepted().project.contains_photo(reference));
     assert_eq!(
         editor.document.accepted().file_key(&path),
         expected,
@@ -190,7 +185,7 @@ fn a_photo_edit_takes_over_from_a_project_preview_without_inheriting_it() {
     let photo = editor.document.view().id().unwrap();
     next.update(|project| {
         project
-            .source_mut(photo)
+            .photo_mut(photo)
             .unwrap()
             .orientation
             .get_or_insert_default()
@@ -274,7 +269,7 @@ fn editor() -> Editor {
             .document
             .accepted()
             .project
-            .sources
+            .photos
             .first()
             .map(|source| source.id),
     );
@@ -318,7 +313,7 @@ fn photo_project_draft_contains_layer_strength_and_grade_and_retires_with_the_vi
     let mut edit = editor.edit_photo("Photo draft").unwrap();
     edit.update(|project| {
         let layers = project
-            .source_mut(source)
+            .photo_mut(source)
             .unwrap()
             .adjustment_layers
             .as_mut()
@@ -333,7 +328,7 @@ fn photo_project_draft_contains_layer_strength_and_grade_and_retires_with_the_vi
     .unwrap();
     let effective = editor.document.project_snapshot();
     let record = &effective
-        .source(source)
+        .photo(source)
         .unwrap()
         .adjustment_layers
         .as_ref()

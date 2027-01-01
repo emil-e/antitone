@@ -14,6 +14,8 @@ fn layer_picks_ignore_weight_but_grading_applies_it_at_original_pixel_centres() 
     );
     let gpu = measurement::query_gpu(editor.gpu.as_ref()).unwrap();
     let ready = editor.document.view().loaded().unwrap();
+    let document = editor.document.accepted();
+    let id = editor.document.view().id().unwrap();
     let patch = SourceRegion {
         x: ready.area().x + 8,
         y: ready.area().y + 8,
@@ -21,13 +23,15 @@ fn layer_picks_ignore_weight_but_grading_applies_it_at_original_pixel_centres() 
         height: 32,
     };
     let coverage = Coverage::rectangle(patch);
-    let samples = Samples::new(gpu, &ready.capture, None, coverage, &|| false).unwrap();
     let mut recipe = editor.document.photograph().unwrap();
+    let source = &recipe.neutral.source;
+    let samples = Samples::new(gpu, source, coverage, &|| false).unwrap();
+    let light = source.original(&ready, None).unwrap();
     let pick = |recipe: &ImageRecipe| {
         layer(
             gpu,
-            &ready.capture,
-            ready.reference.as_ref(),
+            &ready,
+            document.exposure_slot(id).get(),
             None,
             coverage,
             LayerInput::new(recipe.clone(), 0),
@@ -36,9 +40,8 @@ fn layer_picks_ignore_weight_but_grading_applies_it_at_original_pixel_centres() 
         .unwrap()
     };
     let global = pick(&recipe);
-    let input = samples
-        .mean(samples.baseline(&recipe).unwrap(), &|| false)
-        .unwrap();
+    let baseline = graph::measured_baseline(light.clone(), None, &recipe).unwrap();
+    let input = samples.mean(baseline, &|| false).unwrap();
     let chroma = |rgb: DVec3| (rgb - DVec3::splat(rgb.y)).abs().max_element() / rgb.y;
     assert!(chroma(input) > 0.01);
     assert!(chroma(crate::color::wb_matrix(global).unwrap() * input) < 2e-6);
@@ -78,7 +81,13 @@ fn layer_picks_ignore_weight_but_grading_applies_it_at_original_pixel_centres() 
         assert_eq!(selected.grade.wb, global, "{selected:?}");
 
         recipe.grade = GradingSnapshot::new(vec![selected]).unwrap();
-        let image = samples.graded(&recipe).unwrap();
+        let image = graph::measured_grade(
+            &gpu.evaluation.device().limits(),
+            light.clone(),
+            None,
+            &recipe,
+        )
+        .unwrap();
         let mut count = 0;
         let mut range = [1_f64, 0_f64];
         samples
@@ -117,6 +126,63 @@ fn layer_picks_ignore_weight_but_grading_applies_it_at_original_pixel_centres() 
 }
 
 #[test]
+fn film_and_layer_picks_apply_the_scan_correction_once() {
+    let file = crate::raw_fixture::bayer_dng_with_rgb([16000; 3]);
+    let mut editor = crate::editor::tests::authored_fixture(&[file.path().to_str().unwrap()]);
+    let gain = DVec3::new(0.9375, 1., 1.);
+    let map =
+        crate::flat_field::FlatField::from_nodes([0, 0, 64, 64], [2, 2], vec![gain; 4]).unwrap();
+    let correction = crate::flat_field::FlatFieldSettings::new("reference.dng", Arc::new(map));
+
+    let mut pick = |dmin, correction| {
+        let mut input = InputSettings::negative(crate::processing::Calibration { dmin });
+        *input.flat_field_mut().unwrap() = correction;
+        editor.load_input(input);
+        let context = pollster::block_on(editor.capture_source_context().unwrap()).unwrap();
+        let field = context.correction.gpu().unwrap();
+        let recipe = editor.document.photograph().unwrap();
+        let coverage = Coverage::rectangle(recipe.neutral.source.area());
+        let gpu = editor.gpu.as_ref().unwrap();
+        let film = baseline(
+            gpu,
+            &context.pixels,
+            None,
+            field.clone(),
+            coverage,
+            recipe.clone(),
+            &|| false,
+        )
+        .unwrap();
+        let photo = layer(
+            gpu,
+            &context.pixels,
+            None,
+            field,
+            coverage,
+            LayerInput::new(recipe, 0),
+            &|| false,
+        )
+        .unwrap_or_else(|error| panic!("Dmin {dmin:?}, Film {film:?}: {error}"));
+        [film, photo]
+    };
+
+    // The same red gain on light and film base preserves their density ratio.
+    let dmin = DVec3::splat(0.5);
+    let original = pick(dmin, None);
+    let changed_base = pick(dmin * gain, None);
+    let corrected = pick(dmin * gain, Some(correction));
+    for ((before, changed), after) in original.into_iter().zip(changed_base).zip(corrected) {
+        let difference = |pick: Balance| {
+            (before.warmth - pick.warmth)
+                .abs()
+                .max((before.tint - pick.tint).abs())
+        };
+        assert!(difference(changed) > 0.001);
+        assert!(difference(after) < 2e-6, "{before:?} vs {after:?}");
+    }
+}
+
+#[test]
 fn layer_queries_cancel_without_poisoning_later_queries() {
     let editor = crate::editor::tests::accepted_input(
         crate::editor::tests::authored_fixture(&["patches.dng"]),
@@ -124,6 +190,8 @@ fn layer_queries_cancel_without_poisoning_later_queries() {
     );
     let gpu = measurement::query_gpu(editor.gpu.as_ref()).unwrap();
     let ready = editor.document.view().loaded().unwrap();
+    let document = editor.document.accepted();
+    let id = editor.document.view().id().unwrap();
     let area = ready.area();
     let coverage = Coverage::rectangle(SourceRegion {
         x: area.x + area.width / 3,
@@ -134,8 +202,8 @@ fn layer_queries_cancel_without_poisoning_later_queries() {
     let pick = |cancelled: &dyn Fn() -> bool| {
         layer(
             gpu,
-            &ready.capture,
-            ready.reference.as_ref(),
+            &ready,
+            document.exposure_slot(id).get(),
             None,
             coverage,
             LayerInput::capture(&editor).unwrap(),
@@ -178,7 +246,7 @@ fn white_balance_queries_include_black_camera_samples_in_a_usable_patch() {
         };
         let gpu = measurement::query_gpu(editor.gpu.as_ref()).unwrap();
         let context = editor.source_context().unwrap();
-        let scan = context.source;
+        let scan = context.pixels;
         let available = context.reference.as_ref();
         let coverage = Coverage::rectangle(scan.area());
         let sampled = crate::scan::ImageSource::new(
@@ -264,7 +332,7 @@ fn white_balance_queries_keep_signed_working_light_and_recorded_hdr_exposure() {
     });
 
     for ev in [0., 8.] {
-        let scan = editor.source_context().unwrap().source;
+        let scan = editor.source_context().unwrap().pixels;
         let scan_reference = Some(crate::exposure_reference::ReferenceExposure::Matched(
             crate::exposure_reference::StartingExposure {
                 ev,
@@ -294,7 +362,7 @@ fn white_balance_queries_keep_signed_working_light_and_recorded_hdr_exposure() {
             );
         }
         let mut recipe = editor.document.photograph().unwrap();
-        recipe.neutral.input = crate::image_recipe::SourceInput::Digital {
+        recipe.neutral.interpretation = crate::image_recipe::Interpretation::Digital {
             reference: scan_reference.clone(),
         };
         let roll_balance = baseline(

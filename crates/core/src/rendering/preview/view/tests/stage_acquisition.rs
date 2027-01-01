@@ -10,7 +10,7 @@ use crate::{
 
 fn capture(
     device: &wgpu::Device,
-    scan: &CapturedSource,
+    scan: &LoadedCapture,
     film: GrainSettings,
     frame_size: [u32; 2],
 ) -> AuthoredPhotograph {
@@ -55,7 +55,7 @@ fn small_source_composed_processing_accepts_and_executes_finite_grain() {
     pollster::block_on(async {
         let (device, queue, renderer) = context().await;
         let fixture = crate::dng_fixture::Fixture::default().write();
-        let scan = CapturedSource::open(fixture.path()).unwrap();
+        let scan = LoadedCapture::open(fixture.path()).unwrap();
         assert!(
             scan.area().height <= 64,
             "exercise the formerly false-rejected small-source domain"
@@ -127,7 +127,7 @@ fn acquired_source_edges_match_clamped_native_gaussian_and_rotated_constants_sta
                 ..Default::default()
             }
             .write();
-            let scan = CapturedSource::open(fixture.path()).unwrap();
+            let scan = LoadedCapture::open(fixture.path()).unwrap();
             let composition = if ramp {
                 Composition::new(scan.area(), Default::default(), Default::default()).unwrap()
             } else {
@@ -271,7 +271,7 @@ fn padded_repaired_graph_preserves_layout_at_crop_and_source_edges() {
             ..Default::default()
         }
         .write();
-        let scan = CapturedSource::open(fixture.path()).unwrap();
+        let scan = LoadedCapture::open(fixture.path()).unwrap();
         for at_source_edge in [false, true] {
             let point = [
                 // The current healer needs two real exterior pixels around its support.

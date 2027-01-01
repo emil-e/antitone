@@ -3,8 +3,9 @@ use crate::{
     Error,
     crop::Crop,
     geometry::SourceRegion,
-    project::{Project, SourceId},
+    project::{PhotoId, Project},
     scan_regions::{PictureGeometry, Quad},
+    source_recipe::Inputs,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -21,7 +22,7 @@ pub use store::{Request, Store};
 #[cfg(test)]
 mod tests;
 
-pub const VERSION: u32 = 11;
+pub const VERSION: u32 = 12;
 
 fn invalid(message: &'static str) -> Error {
     Error::InvalidParameter(message)
@@ -250,8 +251,8 @@ impl Region {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Input {
-    pub source: SourceId,
-    pub source_path: PathBuf,
+    pub photo: PhotoId,
+    pub source: Inputs<PathBuf>,
     pub area: [u32; 4],
     /// Identity only when correction participated in measurement; grades are never dependencies.
     pub correction: Option<[u8; 32]>,
@@ -308,7 +309,7 @@ impl SourceRegions {
 #[serde(deny_unknown_fields)]
 pub struct CommonSize {
     pub extent: [Option<f64>; 2],
-    pub observations: [Vec<SourceId>; 2],
+    pub observations: [Vec<PhotoId>; 2],
 }
 
 impl CommonSize {
@@ -316,10 +317,10 @@ impl CommonSize {
         Self::from_measurements(&Self::measurements(sources))
     }
 
-    pub(crate) fn measurements(sources: &[SourceRegions]) -> [Vec<(SourceId, f64)>; 2] {
+    pub(crate) fn measurements(sources: &[SourceRegions]) -> [Vec<(PhotoId, f64)>; 2] {
         Self::from_observations(sources.iter().map(|source| {
             (
-                source.input.source,
+                source.input.photo,
                 source.input.area.into(),
                 source.observation.as_ref(),
             )
@@ -327,8 +328,8 @@ impl CommonSize {
     }
 
     pub(crate) fn from_observations<'a>(
-        observations: impl Iterator<Item = (SourceId, SourceRegion, Option<&'a Region>)>,
-    ) -> [Vec<(SourceId, f64)>; 2] {
+        observations: impl Iterator<Item = (PhotoId, SourceRegion, Option<&'a Region>)>,
+    ) -> [Vec<(PhotoId, f64)>; 2] {
         let mut values = [Vec::new(), Vec::new()];
         for (id, active, observation) in observations {
             let Some(observation) = observation else {
@@ -346,7 +347,7 @@ impl CommonSize {
         values
     }
 
-    pub(crate) fn from_measurements(values: &[impl AsRef<[(SourceId, f64)]>; 2]) -> Self {
+    pub(crate) fn from_measurements(values: &[impl AsRef<[(PhotoId, f64)]>; 2]) -> Self {
         let extent = values.each_ref().map(|axis| {
             let axis = axis.as_ref();
             let n = axis.len();
@@ -423,7 +424,7 @@ impl Metadata {
             if let Some(material) = &source.material {
                 material.validate()?;
             }
-            if !identities.insert(source.input.source) {
+            if !identities.insert(source.input.photo) {
                 return Err(invalid("invalid spatial metadata source association"));
             }
             let active = SourceRegion::from(source.input.area);
@@ -477,22 +478,22 @@ impl Metadata {
         self.roll.as_ref().map_or(&[], |roll| &roll.sources)
     }
 
-    pub fn source(&self, id: SourceId) -> Option<&SourceRegions> {
-        self.sources().iter().find(|row| row.input.source == id)
+    pub fn source(&self, id: PhotoId) -> Option<&SourceRegions> {
+        self.sources().iter().find(|row| row.input.photo == id)
     }
 
     /// Check the bindings of a validated result without repeating geometry validation.
     /// Even a newly registered photo without known dimensions changes the roll.
     pub fn matches_inputs(&self, project: &Project, inputs: &[Input]) -> bool {
         let sources = self.sources();
-        if sources.len() != project.sources.len() || sources.len() != inputs.len() {
+        if sources.len() != project.photos.len() || sources.len() != inputs.len() {
             return false;
         }
-        let mut current: HashMap<_, _> = inputs.iter().map(|input| (input.source, input)).collect();
+        let mut current: HashMap<_, _> = inputs.iter().map(|input| (input.photo, input)).collect();
         sources
             .iter()
-            .all(|row| current.get(&row.input.source).copied() == Some(&row.input))
-            && project.source_ids().all(|id| current.remove(&id).is_some())
+            .all(|row| current.get(&row.input.photo).copied() == Some(&row.input))
+            && project.photo_ids().all(|id| current.remove(&id).is_some())
     }
 
     /// All sources contribute to the roll search. Reordering alone preserves the result.

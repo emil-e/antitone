@@ -38,7 +38,7 @@ mod tests {
             status, tool::ToolHost, viewer::Browser,
         },
         grade::GradeSettings,
-        project::Source,
+        project::Photo,
     };
     use egui_kittest::{Harness, kittest::Queryable};
     use std::cell::Cell;
@@ -46,8 +46,8 @@ mod tests {
     #[test]
     fn standalone_photo_grading_edits_the_selected_layer_and_requests_a_pick() {
         let mut document = Document::default();
-        let mut source = Source::new("photo.dng".into());
-        let stack = source.adjustment_layers.as_mut().unwrap();
+        let mut record = Photo::from_capture("photo.dng".into());
+        let stack = record.adjustment_layers.as_mut().unwrap();
         let id = stack
             .add(
                 "Light".into(),
@@ -57,7 +57,7 @@ mod tests {
                 }),
             )
             .unwrap();
-        let photo = document.register(source).unwrap();
+        let photo = document.register(record).unwrap();
         let editing = Editing::new(document).unwrap();
         let mut viewer = Browser::new(editing.writer(), Default::default(), None);
         viewer.reset(Some(photo));

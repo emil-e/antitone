@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn expected_crop(h: &Harness<'_, Editor>, source: SourceId, percent: f64) -> Crop {
+pub(super) fn expected_crop(h: &Harness<'_, Editor>, source: PhotoId, percent: f64) -> Crop {
     h.read(|e| {
         let active = e.document.accepted().fixture_area(source).into();
         // This is the UI/adaptor consistency oracle, not independent border truth. Pure

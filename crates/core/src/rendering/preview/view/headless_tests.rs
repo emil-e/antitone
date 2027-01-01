@@ -1,21 +1,21 @@
 use super::{FrameRaster, OutputTarget, PhotographRequest, rendering};
 use crate::photographic::{camera, parameters::ProcessingParameters};
 use crate::processing::InputSettings;
-use crate::project::{Project, Source, SourceId};
-use crate::rendering::preview::{GpuSourceProxy, PreviewRenderer, readback::image_pixels};
-use crate::scan::{CapturedSource, SourceProxy};
+use crate::project::{Photo, Project};
+use crate::rendering::preview::{GpuCaptureProxy, PreviewRenderer, readback::image_pixels};
+use crate::scan::{CaptureProxy, LoadedCapture};
 use futures_util::FutureExt;
 use std::sync::Arc;
 use std::time::Duration;
 
 #[test]
 fn preview_paths_reject_a_different_file_with_the_same_camera_facts() {
-    use crate::{Error, evaluation::Context, photographic::stages::look::Looks, source::FileKey};
+    use crate::{Error, capture::FileKey, evaluation::Context, photographic::stages::look::Looks};
 
     let original = crate::raw::fixture::bayer_dng_with_rgb([2949, 11796, 5898]);
     let other = crate::raw::fixture::bayer_dng_with_rgb([4000, 10000, 20000]);
-    let source = CapturedSource::open(original.path()).unwrap();
-    let different = CapturedSource::open(other.path()).unwrap();
+    let source = LoadedCapture::open(original.path()).unwrap();
+    let different = LoadedCapture::open(other.path()).unwrap();
     let mut project = Project {
         input: InputSettings::Digital {},
         ..Default::default()
@@ -23,15 +23,13 @@ fn preview_paths_reject_a_different_file_with_the_same_camera_facts() {
     project.rendering.grain.enabled = false;
     project.rendering.halation.enabled = false;
     let id = project
-        .add_source(Source {
-            id: SourceId(0),
-            path: original.path().into(),
-            starting_ev: Some(0.),
-
+        .add_photo(Photo {
             orientation: Some(Default::default()),
-            crop: None,
-            repairs: Default::default(),
             adjustment_layers: None,
+            ..Photo::new(crate::project::Source::Capture(crate::project::Capture {
+                path: original.path().into(),
+                starting_ev: Some(0.),
+            }))
         })
         .unwrap();
     let recipe = Arc::new(project.image_recipe_for_capture(id, &source, None).unwrap());
@@ -57,8 +55,8 @@ fn preview_paths_reject_a_different_file_with_the_same_camera_facts() {
     );
 
     let area = source.info().area;
-    let upload = |samples: &SourceProxy| {
-        GpuSourceProxy::fixture(&device, renderer.queue(), samples, area).unwrap()
+    let upload = |samples: &CaptureProxy| {
+        GpuCaptureProxy::fixture(&device, renderer.queue(), samples, area).unwrap()
     };
     let samples = camera::proxy(renderer.evaluation(), renderer.queue(), &source).unwrap();
     let card = renderer.resident_proxy(upload(&samples), target).unwrap();
@@ -75,7 +73,7 @@ fn preview_paths_reject_a_different_file_with_the_same_camera_facts() {
         matches!(result, Err(Error::Raw(message)) if message.contains("different source file"))
     );
 
-    let restored = SourceProxy::from_verified_cache(
+    let restored = CaptureProxy::from_verified_cache(
         FileKey::new(other.path()),
         different.info(),
         sampled.encoded().to_vec(),
@@ -91,7 +89,7 @@ fn preview_paths_reject_a_different_file_with_the_same_camera_facts() {
 fn captured_preview_submits_completes_and_reads_back_without_a_painter() {
     let (device, queue) = crate::gpu::test_device();
     let file = crate::raw::fixture::bayer_dng_with_rgb([2949, 11796, 5898]);
-    let raw = crate::scan::CapturedSource::open(file.path()).unwrap();
+    let raw = crate::scan::LoadedCapture::open(file.path()).unwrap();
     let mut project = Project {
         input: InputSettings::Digital {},
         ..Default::default()
@@ -99,14 +97,13 @@ fn captured_preview_submits_completes_and_reads_back_without_a_painter() {
     project.rendering.grain.enabled = false;
     project.rendering.halation.enabled = false;
     let id = project
-        .add_source(Source {
-            id: SourceId(0),
-            path: file.path().into(),
-            starting_ev: Some(0.),
+        .add_photo(Photo {
             orientation: Some(Default::default()),
-            crop: None,
-            repairs: Default::default(),
             adjustment_layers: None,
+            ..Photo::new(crate::project::Source::Capture(crate::project::Capture {
+                path: file.path().into(),
+                starting_ev: Some(0.),
+            }))
         })
         .unwrap();
 
@@ -121,7 +118,7 @@ fn captured_preview_submits_completes_and_reads_back_without_a_painter() {
 
     let mut render =
         |exposure| {
-            project.source_mut(id).unwrap().adjustment_layers = Some(
+            project.photo_mut(id).unwrap().adjustment_layers = Some(
                 crate::project::AdjustmentLayers::with_global(crate::grade::GradeSettings {
                     exposure,
                     ..Default::default()
@@ -194,10 +191,10 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
     let looks = Arc::new(crate::photographic::stages::look::Looks::new(&device));
     let renderer = PreviewRenderer::new(evaluation.clone(), queue.clone(), looks.clone());
     let file = crate::raw::fixture::bayer_dng_with_rgb([2949, 11796, 5898]);
-    let raw = CapturedSource::open(file.path()).unwrap();
+    let raw = LoadedCapture::open(file.path()).unwrap();
     let samples = camera::proxy(renderer.evaluation(), renderer.queue(), &raw).unwrap();
     let area = raw.info().area;
-    let upload = || GpuSourceProxy::fixture(&device, &queue, &samples, area).unwrap();
+    let upload = || GpuCaptureProxy::fixture(&device, &queue, &samples, area).unwrap();
     let mut project = Project {
         input: InputSettings::Digital {},
         ..Default::default()
@@ -205,14 +202,10 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
     project.rendering.grain.enabled = false;
     project.rendering.halation.enabled = false;
     let id = project
-        .add_source(Source {
-            id: SourceId(0),
-            path: file.path().into(),
-            starting_ev: None,
+        .add_photo(Photo {
             orientation: Some(Default::default()),
-            crop: None,
-            repairs: Default::default(),
             adjustment_layers: None,
+            ..Photo::from_capture(file.path().into())
         })
         .unwrap();
 
@@ -264,7 +257,7 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
             .image_recipe_for_capture(id, &raw, exposure.clone())
             .unwrap(),
     );
-    recipe.neutral.require_source(&raw).unwrap();
+    recipe.neutral.source.require_capture(&raw).unwrap();
     let baseline = renderer
         .render_thumbnail(
             pollster::block_on(renderer.thumbnail(proxy.clone(), recipe, target)).unwrap(),
@@ -277,7 +270,7 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
     drop(proxy);
     let before = image_pixels(&device, &queue, &baseline.texture);
 
-    project.source_mut(id).unwrap().adjustment_layers = Some(
+    project.photo_mut(id).unwrap().adjustment_layers = Some(
         crate::project::AdjustmentLayers::with_global(crate::grade::GradeSettings {
             exposure: 1.,
             ..Default::default()
@@ -289,7 +282,7 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
             .image_recipe_for_capture(id, &raw, exposure.clone())
             .unwrap(),
     );
-    recipe.neutral.require_source(&raw).unwrap();
+    recipe.neutral.source.require_capture(&raw).unwrap();
     evaluation.set_retention_limit(0);
     let changed = renderer
         .render_thumbnail(

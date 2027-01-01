@@ -10,7 +10,7 @@ use crate::{
     processing::{Calibration, Characteristic, FilmBaseline, NegativeInput},
     render_fixture::RenderFixture,
     rendering::execution::test_support::OutputReference,
-    scan::{CameraReference, CapturedSource},
+    scan::{CameraReference, LoadedCapture},
     working_precision,
 };
 use glam::DVec3;
@@ -20,12 +20,12 @@ fn source<'a>(
     renderer: &'a RenderFixture,
     queue: &'a crate::gpu::submission::Queue,
 ) -> (
-    Arc<CapturedSource>,
+    Arc<LoadedCapture>,
     CameraReference<'a>,
     Calibration,
     GradingSnapshot,
 ) {
-    let scan = CapturedSource::open(
+    let scan = LoadedCapture::open(
         &std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("tests/fixtures/raw/patches.dng"),
     )
@@ -95,7 +95,7 @@ fn local_grade(base: &GradingSnapshot) -> GradingSnapshot {
     .unwrap()
 }
 
-fn correction(scan: &CapturedSource, enabled: bool) -> Option<Arc<crate::flat_field::FlatField>> {
+fn correction(scan: &LoadedCapture, enabled: bool) -> Option<Arc<crate::flat_field::FlatField>> {
     enabled.then(|| {
         Arc::new(
             crate::flat_field::FlatField::from_nodes(
@@ -118,7 +118,7 @@ fn correction(scan: &CapturedSource, enabled: bool) -> Option<Arc<crate::flat_fi
     })
 }
 
-fn oriented_crop(scan: &Arc<CapturedSource>, angle: f64) -> Composition {
+fn oriented_crop(scan: &Arc<LoadedCapture>, angle: f64) -> Composition {
     Composition::with_crop(
         scan.area(),
         Orientation {
@@ -178,7 +178,7 @@ fn capture(
 }
 
 fn controls(
-    scan: &Arc<CapturedSource>,
+    scan: &Arc<LoadedCapture>,
     calibration: Calibration,
     grade: GradingSnapshot,
     field: Option<Arc<GpuFlatField>>,
@@ -202,7 +202,7 @@ fn controls(
 }
 
 fn compare_scene(
-    (scan, camera): (&CapturedSource, &CameraReference<'_>),
+    (scan, camera): (&LoadedCapture, &CameraReference<'_>),
     correction: Option<&crate::flat_field::FlatField>,
     calibration: Calibration,
     grade: GradingSnapshot,
@@ -380,7 +380,7 @@ fn scene_locals_match_scalar_model_through_correction_permutations_and_rotated_c
 
 #[cfg(feature = "ocio-reference")]
 fn compare_display(
-    (scan, camera): (&CapturedSource, &CameraReference<'_>),
+    (scan, camera): (&LoadedCapture, &CameraReference<'_>),
     correction: Option<&crate::flat_field::FlatField>,
     calibration: Calibration,
     grade: GradingSnapshot,

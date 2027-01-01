@@ -407,7 +407,7 @@ fn held_lut_preparation_keeps_native_snapshots_history_browsing_and_tools_availa
                     .document
                     .accepted()
                     .project
-                    .source_ids()
+                    .photo_ids()
                     .filter(|id| editor.document.selection().contains(*id))
                     .count()
             });
@@ -455,7 +455,7 @@ fn held_lut_preparation_keeps_native_snapshots_history_browsing_and_tools_availa
                     .document
                     .accepted()
                     .project
-                    .source_ids()
+                    .photo_ids()
                     .find(|id| Some(*id) != editor.document.view().id())
                     .unwrap()
             });
@@ -463,7 +463,7 @@ fn held_lut_preparation_keeps_native_snapshots_history_browsing_and_tools_availa
                 editor
                     .document
                     .accepted()
-                    .source_path(other)
+                    .capture_path(other)
                     .unwrap()
                     .file_name()
                     .unwrap()
@@ -561,7 +561,7 @@ fn rendering_widgets_share_reproduction_with_views_scopes_and_other_photos() {
             harness.read(|editor| {
                 assert_eq!(
                     editor.photo_settings(),
-                    before.sources[0]
+                    before.photos[0]
                         .adjustment_layers
                         .as_ref()
                         .unwrap()
@@ -690,7 +690,7 @@ fn constant_scene_lut_changes_view_thumbnails_and_scope_contents_and_none_restor
                 .document
                 .fixture()
                 .project
-                .source_mut(source)
+                .photo_mut(source)
                 .unwrap()
                 .repairs
                 .insert(
@@ -993,7 +993,7 @@ fn loaded_luts_can_be_compared_after_deleting_files_without_persisting_the_sessi
 #[test]
 fn untitled_lut_and_catalogue_reproduction_open_with_independent_labels() {
     use crate::colour_treatments::reproduction::Selection;
-    use crate::project::{Project, Save, Source};
+    use crate::project::{Photo, Project, Save};
 
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("untitled-treatments.antitone");
@@ -1002,7 +1002,7 @@ fn untitled_lut_and_catalogue_reproduction_open_with_independent_labels() {
         ..Default::default()
     };
     project
-        .add_source(Source::new(fixture("roll-0.dng")))
+        .add_photo(Photo::from_capture(fixture("roll-0.dng")))
         .unwrap();
     let lut = constant_asset(0.5);
     project.rendering.lut = Some(lut.clone());

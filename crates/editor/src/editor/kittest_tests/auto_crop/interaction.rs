@@ -12,7 +12,7 @@ fn reordering_during_review_preserves_batch_crop_proposals() {
                 .document
                 .accepted()
                 .project
-                .source_ids()
+                .photo_ids()
                 .collect::<Vec<_>>();
             let proposals: Vec<_> = order
                 .iter()
@@ -28,7 +28,7 @@ fn reordering_during_review_preserves_batch_crop_proposals() {
                 e.document
                     .accepted()
                     .project
-                    .source_ids()
+                    .photo_ids()
                     .collect::<Vec<_>>(),
                 [order[1], order[2], order[0]]
             );
@@ -36,14 +36,14 @@ fn reordering_during_review_preserves_batch_crop_proposals() {
             assert_eq!(e.auto_crop_margin(), 1.5);
             for (&id, &expected) in order.iter().zip(&proposals) {
                 assert_eq!(e.auto_crop_preview(id), Some(Some(expected)));
-                assert_eq!(e.document.accepted().project.source(id).unwrap().crop, None);
+                assert_eq!(e.document.accepted().project.photo(id).unwrap().crop, None);
             }
         });
         click_action(&mut h, "Apply");
         h.read(|e| {
             for (&id, expected) in order.iter().zip(proposals) {
                 assert_eq!(
-                    e.document.accepted().project.source(id).unwrap().crop,
+                    e.document.accepted().project.photo(id).unwrap().crop,
                     Some(expected)
                 );
             }
@@ -302,10 +302,10 @@ fn grading_and_filmstrip_previews_stay_independent_of_batch_acceptance() {
                 h.read(|e| {
                     assert!(Arc::ptr_eq(&regions, &e.document.spatial.ready()));
                     assert_eq!(e.photo_settings().exposure, 1.25);
-                    for id in original.source_ids() {
+                    for id in original.photo_ids() {
                         assert_eq!(
-                            graded.source(id).unwrap().crop,
-                            original.source(id).unwrap().crop
+                            graded.photo(id).unwrap().crop,
+                            original.photo(id).unwrap().crop
                         );
                     }
                     assert!(
@@ -325,12 +325,12 @@ fn grading_and_filmstrip_previews_stay_independent_of_batch_acceptance() {
                         "margin editing must reuse shared metadata"
                     );
                     let preview = e.document.thumbnails.preview();
-                    assert_eq!(preview.compositions.len(), original.sources.len());
+                    assert_eq!(preview.compositions.len(), original.photos.len());
                     for (id, framing) in &preview.compositions {
                         assert_eq!(framing.crop(), margin::expected_crop(&h, *id, 2.));
                         assert_eq!(
-                            e.document.accepted().project.source(*id).unwrap().crop,
-                            graded.source(*id).unwrap().crop
+                            e.document.accepted().project.photo(*id).unwrap().crop,
+                            graded.photo(*id).unwrap().crop
                         );
                     }
                 });
@@ -356,27 +356,27 @@ fn grading_and_filmstrip_previews_stay_independent_of_batch_acceptance() {
                         e.document.accepted().project.input.film_baseline(),
                         graded.input.film_baseline()
                     );
-                    for id in graded.source_ids() {
+                    for id in graded.photo_ids() {
                         assert_eq!(
                             e.document
                                 .accepted()
                                 .project
-                                .source(id)
+                                .photo(id)
                                 .unwrap()
                                 .adjustment_layers,
-                            graded.source(id).unwrap().adjustment_layers
+                            graded.photo(id).unwrap().adjustment_layers
                         );
                     }
                     if accept {
                         assert!(
-                            graded.source_ids().any(|id| e
+                            graded.photo_ids().any(|id| e
                                 .document
                                 .accepted()
                                 .project
-                                .source(id)
+                                .photo(id)
                                 .unwrap()
                                 .crop
-                                != graded.source(id).unwrap().crop)
+                                != graded.photo(id).unwrap().crop)
                         );
                         assert_eq!(
                             e.history_label(crate::editor::history::Direction::Undo),

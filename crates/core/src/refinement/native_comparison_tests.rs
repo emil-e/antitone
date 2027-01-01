@@ -18,7 +18,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 
 struct Case {
-    scan: Arc<crate::scan::CapturedSource>,
+    scan: Arc<crate::scan::LoadedCapture>,
     matrix: DMat3,
     grading: Arc<Grading>,
     sigma: f64,
@@ -26,7 +26,7 @@ struct Case {
     demand: crate::refinement::ViewRequest,
 }
 
-fn case(device: &wgpu::Device, scan: Arc<crate::scan::CapturedSource>, size: [u32; 2]) -> Case {
+fn case(device: &wgpu::Device, scan: Arc<crate::scan::LoadedCapture>, size: [u32; 2]) -> Case {
     let area = scan.area();
     let composition = Composition::new(area, Default::default(), Default::default()).unwrap();
     let matrix = InputSettings::Digital {}
@@ -150,9 +150,9 @@ fn immutable_programs_are_reused_without_retaining_the_native_source() {
         ..Default::default()
     }
     .write();
-    let scan = crate::scan::CapturedSource::open(file.path()).unwrap();
+    let scan = crate::scan::LoadedCapture::open(file.path()).unwrap();
     let lease = Arc::downgrade(&scan);
-    let sensor = Arc::downgrade(scan.capture());
+    let sensor = Arc::downgrade(scan.raw());
     let area = scan.area();
     let mut count = 0;
     let mut result = None;
@@ -217,7 +217,7 @@ fn authored_native_source_and_real_grade_mtf_display_match_regional_execution() 
         ..Default::default()
     }
     .write();
-    let scan = crate::scan::CapturedSource::open(file.path()).unwrap();
+    let scan = crate::scan::LoadedCapture::open(file.path()).unwrap();
     let case = case(&device, scan, [73, 59]);
     let original = regional(&device, &queue, &renderer, &case);
     let original = crate::rendering::preview::readback::image_pixels(&device, &queue, &original);
@@ -303,7 +303,7 @@ fn native_evaluation_resource_comparison() {
         ..Default::default()
     }
     .write();
-    let scan = crate::scan::CapturedSource::open(file.path()).unwrap();
+    let scan = crate::scan::LoadedCapture::open(file.path()).unwrap();
     let case = case(&device, scan, [147, 113]);
     let peak = Arc::new(AtomicU64::new(0));
     let submissions = Arc::new(AtomicU64::new(0));

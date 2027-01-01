@@ -29,7 +29,7 @@ use {
         processing::{Calibration, FilmBaseline},
         raw::capture::{self, Correction},
         rendering::OutputTarget,
-        scan::CapturedSource,
+        scan::LoadedCapture,
     },
 };
 
@@ -54,7 +54,7 @@ fn camera(p: [f32; 4]) -> DVec3 {
 
 fn sample(
     gpu: &Gpu,
-    scan: &Arc<CapturedSource>,
+    scan: &Arc<LoadedCapture>,
     geometry: Option<&EmbeddedLensGeometry>,
     tile: bool,
     label: &str,
@@ -666,7 +666,7 @@ fn supplied_raw_storage_precision_study() {
         }
     }
     drop(train);
-    let dense = CapturedSource::open(&root.join("DSC04378.ARW")).unwrap();
+    let dense = LoadedCapture::open(&root.join("DSC04378.ARW")).unwrap();
     let geometry = EmbeddedLensGeometry::new(profiles[0].clone(), dense.area()).unwrap();
     for tile in [false, true] {
         let mut data = sample(
@@ -692,7 +692,7 @@ fn supplied_raw_storage_precision_study() {
     drop(dense);
     for name in ["DSC00638", "DSC00632", "DSC00666", "DSC00635"] {
         let scan =
-            CapturedSource::open(&root.join("non-scans").join(format!("{name}.ARW"))).unwrap();
+            LoadedCapture::open(&root.join("non-scans").join(format!("{name}.ARW"))).unwrap();
         report(
             &sample(&gpu, &scan, None, false, name, None),
             &gpu,

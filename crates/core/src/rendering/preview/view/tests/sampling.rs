@@ -322,7 +322,7 @@ fn display_grid_filtering_agrees_across_viewport_seams() {
         ..Default::default()
     }
     .write();
-    let scan = CapturedSource::open(fixture.path()).unwrap();
+    let scan = LoadedCapture::open(fixture.path()).unwrap();
     let matrix = InputSettings::Digital {}
         .interpretation()
         .camera_matrix(&scan.info().transforms, None)

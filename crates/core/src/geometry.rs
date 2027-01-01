@@ -56,11 +56,11 @@ pub struct RasterPoint(pub [f64; 2]);
 
 /// Exact nearest-centre sampling of an original source region onto a raster.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct SourceRaster(antitone_source::SampleGrid);
+pub struct SourceRaster(antitone_capture::SampleGrid);
 
 impl SourceRaster {
     pub fn new(region: SourceRegion, size: [u32; 2]) -> Result<Self, Error> {
-        Ok(Self(antitone_source::SampleGrid::new(region, size)?))
+        Ok(Self(antitone_capture::SampleGrid::new(region, size)?))
     }
 
     pub fn region(self) -> SourceRegion {

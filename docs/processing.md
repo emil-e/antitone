@@ -7,8 +7,9 @@ Read the sequence first at original resolution:
 ```text
 decoded sensor measurements + calibration and embedded corrections
   → GPU development → unbalanced linear camera RGB
+  → source construction → optional scan flat-field correction
   → interpretation
-      Negative: optional flat-field correction, then
+      Negative:
         Colour: scanner densities → balanced records → exposures → AP1
         B&W: combined transmission → one density → neutral AP1
       Digital: as-shot camera-to-AP1 transform with fixed starting exposure
@@ -71,15 +72,23 @@ Nikon Z development applies enabled [distortion](https://github.com/storytold/li
 
 Supported FX and DX captures also apply vignetting independently. The embedded strength scales four even radial terms to give `1 + strength × (a r² + b r⁴ + c r⁶ + d r⁸)`, consistent with controlled NX Studio exports. The gain uses the same active half-diagonal and multiplies linear camera RGB at the source samples before cubic reconstruction. Camera Off and unsupported records skip that component without disabling the other. Lateral chromatic aberration is not applied.
 
+### Ordered RGB source measurements
+
+An authored [project source](projects.md#source-interpretation-and-identity) can recursively combine three ordered sources. [Construction](../crates/core/src/photographic/graph/source.rs) develops each capture independently, then forms `(sum(red), sum(green), sum(blue))` at each original cell. Each sum uses that input’s three unbalanced channels, retaining signed noise and headroom rather than applying luminance weights or a camera matrix. The current construction assumes identity registration and requires identical developed frame origins, dimensions and grids.
+
+Inspection and Digital use a synthetic linear-sRGB-to-AP1 matrix for these intensities, not a physical camera characterization. Film-base and transmission measurements use the unmixed sums before that colour conversion; colour negatives use the same scanner model as single-capture sources. The accepted [flat field](flat-field.md#apply-gains-before-inversion) applies after combination.
+
 ## Digital starting brightness
 
-Digital uses the embedded camera preview as a per-capture brightness reference. [Interpretation](../crates/core/src/processing.rs) combines the fixed gain with the as-shot camera-to-AP1 transform. Tools, repairs, viewer, thumbnails and export use the same starting brightness without altering the sensor samples or recorded colour matrix.
+For a single capture, Digital uses the embedded camera preview as a brightness reference. [Interpretation](../crates/core/src/processing.rs) combines the fixed gain with the as-shot camera-to-AP1 transform. Tools, repairs, viewer, thumbnails and export use the same starting brightness without altering the sensor samples or recorded colour matrix.
 
 The [estimator](../crates/core/src/photo_acquisition/starting_exposure.rs) requests equal-area means of developed camera light on its own grid, independently of display proxies. It applies the as-shot transform and compares interior AP1 luminance quantiles before brightness normalization with the embedded preview’s display-linear luminance. Declared sRGB and Adobe RGB previews use their own transfer curves and luminance coefficients, without an intermediate sRGB image; embedded ICC profiles retain colour-managed interpretation. Filmstrip display separately converts Adobe RGB to sRGB.
 
 A small [generated inverse neutral-ACES lookup](../assets/ocio/README.md#neutral-exposure-reference) translates display luminance into the current 100-nit rendering convention. This chooses roughly camera-like brightness without copying the camera's contrast, saturation or monochrome style. Photographer-set exposure compensation is not subtracted.
 
-[Lazy source preparation](architecture.md#services-and-workers) resolves the value before publishing a processed positive, including cache hits and cold exports. Edits to crop, WB, exposure or look do not re-meter the capture. If the preview is missing or incomparable, or too few unclipped samples remain, the meter reports an unavailable reference. That means zero starting EV; manual exposure remains available. [Projects](projects.md#save-accepted-choices-not-working-machinery) retain completed values separately from accepted controls.
+An RGB source uses **zero starting EV**: no constituent’s embedded preview describes the combined photograph.
+
+[Photo acquisition](architecture.md#capture-acquisition-and-retention) resolves the value before publishing a processed positive, including cache hits and cold exports. Edits to crop, WB, exposure or look do not re-meter the capture. If the preview is missing or incomparable, or too few unclipped samples remain, the meter reports an unavailable reference. That means zero starting EV; manual exposure remains available. [Projects](projects.md#save-accepted-choices-not-working-machinery) retain completed values separately from accepted controls.
 
 ## Film base and nominal exposure
 
@@ -87,7 +96,7 @@ A small [generated inverse neutral-ACES lookup](../assets/ocio/README.md#neutral
 
 For **B&W**, divide the sum of the three corrected scan readings by the sum of the base readings **before** taking the logarithm. Invert that one density and give all AP1 channels the same exposure. Scan light, gamma balance, baseline WB and chroma noise reduction do not participate. Photo and Project grading can still tone the photograph.
 
-For **Colour**, measure transmission and limit optical density separately in each channel before mixing. The [scanner model](../crates/core/src/photographic/stages/interpretation/scanner.rs) estimates the developed negative’s net Academy Printing Density (APD). The source camera matrix and selected light predict how the camera would read a given APD triple. Invert this [quadratic response](../assets/scan/README.md#inversion) per pixel, limiting the tangent step near folds. The result is a common measurement across scanners, not a reconstruction of individual dyes or an adjustment to the film’s contrast.
+For **Colour**, measure transmission and limit optical density separately in each channel before mixing. The [scanner model](../crates/core/src/photographic/stages/interpretation/scanner.rs) estimates the developed negative’s net Academy Printing Density (APD). The capture’s camera matrix and selected light predict how the camera would read a given APD triple. Invert this [quadratic response](../assets/scan/README.md#inversion) per pixel, limiting the tangent step near folds. The result is a common measurement across scanners, not a reconstruction of individual dyes or an adjustment to the film’s contrast.
 
 After [gamma balance](#curve-balance-is-not-white-balance), a fixed [density matrix](../crates/core/src/processing/film_basis.rs) separates the three film records. Floor negative record densities at zero, invert each with the same characteristic, then convert the exposures to AP1 with the paired linear matrix. The [shared still-film fit](../scripts/film/README.md#chart-refinement) leaves colour differences between stocks; it does not infer a film type from the picture. Keep signed and above-one AP1 values.
 
@@ -182,7 +191,7 @@ Rendering owns coupled image-MTF/grain and independently enabled halation after 
 
 Size is a percentage of the accepted cropped frame's shorter side, measured in original-source pixels. A tighter crop therefore reduces the source-unit MTF blur and grain scale instead of magnifying an uncropped-frame blur. Exact turns/flips, viewport zoom, pan and output resolution do not redefine that reference. The **35mm** preset pairs Size 0.040% (spectrum scale 1.375 × Size, or 0.055%) with image Gaussian sigma 0.033%. This blur acts on top of the digital camera’s own response. The Size control scales both lengths proportionally, preserving the [saved ratio](projects.md#save-accepted-choices-not-working-machinery).
 
-The persistent source ID seeds the continuous grain field in original source coordinates. Amount is green log-light RMS of the continuous grain field before pixel integration. Averaging reduces its visible variance; magnification retains the original-pixel footprint. Neither the Amount reference nor the crop-relative spectrum depends on source resolution. Mean compensation preserves expected AP1 light without tone-dependent strength compensation.
+The persistent photo ID seeds the continuous grain field in original source coordinates. Amount is green log-light RMS of the continuous grain field before pixel integration. Averaging reduces its visible variance; magnification retains the original-pixel footprint. Neither the Amount reference nor the crop-relative spectrum depends on source resolution. Mean compensation preserves expected AP1 light without tone-dependent strength compensation.
 
 Colour runs from monochrome through the [fitted RGB mixture](../crates/core/src/photographic/stages/grain.rs) at 0.5 to stronger chroma. The two spatial scales mix channels differently so colour correlations can change as pixels are averaged. The fit uses smooth 35 mm scan patches at native sampling and after 2× and 4× averaging. Subtracting estimated camera noise covariance before fitting helps avoid reproducing digitisation noise as film grain.
 
@@ -204,13 +213,15 @@ Both Gaussians filter the same input with separately normalized, separable four-
 
 ### One complete image recipe
 
-An [image recipe](../crates/core/src/image_recipe.rs) captures what to make, independently of resolution and output target. The source part binds the file, frame and camera transforms to either Digital starting exposure or scan correction and negative interpretation. The rest holds repair instructions, noise reduction, Film baseline, grading, composition, emulation and colour treatments. Export captures accepted edits before waiting for a source. The live editor can instead capture working edits and unfinished repair instructions.
+A [source recipe](../crates/core/src/source_recipe.rs) binds the complete ordered source tree, its inspected captures and any scan correction. It exposes the original grid and camera transforms without loading pixels. [Source construction](../crates/core/src/photographic/graph/source.rs) checks the available pixels and correction against that recipe and returns a linear measurement `Value`. RAW development is independently reusable: changing the flat field leaves it intact. On the proxy path, construction starts with already averaged light.
 
-Accepting edits and producing pixels have different prerequisites. The [project](projects.md#source-interpretation-and-identity) can hold an input choice without an available file. At composition, a file-bound recipe needs matching source facts and the right file. Digital needs an as-shot transform and a [resolved starting exposure](#digital-starting-brightness). Negative needs a valid film base to produce a positive. Inspection can show an uncalibrated scan.
+The [image recipe](../crates/core/src/image_recipe.rs) pairs the source with its interpretation in `NeutralRecipe`, the input to donor search and grading. Digital needs an as-shot transform and a [resolved starting exposure](#digital-starting-brightness). Negative needs a film base to produce a positive. Inspection and calibration can use the source before either positive is ready. Changing scan light changes the interpretation, not the measurements.
+
+The rest of the recipe holds repairs, noise reduction, Film baseline, grading, composition, emulation and colour treatments. Export captures accepted edits before waiting for pixels. The live editor can instead capture working edits and unfinished repair instructions.
 
 ### Input and grading have separate contracts
 
-[`InputTransform`](../crates/core/src/photographic/stages/interpretation.rs) turns corrected camera light into the ungraded positive. For colour negatives, the unity camera basis characterizes the scanner independently of the viewing white. Digital applies the as-shot transform directly. For a fixed camera matrix, as-shot gains scale the **camera channels**; a [DNG profile transform](../crates/source/src/camera_basis.rs) already includes its selected neutral. Applying those gains again would balance the picture twice.
+[`InputTransform`](../crates/core/src/photographic/stages/interpretation.rs) turns corrected camera light into the ungraded positive. For colour negatives, the unity camera basis characterizes the scanner independently of the viewing white. Digital applies the as-shot transform directly. For a fixed camera matrix, as-shot gains scale the **camera channels**; a [DNG profile transform](../crates/capture/src/camera_basis.rs) already includes its selected neutral. Applying those gains again would balance the picture twice.
 
 [Grading](../crates/core/src/photographic/stages/grading.rs) applies Film baseline, Photo and Project controls to a supplied positive. That separation lets composition insert repairs on the original grid and reconstruct a view before grading. Changing Film baseline or a Photo layer leaves the input to repairs intact.
 
@@ -218,7 +229,7 @@ Accepting edits and producing pixels have different prerequisites. The [project]
 
 Tools call the composition function for the result they need:
 
-- [Analyze](roll-analysis.md) can measure corrected camera light or scanner densities. Changing the film characteristic cannot change the measured densities.
+- [Analyze](roll-analysis.md) samples an uncorrected source so its grids survive flat-field edits. The fit applies the selected correction at the original sites before computing densities.
 - [Donor matching](../crates/core/src/repair/image_source.rs), healing and both WB measurements share the original, unrepaired positive. The measurement functions apply just the Film baseline or the requested grade directly to it, bypassing repairs and noise reduction. A baseline query needs no adjustment layers.
 - [Find dust review patches](editor.md#repair-and-find-dust) use the graded positive so they can adjust local exposure before colour treatments without adding film effects.
 
@@ -226,7 +237,7 @@ Each [stage](../crates/core/src/photographic/stages.rs) owns its mathematics and
 
 ### Physical-view processing is an approximation
 
-Original-sample processing defines the result for export. [Composition](../crates/core/src/photographic/graph/composition.rs) makes two independent quality choices: which camera samples to start from (`Camera`), and whether to finish on their grid or a presentation grid (`Finish`). Follow the point where samples are averaged:
+Original-sample processing defines the result for export. [Composition](../crates/core/src/photographic/graph/composition.rs) makes two independent quality choices: whether the [source measurements](../crates/core/src/photographic/graph/source.rs) are original or reduced, and whether to finish on their grid or a presentation grid (`Finish`). Follow the point where samples are averaged:
 
 | Consumer | Camera light | Where reconstruction happens |
 | --- | --- | --- |
@@ -237,7 +248,7 @@ Original-sample processing defines the result for export. [Composition](../crate
 
 On the normal canvas, [noise reduction](#negative-noise-reduction) runs **after** reconstruction from Fit through 1:1, saving work on smaller grids. Above 1:1 it runs **before** enlargement so repeated display pixels cannot distort the grain estimate. In either case grading, MTF, halation, footprint-integrated grain, colour treatments and display rendering run on the view grid. Filters read real neighbours beyond the viewport.
 
-A [proxy](../crates/core/src/photographic/camera/measurement.rs) averages developed light over equal-area cells covering the frame, then [stores](../crates/source/src/pixels.rs) the signed RGB means in binary16. Creating one from scratch can require developing the whole frame. Reuse saves that work: later edits can start from the small camera raster. Original-site repairs and noise reduction are omitted. Averaging transmitted light before inversion gives a different positive from averaging the inverted samples.
+A [proxy](../crates/core/src/photographic/camera/measurement.rs) averages developed light over equal-area cells covering the frame, then [stores](../crates/capture/src/pixels.rs) the signed RGB means in binary16. Creating one from scratch can require developing the whole frame. Reuse saves that work: later edits can start from the small camera raster. Original-site repairs and noise reduction are omitted. Averaging transmitted light before inversion gives a different positive from averaging the inverted samples.
 
 Even with original camera input, grading the average can differ from averaging the graded pixels. A mask at the footprint centre does not integrate its original-sample weights. At Fit, a blur narrower than a view pixel can be understated; zooming in resolves finer effects. Grain’s footprint approximation omits signal–grain correlation within a pixel. These are preview approximations. The appearance goal is the same photograph in the file, potentially with better-resolved detail. [Geometry](geometry.md#process-before-averaging) explains coverage and [diagnostics](diagnostics.md#stable-float32-view-grading) covers comparisons.
 

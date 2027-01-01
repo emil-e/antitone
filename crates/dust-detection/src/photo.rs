@@ -7,13 +7,13 @@ use antitone::{
     geometry::SourceRegion,
     gpu::submission::Queue,
     photographic::camera,
-    scan::CapturedSource,
+    source_recipe::{SourcePixels, SourceRecipe},
 };
 
 /// Measure spots using the same uncorrected transmission and camera frame as Find dust.
 /// Crop corners are in original source coordinates; returned points are active-relative.
 pub fn candidates(
-    source: &CapturedSource,
+    source: &impl SourcePixels,
     context: &Context,
     queue: &Queue,
     corners: [[f64; 2]; 4],
@@ -25,7 +25,7 @@ pub fn candidates(
 }
 
 pub(super) struct Photo<'a> {
-    source: &'a CapturedSource,
+    source: SourceRecipe,
     light: Value,
     context: &'a Context,
     queue: &'a Queue,
@@ -34,18 +34,26 @@ pub(super) struct Photo<'a> {
 
 impl<'a> Photo<'a> {
     pub fn new(
-        source: &'a CapturedSource,
+        capture: &impl SourcePixels,
         context: &'a Context,
         queue: &'a Queue,
         cancelled: &'a (dyn Fn() -> bool + Sync),
     ) -> Result<Self, String> {
+        let source = SourceRecipe::from_pixels(capture, None);
+        let light = source
+            .original(capture, None)
+            .map_err(|error| error.to_string())?;
         Ok(Self {
             source,
-            light: camera::camera_source(source).map_err(|error| error.to_string())?,
+            light,
             context,
             queue,
             cancelled,
         })
+    }
+
+    pub fn area(&self) -> SourceRegion {
+        self.source.area()
     }
 
     pub fn read(&self, area: SourceRegion) -> Result<Vec<[f32; 4]>, String> {
@@ -67,7 +75,7 @@ impl<'a> Photo<'a> {
 
     pub fn nominate(&self, corners: [[f64; 2]; 4]) -> Result<Nomination, String> {
         let area = self.source.area();
-        let matrix = self.source.info().transforms.unity;
+        let matrix = self.source.transforms().unity;
         nomination::nominate(
             [area.width, area.height],
             corners.map(|[x, y]| [x - f64::from(area.x), y - f64::from(area.y)]),

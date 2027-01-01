@@ -83,7 +83,7 @@ cargo test --locked -p antitone-editor --lib \
 
 #### Export checks
 
-Check captured recipes, source-specific output, cold acquisition, failure continuation, collision races, atomic publication and preservation of completed files. [Original-processing comparisons](../crates/core/src/rendering/execution/photographic_tests.rs) check scalar/OCIO correspondence at linear GPU readback, independently of file storage. Their negative fixture measures calibration from the authored native-camera patches; nominal sensor ratios can introduce a near-base mismatch amplified by inversion and grading. [Writer checks](../crates/core/tests/gpu_export.rs) and [encoder checks](../crates/core/tests/export.rs) instead verify serialization of supplied samples and colour metadata. [Output](colour-and-output.md#render-and-encode-a-file) owns those contracts; [editor](editor.md#export-photographs) owns the composed interaction.
+Check captured recipes, photo-specific output, cold acquisition, failure continuation, collision races, atomic publication and preservation of completed files. [Original-processing comparisons](../crates/core/src/rendering/execution/photographic_tests.rs) check scalar/OCIO correspondence at linear GPU readback, independently of file storage. Their negative fixture measures calibration from the authored native-camera patches; nominal sensor ratios can introduce a near-base mismatch amplified by inversion and grading. [Writer checks](../crates/core/tests/gpu_export.rs) and [encoder checks](../crates/core/tests/export.rs) instead verify serialization of supplied samples and colour metadata. [Output](colour-and-output.md#render-and-encode-a-file) owns those contracts; [editor](editor.md#export-photographs) owns the composed interaction.
 
 #### Roll analysis
 
@@ -91,7 +91,7 @@ Check source-footprint eligibility and forward sampling/fitting separately from 
 
 #### Adjustment layers and shared consumers
 
-Check source/layer targeting and captured composition across consumers, alongside independent numerical expectations. A supported fixture alone does not establish complete-stack admission. [Processing](processing.md#adjustment-layers-change-controls-not-rendered-pixels) and [editor](editor.md#immutable-adjustment-layer-routing) own the contracts.
+Check photo/layer targeting and captured composition across consumers, alongside independent numerical expectations. A supported fixture alone does not establish complete-stack admission. [Processing](processing.md#adjustment-layers-change-controls-not-rendered-pixels) and [editor](editor.md#immutable-adjustment-layer-routing) own the contracts.
 
 ### Cancellation checks
 

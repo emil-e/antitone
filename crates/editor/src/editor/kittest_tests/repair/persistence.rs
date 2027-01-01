@@ -290,7 +290,7 @@ fn repaired_selected_preview_paints_until_the_detailed_view_is_actually_ready() 
                     view.capture()
                         .recipe()
                         .is_some_and(|recipe| recipe.repairs.len() == 1)
-                        && view.matches_camera(&e.document.view().loaded().unwrap().capture)
+                        && view.matches_camera(&e.document.view().loaded().unwrap())
                 })
         });
         h.step();
@@ -336,7 +336,7 @@ fn failed_repairs_keep_the_photo_usable_and_show_error_outlines_only_in_repair()
                 .document
                 .fixture()
                 .project
-                .source_mut(source)
+                .photo_mut(source)
                 .unwrap()
                 .repairs
                 .insert(
@@ -398,7 +398,7 @@ fn failed_repairs_keep_the_photo_usable_and_show_error_outlines_only_in_repair()
                 .document
                 .fixture()
                 .project
-                .source_mut(source)
+                .photo_mut(source)
                 .unwrap()
                 .repairs
                 .remove(repair)
@@ -426,7 +426,7 @@ fn assert_navigation_preview(h: &Harness<'_, Editor>) {
     let name = h.read(|e| {
         e.document
             .accepted()
-            .source_path(e.document.view().id().unwrap())
+            .capture_path(e.document.view().id().unwrap())
             .unwrap()
             .file_name()
             .unwrap()
@@ -586,7 +586,7 @@ fn authored_repair_save_new_open_restores_intent_exact_results_and_looked_view_s
 
         native_file_action(&mut h, crate::platform::menu::Action::New);
         wait_for(&mut h, |e| !e.interaction_blocked());
-        h.read(|editor| assert!(editor.document.accepted().project.sources.is_empty()));
+        h.read(|editor| assert!(editor.document.accepted().project.photos.is_empty()));
         open_project(&mut h, path.clone());
         wait_opened_photo(&mut h);
         let expected = persisted;
@@ -634,8 +634,8 @@ fn authored_repair_save_new_open_restores_intent_exact_results_and_looked_view_s
             let input = assert_native_scope(editor);
             assert!(view.matches_photograph(input.capture()));
         });
-        let raw_path = h.read(|editor| editor.document.accepted().source_path(source).unwrap());
-        let scan = CapturedSource::open(&raw_path).unwrap();
+        let raw_path = h.read(|editor| editor.document.accepted().capture_path(source).unwrap());
+        let scan = LoadedCapture::open(&raw_path).unwrap();
         let recipe = expected
             .image_recipe_for_capture(source, &scan, None)
             .unwrap();
@@ -646,7 +646,7 @@ fn authored_repair_save_new_open_restores_intent_exact_results_and_looked_view_s
             &fixture_gpu().1,
         )
         .unwrap();
-        let saved_repairs = expected.source(source).unwrap().repairs.repairs();
+        let saved_repairs = expected.photo(source).unwrap().repairs.repairs();
         let mut distinguishable_from_fallback = false;
         for repair in saved_repairs {
             let cpu = crate::repair_source::evaluate(&input, repair).unwrap();

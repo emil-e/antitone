@@ -36,7 +36,7 @@ use antitone::{
 use antitone::{
     lens::EmbeddedLensGeometry,
     raw::capture::{self, Correction, Header, Samples},
-    scan::CapturedSource,
+    scan::LoadedCapture,
 };
 use glam::DVec3;
 
@@ -64,7 +64,7 @@ fn gpu() -> &'static (Context, Queue) {
 }
 
 #[cfg(feature = "gpu")]
-fn reference(scan: &CapturedSource) -> CameraReference<'static> {
+fn reference(scan: &LoadedCapture) -> CameraReference<'static> {
     let (context, queue) = gpu();
     CameraReference::new(scan, context, queue).unwrap()
 }
@@ -253,11 +253,11 @@ fn automatic_correction_samples_each_channel_at_its_own_inverse_position() {
     let order = Order::Little;
     let file = source(order, profile_tags(order), false, false);
     let plain_file = source(order, vec![], false, false);
-    let scan = CapturedSource::open(file.path()).unwrap();
+    let scan = LoadedCapture::open(file.path()).unwrap();
     assert_eq!(scan.area(), [0, 0, 64, 64].into());
     let corrected = reference(&scan);
     let repeated = reference(&scan);
-    let original = reference(&CapturedSource::open(plain_file.path()).unwrap());
+    let original = reference(&LoadedCapture::open(plain_file.path()).unwrap());
     let mut moved = false;
     for [x, y] in [[0, 0], [10, 20], [37, 41], [63, 63]] {
         let actual = corrected.sample([x, y]).unwrap();
@@ -298,7 +298,7 @@ fn trimmed_lens_frame_keeps_original_coordinates_across_partial_reads() {
     let mut tags = profile_tags(Order::Little);
     tags.iter_mut().find(|tag| tag.0 == 0x7037).unwrap().2 = Order::Little.signed(&[2, 1024, 1024]);
     let file = source(Order::Little, tags, false, false);
-    let scan = CapturedSource::open(file.path()).unwrap();
+    let scan = LoadedCapture::open(file.path()).unwrap();
     let area = scan.area();
     assert_eq!(area, [3, 3, 58, 58].into());
     let (context, queue) = gpu();
@@ -338,7 +338,7 @@ fn trimmed_lens_frame_keeps_original_coordinates_across_partial_reads() {
 #[test]
 fn original_measurements_retain_continuous_light_after_lens_reconstruction() {
     let file = source(Order::Little, profile_tags(Order::Little), false, false);
-    let scan = CapturedSource::open(file.path()).unwrap();
+    let scan = LoadedCapture::open(file.path()).unwrap();
     let (context, queue) = gpu();
     let camera = reference(&scan);
     let mut fractional = false;
@@ -370,7 +370,7 @@ fn resampled_measurements_accept_finite_developed_samples_from_clipped_sensor_si
     let site = offset + 2 * (21 * 64 + 12);
     bytes[site..site + 2].copy_from_slice(&16383u16.to_le_bytes());
     fs::write(file.path(), bytes).unwrap();
-    let scan = CapturedSource::open(file.path()).unwrap();
+    let scan = LoadedCapture::open(file.path()).unwrap();
     let (context, queue) = gpu();
     let expected = reference(&scan).sample([10, 20]).unwrap();
     assert!(expected.max_element() < 1.);
@@ -385,7 +385,7 @@ fn resampled_measurements_accept_finite_developed_samples_from_clipped_sensor_si
 fn save_open_preserves_the_grade_and_uses_current_lens_development() {
     use antitone::{
         flat_field::{FlatField, FlatFieldSettings},
-        project::{Project, Save, Source, SourceId},
+        project::{Photo, Project, Save},
     };
     use std::sync::Arc;
     let file = source(Order::Little, profile_tags(Order::Little), false, false);
@@ -393,10 +393,10 @@ fn save_open_preserves_the_grade_and_uses_current_lens_development() {
     changed.iter_mut().find(|tag| tag.0 == 0x7037).unwrap().2 =
         Order::Little.signed(&[2, -512, -512]);
     let other_file = source(Order::Little, changed, false, false);
-    let scan = CapturedSource::open(file.path()).unwrap();
-    let other = CapturedSource::open(other_file.path()).unwrap();
-    let scales = |scan: &CapturedSource| {
-        radial(scan.capture().header())
+    let scan = LoadedCapture::open(file.path()).unwrap();
+    let other = LoadedCapture::open(other_file.path()).unwrap();
+    let scales = |scan: &LoadedCapture| {
+        radial(scan.raw().header())
             .unwrap()
             .scale_knots()
             .collect::<Vec<_>>()
@@ -414,17 +414,9 @@ fn save_open_preserves_the_grade_and_uses_current_lens_development() {
         ..Default::default()
     };
     let id = project
-        .add_source(Source {
-            id: SourceId(0),
-
-            starting_ev: None,
-
-            path: file.path().into(),
-
+        .add_photo(Photo {
             orientation: Some(Default::default()),
-            crop: None,
-            repairs: Default::default(),
-            adjustment_layers: Some(antitone::project::AdjustmentLayers::with_default_global()),
+            ..Photo::from_capture(file.path().into())
         })
         .unwrap();
     let map = Arc::new(
@@ -440,7 +432,7 @@ fn save_open_preserves_the_grade_and_uses_current_lens_development() {
         )
         .unwrap(),
     );
-    let field = FlatFieldSettings::new(project.source(id).unwrap().path.clone(), map.clone());
+    let field = FlatFieldSettings::new(file.path(), map.clone());
     *project.input.flat_field_mut().unwrap() = Some(field);
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("sony.antitone");
@@ -452,13 +444,16 @@ fn save_open_preserves_the_grade_and_uses_current_lens_development() {
         recipe,
         project.image_recipe_for_capture(id, &scan, None).unwrap()
     );
-    recipe.neutral.require_source(&scan).unwrap();
-    assert!(recipe.neutral.require_source(&other).is_err());
-    let mut different = recipe.neutral.clone();
-    let mut info = different.binding.info().clone();
+    recipe.neutral.source.require_capture(&scan).unwrap();
+    assert!(recipe.neutral.source.require_capture(&other).is_err());
+
+    let mut info = scan.info().clone();
     info.transforms.unity *= 2.;
-    different.binding = antitone::image_recipe::SourceBinding::from_file(info, file.path());
-    assert!(different.require_source(&scan).is_err());
+    let different = antitone::source_recipe::SourceRecipe::capture(
+        antitone::source_recipe::CaptureBinding::from_file(info, file.path()),
+        recipe.neutral.source.correction().cloned(),
+    );
+    assert!(different.require_capture(&scan).is_err());
 }
 
 #[cfg(all(feature = "gpu", feature = "export", feature = "ocio-reference"))]
@@ -499,7 +494,7 @@ fn corrected_tiff_and_ap0_exr_match_scalar_original_samples_with_and_without_fla
             tags.push((0x7032, 8, Order::Little.signed(&[2, 8192, 8192])));
         }
         let file = source(Order::Little, tags, false, false);
-        let scan = CapturedSource::open(file.path()).unwrap();
+        let scan = LoadedCapture::open(file.path()).unwrap();
         let camera = CameraReference::new(&scan, renderer.evaluation(), &queue).unwrap();
         let map = flat.then(|| {
             Arc::new(
@@ -694,7 +689,7 @@ fn oriented_sources_seed_composition_and_keep_native_rasters() {
             #[cfg(feature = "gpu")]
             {
                 let pixels = |file: &fixture_path::FixturePath| {
-                    let source = CapturedSource::open(file.path()).unwrap();
+                    let source = LoadedCapture::open(file.path()).unwrap();
                     let light = camera::camera_source(&source).unwrap();
                     let area = source.area();
                     let (context, queue) = gpu();

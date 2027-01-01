@@ -83,7 +83,7 @@ fn request(app: &mut TestApplication<'_, Editor>) {
         let held = hold_preparation(editor);
         start_review(
             editor,
-            editor.document.accepted().project.source_ids().collect(),
+            editor.document.accepted().project.photo_ids().collect(),
             cx,
         );
         assert!(!editor.document.auto_crop.reviewing());
@@ -98,7 +98,7 @@ fn request(app: &mut TestApplication<'_, Editor>) {
 fn a_one_photo_batch_reviews_the_explicit_photo_instead_of_seeding_manual_crop() {
     let (editor, _files) = unprepared_fixture();
     let current = editor.document.view().id().unwrap();
-    let photo = editor.document.accepted().project.sources[1].id;
+    let photo = editor.document.accepted().project.photos[1].id;
     assert_ne!(photo, current);
     assert!(editor.document.selection().contains(current));
     assert!(!editor.document.selection().contains(photo));
@@ -115,7 +115,7 @@ fn a_one_photo_batch_reviews_the_explicit_photo_instead_of_seeding_manual_crop()
             assert_eq!(editor.document.view().id(), Some(current));
             let review = editor.document.auto_crop.snapshot().unwrap();
             assert_eq!(review.entries.len(), 1);
-            assert_eq!(review.entries[0].source, photo);
+            assert_eq!(review.entries[0].photo, photo);
             assert!(editor.auto_crop_preview(current).is_none());
             assert!(editor.auto_crop_preview(photo).is_some());
             editor.finish_auto_crop(true);
@@ -127,7 +127,7 @@ fn a_one_photo_batch_reviews_the_explicit_photo_instead_of_seeding_manual_crop()
                     .document
                     .accepted()
                     .project
-                    .source(photo)
+                    .photo(photo)
                     .unwrap()
                     .crop
                     .is_some()
@@ -137,7 +137,7 @@ fn a_one_photo_batch_reviews_the_explicit_photo_instead_of_seeding_manual_crop()
                     .document
                     .accepted()
                     .project
-                    .sources
+                    .photos
                     .iter()
                     .filter(|source| source.id != photo)
                     .all(|source| source.crop.is_none())
@@ -156,7 +156,7 @@ fn a_photo_proposal_only_seeds_its_own_existing_crop_without_accepting_an_edit()
     let (mut editor, _files) = unprepared_fixture();
     editor.begin_crop();
     let current = editor.document.view().id().unwrap();
-    let other = editor.document.accepted().project.sources[1].id;
+    let other = editor.document.accepted().project.photos[1].id;
     let before = editor.document.crop_edit().unwrap().draft;
     let accepted = editor.document.accepted().project.clone();
     with_application(editor, |app| {
@@ -195,7 +195,7 @@ fn apply_accepts_the_current_batch_atomically_and_ends_the_interaction() {
                 .unwrap()
                 .entries
                 .iter()
-                .map(|entry| (entry.source, entry.draft))
+                .map(|entry| (entry.photo, entry.draft))
                 .collect();
             assert_eq!(
                 editor.document.accepted().project,
@@ -214,7 +214,7 @@ fn apply_accepts_the_current_batch_atomically_and_ends_the_interaction() {
             assert!(!editor.document.auto_crop.reviewing());
             for (id, crop) in expected {
                 assert_eq!(
-                    editor.document.accepted().project.source(id).unwrap().crop,
+                    editor.document.accepted().project.photo(id).unwrap().crop,
                     crop
                 );
             }
@@ -233,15 +233,15 @@ fn a_crop_review_never_waits_for_or_applies_photo_orientation() {
     with_application(editor, |app| {
         let pending = app.enter(|editor, cx| {
             let pending = editor.program_photo_turns();
-            start_review(editor, before.source_ids().collect(), cx);
+            start_review(editor, before.photo_ids().collect(), cx);
             pending
         });
         app.run_until(LIMIT, |editor| editor.document.auto_crop.reviewing());
         app.update(|editor| editor.finish_auto_crop(true));
         app.read(|editor| {
             let mut project = editor.document.accepted().project.clone();
-            for id in before.source_ids() {
-                assert!(project.source_mut(id).unwrap().crop.take().is_some());
+            for id in before.photo_ids() {
+                assert!(project.photo_mut(id).unwrap().crop.take().is_some());
             }
             assert_eq!(project, before);
         });
@@ -253,11 +253,11 @@ fn a_crop_review_never_waits_for_or_applies_photo_orientation() {
 fn history_retains_batch_proposals_and_apply_validates_the_restored_crops() {
     for changed_crop in [false, true] {
         let (editor, _files) = super::tests::fixture();
-        let source = editor.document.accepted().project.sources[0].id;
+        let source = editor.document.accepted().project.photos[0].id;
         let mut edit = editor.edit_project("Before review").unwrap();
         edit.update(|project| {
             if changed_crop {
-                project.source_mut(source).unwrap().crop =
+                project.photo_mut(source).unwrap().crop =
                     Some(Crop::from_region([200, 150, 100, 90].into()));
             } else {
                 project.rendering.grain.amount = 0.12;
@@ -326,7 +326,7 @@ fn history_retains_batch_proposals_and_apply_validates_the_restored_crops() {
 fn apply_replaces_an_unfinished_grade_without_accepting_it() {
     let (mut editor, _files) = super::tests::fixture();
     let before = editor.document.accepted().project.clone();
-    let photo = before.sources[0].id;
+    let photo = before.photos[0].id;
     editor.begin_auto_crop_review(vec![photo]);
     let proposal = editor.auto_crop_preview(photo).unwrap().unwrap();
     let mut grade = editor.edit_project("Exposure").unwrap();
@@ -340,7 +340,7 @@ fn apply_replaces_an_unfinished_grade_without_accepting_it() {
     assert!(!editor.document.auto_crop.active());
     assert!(editor.commit_project(grade).is_err());
     let mut expected = before;
-    expected.source_mut(photo).unwrap().crop = Some(proposal);
+    expected.photo_mut(photo).unwrap().crop = Some(proposal);
     assert_eq!(editor.document.accepted().project, expected);
     assert_eq!(
         editor.history_label(history::Direction::Undo),
@@ -358,14 +358,14 @@ fn rejected_apply_keeps_the_review_without_history_and_a_valid_retry_can_accept(
                 .document
                 .accepted()
                 .project
-                .source_ids()
+                .photo_ids()
                 .next_back()
                 .unwrap();
             editor
                 .document
                 .fixture()
                 .project
-                .source_mut(id)
+                .photo_mut(id)
                 .unwrap()
                 .crop = Some(Crop::from_region([200, 150, 100, 90].into()));
             let changed = editor.document.accepted().project.clone();
@@ -384,7 +384,7 @@ fn rejected_apply_keeps_the_review_without_history_and_a_valid_retry_can_accept(
                 .document
                 .fixture()
                 .project
-                .source_mut(id)
+                .photo_mut(id)
                 .unwrap()
                 .crop = None;
             assert!(editor.auto_crop_valid());
@@ -401,7 +401,7 @@ fn rejected_apply_keeps_the_review_without_history_and_a_valid_retry_can_accept(
                     .document
                     .accepted()
                     .project
-                    .sources
+                    .photos
                     .iter()
                     .all(|source| source.crop.is_some())
             );
@@ -415,7 +415,7 @@ fn cancelling_a_review_discards_its_margin_and_the_next_batch_can_apply() {
     let accepted = editor.document.accepted().project.clone();
     with_application(editor, |app| {
         request(app);
-        let id = accepted.sources[0].id;
+        let id = accepted.photos[0].id;
         let initial = app.update(|editor| {
             assert_eq!(editor.auto_crop_margin(), 0.5);
             let initial = editor.auto_crop_preview(id).unwrap().unwrap();

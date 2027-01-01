@@ -1,7 +1,9 @@
 //! Detail and navigation work for a native photograph.
 use super::{PreviewEndpoint, PreviewRenderer};
 use crate::rendering::preview::{DisplayFrame, PhotographRequest, view::rendering};
-use crate::{Error, frame_raster::FrameRaster, rendering::OutputTarget, scan::CapturedSource};
+use crate::{
+    Error, frame_raster::FrameRaster, rendering::OutputTarget, source_recipe::SourcePixels,
+};
 use futures_util::{FutureExt, future::BoxFuture};
 use std::sync::Arc;
 
@@ -33,7 +35,7 @@ impl PreviewRenderer {
     /// One working grid without Fit support or a display attachment.
     pub async fn working_image(
         &self,
-        source: &Arc<CapturedSource>,
+        source: &impl SourcePixels,
         capture: &PhotographRequest,
         frame: FrameRaster,
         endpoint: PreviewEndpoint,
@@ -46,7 +48,7 @@ impl PreviewRenderer {
 
     pub async fn working_view(
         &self,
-        source: &Arc<CapturedSource>,
+        source: &impl SourcePixels,
         capture: &PhotographRequest,
         frame: FrameRaster,
         target: OutputTarget,
@@ -70,7 +72,7 @@ impl PreviewRenderer {
     /// acquiring or producing inputs for a second grid.
     pub async fn regrade_view(
         &self,
-        source: &Arc<CapturedSource>,
+        source: &impl SourcePixels,
         capture: &PhotographRequest,
         frame: FrameRaster,
         target: OutputTarget,

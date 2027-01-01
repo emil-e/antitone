@@ -2,7 +2,7 @@ use super::workflow_tests::{LIMIT, fixture};
 use super::*;
 use crate::{
     application::test_support::{TestApplication, with_application},
-    source as source_loading,
+    capture as capture_loading,
 };
 use std::{cell::Cell, rc::Rc, sync::mpsc};
 
@@ -52,7 +52,7 @@ fn start_cpu(
 
 #[test]
 fn cancel_during_camera_evidence_delivery_keeps_feedback_until_worker_acknowledgement() {
-    let loader = source_loading::SourceLoader::new();
+    let loader = capture_loading::CaptureLoader::new();
     let editor = fixture(loader.clone());
     let provider = loader.provider(None);
     let (entered, starts) = oneshot::channel();
@@ -70,7 +70,7 @@ fn cancel_during_camera_evidence_delivery_keeps_feedback_until_worker_acknowledg
             *editor.document._analysis.workers.fit.borrow_mut() =
                 Some(Box::new(move |request, stopped| {
                     Box::pin(async move {
-                        let id = request.document.project.sources[0].id;
+                        let id = request.document.project.photos[0].id;
                         let samples = Sampler::default()
                             .acquire(&request.document, id, provider, &stopped)
                             .await
@@ -123,7 +123,7 @@ fn cancel_during_camera_evidence_delivery_keeps_feedback_until_worker_acknowledg
 #[test]
 fn user_cancel_waits_for_running_cpu_acknowledgement_in_preparation_and_fitting() {
     for fitting in [false, true] {
-        let scheduler = source_loading::SourceLoader::new();
+        let scheduler = capture_loading::CaptureLoader::new();
         let editor = fixture(scheduler.clone());
         let (entered, starts) = mpsc::channel();
         let (release, resume) = mpsc::channel();
@@ -160,7 +160,7 @@ fn user_cancel_waits_for_running_cpu_acknowledgement_in_preparation_and_fitting(
 
 #[test]
 fn application_retirement_drops_cpu_continuation_while_the_worker_finishes() {
-    let scheduler = source_loading::SourceLoader::new();
+    let scheduler = capture_loading::CaptureLoader::new();
     let editor = fixture(scheduler.clone());
     let (entered, starts) = mpsc::channel();
     let (release, resume) = mpsc::channel();
@@ -183,7 +183,7 @@ fn application_retirement_drops_cpu_continuation_while_the_worker_finishes() {
 
 #[test]
 fn cancellation_before_first_poll_acknowledges_without_starting_a_cpu_stage() {
-    let scheduler = source_loading::SourceLoader::new();
+    let scheduler = capture_loading::CaptureLoader::new();
     let editor = fixture(scheduler.clone());
     let (entered, starts) = mpsc::channel();
     let (_release, resume) = mpsc::channel();

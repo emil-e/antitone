@@ -6,6 +6,7 @@ fn standalone_panels_measure_one_viewer_and_retire_independently() {
         acquisition::Acquisition,
         application::test_support::with_application,
         canvas::Canvas,
+        capture::{CaptureLoader, PixelCache},
         editor::{
             Document, canvas::preview::Display, editing::session::Editing,
             kittest_tests::offscreen_renderer, tests::fixture_gpu, viewer::Browser,
@@ -13,7 +14,6 @@ fn standalone_panels_measure_one_viewer_and_retire_independently() {
         photographic::stages::look::Looks,
         project_fixtures::ProjectFixture,
         rendering::preview::PreviewRenderer,
-        source::{PixelCache, SourceLoader},
     };
     use egui_kittest::TestRenderer;
     use std::time::Duration;
@@ -22,9 +22,9 @@ fn standalone_panels_measure_one_viewer_and_retire_independently() {
     let mut document = Document::default();
     document.import(&[file.path().to_owned()]).unwrap();
     document.project.set_dmin(Some([48000. / 65535.; 3]));
-    let id = document.project.sources[0].id;
+    let id = document.project.photos[0].id;
     let editing = Editing::new(document).unwrap();
-    let loader = SourceLoader::new();
+    let loader = CaptureLoader::new();
     let (device, queue) = fixture_gpu();
     let display = Display::new(PreviewRenderer::new(
         crate::evaluation::Context::new(device, Default::default()),

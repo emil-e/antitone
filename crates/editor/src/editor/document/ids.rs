@@ -1,6 +1,6 @@
 use crate::{
     Error,
-    project::{AdjustmentLayerId, Project, Source, SourceId},
+    project::{AdjustmentLayerId, Photo, PhotoId, Project},
     repair::RepairId,
 };
 use std::{
@@ -14,8 +14,8 @@ pub(in crate::editor) struct Ids(Arc<Mutex<Counters>>);
 
 #[derive(Default)]
 struct Counters {
-    source: u64,
-    photos: HashMap<SourceId, PhotoIds>,
+    photo: u64,
+    photos: HashMap<PhotoId, PhotoIds>,
 }
 
 struct PhotoIds {
@@ -23,16 +23,16 @@ struct PhotoIds {
     repair: u64,
 }
 
-impl From<&Source> for PhotoIds {
-    fn from(source: &Source) -> Self {
-        let layer = source
+impl From<&Photo> for PhotoIds {
+    fn from(photo: &Photo) -> Self {
+        let layer = photo
             .adjustment_layers
             .iter()
             .flat_map(crate::project::AdjustmentLayers::records)
             .map(|record| record.id.0)
             .max()
             .unwrap_or(0);
-        let repair = source
+        let repair = photo
             .repairs
             .repairs()
             .iter()
@@ -53,52 +53,52 @@ fn next(highest: &mut u64) -> Result<u64, Error> {
 impl Ids {
     pub(super) fn opened(project: &Project) -> Self {
         Self(Arc::new(Mutex::new(Counters {
-            source: project.source_ids().map(|id| id.0).max().unwrap_or(0),
+            photo: project.photo_ids().map(|id| id.0).max().unwrap_or(0),
             photos: project
-                .sources
+                .photos
                 .iter()
-                .map(|source| (source.id, PhotoIds::from(source)))
+                .map(|photo| (photo.id, PhotoIds::from(photo)))
                 .collect(),
         })))
     }
 
-    pub(super) fn source(&self, project: &Project) -> Result<SourceId, Error> {
+    pub(super) fn photo(&self, project: &Project) -> Result<PhotoId, Error> {
         let mut counters = self.0.lock().unwrap();
-        if counters.source == 0 {
-            counters.source = project.source_ids().map(|id| id.0).max().unwrap_or(0);
+        if counters.photo == 0 {
+            counters.photo = project.photo_ids().map(|id| id.0).max().unwrap_or(0);
         }
-        next(&mut counters.source).map(SourceId)
+        next(&mut counters.photo).map(PhotoId)
     }
 
-    pub(super) fn registered(&self, source: &Source) {
+    pub(super) fn registered(&self, photo: &Photo) {
         self.0
             .lock()
             .unwrap()
             .photos
-            .insert(source.id, PhotoIds::from(source));
+            .insert(photo.id, PhotoIds::from(photo));
     }
 
-    pub(in crate::editor) fn layer(&self, source: &Source) -> Result<AdjustmentLayerId, Error> {
-        self.for_photo(source, |ids| next(&mut ids.layer))
+    pub(in crate::editor) fn layer(&self, photo: &Photo) -> Result<AdjustmentLayerId, Error> {
+        self.for_photo(photo, |ids| next(&mut ids.layer))
             .map(AdjustmentLayerId)
     }
 
-    pub(in crate::editor) fn repair(&self, source: &Source) -> Result<RepairId, Error> {
-        self.for_photo(source, |ids| next(&mut ids.repair))
+    pub(in crate::editor) fn repair(&self, photo: &Photo) -> Result<RepairId, Error> {
+        self.for_photo(photo, |ids| next(&mut ids.repair))
             .map(RepairId)
     }
 
     #[cfg(test)]
-    pub(in crate::editor) fn next_layer(&self, source: &Source) -> u64 {
-        self.for_photo(source, |ids| ids.layer.saturating_add(1))
+    pub(in crate::editor) fn next_layer(&self, photo: &Photo) -> u64 {
+        self.for_photo(photo, |ids| ids.layer.saturating_add(1))
     }
 
-    fn for_photo<T>(&self, source: &Source, f: impl FnOnce(&mut PhotoIds) -> T) -> T {
+    fn for_photo<T>(&self, photo: &Photo, f: impl FnOnce(&mut PhotoIds) -> T) -> T {
         let mut counters = self.0.lock().unwrap();
         f(counters
             .photos
-            .entry(source.id)
-            .or_insert_with(|| PhotoIds::from(source)))
+            .entry(photo.id)
+            .or_insert_with(|| PhotoIds::from(photo)))
     }
 }
 
@@ -107,16 +107,11 @@ mod tests {
     use super::*;
     use crate::{editor::document::Document, project::Save};
 
-    fn photo(path: &str) -> Source {
-        Source {
-            id: SourceId(0),
-            path: path.into(),
-
-            starting_ev: None,
-            repairs: Default::default(),
+    fn fixture_photo(path: &str) -> Photo {
+        Photo {
             adjustment_layers: None,
             orientation: Some(Default::default()),
-            crop: None,
+            ..Photo::from_capture(path.into())
         }
     }
 
@@ -125,38 +120,47 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("roll.antitone");
         let mut document = Document::default();
-        let id = document.register(photo("one.dng")).unwrap();
+        let id = document.register(fixture_photo("one.dng")).unwrap();
         document.save(&path, Save::New).unwrap();
         let mut older = document.clone();
-        let source = document.project.source(id).unwrap();
-        assert_eq!(document.ids.layer(source).unwrap(), AdjustmentLayerId(1));
-        assert_eq!(document.ids.repair(source).unwrap(), RepairId(1));
-        assert_eq!(document.register(photo("two.dng")).unwrap(), SourceId(2));
+        let photo = document.project.photo(id).unwrap();
+        assert_eq!(document.ids.layer(photo).unwrap(), AdjustmentLayerId(1));
+        assert_eq!(document.ids.repair(photo).unwrap(), RepairId(1));
+        assert_eq!(
+            document.register(fixture_photo("two.dng")).unwrap(),
+            PhotoId(2)
+        );
 
-        let source = older.project.source(id).unwrap();
-        assert!(source.adjustment_layers.is_none());
-        assert_eq!(older.ids.layer(source).unwrap(), AdjustmentLayerId(2));
-        assert_eq!(older.ids.repair(source).unwrap(), RepairId(2));
-        assert_eq!(older.register(photo("three.dng")).unwrap(), SourceId(3));
+        let photo = older.project.photo(id).unwrap();
+        assert!(photo.adjustment_layers.is_none());
+        assert_eq!(older.ids.layer(photo).unwrap(), AdjustmentLayerId(2));
+        assert_eq!(older.ids.repair(photo).unwrap(), RepairId(2));
+        assert_eq!(
+            older.register(fixture_photo("three.dng")).unwrap(),
+            PhotoId(3)
+        );
 
         let mut reopened = Document::open(&path).unwrap();
-        let source = reopened.project.source(id).unwrap();
-        assert_eq!(reopened.ids.layer(source).unwrap(), AdjustmentLayerId(1));
-        assert_eq!(reopened.ids.repair(source).unwrap(), RepairId(1));
-        assert_eq!(reopened.register(photo("four.dng")).unwrap(), SourceId(2));
+        let photo = reopened.project.photo(id).unwrap();
+        assert_eq!(reopened.ids.layer(photo).unwrap(), AdjustmentLayerId(1));
+        assert_eq!(reopened.ids.repair(photo).unwrap(), RepairId(1));
+        assert_eq!(
+            reopened.register(fixture_photo("four.dng")).unwrap(),
+            PhotoId(2)
+        );
     }
 
     #[test]
     fn separate_photos_keep_independent_layer_and_repair_ids() {
         let mut document = Document::default();
-        let first = document.register(photo("one.dng")).unwrap();
-        let mut copy = document.project.source(first).unwrap().clone();
-        copy.path = "two.dng".into();
+        let first = document.register(fixture_photo("one.dng")).unwrap();
+        let mut copy = document.project.photo(first).unwrap().clone();
+        copy.source = crate::project::Source::capture("two.dng".into());
         let second = document.register(copy).unwrap();
         for id in [first, second] {
-            let source = document.project.source(id).unwrap();
-            assert_eq!(document.ids.repair(source).unwrap(), RepairId(1));
-            assert_eq!(document.ids.layer(source).unwrap(), AdjustmentLayerId(1));
+            let photo = document.project.photo(id).unwrap();
+            assert_eq!(document.ids.repair(photo).unwrap(), RepairId(1));
+            assert_eq!(document.ids.layer(photo).unwrap(), AdjustmentLayerId(1));
         }
     }
 }

@@ -1,5 +1,5 @@
-//! Photographic interpretation and measurements over physical source pixels.
-pub use antitone_source::{CameraIdentity, CapturedSource, SourceProxy};
+//! Photographic interpretation and measurements over capture pixels.
+pub use antitone_capture::{CameraIdentity, CaptureProxy, LoadedCapture};
 
 #[cfg(feature = "gpu")]
 mod analysis;
@@ -16,7 +16,7 @@ mod source_scale_tests;
 #[cfg(all(test, feature = "gpu"))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn tile_region(
-    source: &CapturedSource,
+    source: &LoadedCapture,
     area: crate::raw::Rect,
     x: u32,
     y: u32,

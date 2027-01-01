@@ -1,16 +1,16 @@
 use super::*;
-use crate::scan::CapturedSource;
+use crate::scan::LoadedCapture;
 mod healing;
 use crate::processing::InputSettings;
 use glam::{DMat3, DVec3};
 
-fn recipe(scan: &CapturedSource, input: InputSettings) -> crate::image_recipe::ImageRecipe {
+fn recipe(scan: &LoadedCapture, input: InputSettings) -> crate::image_recipe::ImageRecipe {
     let mut project = crate::project::Project {
         input,
         ..Default::default()
     };
     let id = project
-        .add_source(crate::project::Source::new(scan.path().into()))
+        .add_photo(crate::project::Photo::from_capture(scan.path().into()))
         .unwrap();
     let reference = (!project.input.is_negative())
         .then_some(crate::exposure_reference::ReferenceExposure::Recorded(0.));
@@ -28,7 +28,7 @@ fn repair_inputs_share_corrected_signed_hdr_and_negative_values_across_blocks_an
         [260, 1000, 600],
         glam::DMat3::IDENTITY.to_cols_array(),
     );
-    let scan = CapturedSource::open(file.path()).unwrap();
+    let scan = LoadedCapture::open(file.path()).unwrap();
     let area = scan.area();
     let field = Arc::new(
         crate::flat_field::FlatField::from_nodes(
@@ -91,11 +91,10 @@ fn repair_inputs_share_corrected_signed_hdr_and_negative_values_across_blocks_an
         )
         .unwrap();
         let mut recipe = recipe(&scan, input.clone());
-        recipe.neutral = crate::image_recipe::SourceRecipe::new(
-            recipe.neutral.binding,
+        recipe.neutral = crate::image_recipe::NeutralRecipe::new(
+            crate::source_recipe::SourceRecipe::from_capture(&scan, scan_field.clone()),
             input.interpretation(),
             scan_reference,
-            scan_field.clone(),
         );
         let gpu_field = scan_field
             .clone()
@@ -194,7 +193,7 @@ fn repair_inputs_keep_masked_values_zero_and_dense_negatives_finite_independentl
 {
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let file = crate::raw::fixture::bayer_dng_with_rgb([0; 3]);
-    let scan = CapturedSource::open(file.path()).unwrap();
+    let scan = LoadedCapture::open(file.path()).unwrap();
     let mut input = InputSettings::negative(crate::processing::Calibration {
         dmin: DVec3::splat(0.7),
     });
@@ -261,7 +260,7 @@ fn repair_inputs_keep_masked_values_zero_and_dense_negatives_finite_independentl
 fn masked_nonfinite_authored_values_are_unused_but_required_values_reject() {
     let (_device, queue, renderer) = crate::photographic::test_support::render_context();
     let file = crate::raw::fixture::bayer_dng_with_rgb([0; 3]);
-    let scan = CapturedSource::open(file.path()).unwrap();
+    let scan = LoadedCapture::open(file.path()).unwrap();
     let input = InputSettings::negative(crate::processing::Calibration {
         dmin: DVec3::splat(0.7),
     });
@@ -320,7 +319,7 @@ fn masked_nonfinite_authored_values_are_unused_but_required_values_reject() {
 fn repair_inputs_accept_developed_zero_and_native_white() {
     let (_device, queue, renderer) = crate::photographic::test_support::render_context();
     let file = crate::raw::fixture::bayer_dng_with_rgb([0, 65535, 600]);
-    let scan = CapturedSource::open(file.path()).unwrap();
+    let scan = LoadedCapture::open(file.path()).unwrap();
     let region = SourceRegion::from([scan.area().x + 16, scan.area().y + 16, 8, 8]);
     let camera = crate::scan::CameraReference::new(&scan, renderer.evaluation(), &queue)
         .unwrap()
@@ -348,9 +347,9 @@ fn donor_search_reads_original_unrepaired_neutral_not_repaired_or_graded_output(
         ..Default::default()
     }
     .write();
-    let scan = CapturedSource::open(file.path()).unwrap();
+    let scan = LoadedCapture::open(file.path()).unwrap();
     let mut recipe = recipe(&scan, InputSettings::Digital {});
-    recipe.neutral.input = crate::image_recipe::SourceInput::Digital {
+    recipe.neutral.interpretation = crate::image_recipe::Interpretation::Digital {
         reference: Some(crate::exposure_reference::ReferenceExposure::Recorded(2.)),
     };
     recipe.baseline.exposure = 1.;
@@ -371,7 +370,7 @@ fn donor_search_reads_original_unrepaired_neutral_not_repaired_or_graded_output(
     );
     let region = SourceRegion::from([66, 86, 9, 9]);
     use crate::photographic::graph::composition::{
-        Camera, Finish, graded, original_repaired, original_unrepaired,
+        Finish, Measurements, graded, original_repaired, original_unrepaired,
     };
 
     let light = crate::photographic::camera::camera_source(&scan).unwrap();
@@ -392,10 +391,10 @@ fn donor_search_reads_original_unrepaired_neutral_not_repaired_or_graded_output(
     assert!(search.image().same_definition(&original));
     let scene = graded(
         &device.limits(),
-        Camera::Capture(&scan),
+        Measurements::Original(recipe.neutral.source.original(&scan, None).unwrap()),
         None,
         &recipe,
-        Finish::CameraGrid,
+        Finish::SampleGrid,
     )
     .unwrap();
     assert!(

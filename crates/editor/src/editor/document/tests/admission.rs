@@ -98,7 +98,7 @@ fn calibrated(directory: &Path) -> Document {
     let mut document = fixture(directory);
     *document.project.input.film_baseline_mut().unwrap() = FilmBaseline::default();
     document.project.set_dmin(Some([0.2, 0.15, 0.1]));
-    document.project.sources[0].adjustment_layers = Some(layers());
+    document.project.photos[0].adjustment_layers = Some(layers());
     document
 }
 
@@ -109,7 +109,7 @@ fn photographic_construction_is_read_only_and_requires_calibration_only_for_posi
         let directory = tempfile::tempdir().unwrap();
         let document = calibrated(directory.path());
         let before = document.project.clone();
-        let id = document.project.sources[0].id;
+        let id = document.project.photos[0].id;
         for limits in [device.limits(), wgpu::Limits::default()] {
             crate::editor::tests::photograph(&document, id, &limits).unwrap();
             assert_eq!(document.project, before);
@@ -121,7 +121,7 @@ fn photographic_construction_is_read_only_and_requires_calibration_only_for_posi
             crate::editor::tests::photograph(&uncalibrated, id, &device.limits()).is_err(),
             "valid saved layer intent cannot fabricate a calibrated positive"
         );
-        uncalibrated.project.sources[0]
+        uncalibrated.project.photos[0]
             .adjustment_layers
             .as_mut()
             .unwrap()
@@ -136,9 +136,9 @@ fn an_unrepresentable_mask_does_not_make_either_photo_unusable() {
         let device = device().await;
         let directory = tempfile::tempdir().unwrap();
         let mut document = calibrated(directory.path());
-        let good = document.project.sources[0].id;
-        let bad = document.project.sources[1].id;
-        document.project.source_mut(bad).unwrap().adjustment_layers = Some(tiny_mask());
+        let good = document.project.photos[0].id;
+        let bad = document.project.photos[1].id;
+        document.project.photo_mut(bad).unwrap().adjustment_layers = Some(tiny_mask());
         serde_json::to_value(&document.project).unwrap();
         let before = document.project.clone();
         crate::editor::tests::photograph(&document, good, &device.limits()).unwrap();
@@ -146,7 +146,7 @@ fn an_unrepresentable_mask_does_not_make_either_photo_unusable() {
         assert_eq!(document.project, before);
         let layers = document
             .project
-            .source_mut(bad)
+            .photo_mut(bad)
             .unwrap()
             .adjustment_layers
             .as_mut()
@@ -163,16 +163,17 @@ fn correction_retains_calibration_on_save() {
     let directory = tempfile::tempdir().unwrap();
     let mut document = calibrated(directory.path());
     let calibration = document.project.calibration().unwrap().unwrap();
-    let source = &document.project.sources[0];
+    let photo = &document.project.photos[0];
     let field = Arc::new(
         crate::flat_field::FlatField::from_nodes(
-            document.fixture_area(source.id),
+            document.fixture_area(photo.id),
             [2, 2],
             vec![DVec3::new(1.1, 0.9, 1.2); 4],
         )
         .unwrap(),
     );
-    let settings = crate::flat_field::FlatFieldSettings::new(source.path.clone(), field);
+    let settings =
+        crate::flat_field::FlatFieldSettings::new(photo.source.file_name().unwrap(), field);
     *document.project.input.flat_field_mut().unwrap() = Some(settings);
     assert_eq!(Some(calibration), document.project.calibration().unwrap());
     let path = directory.path().join("correction.antitone");
@@ -186,10 +187,10 @@ fn persistence_preserves_mask_intent_independently_of_rendering() {
         let device = device().await;
         let directory = tempfile::tempdir().unwrap();
         let mut document = calibrated(directory.path());
-        let reference = document.project.sources[1].clone();
+        let reference = document.project.photos[1].clone();
         document
             .project
-            .source_mut(reference.id)
+            .photo_mut(reference.id)
             .unwrap()
             .adjustment_layers = Some(layers());
         let map = Arc::new(
@@ -197,15 +198,15 @@ fn persistence_preserves_mask_intent_independently_of_rendering() {
                 .unwrap(),
         );
         *document.project.input.flat_field_mut().unwrap() = Some(
-            crate::flat_field::FlatFieldSettings::new(reference.path.clone(), map),
+            crate::flat_field::FlatFieldSettings::new(reference.source.file_name().unwrap(), map),
         );
-        let ordered = document.project.sources[0].id;
+        let ordered = document.project.photos[0].id;
         document.project.remove_from_filmstrip(ordered).unwrap();
         assert_eq!(
-            document.project.source_ids().collect::<Vec<_>>(),
+            document.project.photo_ids().collect::<Vec<_>>(),
             vec![reference.id]
         );
-        assert_eq!(document.project.sources.len(), 1);
+        assert_eq!(document.project.photos.len(), 1);
         assert_eq!(
             document.project.input.flat_field().unwrap().reference_name,
             "two.ARW"
@@ -219,9 +220,9 @@ fn persistence_preserves_mask_intent_independently_of_rendering() {
         }
         let opened = Document::open(&path).unwrap();
         assert_eq!(opened.project, saved.project);
-        assert_eq!(opened.ids.next_layer(&opened.project.sources[0]), 3);
+        assert_eq!(opened.ids.next_layer(&opened.project.photos[0]), 3);
         let mut edited = saved.clone();
-        edited.project.sources[0].adjustment_layers = Some(tiny_mask());
+        edited.project.photos[0].adjustment_layers = Some(tiny_mask());
         let before = edited.project.clone();
         let bytes = std::fs::read(&path).unwrap();
         crate::editor::tests::photograph(&edited, reference.id, &device.limits()).unwrap();
@@ -231,7 +232,7 @@ fn persistence_preserves_mask_intent_independently_of_rendering() {
         assert_ne!(std::fs::read(&path).unwrap(), bytes);
         assert_eq!(Document::open(&path).unwrap().project, written.project);
         let complete = std::fs::read(&path).unwrap();
-        edited.project.sources[0].path.clear();
+        edited.project.photos[0].source = crate::project::Source::capture(Default::default());
         assert!(edited.save(&path, Save::Replace).is_err());
         assert_eq!(std::fs::read(&path).unwrap(), complete);
         assert_eq!(saved.project, opened.project);
@@ -247,7 +248,7 @@ fn authored_raw_metadata_open_and_duplicate_import_preserve_linear_radial_record
         .import_with_progress(std::slice::from_ref(&raw), &Default::default(), |_, _| {})
         .unwrap();
     document.project.set_dmin(Some([0.2, 0.15, 0.1]));
-    document.project.sources[0].adjustment_layers = Some(layers());
+    document.project.photos[0].adjustment_layers = Some(layers());
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("masks.json");
     let saved = document.save(&path, Save::New).unwrap();

@@ -98,7 +98,7 @@ fn retired_save_can_finish_writing_but_cannot_accept_into_another_document() {
             app.read(|editor| {
                 assert!(
                     editor.document.accepted().path.is_none()
-                        && editor.document.accepted().project.sources.is_empty()
+                        && editor.document.accepted().project.photos.is_empty()
                 );
                 assert_eq!(
                     editor
@@ -170,10 +170,10 @@ fn file_workflow_retirement_does_not_disown_an_already_published_save() {
 #[test]
 fn selected_native_acquisition_can_finish_under_a_held_save_without_restarting_the_visit() {
     let mut editor = crate::editor::tests::authored_fixture(&["bare-light.dng", "patches.dng"]);
-    let id = editor.document.accepted().project.sources[1].id;
-    let loader = crate::source::SourceLoader::new();
-    editor.set_source_backend(Some(loader.provider(None)), None);
-    editor.source_loader = Some(loader.clone());
+    let id = editor.document.accepted().project.photos[1].id;
+    let loader = crate::capture::CaptureLoader::new();
+    editor.set_capture_backend(Some(loader.provider(None)), None);
+    editor.capture_loader = Some(loader.clone());
     let (starts, published, mut release) =
         observe(&mut editor.document.fixture(), WritePhase::BeforeWrite);
     let directory = tempfile::tempdir().unwrap();
@@ -239,9 +239,9 @@ fn a_real_devices_lut_capacity_does_not_limit_saved_json() {
     );
     let mut editor = crate::editor::tests::fixture();
     editor.document.fixture().project.rendering.lut = Some(asset);
-    let loader = crate::source::SourceLoader::new();
+    let loader = crate::capture::CaptureLoader::new();
     loader.close();
-    editor.set_source_backend(Some(loader.provider(None)), None);
+    editor.set_capture_backend(Some(loader.provider(None)), None);
     editor.display.renderer =
         Some(crate::editor::display::DisplayFixture::for_device(&device).renderer(&queue));
     let expected = editor.document.accepted().project.clone();
@@ -397,7 +397,7 @@ fn metadata_save_and_open_preserve_missing_or_corrupt_photos_and_look_data_witho
         let expected = state.project.clone();
         let mut editor = crate::editor::tests::fixture();
         editor.document = state.into();
-        assert!(editor.source_backend.is_none() && editor.source_loader.is_none());
+        assert!(editor.capture_backend.is_none() && editor.capture_loader.is_none());
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("metadata.antitone");
         with_application(editor, |app| {

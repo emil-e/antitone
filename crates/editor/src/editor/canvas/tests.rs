@@ -22,7 +22,7 @@ fn photo_framing_errors_are_visible_only_until_the_tool_supplies_its_own_layout(
         .document
         .fixture()
         .project
-        .source_mut(id)
+        .photo_mut(id)
         .unwrap()
         .crop = Some(crop);
     let error = editor
@@ -103,9 +103,9 @@ pub(super) fn set_fixture_correction(
 
 pub(super) fn pending_correction(
     editor: &mut Editor,
-    pixels: &Arc<CapturedSource>,
+    pixels: &impl crate::source_recipe::SourcePixels,
 ) -> correction::Resources {
-    let area = pixels.area();
+    let area: crate::geometry::SourceRegion = pixels.source_key().info().area.into();
     let map = Arc::new(
         crate::flat_field::FlatField::from_nodes(
             [area.x, area.y, area.width, area.height],
@@ -242,13 +242,13 @@ fn source_inspection_uses_acquired_pixels_while_the_cached_proxy_is_still_select
     let area = ready.area();
     editor.use_test_thumbnails(None);
     editor.thumbnail_images_mut().seed(
-        ready.key.info(),
-        ready.key.file().clone(),
-        Arc::new(crate::editor::tests::camera_proxy(&ready.capture)),
+        ready.key().info(),
+        ready.key().file().clone(),
+        Arc::new(crate::editor::tests::camera_proxy(&ready)),
     );
     editor.document.view().restore_cached();
     let context = egui::Context::default();
-    let source = ready.capture.clone();
+    let source = ready.clone();
     with_application(editor, |app| {
         let paint_sample = || {
             let mut output = context.run_ui(Default::default(), |ui| {
@@ -293,7 +293,7 @@ fn source_inspection_uses_acquired_pixels_while_the_cached_proxy_is_still_select
                     .view()
                     .preview()
                     .working
-                    .requested_source()
+                    .requested_capture()
                     .is_none()
             )
         });
@@ -314,7 +314,10 @@ fn source_inspection_uses_acquired_pixels_while_the_cached_proxy_is_still_select
             assert!(request.capture() == &expected);
             assert!(!request.is_proxy());
             let working = &editor.document.view().preview().working;
-            assert!(Arc::ptr_eq(working.requested_source().unwrap(), &source));
+            assert!(Arc::ptr_eq(
+                working.requested_capture().unwrap().inputs().first(),
+                source.inputs().first()
+            ));
             assert!(working.capture().unwrap() == &expected);
             assert!(!editor.document.view().showing_source());
         });
@@ -453,13 +456,13 @@ fn proxy_and_working_image_keep_the_same_crop_after_apply_and_source_revisit() {
         let metadata = auto_crop::declared_picture_regions(&document, &geometry);
         let (reply, receive) = futures_channel::oneshot::channel();
         editor.document.spatial.set_reply(receive);
-        let first = document.project.sources[0].id;
-        let second = document.project.sources[1].id;
+        let first = document.project.photos[0].id;
+        let second = document.project.photos[1].id;
         with_application(editor, |app| {
             app.enter(|editor, cx| {
                 auto_crop::start_review(
                     editor,
-                    document.project.source_ids().collect::<Vec<_>>(),
+                    document.project.photo_ids().collect::<Vec<_>>(),
                     cx,
                 )
             });
@@ -643,8 +646,8 @@ fn rapid_proxy_edits_wait_for_one_submission_then_render_the_latest() {
     let photo = editor.document.view().loaded().unwrap();
     let proxy = crate::editor::tests::fixture_proxy(
         &renderer,
-        Arc::new(crate::editor::tests::camera_proxy(&photo.capture)),
-        &photo.key,
+        Arc::new(crate::editor::tests::camera_proxy(&photo)),
+        photo.key(),
     );
     let composition =
         crate::geometry::Composition::new(photo.area(), Default::default(), Default::default())
@@ -714,8 +717,8 @@ fn same_proxy_inspection_reuses_unchanged_correction_but_refreshes_changed_proje
     let photo = editor.document.view().loaded().unwrap();
     let proxy = crate::editor::tests::fixture_proxy(
         preview,
-        Arc::new(crate::editor::tests::camera_proxy(&photo.capture)),
-        &photo.key,
+        Arc::new(crate::editor::tests::camera_proxy(&photo)),
+        photo.key(),
     );
 
     let layout = editor.document.view().viewport_mut().layout(
@@ -786,16 +789,17 @@ fn same_proxy_inspection_reuses_unchanged_correction_but_refreshes_changed_proje
 
         let id = editor.document.view().id().unwrap();
         let document = editor.document.accepted();
-        let source = document.project.source(id).unwrap();
+        let photo = document.project.photo(id).unwrap();
         let map = Arc::new(
             crate::flat_field::FlatField::from_nodes(
-                document.fixture_area(source.id),
+                document.fixture_area(photo.id),
                 [2, 2],
                 vec![glam::DVec3::new(0.8, 1.1, 1.2); 4],
             )
             .unwrap(),
         );
-        let settings = crate::flat_field::FlatFieldSettings::new(source.path.clone(), map);
+        let settings =
+            crate::flat_field::FlatFieldSettings::new(photo.source.file_name().unwrap(), map);
         set_fixture_correction(&mut editor, Some(settings));
         pollster::block_on(editor.correction().wait_until_ready()).unwrap();
         let corrected_capture = capture

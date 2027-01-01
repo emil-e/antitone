@@ -112,7 +112,7 @@ fn unavailable_reference_preparation_restores_working_context_and_preserves_fail
         .view()
         .loaded()
         .unwrap()
-        .key
+        .key()
         .path()
         .to_owned();
     let editor = crate::editor::tests::complete_reference_operation(
@@ -127,7 +127,7 @@ fn unavailable_reference_preparation_restores_working_context_and_preserves_fail
     assert!(!editor.interaction_blocked() && !editor.document.write.pending());
     assert!(editor.document.flat_edit().is_none() && editor.test_pick().is_none());
     assert!(visit.is_live());
-    assert_eq!(editor.document.view().loaded().unwrap().key.path(), path);
+    assert_eq!(editor.document.view().loaded().unwrap().key().path(), path);
     assert!(!editor.document.view().showing_source());
     assert_eq!(editor.document.accepted().project, before);
     assert_eq!(
@@ -209,7 +209,7 @@ fn successful_correction_does_not_dismiss_its_unread_failure() {
             let mut candidate = editor.document.capture();
             let photo = candidate
                 .project
-                .source(candidate.project.sources[0].id)
+                .photo(candidate.project.photos[0].id)
                 .unwrap();
             let map = std::sync::Arc::new(
                 crate::flat_field::FlatField::from_nodes(
@@ -219,7 +219,8 @@ fn successful_correction_does_not_dismiss_its_unread_failure() {
                 )
                 .unwrap(),
             );
-            let field = crate::flat_field::FlatFieldSettings::new(photo.path.clone(), map);
+            let field =
+                crate::flat_field::FlatFieldSettings::new(photo.source.file_name().unwrap(), map);
             *candidate.project.input.flat_field_mut().unwrap() = Some(field);
             editor.start_correction(candidate, cx);
         });

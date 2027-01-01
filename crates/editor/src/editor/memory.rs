@@ -11,7 +11,7 @@ pub(super) fn allowance(bytes: usize, pressure: Pressure) -> usize {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct CacheBudgets {
-    pub sources: usize,
+    pub captures: usize,
     pub images: usize,
     pub pressure: Pressure,
 }
@@ -20,7 +20,7 @@ impl CacheBudgets {
     pub fn new(limits: CacheLimits, pressure: Pressure) -> Self {
         let bytes = |limit| allowance(usize::try_from(limit).unwrap_or(usize::MAX), pressure);
         Self {
-            sources: bytes(limits.cpu_bytes),
+            captures: bytes(limits.cpu_bytes),
             images: bytes(limits.gpu_bytes),
             pressure,
         }
@@ -42,10 +42,10 @@ impl CacheBudgets {
 /// Compose the concrete stores' optional allowances; active consumers keep their leases.
 pub(super) fn apply_budgets(
     budgets: CacheBudgets,
-    sources: &crate::source::PixelCache,
+    captures: &crate::capture::PixelCache,
     evaluation: Option<&crate::evaluation::Context>,
 ) {
-    sources.set_budget(budgets.sources as u64);
+    captures.set_budget(budgets.captures as u64);
     if let Some(evaluation) = evaluation {
         evaluation.set_retention_limit(budgets.images as u64);
     }

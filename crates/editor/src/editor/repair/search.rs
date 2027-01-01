@@ -135,7 +135,7 @@ impl PendingStroke {
         let mut transaction = self.photo.edit(label).map_err(|error| error.to_string())?;
         let repair = transaction
             .try_update(|project| -> Result<RepairId, Error> {
-                let photo = project.source_mut(source)?;
+                let photo = project.photo_mut(source)?;
                 if let Some(target) = target {
                     photo.repairs.set_mask(target, self.mask.clone())?;
                     photo.repairs.set_offset(target, offset)?;
@@ -204,7 +204,7 @@ async fn search(input: SearchInput) -> Result<SearchOutcome, String> {
             .find_donor(
                 &input.mask,
                 input.previous_offset,
-                input.context.source.area(),
+                input.recipe.neutral.source.area(),
                 &|| cancelled.is_cancelled(),
             )
             .map_err(|error| error.to_string())

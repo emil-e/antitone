@@ -11,7 +11,7 @@ pub(super) fn layers(editor: &Editor) -> AdjustmentLayers {
         .document
         .accepted()
         .project
-        .source(editor.document.view().id().unwrap())
+        .photo(editor.document.view().id().unwrap())
         .unwrap()
         .adjustment_layers
         .clone()
@@ -82,7 +82,7 @@ pub(super) fn install_layers(editor: &mut Editor) -> [AdjustmentLayerId; 2] {
         .document
         .fixture()
         .project
-        .source_mut(source)
+        .photo_mut(source)
         .unwrap()
         .adjustment_layers = Some(layers);
     editor.document.accepted().seed_fixture_ids(source);
@@ -623,7 +623,7 @@ fn a_blank_layer_name_has_a_label_and_does_not_change_the_grade() {
                 .document
                 .accepted()
                 .project
-                .source(source)
+                .photo(source)
                 .unwrap()
                 .grade_snapshot()
         });
@@ -638,7 +638,7 @@ fn a_blank_layer_name_has_a_label_and_does_not_change_the_grade() {
         harness.read(|editor| {
             let source = editor.document.view().id().unwrap();
             let document = editor.document.accepted();
-            let source = document.project.source(source).unwrap();
+            let source = document.project.photo(source).unwrap();
             assert_eq!(source.grade_snapshot(), before);
             assert_eq!(
                 source
@@ -716,7 +716,7 @@ fn starting_crop_commits_layer_rename_through_ordinary_focus_loss() {
             );
             let mut expected = before;
             let source = expected
-                .source_mut(editor.document.view().id().unwrap())
+                .photo_mut(editor.document.view().id().unwrap())
                 .unwrap();
             let layers = source.adjustment_layers.as_mut().unwrap();
             layers
@@ -738,7 +738,7 @@ fn delete_follows_layer_and_filmstrip_focus() {
             editor
                 .document
                 .accepted()
-                .source_path(source)
+                .capture_path(source)
                 .unwrap()
                 .file_name()
                 .unwrap()
@@ -967,23 +967,23 @@ fn source_switch_keeps_completed_edits_on_the_outgoing_layer_and_retires_private
                 let outgoing = editor.document.view().id().unwrap();
                 let project = &editor.document.accepted().project;
                 let other = project
-                    .source_ids()
+                    .photo_ids()
                     .find(|id| {
-                        project.source(*id).unwrap().path.file_name().unwrap() == "patches.dng"
+                        project.photo(*id).unwrap().source.file_name().unwrap() == "patches.dng"
                     })
                     .unwrap();
                 (
                     outgoing,
-                    project.source(outgoing).unwrap().grade_snapshot(),
+                    project.photo(outgoing).unwrap().grade_snapshot(),
                     other,
-                    project.source(other).unwrap().grade_snapshot(),
+                    project.photo(other).unwrap().grade_snapshot(),
                 )
             });
             let layer = harness.read(|editor| {
                 let document = editor.document.accepted();
                 let layers = document
                     .project
-                    .source(outgoing)
+                    .photo(outgoing)
                     .unwrap()
                     .adjustment_layers
                     .as_ref()
@@ -1016,7 +1016,7 @@ fn source_switch_keeps_completed_edits_on_the_outgoing_layer_and_retires_private
             });
             let accepted = harness.read(|editor| {
                 let project = &editor.document.accepted().project;
-                let outgoing_now = project.source(outgoing).unwrap().grade_snapshot();
+                let outgoing_now = project.photo(outgoing).unwrap().grade_snapshot();
                 if complete {
                     assert_eq!(outgoing_now, expected);
                 } else {
@@ -1029,7 +1029,7 @@ fn source_switch_keeps_completed_edits_on_the_outgoing_layer_and_retires_private
                         old_undo
                     );
                 }
-                assert_eq!(project.source(other).unwrap().grade_snapshot(), other_grade);
+                assert_eq!(project.photo(other).unwrap().grade_snapshot(), other_grade);
                 assert_eq!(
                     editor.photo_settings(),
                     editor.selected_adjustment_layer_settings().unwrap()
@@ -1047,10 +1047,10 @@ fn source_switch_keeps_completed_edits_on_the_outgoing_layer_and_retires_private
                 assert_eq!(editor.document.view().id(), Some(outgoing));
                 let project = &editor.document.accepted().project;
                 assert_eq!(
-                    project.source(outgoing).unwrap().grade_snapshot(),
+                    project.photo(outgoing).unwrap().grade_snapshot(),
                     outgoing_grade
                 );
-                assert_eq!(project.source(other).unwrap().grade_snapshot(), other_grade);
+                assert_eq!(project.photo(other).unwrap().grade_snapshot(), other_grade);
             });
         });
     }

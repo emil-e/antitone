@@ -36,17 +36,17 @@ fn removal_cancel_keeps_the_crop_and_confirmation_retires_it_without_applying() 
             editor.dialogs.answer_for_test("Remove photos");
         });
         app.run_until(Duration::from_secs(5), |editor| {
-            editor.document.accepted().project.source(removed).is_err()
+            editor.document.accepted().project.photo(removed).is_err()
         });
         app.read(|editor| {
             let document = editor.document.accepted();
-            assert_eq!(document.project.sources.len(), before.sources.len() - 1);
+            assert_eq!(document.project.photos.len(), before.photos.len() - 1);
             assert_eq!(document.project.input.film_baseline().exposure, 0.75);
             assert!(!editor.cropping());
             assert!(
                 document
                     .project
-                    .sources
+                    .photos
                     .iter()
                     .all(|source| source.crop.is_none())
             );
@@ -90,7 +90,7 @@ fn confirmed_removal_supersedes_an_intervening_preview() {
         let edit = app.read(Editor::preview_exposure);
         app.update(|editor| editor.dialogs.answer_for_test("Remove photos"));
         app.run_until(Duration::from_secs(5), |editor| {
-            editor.document.accepted().project.sources.len() < before.sources.len()
+            editor.document.accepted().project.photos.len() < before.photos.len()
         });
         app.read(|editor| {
             assert!(editor.commit_project(edit).is_err());

@@ -157,7 +157,7 @@ impl InputInterpretation {
     #[cfg(any(feature = "raw", feature = "project"))]
     pub(crate) fn camera_matrix(
         &self,
-        transforms: &crate::source::camera_basis::CameraTransforms,
+        transforms: &crate::capture::camera_basis::CameraTransforms,
         reference_ev: Option<f64>,
     ) -> Result<DMat3, Error> {
         let basis = match self {

@@ -15,12 +15,13 @@ fn supplied_photo_distribution_measures_cube_approximation_without_retuning_mate
         project.input.flat_field().is_none(),
         "this diagnostic does not implement captured flat correction"
     );
-    let id = project.sources[0].id;
-    let source = project.source(id).unwrap();
+    let id = project.photos[0].id;
+    let source = &project.photo(id).unwrap().source;
+    let capture = source.first_capture();
     let (device, queue) = crate::gpu::test_device();
     let context = crate::evaluation::Context::new(&device, Default::default());
-    let scan = crate::scan::CapturedSource::open(&source.path).unwrap();
-    let scan_reference = source.starting_ev;
+    let scan = crate::scan::LoadedCapture::open(&capture.resolve(Some(&path))).unwrap();
+    let scan_reference = source.starting_ev();
     assert!(
         project.input.is_negative() || scan_reference.is_some(),
         "Digital must retain its recorded starting exposure"
@@ -106,7 +107,7 @@ fn supplied_photo_distribution_measures_cube_approximation_without_retuning_mate
             }
         }
     });
-    let report = serde_json::json!({"project":path,"source":source.path,
+    let report = serde_json::json!({"project":path,"source":capture.path,
         "input":project.input,"roll":project.input.film_baseline(),"reference_exposure":scan_reference,
         "local_grades_and_texture_evaluated":false,"samples":inputs.len(),
         "outside_lut_window_reported_separately":outside,"signed_samples":inputs.iter().filter(|v|v.min_element()<0.).count(),

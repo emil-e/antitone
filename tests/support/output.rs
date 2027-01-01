@@ -14,7 +14,7 @@ use antitone::{
     processing::{FilmBaseline, InputSettings},
     rendering::OutputTarget,
     repair::Repair,
-    scan::CapturedSource,
+    scan::LoadedCapture,
 };
 use std::{path::Path, sync::Arc};
 
@@ -38,7 +38,7 @@ impl Format {
 pub type Calculation = dyn Fn(Value) -> Result<Value, Error> + Send + Sync;
 
 pub struct Request<'a> {
-    pub source: &'a Arc<CapturedSource>,
+    pub source: &'a Arc<LoadedCapture>,
     pub reference_ev: Option<f64>,
     pub field: Option<Arc<GpuFlatField>>,
     pub input: InputSettings,

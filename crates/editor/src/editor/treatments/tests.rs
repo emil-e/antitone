@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     application::test_support::with_application,
     colour_treatments::Lut3D,
-    editor::{FailureCase, document::Document, source_loading, tests::fixture},
+    editor::{FailureCase, capture_loading, document::Document, tests::fixture},
     photographic::parameters::ProcessingParameters,
     rendering::preview::PhotographRequest,
 };
@@ -15,11 +15,11 @@ pub(super) fn asset(value: f32) -> Arc<LutAsset> {
     ))
 }
 
-pub(super) fn editor() -> (Editor, source_loading::SourceLoader) {
+pub(super) fn editor() -> (Editor, capture_loading::CaptureLoader) {
     editor_with_limits(Default::default())
 }
 
-pub(super) fn editor_with_limits(limits: wgpu::Limits) -> (Editor, source_loading::SourceLoader) {
+pub(super) fn editor_with_limits(limits: wgpu::Limits) -> (Editor, capture_loading::CaptureLoader) {
     let mut e = fixture();
     e.document = Document::default().into();
     e.set_dmin(None);
@@ -36,9 +36,9 @@ pub(super) fn editor_with_limits(limits: wgpu::Limits) -> (Editor, source_loadin
         .await
         .unwrap()
     });
-    let scheduler = source_loading::SourceLoader::new();
+    let scheduler = capture_loading::CaptureLoader::new();
     let renderers = Arc::new(crate::editor::display::DisplayFixture::for_device(&device));
-    e.set_source_backend(Some(scheduler.provider(None)), None);
+    e.set_capture_backend(Some(scheduler.provider(None)), None);
     e.gpu = Some(crate::editor::GpuHandles {
         evaluation: renderers.evaluation().clone(),
         queue: queue.clone(),

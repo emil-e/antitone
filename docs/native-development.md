@@ -1,16 +1,16 @@
 # Native development
 
-The [RAW package](../crates/raw/src/lib.rs) identifies and decodes the capture. [Source acquisition](../crates/source/src/lib.rs) schedules this work and shares immutable results. [Development](../crates/core/src/photographic/camera/development.rs) starts the photographic calculation on the GPU. After [native setup](build-and-run.md#build-and-run), `cargo test --locked -p antitone-source --features dng-sdk` exercises acquisition without a GPU. Use the [photographic tests](../tests/fixtures/raw/README.md) to check the resulting light.
+The [RAW package](../crates/raw/src/lib.rs) identifies and decodes the capture. [Capture acquisition](../crates/capture/src/lib.rs) schedules this work and shares immutable results. [Development](../crates/core/src/photographic/camera/development.rs) starts the photographic calculation on the GPU. After [native setup](build-and-run.md#build-and-run), `cargo test --locked -p antitone-capture --features dng-sdk` exercises acquisition without a GPU. Use the [photographic tests](../tests/fixtures/raw/README.md) to check the resulting light.
 
 ## Editor scheduling
 
-The [loader](../crates/source/src/loader.rs) joins matching demands, taking their highest live priority. Its two workers select foreground, visible-thumbnail, then eager requests. A pending foreground request can use a free worker beside a running decode and prevents new background work from starting. Cancelling one consumer releases its demand; running native calls can finish and supply other consumers. [Cache pressure](editor.md#retention-settings-and-pressure) controls optional retention separately.
+The [loader](../crates/capture/src/loader.rs) joins matching demands, taking their highest live priority. Its two workers select foreground, visible-thumbnail, then eager requests. A pending foreground request can use a free worker beside a running decode and prevents new background work from starting. Cancelling one consumer releases its demand; running native calls can finish and supply other consumers. [Cache pressure](editor.md#retention-settings-and-pressure) controls optional retention separately.
 
 Identification resolves the route without keeping a decoder open. Each decode owns its mutable handles locally and returns Rust-owned data. The [DNG bridge](../crates/dng-sdk/native/dng_bridge.cpp) serializes SDK transactions process-wide. The loader admits one SDK decode at a time so a second worker can still serve LibRaw. At the start of a [LibRaw decode](../crates/raw/src/raw/capture/libraw.rs), the OpenMP team size allows for other active LibRaw calls, reserves two CPUs where possible and caps the team at eight. Starting another call does not resize a running team.
 
 ## Embedded optics capture
 
-During open, the [LibRaw bridge](../crates/raw/native/raw_bridge.cpp) forwards tag callbacks and supplies a bounded copy that restores the stream position. The [Rust optics adapter](../crates/raw/src/raw/optics.rs) collects candidate tags, then matches Sony and Nikon directories to the offset of the sensor image LibRaw selected. Tiled TIFF uses the offset table's location rather than its first tile's location; Panasonic RW2 uses LibRaw's separate Panasonic tag namespace. Source metadata retains one interpreted vendor variant, not the callback stream or the candidate buffers. Direct SDK DNG reads its own opcodes.
+During open, the [LibRaw bridge](../crates/raw/native/raw_bridge.cpp) forwards tag callbacks and supplies a bounded copy that restores the stream position. The [Rust optics adapter](../crates/raw/src/raw/optics.rs) collects candidate tags, then matches Sony and Nikon directories to the offset of the sensor image LibRaw selected. Tiled TIFF uses the offset table's location rather than its first tile's location; Panasonic RW2 uses LibRaw's separate Panasonic tag namespace. Capture metadata retains one interpreted vendor variant, not the callback stream or the candidate buffers. Direct SDK DNG reads its own opcodes.
 
 ## RAW unpacking
 
@@ -28,11 +28,11 @@ Native setup checks sample ownership, curves and actual LibRaw adoption and reje
 
 Measure decode and photographic execution separately. A native thread budget does not parallelize every codec: LibRaw 0.22.3's fallback `sony_ljpeg_load_raw()` walks lossless-JPEG tiles and rows serially. GPU execution depends on the requested region, neighbourhoods, concurrent submissions and retained results.
 
-The [overlap diagnostic](../crates/source/src/loader/tests.rs) measures solo decodes, background overlap and foreground demand beside queued and running work on two Sony files. It compares captured sites and source facts across schedules. Timings describe that machine and workload:
+The [overlap diagnostic](../crates/capture/src/loader/tests.rs) measures solo decodes, background overlap and foreground demand beside queued and running work on two Sony files. It compares captured sites and capture facts across schedules. Timings describe that machine and workload:
 
 ```sh
 ANTITONE_RAW_SAMPLES=/absolute/samples cargo test --locked --offline --release \
-  -p antitone-source --features native \
+  -p antitone-capture --features native \
   --lib composed_native_overlap -- --ignored --nocapture
 ```
 
@@ -46,7 +46,7 @@ RawSpeed's installed headers/libraries and OpenMP remain at their checkout-local
 
 ## Repeated editor switching and busy input
 
-[The switching diagnostic](../crates/editor/src/editor/thumbnails/switch_observation.rs) exercises production source-card input, backend/thumbnail workers and offscreen GPU callbacks. It keeps two 8704×6144 sources (`DSC04378.ARW`, `DSC04393.ARW`) under 1100 MiB CPU/16 MiB GPU optional limits, with fresh temporary thumbnails. Two rapid pending replacements precede 17 accepted physical views. The diagnostic drains thumbnail continuations and waits for submitted GPU work before the final resource sample. It does not launch a window, edit samples or persist preferences.
+[The switching diagnostic](../crates/editor/src/editor/thumbnails/switch_observation.rs) exercises production filmstrip card input, backend/thumbnail workers and offscreen GPU callbacks. It keeps two 8704×6144 captures (`DSC04378.ARW`, `DSC04393.ARW`) under 1100 MiB CPU/16 MiB GPU optional limits, with fresh temporary thumbnails. Two rapid pending replacements precede 17 accepted physical views. The diagnostic drains thumbnail continuations and waits for submitted GPU work before the final resource sample. It does not launch a window, edit samples or persist preferences.
 
 ```sh
 ANTITONE_SWITCH_SAMPLES=/absolute/path/to/samples \
@@ -57,7 +57,7 @@ ANTITONE_SWITCH_SAMPLES=/absolute/path/to/samples \
 
 The [measurement helper](../tests/support/cache_observation/mod.rs) samples process footprint, resident memory and native GPU allocations. Native calls are noninterruptible, and sampled peaks are not exact maxima. Production cache admission uses [fixed preferences](editor.md#responsiveness-and-optional-caches).
 
-The exercise counts source-provider requests after cache lookup and checks retained physical source identity across accepted visits. It reports Ready delivery and physical-view readiness separately. An unchanged retained source does not imply cached physical AP1 or original comparison output. Offscreen/single-pass measurements do not establish physical display latency or default-budget whole-roll residency.
+The exercise counts `CaptureProvider` requests after cache lookup and checks capture reuse across accepted visits. It reports Ready delivery and physical-view readiness separately. Check reuse of physical AP1 and original comparison output separately. Offscreen/single-pass measurements do not establish physical display latency or default-budget whole-roll residency.
 
 ## Runtime and acceptance limits
 

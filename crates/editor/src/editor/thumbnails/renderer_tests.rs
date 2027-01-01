@@ -124,7 +124,7 @@ fn retained_cards_and_evaluation_do_not_displace_one_another() {
 
         let live = produce().await;
         let retained = Arc::downgrade(&live.image);
-        let id = editor.document.accepted().project.sources[0].id;
+        let id = editor.document.accepted().project.photos[0].id;
         let card_key = super::tests::key(&editor.document.accepted(), id);
         editor
             .thumbnail_images_mut()
@@ -310,15 +310,15 @@ fn authored_trace_and_selected_pixels_survive_disk_thumbnail_requests() {
         document.project.set_dmin(Some([0.28, 0.23, 0.25]));
         let source = document
             .project
-            .source(document.project.sources[2].id)
+            .photo(document.project.photos[2].id)
             .unwrap();
-        let ready = prepare_source(
+        let ready = prepare_photo(
             &document,
             source.id,
-            &source_loading::SourceLoader::new(),
+            &capture_loading::CaptureLoader::new(),
             None,
         );
-        let native = ready.capture.clone();
+        let native = ready.clone();
         let directory = tempfile::tempdir().unwrap();
         let mut seeded = ThumbnailImages::with_disk(
             device.clone(),
@@ -327,11 +327,11 @@ fn authored_trace_and_selected_pixels_survive_disk_thumbnail_requests() {
             Some(disk::DiskCache::at(directory.path().into())),
         );
         let proxy = Arc::new(crate::editor::tests::camera_proxy(&native));
-        seeded.seed_proxy(ready.key.clone(), proxy.clone());
+        seeded.seed_proxy(ready.key().clone(), proxy.clone());
         let key = tests::key(&document, source.id);
 
         let renderer = renderers.renderer(&queue);
-        let upload = crate::editor::tests::fixture_proxy(&renderer, proxy, &ready.key);
+        let upload = crate::editor::tests::fixture_proxy(&renderer, proxy, ready.key());
         let image = renderer
             .resident_proxy(upload, OutputTarget::DisplayP3)
             .unwrap();
@@ -380,7 +380,7 @@ fn authored_trace_and_selected_pixels_survive_disk_thumbnail_requests() {
                 .unwrap()
                 .is_some()
         );
-        let backend = source_loading::SourceLoader::new().provider(None);
+        let backend = capture_loading::CaptureLoader::new().provider(None);
         let provider = crate::editor::source::provider_fixture::ProviderFixture::observing(
             backend,
             |key, _| {
@@ -425,7 +425,7 @@ fn authored_project_relative_locator_develops_a_cold_thumbnail() {
         let mut document = Document::default();
         document.path = Some(directory.path().join("grades/project.json"));
         let id = document
-            .register(Source::new("../inputs/scan.dng".into()))
+            .register(Photo::from_capture("../inputs/scan.dng".into()))
             .unwrap();
         assert!(document.known_info(id).is_err());
         let instance = crate::gpu::instance();
@@ -440,7 +440,7 @@ fn authored_project_relative_locator_develops_a_cold_thumbnail() {
             Some(disk::DiskCache::at(directory.path().join("cache"))),
         );
         let key = tests::key(&document, id);
-        let job = tests::service_job(key, document.source_path(id).unwrap(), true);
+        let job = tests::service_job(key, document.capture_path(id).unwrap(), true);
         tests::complete_service_request(&mut thumbnails, &document, job);
         assert_eq!(
             thumbnails.ready_count(&document, OutputTarget::DisplayP3),

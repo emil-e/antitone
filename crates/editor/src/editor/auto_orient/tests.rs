@@ -22,7 +22,7 @@ fn clockwise_turns(editor: &Editor) -> Turns {
     let document = editor.document.accepted();
     document
         .project
-        .sources
+        .photos
         .iter()
         .map(|source| {
             let mut orientation = document.photo_orientation_for(source);
@@ -66,7 +66,7 @@ fn a_whole_roll_action_ignores_selection_preserves_mirrors_and_undoes_only_photo
         .document
         .accepted()
         .project
-        .source_ids()
+        .photo_ids()
         .find(|&id| id != shown)
         .unwrap();
     editor.select_active_photo_only();
@@ -83,8 +83,8 @@ fn a_whole_roll_action_ignores_selection_preserves_mirrors_and_undoes_only_photo
     let mut manual = editor.edit_project("Manual framing").unwrap();
     manual
         .update(|project| {
-            project.source_mut(other).unwrap().orientation = Some(before_turn);
-            let source = project.source_mut(shown).unwrap();
+            project.photo_mut(other).unwrap().orientation = Some(before_turn);
+            let source = project.photo_mut(shown).unwrap();
             source.orientation = Some(Orientation::default());
             source.crop = Some(crate::crop::Crop::from_region([100, 100, 308, 308].into()));
             project
@@ -108,7 +108,7 @@ fn a_whole_roll_action_ignores_selection_preserves_mirrors_and_undoes_only_photo
         ),
     ]);
     let mut expected = before.clone();
-    expected.source_mut(other).unwrap().orientation = Some(after_turn);
+    expected.photo_mut(other).unwrap().orientation = Some(after_turn);
     with_application(editor, |app| {
         let reply = start(app);
         app.read(|editor| assert_eq!(editor.document.accepted().project, before));
@@ -154,7 +154,7 @@ fn a_roll_prediction_survives_browsing_and_a_crop_draft() {
         .document
         .accepted()
         .project
-        .source_ids()
+        .photo_ids()
         .enumerate()
         .find(|&(_, id)| id != shown)
         .unwrap();
@@ -163,7 +163,7 @@ fn a_roll_prediction_survives_browsing_and_a_crop_draft() {
         ..Orientation::default()
     };
     let mut expected = editor.document.accepted().project.clone();
-    expected.source_mut(shown).unwrap().orientation = Some(turn);
+    expected.photo_mut(shown).unwrap().orientation = Some(turn);
 
     with_application(editor, |app| {
         let reply = start(app);
@@ -204,7 +204,7 @@ fn a_later_orientation_preview_keeps_its_right_to_commit() {
     with_application(editor, |app| {
         let reply = start(app);
         let mut edit = app.update(|editor| editor.edit_photo("Manual orientation").unwrap());
-        edit.update(|project| project.source_mut(shown).unwrap().orientation = Some(manual_turn))
+        edit.update(|project| project.photo_mut(shown).unwrap().orientation = Some(manual_turn))
             .unwrap();
         reply.send(Ok(HashMap::from([(shown, turn)]))).unwrap();
         app.run_until(LIMIT, |editor| !editor.document._auto_orient.running());
@@ -213,7 +213,7 @@ fn a_later_orientation_preview_keeps_its_right_to_commit() {
             assert_eq!(editor.photo_orientation(), manual_turn);
             editor.commit_project(edit).unwrap();
             let mut expected = before.clone();
-            expected.source_mut(shown).unwrap().orientation = Some(manual_turn);
+            expected.photo_mut(shown).unwrap().orientation = Some(manual_turn);
             assert_eq!(editor.document.accepted().project, expected);
             assert_eq!(
                 editor.history_label(Direction::Undo),
@@ -333,7 +333,7 @@ fn one_manual_turn_supersedes_predictions_for_the_whole_roll() {
 
         // A fresh invocation can turn both photos, including the manually turned one.
         let mut expected = changed.clone();
-        for source in &mut expected.sources {
+        for source in &mut expected.photos {
             source.orientation = Some(turns[&source.id]);
         }
         start(app).send(Ok(turns)).unwrap();

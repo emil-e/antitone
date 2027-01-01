@@ -9,7 +9,7 @@ struct HostInput {
 
 struct HostDestination {
     folder: PathBuf,
-    published: Mutex<Option<(crate::project::Project, Vec<SourceId>)>>,
+    published: Mutex<Option<(crate::project::Project, Vec<PhotoId>)>>,
     reject: bool,
 }
 
@@ -32,7 +32,7 @@ impl external::Input for HostInput {
     ) -> Result<external::Opened, Error> {
         let mut document = Document::default();
         document.import_with_progress(&self.paths, cancelled, progress)?;
-        let ids = document.project.source_ids().collect::<Vec<_>>();
+        let ids = document.project.photo_ids().collect::<Vec<_>>();
         let session = external::Session::new(&document, ids, self.destination)?;
         Ok(external::Opened { document, session })
     }
@@ -64,7 +64,7 @@ impl external::Destination for HostDestination {
         }
         *self.published.lock().unwrap() = Some((
             (*document.project).clone(),
-            renders.iter().map(|render| render.source).collect(),
+            renders.iter().map(|render| render.photo).collect(),
         ));
         Ok(())
     }
@@ -143,7 +143,7 @@ fn external_completion_keeps_newer_accepted_edits_instead_of_closing_over_them()
                 .document
                 .fixture()
                 .project
-                .source_mut(current)
+                .photo_mut(current)
                 .unwrap()
                 .crop = Some(Crop {
                 center: [120., 100.],
@@ -255,7 +255,7 @@ fn external_edit_publication_never_saves_or_closes_the_project() {
                     .document
                     .fixture()
                     .project
-                    .source_mut(current)
+                    .photo_mut(current)
                     .unwrap()
                     .crop = Some(Crop {
                     center: [120., 100.],
@@ -282,7 +282,7 @@ fn external_edit_publication_never_saves_or_closes_the_project() {
             } else {
                 let (project, returned) = published.as_ref().unwrap();
                 assert_eq!(project.input.film_baseline().exposure, 0.5);
-                assert_eq!(*returned, project.source_ids().collect::<Vec<_>>());
+                assert_eq!(*returned, project.photo_ids().collect::<Vec<_>>());
             }
         });
         assert!(directory.path().join("patches.tif").is_file());
@@ -359,7 +359,7 @@ fn external_session_import_history_and_departure(
         h.enter(|editor, cx| editor.add_raws(vec![fixture("roll-0.dng")], cx));
         wait_for(&mut h, |editor| !editor.interaction_blocked());
         h.read(|editor| {
-            assert_eq!(editor.document.accepted().project.sources.len(), 2);
+            assert_eq!(editor.document.accepted().project.photos.len(), 2);
             assert_eq!(
                 editor
                     .document
@@ -458,17 +458,16 @@ fn external_session_import_history_and_departure(
         h.get_by_label("Discard changes").click();
         h.step();
         wait_for(&mut h, |editor| {
-            editor.document.accepted().project.sources.is_empty()
-                && !editor.document.files.pending()
+            editor.document.accepted().project.photos.is_empty() && !editor.document.files.pending()
         });
         h.read(|editor| assert!(editor.document.external_edit.session.is_none()));
         assert!(weak.upgrade().is_none());
-        assert_eq!(snapshot.project.sources.len(), 2);
+        assert_eq!(snapshot.project.photos.len(), 2);
         if let Some(held) = &held {
             wait_for(&mut h, |_| held.is_retired());
             h.step();
             h.read(|editor| {
-                assert!(editor.document.accepted().project.sources.is_empty());
+                assert!(editor.document.accepted().project.photos.is_empty());
                 assert!(editor.document.external_edit.session.is_none());
                 assert!(!editor.document.view().loading());
                 assert!(editor.document.view().loaded().is_none());

@@ -11,14 +11,13 @@ use super::{
 use crate::{
     Error,
     application::Task,
+    capture::{InspectionRequest, Priority},
     coverage::Coverage,
     flat_field::{FlatFieldSettings, reference as reference_field},
     geometry::Composition,
-    photographic::camera::camera_source,
     raw::Rect,
     rendering::preview::{PhotographRequest, PreviewRenderer},
-    scan::CapturedSource,
-    source::{InspectionRequest, Priority},
+    source_recipe::{LoadedSource, SourceKey, SourceRecipe},
     viewport::Viewport,
 };
 use canvas::{
@@ -107,7 +106,7 @@ impl FlatField {
         if self.bypasses(request.correction_map()) {
             match request {
                 PhotographRequest::Recipe(recipe) => {
-                    Arc::make_mut(recipe).neutral.set_correction(None)
+                    Arc::make_mut(recipe).neutral.source.set_correction(None)
                 }
                 PhotographRequest::Inspection(_, correction) => *correction = None,
             }
@@ -177,10 +176,10 @@ impl Controls {
         let Some(flat) = self.flat.upgrade() else {
             return;
         };
-        let Some((sources, view)) = self.viewer.reference_view() else {
+        let Some((captures, view)) = self.viewer.reference_view() else {
             return;
         };
-        flat.open(path, region, sources, view, cx);
+        flat.open(path, region, captures, view, cx);
     }
 }
 
@@ -279,7 +278,7 @@ impl FlatField {
         &self,
         path: PathBuf,
         region: Option<Rect>,
-        sources: Option<crate::acquisition::Acquisition>,
+        captures: Option<crate::acquisition::Acquisition>,
         preview: PhotoPreview,
         cx: &Context<'_>,
     ) -> Option<()> {
@@ -300,7 +299,7 @@ impl FlatField {
         let owner = Rc::downgrade(&tool);
         let installation = self.installation.borrow().clone();
         let task = cx.spawn(async move |cx| {
-            let result = prepare_reference(path, sources, preview, &cx).await;
+            let result = prepare_reference(path, captures, preview, &cx).await;
             drop(activity);
             if !installation.is_active() {
                 return;
@@ -350,7 +349,7 @@ impl FlatField {
 
 pub(super) struct Reference {
     pub path: PathBuf,
-    pub source: Arc<CapturedSource>,
+    pub source: Arc<LoadedSource>,
     pub preview: PhotoPreview,
 }
 
@@ -416,17 +415,21 @@ impl tool::Tool for FlatTool {
         let view = AreaView::new(canvas, &mut self.viewport, composition, blocked);
         let layout = view.layout;
         let viewing = self.settings.get();
-        let capture = crate::photographic::parameters::ProcessingParameters::source_preview(
+        let request = crate::photographic::parameters::ProcessingParameters::source_preview(
             viewing.exposure,
-            source.info().viewing().transform(viewing.white_balance),
+            source
+                .info()
+                .transforms
+                .viewing()
+                .transform(viewing.white_balance),
         )
         .and_then(PhotographRequest::inspection);
         let pixels = Pixels {
             native: Some(source),
             cached: None,
         };
-        let result = capture.and_then(|capture| {
-            preview.image(canvas, layout.view(), pixels, capture, &cx.executor())
+        let result = request.and_then(|request| {
+            preview.image(canvas, layout.view(), pixels, request, &cx.executor())
         });
         let image = preview.paint(canvas, layout.view(), "Source inspection", result);
 
@@ -486,7 +489,7 @@ impl tool::Tool for FlatTool {
 }
 
 async fn estimate(
-    source: Arc<CapturedSource>,
+    source: Arc<LoadedSource>,
     path: PathBuf,
     region: Rect,
     display: Arc<PreviewRenderer>,
@@ -498,7 +501,7 @@ async fn estimate(
         reference_field::estimate_from_light(
             display.evaluation(),
             display.queue(),
-            camera_source(&source)?,
+            SourceRecipe::from_key(source.key()).original(&source, None)?,
             region,
             || stop.is_cancelled(),
         )
@@ -586,26 +589,23 @@ async fn prepare_reference(
     let request = InspectionRequest::capture(path.clone())
         .await
         .map_err(|error| error.to_string())?;
-    let sources = &acquisition.photos.sources;
-    let header = sources
+    let captures = &acquisition.photos.captures;
+    let header = captures
         .inspect(request)
         .await
         .map_err(|error| format!("{}: {error}", path.display()))?;
-    let key = header.into_key();
+    let key = SourceKey::from(header.into_key());
     let lookup = key.clone();
     let renderer = display.clone();
     preview.prepare_proxy(
         async move { acquisition.proxies.cached(&renderer, &lookup).await },
         &cx.executor(),
     );
-    let source = sources
-        .load_source(key.clone(), Priority::Foreground)
+    let source = key
+        .load(captures.as_ref(), Priority::Foreground)
         .await
         .map_err(|error| format!("{}: {error}", path.display()))?;
 
-    if !key.matches(&source) {
-        return Err("The reference differs from the inspected source".into());
-    }
     let scan = source.clone();
     let context = display.evaluation().clone();
     let queue = display.queue().clone();
@@ -616,7 +616,7 @@ async fn prepare_reference(
         reference_field::suggest_from_light(
             &context,
             &queue,
-            camera_source(&scan)?,
+            SourceRecipe::from_key(scan.key()).original(&scan, None)?,
             scan.info().transforms.unity,
             || stop.is_cancelled(),
         )

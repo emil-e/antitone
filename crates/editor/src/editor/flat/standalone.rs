@@ -3,6 +3,7 @@ use super::FlatField;
 use crate::{
     application::test_support::{TestApplication, with_application},
     canvas::Canvas,
+    capture::CaptureLoader,
     editor::{
         Activities, Document,
         canvas::preview::Display,
@@ -21,7 +22,6 @@ use crate::{
     },
     photographic::stages::look::Looks,
     rendering::{OutputTarget, preview::PreviewRenderer},
-    source::SourceLoader,
 };
 use egui_kittest::TestRenderer;
 use std::{cell::RefCell, path::PathBuf, sync::Arc, time::Duration};
@@ -84,7 +84,7 @@ fn the_reference_closes_on_apply_but_the_component_owns_the_pending_correction()
     let activities = Activities::new(input.clone());
     let dialogs = Dialogs::new(input.clone());
     let status = Status::default();
-    let loader = SourceLoader::new();
+    let loader = CaptureLoader::new();
     let (device, queue) = fixture_gpu();
     let display = Display::new(PreviewRenderer::new(
         crate::evaluation::Context::new(device, Default::default()),
@@ -108,7 +108,7 @@ fn the_reference_closes_on_apply_but_the_component_owns_the_pending_correction()
                 Some([96, 80, 192, 160].into()),
                 Some(crate::acquisition::Acquisition::new(
                     loader.provider(None),
-                    Arc::new(crate::source::PixelCache::new(0)),
+                    Arc::new(crate::capture::PixelCache::new(0)),
                     None,
                 )),
                 display.photo_preview(),
@@ -148,7 +148,7 @@ fn the_reference_closes_on_apply_but_the_component_owns_the_pending_correction()
         let left = settings.map.gain([96., 160.]).unwrap();
         let right = settings.map.gain([288., 160.]).unwrap();
         assert!(left.x > right.x && left.y < right.y && left.z > right.z);
-        assert!(accepted.project.sources.is_empty());
+        assert!(accepted.project.photos.is_empty());
         assert!(editing.restore(Undo).unwrap().is_some());
         assert_eq!(editing.accepted().project, before.project);
         assert_eq!(editing.label(Undo), None);

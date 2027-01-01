@@ -21,7 +21,7 @@ fn suggest_photo_crop(app: &mut TestApplication<'_, Editor>) {
     });
 }
 
-fn prepared_crop(editor: &Editor, source: SourceId) -> Crop {
+fn prepared_crop(editor: &Editor, source: PhotoId) -> Crop {
     editor
         .document
         .spatial
@@ -99,13 +99,13 @@ pub(super) fn unprepared_fixture() -> (Editor, tempfile::TempDir) {
         .document
         .fixture()
         .project
-        .source_mut(id)
+        .photo_mut(id)
         .unwrap()
-        .path = path.clone();
+        .source = crate::project::Source::capture(path.clone());
     let info = {
         let mut ready = editor.document.view().loaded_mut().unwrap();
-        let info = ready.key.info().clone();
-        ready.key = crate::source::SourceKey::new(&path, &info);
+        let info = ready.key().info().clone();
+        *ready = ready.fixture_with_key(crate::capture::CaptureKey::new(&path, &info).into());
         info
     };
     for i in 1..4 {
@@ -113,25 +113,26 @@ pub(super) fn unprepared_fixture() -> (Editor, tempfile::TempDir) {
             .document
             .accepted()
             .project
-            .source(id)
+            .photo(id)
             .unwrap()
             .clone();
-        s.id = SourceId(0);
-        s.path = directory.path().join(format!("photo-{i}.ARW"));
+        s.id = PhotoId(0);
+        let path = directory.path().join(format!("photo-{i}.ARW"));
+        s.source = crate::project::Source::capture(path.clone());
         let layers = s.adjustment_layers.as_mut().unwrap();
         layers
             .edit(layers.records()[0].id, |layer| {
                 layer.grade.exposure = i as f64 / 10.
             })
             .unwrap();
-        std::fs::write(&s.path, b"metadata-only source fixture").unwrap();
+        std::fs::write(&path, b"metadata-only source fixture").unwrap();
         editor
             .document
             .fixture()
             .register_resolved(s, info.clone())
             .unwrap();
     }
-    editor.document.fixture().capture_source_files().unwrap();
+    editor.document.fixture().register_photos();
     editor.document.fixture().record_info(id, info);
 
     (editor, directory)
@@ -146,7 +147,7 @@ fn small() -> Crop {
     })
 }
 
-fn preview(editor: &Editor, id: SourceId) -> Option<Crop> {
+fn preview(editor: &Editor, id: PhotoId) -> Option<Crop> {
     editor.auto_crop_preview(id).expect("fixed proposal member")
 }
 
@@ -155,7 +156,7 @@ fn browse(editor: &mut Editor, index: usize, cx: &UiContext<'_, Editor>) {
     let mut ready = editor.document.view().take_loaded().unwrap();
     editor.select_roll_photo(index, egui::Modifiers::NONE, cx);
     let id = editor.document.view().id().unwrap();
-    ready.key = editor.document.accepted().source_key(id).unwrap();
+    ready = ready.fixture_with_key(editor.document.accepted().source_key(id).unwrap());
     crate::editor::source::testing::complete(editor, Ok(ready));
 }
 
@@ -188,14 +189,14 @@ fn batch_crop_closes_local_editing_and_preserves_masks_on_apply_and_cancel() {
         e.document
             .fixture()
             .project
-            .source_mut(id)
+            .photo_mut(id)
             .unwrap()
             .adjustment_layers = Some(layers.clone());
         e.select_adjustment_layer(adjustment_layers::Target::Layer(local));
         e.begin_linear_mask(Some(local));
         assert!(e.masking());
         let before = e.document.accepted().project.clone();
-        e.begin_auto_crop_review(e.document.accepted().project.source_ids().collect());
+        e.begin_auto_crop_review(e.document.accepted().project.photo_ids().collect());
         assert!(e.auto_crop_valid());
         assert!(!e.masking());
         assert_eq!(
@@ -217,7 +218,7 @@ fn batch_crop_closes_local_editing_and_preserves_masks_on_apply_and_cancel() {
         assert!(!e.document.auto_crop.reviewing());
         assert!(!e.dialogs.is_open());
         assert_eq!(e.document.accepted().project, before);
-        e.begin_auto_crop_review(e.document.accepted().project.source_ids().collect());
+        e.begin_auto_crop_review(e.document.accepted().project.photo_ids().collect());
 
         if apply {
             e.finish_auto_crop(true);
@@ -229,14 +230,14 @@ fn batch_crop_closes_local_editing_and_preserves_masks_on_apply_and_cancel() {
             e.document
                 .accepted()
                 .project
-                .source(id)
+                .photo(id)
                 .unwrap()
                 .adjustment_layers,
             Some(layers)
         );
         let mut expected = before;
         if apply {
-            for source in &mut expected.sources {
+            for source in &mut expected.photos {
                 source.crop = Some(default_crop(
                     e.document.accepted().fixture_area(source.id).into(),
                     prepared_crop(&e, source.id),
@@ -256,7 +257,7 @@ fn partial_proposals_keep_source_reasons_without_warning_about_uncaptured_photos
                 .document
                 .accepted()
                 .project
-                .source_ids()
+                .photo_ids()
                 .collect::<Vec<_>>();
             e.select_roll_photo(1, egui::Modifiers::COMMAND, cx);
             e.select_roll_photo(2, egui::Modifiers::COMMAND, cx);
@@ -269,7 +270,7 @@ fn partial_proposals_keep_source_reasons_without_warning_about_uncaptured_photos
                 e.document
                     .accepted()
                     .project
-                    .source_ids()
+                    .photo_ids()
                     .filter(|id| e.document.selection().contains(*id))
                     .collect(),
             );
@@ -313,7 +314,7 @@ fn all_failed_attempts_stay_selected_with_reasons_but_cannot_apply_or_edit_crops
     });
     let before = e.document.accepted().project.clone();
     let serialized = serde_json::to_string(&before).unwrap();
-    e.begin_auto_crop_review(e.document.accepted().project.source_ids().collect());
+    e.begin_auto_crop_review(e.document.accepted().project.photo_ids().collect());
     assert!(e.document.auto_crop.reviewing() && e.auto_crop_context());
     assert!(!e.auto_crop_valid());
     assert!(
@@ -324,7 +325,7 @@ fn all_failed_attempts_stay_selected_with_reasons_but_cannot_apply_or_edit_crops
             .unwrap()
             .enabled
     );
-    for id in before.source_ids() {
+    for id in before.photo_ids() {
         assert!(
             e.auto_crop_problem(id)
                 .unwrap()
@@ -349,11 +350,11 @@ fn applying_prepared_crops_saves_crops_without_spatial_evidence() {
     let (mut editor, directory) = fixture();
     let detected = editor.document.spatial.ready();
     let mut expected = editor.document.accepted().project.clone();
-    let ids = expected.source_ids().collect::<Vec<_>>();
+    let ids = expected.photo_ids().collect::<Vec<_>>();
     editor.begin_auto_crop_review(ids.clone());
     for id in ids {
         let crop = preview(&editor, id).expect("measured proposal");
-        let source = expected.source_mut(id).unwrap();
+        let source = expected.photo_mut(id).unwrap();
         crop.region(editor.document.accepted().fixture_area(id).into())
             .unwrap();
         source.crop = Some(crop);
@@ -391,7 +392,7 @@ fn scopes_capture_drafts_and_apply_only_their_fixed_successful_sources() {
                 e.document.view().loaded().unwrap().area(),
             )
         });
-        let ids = expected.source_ids().collect::<Vec<_>>();
+        let ids = expected.photo_ids().collect::<Vec<_>>();
         let nominal = app.read(|e| prepared_crop(e, ids[0]));
         let proposed = default_crop(active, nominal);
         assert!(proposed.angle.abs() > 0.);
@@ -402,7 +403,7 @@ fn scopes_capture_drafts_and_apply_only_their_fixed_successful_sources() {
             assert_eq!(e.document.crop_edit().unwrap().draft, proposed);
             assert!(!e.document.auto_crop.reviewing());
             e.hosted_action(tool::Action::Primary);
-            expected.source_mut(ids[0]).unwrap().crop = Some(proposed);
+            expected.photo_mut(ids[0]).unwrap().crop = Some(proposed);
             assert_eq!(e.document.accepted().project, expected);
             assert_eq!(e.photo_crop(), Some(proposed));
             assert!(!e.document.auto_crop.reviewing());
@@ -411,7 +412,7 @@ fn scopes_capture_drafts_and_apply_only_their_fixed_successful_sources() {
                 e.document
                     .accepted()
                     .project
-                    .source_ids()
+                    .photo_ids()
                     .filter(|id| e.document.selection().contains(*id))
                     .collect(),
             );
@@ -423,19 +424,19 @@ fn scopes_capture_drafts_and_apply_only_their_fixed_successful_sources() {
             assert!(e.auto_crop_preview(ids[1]).is_none() && e.auto_crop_preview(ids[3]).is_none());
             apply(e);
             for &id in &[ids[0], ids[2]] {
-                expected.source_mut(id).unwrap().crop = Some(margin);
+                expected.photo_mut(id).unwrap().crop = Some(margin);
             }
             assert_eq!(e.document.accepted().project, expected);
-            e.begin_auto_crop_review(e.document.accepted().project.source_ids().collect());
+            e.begin_auto_crop_review(e.document.accepted().project.photo_ids().collect());
             assert_eq!(e.auto_crop_margin(), framing::DEFAULT_MARGIN_PERCENT);
             assert!(ids.iter().all(|&id| preview(e, id) == Some(proposed)));
             assert_eq!(e.document.accepted().project, expected);
             apply(e);
             for id in ids {
-                expected.source_mut(id).unwrap().crop = Some(proposed);
+                expected.photo_mut(id).unwrap().crop = Some(proposed);
             }
             assert_eq!(e.document.accepted().project, expected);
-            assert_eq!(e.document.view().id(), Some(expected.sources[0].id));
+            assert_eq!(e.document.view().id(), Some(expected.photos[0].id));
             assert!(
                 !e.analysis_preparing()
                     && !e.analysis_fitting()
@@ -454,10 +455,10 @@ fn batch_skips_missing_and_unresolved_framing() {
         .document
         .accepted()
         .project
-        .source_ids()
+        .photo_ids()
         .collect::<Vec<_>>();
     for &id in &ids {
-        e.document.fixture().project.source_mut(id).unwrap().crop = Some(small());
+        e.document.fixture().project.photo_mut(id).unwrap().crop = Some(small());
     }
     *e.photo_crop_mut() = Some(small());
     edit_regions(&mut e, |rows| {
@@ -467,7 +468,7 @@ fn batch_skips_missing_and_unresolved_framing() {
             std::array::from_fn(|_| Boundary::CameraClipped);
     });
     let before = e.document.accepted().project.clone();
-    e.begin_auto_crop_review(e.document.accepted().project.source_ids().collect());
+    e.begin_auto_crop_review(e.document.accepted().project.photo_ids().collect());
     assert!(
         e.status.get().contains("1 proposed, 3 skipped"),
         "{}",
@@ -478,7 +479,7 @@ fn batch_skips_missing_and_unresolved_framing() {
     let draft = preview(&e, ids[0]);
     apply(&mut e);
     let mut expected = before;
-    expected.source_mut(ids[0]).unwrap().crop = draft;
+    expected.photo_mut(ids[0]).unwrap().crop = draft;
     assert_eq!(e.document.accepted().project, expected);
     assert!(!e.document.auto_crop.reviewing(), "{}", e.status);
 }
@@ -492,7 +493,7 @@ fn margin_uses_originals_and_target_identity_across_browsing_and_reselection() {
                 .document
                 .accepted()
                 .project
-                .source_ids()
+                .photo_ids()
                 .collect::<Vec<_>>();
             e.document.view().set_source(true);
             e.select_roll_photo(2, egui::Modifiers::COMMAND, cx);
@@ -501,7 +502,7 @@ fn margin_uses_originals_and_target_identity_across_browsing_and_reselection() {
                 e.document
                     .accepted()
                     .project
-                    .source_ids()
+                    .photo_ids()
                     .filter(|id| e.document.selection().contains(*id))
                     .collect(),
             );
@@ -564,14 +565,14 @@ fn cancel_restores_entry_view_and_never_installs_preview_crops() {
     let viewport = e.document.view().viewport();
     let before = e.document.accepted().project.clone();
     let serialized = serde_json::to_string(&before).unwrap();
-    e.begin_auto_crop_review(e.document.accepted().project.source_ids().collect());
+    e.begin_auto_crop_review(e.document.accepted().project.photo_ids().collect());
     e.adjust_auto_crop_margin(3.5);
     assert_eq!(
         serde_json::to_string(&e.document.accepted().project).unwrap(),
         serialized
     );
     assert_eq!(e.photo_crop(), Some(small()));
-    assert_ne!(preview(&e, before.sources[0].id), e.photo_crop());
+    assert_ne!(preview(&e, before.photos[0].id), e.photo_crop());
     let composition = Composition::with_crop(
         e.document.view().loaded().unwrap().area(),
         e.document.accepted().project.input.scan_orientation(),
@@ -599,9 +600,9 @@ fn stale_evidence_authored_crops_membership_and_document_cannot_be_promoted() {
             .document
             .accepted()
             .project
-            .source_ids()
+            .photo_ids()
             .collect::<Vec<_>>();
-        e.begin_auto_crop_review(e.document.accepted().project.source_ids().collect());
+        e.begin_auto_crop_review(e.document.accepted().project.photo_ids().collect());
         match case {
             0 => edit_regions(&mut e, |rows| rows[1].picture = None),
             // A new publication also retires the draft when it has equal geometry.
@@ -610,18 +611,11 @@ fn stale_evidence_authored_crops_membership_and_document_cannot_be_promoted() {
                 e.document
                     .fixture()
                     .project
-                    .source_mut(ids[1])
+                    .photo_mut(ids[1])
                     .unwrap()
-                    .path = "unavailable.dng".into()
+                    .source = crate::project::Source::capture("unavailable.dng".into())
             }
-            3 => {
-                e.document
-                    .fixture()
-                    .project
-                    .source_mut(ids[1])
-                    .unwrap()
-                    .crop = Some(small())
-            }
+            3 => e.document.fixture().project.photo_mut(ids[1]).unwrap().crop = Some(small()),
             4 => e
                 .document
                 .fixture()
@@ -634,21 +628,16 @@ fn stale_evidence_authored_crops_membership_and_document_cannot_be_promoted() {
                 e.document
                     .fixture()
                     .project
-                    .source_mut(ids[1])
+                    .photo_mut(ids[1])
                     .unwrap()
-                    .path = replacement;
+                    .source = crate::project::Source::capture(replacement);
             }
             6 => e.document.install(Document::default()),
             7 => {
-                let mut peer = e
-                    .document
-                    .accepted()
-                    .project
-                    .source(ids[1])
-                    .unwrap()
-                    .clone();
-                peer.path = directory.path().join("new-peer.ARW");
-                e.document.fixture().project.add_source(peer).unwrap();
+                let mut peer = e.document.accepted().project.photo(ids[1]).unwrap().clone();
+                peer.source =
+                    crate::project::Source::capture(directory.path().join("new-peer.ARW"));
+                e.document.fixture().project.add_photo(peer).unwrap();
             }
             _ => unreachable!(),
         }
@@ -674,9 +663,9 @@ fn stale_evidence_authored_crops_membership_and_document_cannot_be_promoted() {
 #[test]
 fn switching_to_digital_and_invalid_margins_do_not_mutate_the_draft_or_document() {
     let (mut e, _directory) = fixture();
-    e.begin_auto_crop_review(e.document.accepted().project.source_ids().collect());
+    e.begin_auto_crop_review(e.document.accepted().project.photo_ids().collect());
     let before = e.document.accepted().project.clone();
-    let id = before.sources[0].id;
+    let id = before.photos[0].id;
     let draft = preview(&e, id);
     for percent in [f64::NAN, -0.1, 5.01] {
         e.adjust_auto_crop_margin(percent);
@@ -715,7 +704,7 @@ fn a_whole_source_proposal_is_an_explicit_draft_reset_not_an_absent_override() {
         e.document
             .accepted()
             .project
-            .source_ids()
+            .photo_ids()
             .filter(|id| e.document.selection().contains(*id))
             .collect(),
     );
@@ -725,7 +714,7 @@ fn a_whole_source_proposal_is_an_explicit_draft_reset_not_an_absent_override() {
     assert_eq!(e.document.accepted().project, before);
     apply(&mut e);
     assert_eq!(e.photo_crop(), None);
-    assert_eq!(e.document.accepted().project.source(id).unwrap().crop, None);
+    assert_eq!(e.document.accepted().project.photo(id).unwrap().crop, None);
 }
 
 #[test]
@@ -733,8 +722,7 @@ fn cancelling_new_preserves_batch_proposals_and_discarding_retires_them_without_
     let (editor, _directory) = fixture();
     crate::application::test_support::with_application(editor, |app| {
         let (before, review) = app.enter(|editor, _| {
-            editor
-                .begin_auto_crop_review(editor.document.accepted().project.source_ids().collect());
+            editor.begin_auto_crop_review(editor.document.accepted().project.photo_ids().collect());
             editor.adjust_auto_crop_margin(4.);
             assert!(!editor.editing());
             let state = editor.document.auto_crop.current().unwrap();
@@ -763,7 +751,7 @@ fn cancelling_new_preserves_batch_proposals_and_discarding_retires_them_without_
         assert!(review.upgrade().is_none());
         app.read(|editor| {
             assert!(!editor.has_hosted_tool());
-            assert!(editor.document.accepted().project.sources.is_empty());
+            assert!(editor.document.accepted().project.photos.is_empty());
             assert_eq!(editor.history_label(history::Direction::Undo), None);
         });
     });
@@ -775,7 +763,7 @@ fn batch_review_allows_import_and_removal_without_applying_or_ending_its_proposa
     crate::application::test_support::with_application(e, |app| {
         app.enter(|e, cx| {
             let before = e.document.accepted().project.clone();
-            e.begin_auto_crop_review(e.document.accepted().project.source_ids().collect());
+            e.begin_auto_crop_review(e.document.accepted().project.photo_ids().collect());
             assert!(
                 e.application_menu_state()
                     .enabled(crate::platform::menu::Action::AddScans)
@@ -800,7 +788,7 @@ fn batch_review_allows_import_and_removal_without_applying_or_ending_its_proposa
             );
             e.new_project();
             assert!(!e.document.auto_crop.reviewing());
-            assert!(e.document.accepted().project.sources.is_empty());
+            assert!(e.document.accepted().project.photos.is_empty());
             assert!(!e.interaction_blocked());
         });
     });
@@ -810,12 +798,12 @@ fn batch_review_allows_import_and_removal_without_applying_or_ending_its_proposa
 fn confirmed_removal_preserves_the_batch_owner_but_its_old_targets_cannot_be_applied() {
     let (mut editor, _directory) = fixture();
     let removed = editor.document.view().id().unwrap();
-    editor.begin_auto_crop_review(editor.document.accepted().project.source_ids().collect());
+    editor.begin_auto_crop_review(editor.document.accepted().project.photo_ids().collect());
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| editor.request_removal(cx));
         app.update(|editor| editor.dialogs.answer_for_test("Remove photos"));
         app.run_until(Duration::from_secs(5), |editor| {
-            editor.document.accepted().project.source(removed).is_err()
+            editor.document.accepted().project.photo(removed).is_err()
         });
         let after = app.read(|editor| {
             assert!(editor.document.auto_crop.reviewing());
@@ -847,7 +835,7 @@ fn photo_initialization_stays_in_manual_crop_and_keeps_its_cancel_baseline() {
     let viewport = e.document.view().viewport();
     let before = e.document.accepted().project.clone();
     let active = e.document.view().loaded().unwrap().area();
-    let id = before.sources[0].id;
+    let id = before.photos[0].id;
     let expected = default_crop(active, prepared_crop(&e, id));
     e.begin_auto_crop_review(vec![id]);
     e.adjust_auto_crop_margin(3.);
@@ -872,7 +860,7 @@ fn photo_initialization_stays_in_manual_crop_and_keeps_its_cancel_baseline() {
             e.hosted_action(tool::Action::Primary);
             let mut accepted = before;
             accepted
-                .source_mut(e.document.view().id().unwrap())
+                .photo_mut(e.document.view().id().unwrap())
                 .unwrap()
                 .crop = Some(expected);
             assert_eq!(e.document.accepted().project, accepted);
@@ -890,12 +878,15 @@ fn unavailable_photo_proposal_does_not_replace_a_manual_draft() {
     let viewport = e.document.view().viewport();
     {
         let mut ready = e.document.view().loaded_mut().unwrap();
-        let mut incompatible = ready.key.info().clone();
+        let mut incompatible = ready.key().info().clone();
         incompatible.transforms.unity.x_axis.x *= 1.01;
-        ready.key = crate::source::SourceKey::for_load(
-            ready.key.path(),
-            ready.key.file().clone(),
-            &incompatible,
+        *ready = ready.fixture_with_key(
+            crate::capture::CaptureKey::for_load(
+                ready.key().path(),
+                ready.key().file().clone(),
+                &incompatible,
+            )
+            .into(),
         );
     }
     with_application(e, |app| {
@@ -911,8 +902,8 @@ fn unavailable_photo_proposal_does_not_replace_a_manual_draft() {
             assert!(matches!(warnings.as_slice(), [(id, message)]
                 if *id == photo && message.contains("Automatic crop unavailable")));
 
-            e.document.view().loaded_mut().unwrap().key =
-                e.document.accepted().source_key(photo).unwrap();
+            let mut ready = e.document.view().loaded_mut().unwrap();
+            *ready = ready.fixture_with_key(e.document.accepted().source_key(photo).unwrap());
         });
         suggest_photo_crop(app);
         app.update(|e| {
@@ -947,7 +938,7 @@ fn photo_keeps_its_manual_draft_when_preparation_cannot_offer_a_crop() {
             let reply = app.enter(|e, cx| {
                 let (reply, receive) = futures_channel::oneshot::channel();
                 e.document.spatial.set_reply(receive);
-                request_auto_crop(before.sources[0].id, e, cx);
+                request_auto_crop(before.photos[0].id, e, cx);
                 assert!(e.document.crop_auto_crop_pending());
                 reply
             });
@@ -979,7 +970,7 @@ fn batch_entry_respects_working_modals_and_pending_decisions() {
             5 => e.block_with_decision(),
             _ => unreachable!(),
         }
-        e.begin_auto_crop_review(e.document.accepted().project.source_ids().collect());
+        e.begin_auto_crop_review(e.document.accepted().project.photo_ids().collect());
         assert!(!e.document.auto_crop.reviewing(), "case {case}");
         assert_eq!(e.document.accepted().project, before);
     }

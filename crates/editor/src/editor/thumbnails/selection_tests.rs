@@ -70,7 +70,7 @@ fn truncate_filmstrip(editor: &mut Editor, keep: usize) {
         .document
         .accepted()
         .project
-        .source_ids()
+        .photo_ids()
         .skip(keep)
         .collect();
     for id in removed {
@@ -85,7 +85,7 @@ fn truncate_filmstrip(editor: &mut Editor, keep: usize) {
         .document
         .view()
         .id()
-        .is_some_and(|id| !editor.document.accepted().project.contains_source(id))
+        .is_some_and(|id| !editor.document.accepted().project.contains_photo(id))
     {
         editor.document.viewer.reset(None);
     }
@@ -166,15 +166,15 @@ fn cold_loading_and_failed_selected_raw_retain_selection_and_filename() {
         app.enter(|editor, cx| {
             editor.document.install(super::tests::fixture());
             truncate_filmstrip(editor, 3);
-            let selected = editor.document.accepted().project.sources[1].id;
+            let selected = editor.document.accepted().project.photos[1].id;
             let name = "京都_Long_Scan_Reference_Roll01_Frame_04397.ARW";
             editor
                 .document
                 .fixture()
                 .project
-                .source_mut(selected)
+                .photo_mut(selected)
                 .unwrap()
-                .path = name.into();
+                .source = crate::project::Source::capture(name.into());
             editor.browse_photo(selected, cx);
             assert!(editor.document.view().loading());
             assert!(
@@ -293,7 +293,7 @@ fn modal_input_blocks_filmstrip_mouse_and_keyboard_and_releases_existing_focus()
                 editor
                     .document
                     .accepted()
-                    .source_path(editor.document.view().id().unwrap())
+                    .capture_path(editor.document.view().id().unwrap())
                     .unwrap()
                     .ends_with("photo-0.ARW")
             );
@@ -310,7 +310,7 @@ fn a_working_modal_blocks_navigation_while_a_selected_load_is_pending() {
         app.enter(|editor, cx| {
             editor.document.install(super::tests::fixture());
             truncate_filmstrip(editor, 2);
-            editor.browse_photo(editor.document.accepted().project.sources[0].id, cx);
+            editor.browse_photo(editor.document.accepted().project.photos[0].id, cx);
             assert!(editor.document.view().loading());
             editor.set_test_busy(true);
             let context = egui::Context::default();
@@ -322,7 +322,7 @@ fn a_working_modal_blocks_navigation_while_a_selected_load_is_pending() {
             frame(editor, &context, pointer(point, false), cx);
             assert_eq!(
                 editor.document.view().id(),
-                Some(editor.document.accepted().project.sources[0].id)
+                Some(editor.document.accepted().project.photos[0].id)
             );
         });
     });
@@ -336,13 +336,13 @@ fn card_tooltips_reveal_only_the_source_path_even_when_selection_is_disabled() {
             app.enter(|editor, cx| {
                 editor.document.install(super::tests::fixture());
                 truncate_filmstrip(editor, 1);
-                let selected = editor.document.accepted().project.sources[0].id;
+                let selected = editor.document.accepted().project.photos[0].id;
                 editor.document.viewer.reset(Some(selected));
                 editor.set_test_busy(disabled);
                 let path = editor
                     .document
                     .accepted()
-                    .source_path(selected)
+                    .capture_path(selected)
                     .unwrap()
                     .display()
                     .to_string();
@@ -378,7 +378,7 @@ fn disabled_cards_keep_actionable_error_tooltips() {
         app.enter(|editor, cx| {
             editor.document.install(super::tests::fixture());
             truncate_filmstrip(editor, 1);
-            let selected = editor.document.accepted().project.sources[0].id;
+            let selected = editor.document.accepted().project.photos[0].id;
             editor.document.viewer.reset(Some(selected));
             editor.set_test_busy(true);
             let image_key = super::tests::key(&editor.document.accepted(), selected);
@@ -463,7 +463,7 @@ fn filmstrip_departure_retires_each_picker_without_accepting_a_measurement() {
                 assert_ne!(editor.document.view().id(), working);
                 assert_eq!(
                     editor.document.view().id(),
-                    Some(editor.document.accepted().project.sources[0].id)
+                    Some(editor.document.accepted().project.photos[0].id)
                 );
                 assert_eq!(editor.document.active_index(), Some(0));
                 assert!(editor.test_pick().is_none());
@@ -486,8 +486,8 @@ fn pending_photo_loading_accepts_mouse_and_keyboard_replacement_and_ignores_old_
             app.enter(|editor, cx| {
                 editor.document.install(super::tests::fixture());
                 truncate_filmstrip(editor, 2);
-                let first = editor.document.accepted().project.sources[0].id;
-                let second = editor.document.accepted().project.sources[1].id;
+                let first = editor.document.accepted().project.photos[0].id;
+                let second = editor.document.accepted().project.photos[1].id;
                 editor.browse_photo(first, cx);
                 let original = editor.visit_lifetime();
                 let obsolete = crate::editor::source::testing::pending(editor, cx);
@@ -547,7 +547,7 @@ fn modifier_clicks_expose_selection_separately_from_the_active_photo() {
         app.enter(|editor, cx| {
             editor.document.install(super::tests::fixture());
             truncate_filmstrip(editor, 3);
-            let selected = editor.document.accepted().project.sources[0].id;
+            let selected = editor.document.accepted().project.photos[0].id;
             editor.document.viewer.reset(Some(selected));
             let context = egui::Context::default();
             frame(editor, &context, vec![], cx);
@@ -596,7 +596,7 @@ fn modifier_clicks_expose_selection_separately_from_the_active_photo() {
             assert!(editor.document.view().loading());
             assert_eq!(
                 editor.document.view().id(),
-                Some(editor.document.accepted().project.sources[2].id)
+                Some(editor.document.accepted().project.photos[2].id)
             );
             crate::editor::source::testing::complete(editor, Err("fixture unavailable".into()));
             click(editor, 2, Modifiers::COMMAND);
@@ -608,7 +608,7 @@ fn modifier_clicks_expose_selection_separately_from_the_active_photo() {
             assert!(editor.document.view().loading());
             assert_eq!(
                 editor.document.view().id(),
-                Some(editor.document.accepted().project.sources[1].id)
+                Some(editor.document.accepted().project.photos[1].id)
             );
         });
     });

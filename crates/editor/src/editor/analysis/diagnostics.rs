@@ -51,27 +51,28 @@ fn render_roll(
     let document = editor.document.accepted();
     let project = &document.project;
     let calibration = project.calibration()?.ok_or("no installed calibration")?;
-    let loader = crate::source::SourceLoader::new();
+    let loader = crate::capture::CaptureLoader::new();
     let renderer = crate::ocio::CpuRenderer::new(OutputTarget::Srgb)?;
     let mut frames = Vec::new();
-    for record in &project.sources {
-        let path = document.source_path(record.id)?;
+    for record in &project.photos {
+        let path = document.capture_path(record.id)?;
         let photo = pollster::block_on(crate::editor::source::acquire(
             &document,
             record.id,
             loader.provider(None),
         )?)?;
-        let source = &photo.capture;
+        let source = crate::source_recipe::SourceRecipe::from_key(photo.key());
         let gpu = editor.gpu.as_ref().ok_or("GPU resources unavailable")?;
         let correction = project.input.flat_field().map(|field| field.map.as_ref());
         let pipeline = crate::adjustment_layers::AdjustmentLayerPipeline::new(
             project.input.with_calibration((calibration).validate()?),
             project.input.film_baseline(),
             record.grade_snapshot(),
-            source.info().transforms.unity,
+            source.transforms().unity,
         )?;
         let (_, grid) = crate::scan::AnalysisInput::capture_with_photo_grid(
-            source,
+            &source,
+            source.original(&photo, None)?,
             &gpu.evaluation,
             &gpu.queue,
             || false,
@@ -122,8 +123,8 @@ fn render_roll(
         let support = crate::flat_field::reference::suggest_from_light(
             &gpu.evaluation,
             &gpu.queue,
-            crate::photographic::camera::camera_source(source)?,
-            source.info().transforms.unity,
+            source.original(&photo, None)?,
+            source.transforms().unity,
             || false,
         )?;
         frames.push(json!({
@@ -245,10 +246,10 @@ fn diagnose_sample_rolls() {
                 }
                 for (mut after, prior) in accepted
                     .project
-                    .sources
+                    .photos
                     .clone()
                     .into_iter()
-                    .zip(&before.sources)
+                    .zip(&before.photos)
                 {
                     let layers = after.adjustment_layers.as_ref().unwrap();
                     assert_eq!(layers.records().len(), 1);

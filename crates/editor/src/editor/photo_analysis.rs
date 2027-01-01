@@ -9,8 +9,8 @@ use crate::{
     geometry::Orientation,
     gpu::submission::Queue,
     processing::{Calibration, InputInterpretation, Negative, NegativeInput},
-    project::SourceId,
-    source::SourceKey,
+    project::PhotoId,
+    source_recipe::SourceKey,
     spatial_metadata::Metadata,
 };
 use futures_util::{
@@ -24,12 +24,12 @@ use std::{
     sync::Arc,
 };
 
-type SourceKeys = Vec<(SourceId, Option<SourceKey>)>;
+type SourceKeys = Vec<(PhotoId, Option<SourceKey>)>;
 
 fn source_keys(document: &Document) -> SourceKeys {
     let mut sources: Vec<_> = document
         .project
-        .source_ids()
+        .photo_ids()
         .map(|id| (id, document.source_key(id).ok()))
         .collect();
     sources.sort_unstable_by_key(|(id, _)| id.0);
@@ -79,7 +79,7 @@ struct Input {
     areas: roll_fit::Approved,
 }
 
-pub(super) type Turns = HashMap<SourceId, Orientation>;
+pub(super) type Turns = HashMap<PhotoId, Orientation>;
 
 type ResultEstimate = Result<Option<Arc<roll_fit::Estimate>>, String>;
 type Work = LocalBoxFuture<'static, ResultEstimate>;
@@ -193,7 +193,7 @@ impl Access {
         roll_fit::verify(&request).map_err(|error| error.to_string())?;
         let basis = Basis::new(&request.document).ok_or("photo analysis requires Film input")?;
         let mut areas = request.areas.clone();
-        areas.entries.sort_unstable_by_key(|entry| entry.source.0);
+        areas.entries.sort_unstable_by_key(|entry| entry.photo.0);
         let input = Input {
             basis: basis.for_fit(),
             areas,
@@ -338,7 +338,7 @@ impl analysis::Inputs {
                 .resolve(document.project.input.flat_field())?,
             #[cfg(test)]
             hold_correction: None,
-            sources: self.sources.ok_or("photo analysis is unavailable")?,
+            captures: self.captures.ok_or("photo analysis is unavailable")?,
             sampling_inputs: self.sampling_inputs,
         };
         self.photo_analysis

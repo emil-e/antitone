@@ -58,7 +58,7 @@ pub(super) fn capture_demo(harness: &mut Harness<'_, Editor>, directory: &Path, 
             e.document
                 .thumbnails
                 .ready_count(&document, e.document.target())
-                == document.project.sources.len()
+                == document.project.photos.len()
         });
         harness.read(|e| {
             let project = &e.document.accepted().project;

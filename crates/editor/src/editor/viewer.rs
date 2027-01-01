@@ -1,7 +1,7 @@
 //! Viewer owns roll selection and the current visit. A Viewer handle follows
 //! navigation; a PhotoHandle expires on departure, even on a same-photo restart.
 use super::{
-    Document, NativePhoto, Source, SourceId,
+    Document, Photo, PhotoId,
     canvas::preview::{PaintStage, PhotoPreview, Pixels, Preview},
     editing::session::{PhotoTarget, Reader, Writer},
     photo_scope::PhotoScope,
@@ -16,8 +16,8 @@ use crate::{
     geometry::{Composition, Orientation},
     image_recipe::ImageRecipe,
     raw::Rect,
-    rendering::preview::{GpuSourceProxy, PhotographRequest},
-    source::SourceKey,
+    rendering::preview::{GpuCaptureProxy, PhotographRequest},
+    source_recipe::{LoadedSource, SourceKey},
     viewport::{CanvasLayout, ImageView, Viewport},
 };
 use std::{
@@ -62,9 +62,9 @@ impl Handle {
     /// A reference tool starts with an empty surface on the viewer's display.
     pub(super) fn reference_view(&self) -> Option<(Option<Acquisition>, PhotoPreview)> {
         let state = self.current().0.upgrade()?;
-        let sources = state.shared.acquisition.borrow().clone();
+        let captures = state.shared.acquisition.borrow().clone();
         let view = state.visit.borrow().preview.for_visit();
-        Some((sources, view))
+        Some((captures, view))
     }
 
     pub(super) fn current(&self) -> PhotoHandle {
@@ -91,7 +91,7 @@ struct State {
 #[derive(Default)]
 struct Visit {
     // The edit target borrows this exact selection, not another visit to the same ID.
-    id: Option<Rc<SourceId>>,
+    id: Option<Rc<PhotoId>>,
     source: source::State,
     camera: camera::Camera,
     viewport: Viewport,
@@ -99,14 +99,14 @@ struct Visit {
 }
 
 impl Visit {
-    fn id(&self) -> Option<SourceId> {
+    fn id(&self) -> Option<PhotoId> {
         self.id.as_deref().copied()
     }
 }
 
 /// Effective framing and the native source, if it has arrived, for one selection.
 pub(super) struct SelectedPhoto {
-    pub id: SourceId,
+    pub id: PhotoId,
     pub effective_crop: Option<Crop>,
     pub orientation: Orientation,
     pub loaded: Option<SourceKey>,
@@ -115,10 +115,9 @@ pub(super) struct SelectedPhoto {
 impl SelectedPhoto {
     pub(super) fn area(&self, document: &Document) -> Option<Rect> {
         let area = match &self.loaded {
-            Some(key) => key.info().area,
-            None => document.known_info(self.id).ok()?.area,
-        }
-        .into();
+            Some(key) => crate::source_recipe::SourceRecipe::from_key(key).area(),
+            None => document.uncorrected_source(self.id).ok()?.area(),
+        };
         Composition::with_crop(
             area,
             document.project.input.scan_orientation(),
@@ -133,12 +132,12 @@ impl SelectedPhoto {
 pub(super) fn source_composition(
     document: &Document,
     selected: Option<&SelectedPhoto>,
-    source: &Source,
+    photo: &Photo,
     area: Rect,
 ) -> Result<Composition, Error> {
-    let (orientation, crop) = match selected.filter(|photo| photo.id == source.id) {
+    let (orientation, crop) = match selected.filter(|active| active.id == photo.id) {
         Some(photo) => (photo.orientation, photo.effective_crop),
-        None => (document.photo_orientation_for(source), source.crop),
+        None => (document.photo_orientation_for(photo), photo.crop),
     };
     Composition::with_crop(
         area,
@@ -213,7 +212,7 @@ impl Viewer {
     }
 
     #[cfg(test)]
-    pub(super) fn reset(&mut self, id: Option<SourceId>) {
+    pub(super) fn reset(&mut self, id: Option<PhotoId>) {
         if self.selection.active() != id {
             self.selection.only(id);
         }
@@ -226,7 +225,7 @@ impl Viewer {
 }
 
 impl PhotoView {
-    fn new(shared: Rc<Shared>, id: Option<SourceId>, preview: PhotoPreview) -> Self {
+    fn new(shared: Rc<Shared>, id: Option<PhotoId>, preview: PhotoPreview) -> Self {
         Self(Rc::new(State {
             shared,
             visit: RefCell::new(Visit {
@@ -241,7 +240,7 @@ impl PhotoView {
         PhotoHandle(Rc::downgrade(&self.0))
     }
 
-    pub(super) fn id(&self) -> Option<SourceId> {
+    pub(super) fn id(&self) -> Option<PhotoId> {
         self.0.visit.borrow().id()
     }
 
@@ -266,7 +265,7 @@ impl PhotoView {
         let handle = self.handle();
         let worker = executor.clone();
         let acquisition = self.0.shared.acquisition.borrow().clone();
-        let provider = acquisition.as_ref().map(|p| p.photos.sources.clone());
+        let provider = acquisition.as_ref().map(|p| p.photos.captures.clone());
         let previous = previous.0.visit.borrow();
         let prior = (previous.id() == Some(id)).then_some(&previous.source);
         let source = source::State::start(
@@ -296,7 +295,7 @@ impl PhotoView {
         Ok(())
     }
 
-    pub(super) fn loaded(&self) -> Option<NativePhoto> {
+    pub(super) fn loaded(&self) -> Option<Arc<LoadedSource>> {
         self.0.visit.borrow().source.loaded().cloned()
     }
 
@@ -326,7 +325,7 @@ impl PhotoView {
     pub(super) fn composition(&self) -> Option<Composition> {
         let area = self.native_area().or_else(|| {
             let document = self.0.shared.reader.accepted().ok()?;
-            Some(document.known_info(self.id()?).ok()?.area.into())
+            Some(document.uncorrected_source(self.id()?).ok()?.area())
         })?;
         self.framing(area).ok()
     }
@@ -342,12 +341,17 @@ impl PhotoView {
     }
 
     fn native_area(&self) -> Option<Rect> {
-        self.0.visit.borrow().source.loaded().map(NativePhoto::area)
+        self.0
+            .visit
+            .borrow()
+            .source
+            .loaded()
+            .map(|source| source.area())
     }
 
     pub(super) fn framing(&self, area: Rect) -> Result<Composition, Error> {
         let project = self.0.shared.reader.effective()?;
-        let photo = self.id().map(|id| project.source(id)).transpose()?;
+        let photo = self.id().map(|id| project.photo(id)).transpose()?;
         let document = self.0.shared.reader.accepted()?;
         Composition::with_crop(
             area,
@@ -399,7 +403,7 @@ impl PhotoView {
             ..
         } = &mut *visit;
         let pixels = Pixels {
-            native: source.loaded().map(|photo| &photo.capture),
+            native: source.loaded(),
             cached: camera.current(&self.0.shared.reader, id).map(|p| &p.proxy),
         };
         let image = preview.image(canvas, view, pixels, capture, executor)?;
@@ -463,11 +467,11 @@ impl PhotoHandle {
         PhotoView(self.0.upgrade()?).area()
     }
 
-    pub(super) fn loaded(&self) -> Option<NativePhoto> {
+    pub(super) fn loaded(&self) -> Option<Arc<LoadedSource>> {
         PhotoView(self.0.upgrade()?).loaded()
     }
 
-    pub(super) fn id(&self) -> Option<SourceId> {
+    pub(super) fn id(&self) -> Option<PhotoId> {
         PhotoView(self.0.upgrade()?).id()
     }
 
@@ -524,15 +528,17 @@ impl PhotoHandle {
         let input = state.shared.reader.effective()?.input.clone();
         let visit = state.visit.borrow();
         let preview = if let Some(photo) = visit.source.loaded() {
-            photo.key.info().viewing()
+            crate::source_recipe::SourceRecipe::from_key(photo.key())
+                .transforms()
+                .viewing()
         } else {
             let document = state.shared.reader.accepted()?;
             visit
                 .id()
-                .and_then(|id| document.project.source(id).ok())
-                .or_else(|| document.project.sources.first())
-                .and_then(|source| document.known_info(source.id).ok())
-                .map(|info| info.viewing())
+                .and_then(|id| document.project.photo(id).ok())
+                .or_else(|| document.project.photos.first())
+                .and_then(|photo| document.uncorrected_source(photo.id).ok())
+                .map(|source| source.transforms().viewing())
                 .unwrap_or_default()
         };
         Ok((input, preview))
@@ -545,12 +551,12 @@ impl State {
         let id = visit.id()?;
         let document = self.shared.reader.accepted().ok()?;
         let project = self.shared.reader.effective().ok()?;
-        let source = project.source(id).ok()?;
+        let source = project.photo(id).ok()?;
         Some(SelectedPhoto {
             id,
             effective_crop: source.crop,
             orientation: document.photo_orientation_for(source),
-            loaded: visit.source.loaded().map(|ready| ready.key.clone()),
+            loaded: visit.source.loaded().map(|ready| ready.key().clone()),
         })
     }
 }
@@ -577,7 +583,7 @@ impl PhotoView {
         std::cell::RefMut::map(self.0.visit.borrow_mut(), |v| &mut v.source)
     }
 
-    pub(super) fn set_loaded(&self, ready: Option<NativePhoto>) {
+    pub(super) fn set_loaded(&self, ready: Option<Arc<LoadedSource>>) {
         if ready.is_none() {
             self.0.visit.borrow_mut().camera.release_upload();
         }
@@ -592,17 +598,17 @@ impl PhotoView {
         let renderer = self.preview().renderer().unwrap();
         let proxy = super::tests::fixture_proxy(
             &renderer,
-            Arc::new(super::tests::camera_proxy(&photo.capture)),
-            &photo.key,
+            Arc::new(super::tests::camera_proxy(&photo)),
+            photo.key(),
         );
         self.preview_mut().set_proxy(proxy);
     }
 
-    pub(super) fn loaded_mut(&self) -> Option<std::cell::RefMut<'_, NativePhoto>> {
+    pub(super) fn loaded_mut(&self) -> Option<std::cell::RefMut<'_, Arc<LoadedSource>>> {
         std::cell::RefMut::filter_map(self.acquisition_mut(), |source| source.loaded_mut()).ok()
     }
 
-    pub(super) fn take_loaded(&self) -> Option<NativePhoto> {
+    pub(super) fn take_loaded(&self) -> Option<Arc<LoadedSource>> {
         self.acquisition_mut().take_loaded()
     }
 }

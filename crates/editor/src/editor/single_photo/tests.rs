@@ -1,12 +1,12 @@
 use crate::{
     application::Application,
     editor::{
-        Activities, Document, NativePhoto, context::Context, correction, dialogs::Dialogs,
+        Activities, Document, context::Context, correction, dialogs::Dialogs,
         editing::session::Editing, flat::FlatField, fullscreen, measurement, status::Status,
         tests::captured_fixture, tool::ToolHost, ui, viewer::Viewer,
         workspace_input::WorkspaceInput,
     },
-    project::Source,
+    project::Photo,
     project_fixtures::ProjectFixture,
     rendering::OutputTarget,
 };
@@ -16,7 +16,7 @@ use egui_kittest::{Harness, kittest::Queryable};
 fn controls_navigate_and_inspect_a_laid_out_photo_before_pixels_arrive() {
     let mut document = Document::default();
     let id = document
-        .register_fixture(Source::new("one.dng".into()), [0, 0, 1800, 1200])
+        .register_fixture(Photo::from_capture("one.dng".into()), [0, 0, 1800, 1200])
         .unwrap();
     document.project.set_dmin(Some([0.75; 3]));
     let key = document.source_key(id).unwrap();
@@ -32,11 +32,9 @@ fn controls_navigate_and_inspect_a_laid_out_photo_before_pixels_arrive() {
         measurement::Services::new(correction.handle(None), None, None),
     );
     viewer.reset(Some(id));
-    viewer.view().set_loaded(Some(NativePhoto {
-        reference: None,
-        capture: captured_fixture(),
-        key,
-    }));
+    viewer.view().set_loaded(Some(
+        crate::source_recipe::LoadedSource::capture(captured_fixture()).fixture_with_key(key),
+    ));
     let flat = FlatField::new(
         viewer.settings(),
         editing.writer(),

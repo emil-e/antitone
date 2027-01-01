@@ -686,11 +686,10 @@ fn numeric_enter_and_escape_are_handled_before_picker_or_crop_shortcuts() {
 
 fn flat_fixture(editor: &mut Editor) {
     let ready = editor.document.view().loaded().unwrap();
-    let reference = NativePhoto {
-        reference: None,
-        capture: ready.capture.clone(),
-        key: crate::source::SourceKey::new(std::path::Path::new("light.ARW"), ready.key.info()),
-    };
+    let reference = ready.fixture_with_key(
+        crate::capture::CaptureKey::new(std::path::Path::new("light.ARW"), ready.key().info())
+            .into(),
+    );
     crate::editor::tests::paused_reference_fixture(editor, reference, None);
 }
 
@@ -1018,17 +1017,14 @@ fn measurement_button_and_enter_register_and_finish_without_the_post_draw_launch
     }
 
     for enter in [false, true] {
-        let mut editor = crate::editor::tests::with_document_services(fixture());
-        add_ready_fixture(&mut editor);
-        // This proxy fixture's display geometry is larger than its SDK sensor.
-        // Use an eligible sensor interior, also inside the displayed source area.
+        let mut editor = authored_fixture(&["patches.dng"]);
         let region = Coverage::rectangle(Rect {
             x: 20,
             y: 20,
             width: 24,
             height: 24,
         });
-        let source = editor.source_context().unwrap().source;
+        let source = editor.source_context().unwrap().pixels;
         let expected = crate::sampling::camera::reference_coverage(
             &source,
             None,

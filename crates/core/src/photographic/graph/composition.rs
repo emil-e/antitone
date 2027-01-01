@@ -9,13 +9,15 @@ use super::*;
 pub(crate) mod preview;
 #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 use crate::frame_raster::FrameRaster;
+#[cfg(feature = "project")]
+use crate::image_recipe::ImageRecipe;
+#[cfg(all(feature = "project", feature = "render", any(feature = "raw", test)))]
+use crate::photographic::stages::denoise;
 use crate::photographic::stages::healing::operation as healing;
 use crate::photographic::stages::interpretation::InputTransform;
 use crate::photographic::stages::{
     grain::GrainResponse, halation::HalationParameters, image_mtf::ImageMtfParameters,
 };
-#[cfg(feature = "project")]
-use crate::{image_recipe::ImageRecipe, photographic::stages::denoise};
 
 #[cfg(all(
     test,
@@ -59,84 +61,31 @@ impl PresentationMapping {
     }
 }
 
-#[cfg(feature = "project")]
-fn require_original_cells(light: &Value, recipe: &ImageRecipe) -> Result<(), Error> {
-    if light.domain().grid != Grid::axis_aligned([0.; 2], [1.; 2])
-        || crate::geometry::source_region(light.domain().finite()?)?
-            != recipe.neutral.binding.info().area.into()
-    {
-        return Err(Error::InvalidParameter(
-            "recipe requires its original camera cells",
-        ));
-    }
-    Ok(())
-}
-
-#[cfg(all(test, feature = "project"))]
-fn recipe_basis(recipe: &ImageRecipe) -> glam::DMat3 {
-    recipe.neutral.binding.info().transforms.unity
-}
-
-#[cfg(all(test, feature = "project"))]
-pub(crate) fn original_camera(
-    light: Value,
-    field: Option<Arc<GpuFlatField>>,
-    recipe: &ImageRecipe,
-) -> Result<Value, Error> {
-    require_original_cells(&light, recipe)?;
-    require_field(field.as_ref(), recipe)?;
-    validate_camera_range(glam::DMat3::IDENTITY, field.as_deref(), true)?;
-    camera_image(light, field, Mapping::Originals)
-}
-
-#[cfg(feature = "project")]
+#[cfg(all(feature = "project", feature = "render", any(feature = "raw", test)))]
 pub(super) fn interpret(
-    light: Value,
-    field: Option<Arc<GpuFlatField>>,
+    measurements: Value,
+    field: Option<&GpuFlatField>,
     recipe: &ImageRecipe,
-    mapping: Mapping,
-    continuous: bool,
+    source_gain: f64,
 ) -> Result<Value, Error> {
-    if matches!(mapping, Mapping::Originals) {
-        require_original_cells(&light, recipe)?;
-    }
-    if recipe.composition.area() != recipe.neutral.binding.info().area.into() {
+    if recipe.composition.area() != recipe.neutral.source.area() {
         return Err(Error::InvalidParameter(
             "composition belongs to a different source grid",
         ));
     }
     let program = InputTransform::from_recipe(&recipe.neutral)?;
-    require_field(field.as_ref(), recipe)?;
-    program.validate_range(field.as_deref(), continuous)?;
-    let corrected = camera_image(light, field, mapping)?;
-    program.positive(corrected)
+    program.validate_source_range(field, source_gain)?;
+    program.positive(measurements)
 }
 
-#[cfg(feature = "project")]
-fn require_field(field: Option<&Arc<GpuFlatField>>, recipe: &ImageRecipe) -> Result<(), Error> {
-    if recipe.neutral.correction() != field.map(|field| field.field()) {
-        return Err(Error::Gpu(
-            "recipe and GPU flat-field resources differ".into(),
-        ));
-    }
-    Ok(())
-}
-
-/// Camera-light sampling and the point at which the photograph moves onto the
-/// presentation grid are independent quality choices. Neither belongs to the recipe.
 #[cfg(all(feature = "render", feature = "project", any(feature = "raw", test)))]
-pub(crate) enum Camera<'a> {
-    #[cfg(feature = "raw")]
-    Capture(&'a crate::scan::CapturedSource),
-    Proxy(&'a ProcessingSource, [u32; 2]),
-    #[cfg(test)]
-    OriginalLight(Value),
-}
+pub(crate) use super::source::Measurements;
 
+/// Where to finish the photograph, independently of the input sampling.
 #[cfg(all(feature = "render", feature = "project", any(feature = "raw", test)))]
 #[derive(Clone, Copy)]
 pub(crate) enum Finish {
-    CameraGrid,
+    SampleGrid,
     #[cfg(feature = "raw")]
     View(FrameRaster),
 }
@@ -144,14 +93,14 @@ pub(crate) enum Finish {
 #[cfg(all(feature = "render", feature = "project", any(feature = "raw", test)))]
 pub(crate) async fn photograph(
     limits: &wgpu::Limits,
-    camera: Camera<'_>,
+    measurements: Measurements,
     field: Option<Arc<GpuFlatField>>,
     recipe: &ImageRecipe,
     finish: Finish,
     looks: &crate::photographic::stages::look::Looks,
     fidelity: Fidelity,
 ) -> Result<Value, Error> {
-    let positive = graded(limits, camera, field, recipe, finish)?;
+    let positive = graded(limits, measurements, field, recipe, finish)?;
     let textured = film_texture(positive, recipe, finish)?;
     apply_treatments(textured, &recipe.treatments, looks, fidelity).await
 }
@@ -159,7 +108,7 @@ pub(crate) async fn photograph(
 #[cfg(all(feature = "render", feature = "project", any(feature = "raw", test)))]
 pub(crate) fn graded(
     limits: &wgpu::Limits,
-    camera: Camera<'_>,
+    measurements: Measurements,
     field: Option<Arc<GpuFlatField>>,
     recipe: &ImageRecipe,
     finish: Finish,
@@ -172,27 +121,27 @@ pub(crate) fn graded(
             "frame belongs to a different source grid",
         ));
     }
-    let (positive, mapping) = match camera {
-        #[cfg(feature = "raw")]
-        Camera::Capture(source) => {
-            let light = capture_light(source, recipe)?;
-            let image = original_samples(light, field, recipe, finish)?;
-            (image, Mapping::Originals)
+    let (positive, mapping) = match measurements {
+        Measurements::Original(light) => {
+            let positive = original_positive(light, field, recipe)?;
+            (
+                original_samples(positive, recipe, finish)?,
+                Mapping::Originals,
+            )
         }
-        #[cfg(test)]
-        Camera::OriginalLight(light) => (
-            original_samples(light, field, recipe, finish)?,
-            Mapping::Originals,
-        ),
-        Camera::Proxy(source, layout) => {
+        Measurements::Proxy {
+            light,
+            geometry,
+            source_gain,
+        } => {
             // Proxies have already averaged original samples. Neither healing
             // nor noise estimation is meaningful on those cells.
-            let raster = sampled_raster(source, recipe, layout)?;
-            let light = resident::camera_light(source, raster)?;
-            let mapping = Mapping::Resident(source.geometry());
-            let positive = interpret(light, field, recipe, mapping, source.continuous)?;
+            if geometry.is_none() {
+                require_nonspatial_effects(recipe)?;
+            }
+            let positive = interpret(light, field.as_deref(), recipe, source_gain)?;
             match finish {
-                Finish::CameraGrid => (positive, mapping),
+                Finish::SampleGrid => (positive, Mapping::Resident(geometry)),
                 #[cfg(feature = "raw")]
                 Finish::View(frame) => (
                     request::reconstruct_view_input(positive, frame)?,
@@ -202,7 +151,7 @@ pub(crate) fn graded(
         }
     };
     let grading = match finish {
-        Finish::CameraGrid => recipe_grading(limits, recipe, mapping)?,
+        Finish::SampleGrid => recipe_grading(limits, recipe, mapping)?,
         #[cfg(feature = "raw")]
         Finish::View(frame) => {
             view_grading(limits, recipe, frame, positive.domain().grid.coverage)?
@@ -214,7 +163,7 @@ pub(crate) fn graded(
 #[cfg(all(feature = "render", feature = "project", any(feature = "raw", test)))]
 fn film_texture(graded: Value, recipe: &ImageRecipe, finish: Finish) -> Result<Value, Error> {
     let output = match finish {
-        Finish::CameraGrid => None,
+        Finish::SampleGrid => None,
         #[cfg(feature = "raw")]
         Finish::View(frame) => Some(PresentationMapping::new(
             frame,
@@ -253,13 +202,8 @@ pub(crate) async fn apply_treatments(
 }
 
 #[cfg(all(feature = "render", feature = "project", any(feature = "raw", test)))]
-fn original_samples(
-    light: Value,
-    field: Option<Arc<GpuFlatField>>,
-    recipe: &ImageRecipe,
-    finish: Finish,
-) -> Result<Value, Error> {
-    let repaired = original_repaired(light, field, recipe)?;
+fn original_samples(positive: Value, recipe: &ImageRecipe, finish: Finish) -> Result<Value, Error> {
+    let repaired = healing::compose(positive, &recipe.repairs)?;
     let noise = recipe.noise_reduction().filter(|n| n.enabled());
     #[cfg(feature = "raw")]
     if let Finish::View(frame) = finish
@@ -278,40 +222,41 @@ fn original_samples(
         None => repaired,
     };
     match finish {
-        Finish::CameraGrid => Ok(clean),
+        Finish::SampleGrid => Ok(clean),
         #[cfg(feature = "raw")]
         Finish::View(frame) => reconstruct_neutral(clean, frame),
     }
 }
 
-#[cfg(all(feature = "render", feature = "raw", feature = "project"))]
-fn capture_light(
-    source: &crate::scan::CapturedSource,
-    recipe: &ImageRecipe,
-) -> Result<Value, Error> {
-    recipe.neutral.require_source(source)?;
-    crate::photographic::camera::camera_source(source)
-}
-
-#[cfg(all(feature = "render", feature = "raw", feature = "project"))]
-pub(crate) fn donor_input(
-    source: &crate::scan::CapturedSource,
+#[cfg(all(feature = "render", feature = "project", any(feature = "raw", test)))]
+pub(crate) fn original_positive(
+    light: Value,
     field: Option<Arc<GpuFlatField>>,
     recipe: &ImageRecipe,
 ) -> Result<Value, Error> {
-    original_unrepaired(capture_light(source, recipe)?, field, recipe)
+    recipe
+        .neutral
+        .source
+        .require_original(&light, field.as_ref())?;
+    interpret(
+        light,
+        field.as_deref(),
+        recipe,
+        recipe.neutral.source.source_gain(),
+    )
 }
 
-#[cfg(all(feature = "render", feature = "project", any(feature = "raw", test)))]
+#[cfg(all(test, feature = "render", feature = "project"))]
 pub(crate) fn original_unrepaired(
     light: Value,
     field: Option<Arc<GpuFlatField>>,
     recipe: &ImageRecipe,
 ) -> Result<Value, Error> {
-    interpret(light, field, recipe, Mapping::Originals, true)
+    let corrected = recipe.neutral.source.developed(light, field.clone())?;
+    original_positive(corrected, field, recipe)
 }
 
-#[cfg(all(feature = "render", feature = "project", any(feature = "raw", test)))]
+#[cfg(all(test, feature = "render", feature = "project"))]
 pub(crate) fn original_repaired(
     light: Value,
     field: Option<Arc<GpuFlatField>>,
@@ -320,18 +265,20 @@ pub(crate) fn original_repaired(
     healing::compose(original_unrepaired(light, field, recipe)?, &recipe.repairs)
 }
 
-/// Film baseline on unrepaired original cells, without admitting adjustment layers.
+/// Film baseline from corrected original measurements, without adjustment layers.
+/// The field bounds the conversion's numeric range; it is not applied here.
 #[cfg(all(feature = "render", feature = "project", any(feature = "raw", test)))]
 pub fn measured_baseline(
     light: Value,
     field: Option<Arc<GpuFlatField>>,
     recipe: &ImageRecipe,
 ) -> Result<Value, Error> {
-    let positive = original_unrepaired(light, field, recipe)?;
+    let positive = original_positive(light, field, recipe)?;
     Grading::baseline_image(positive, recipe.baseline)
 }
 
-/// The supplied grade on unrepaired original cells, without denoising or film effects.
+/// Grade corrected original measurements without repairs, denoising or film effects.
+/// The field bounds the conversion's numeric range; it is not applied here.
 #[cfg(all(feature = "render", feature = "project", any(feature = "raw", test)))]
 pub fn measured_grade(
     limits: &wgpu::Limits,
@@ -339,63 +286,41 @@ pub fn measured_grade(
     field: Option<Arc<GpuFlatField>>,
     recipe: &ImageRecipe,
 ) -> Result<Value, Error> {
-    let positive = original_unrepaired(light, field, recipe)?;
+    let positive = original_positive(light, field, recipe)?;
     recipe_grading(limits, recipe, Mapping::Originals)?.compose(positive)
 }
 
-#[cfg(feature = "project")]
+#[cfg(all(feature = "project", feature = "render", any(feature = "raw", test)))]
 fn recipe_grading(
     limits: &wgpu::Limits,
     recipe: &ImageRecipe,
     mapping: Mapping,
 ) -> Result<Grading, Error> {
-    let area = recipe.neutral.binding.info().area.into();
+    let area = recipe.neutral.source.area();
     let mut grading = Grading::new(limits, recipe.baseline, recipe.grade.clone(), area)?;
     if let Mapping::Resident(geometry) = mapping {
         grading.require_geometry(geometry)?;
-        if let Some(geometry) = geometry.filter(|geometry| geometry.is_pair())
-            && geometry.regions().any(|region| {
-                region.x < area.x
-                    || region.y < area.y
-                    || region.x >= area.x + area.width
-                    || region.y >= area.y + area.height
-            })
-        {
-            return Err(Error::Gpu(
-                "composed input and source geometry regions differ".into(),
-            ));
-        }
         grading = grading.with_camera_coordinates(geometry);
     }
     Ok(grading)
 }
 
 #[cfg(all(feature = "render", feature = "project", any(feature = "raw", test)))]
-fn sampled_raster(
-    source: &ProcessingSource,
-    recipe: &ImageRecipe,
-    layout: [u32; 2],
-) -> Result<crate::photographic::raster::Raster, Error> {
-    if source.camera_matrix() != recipe.neutral.binding.info().transforms.unity {
-        return Err(Error::Gpu(
-            "recipe differs from resident camera basis".into(),
-        ));
-    }
-    if source.geometry().is_none()
-        && (recipe
-            .grain
+fn require_nonspatial_effects(recipe: &ImageRecipe) -> Result<(), Error> {
+    if recipe
+        .grain
+        .parameters(recipe.composition.crop().size)?
+        .is_some()
+        || recipe
+            .halation
             .parameters(recipe.composition.crop().size)?
             .is_some()
-            || recipe
-                .halation
-                .parameters(recipe.composition.crop().size)?
-                .is_some())
     {
         return Err(Error::Gpu(
             "photographic processing requires declared raster geometry".into(),
         ));
     }
-    Ok(resident::raster(source, layout))
+    Ok(())
 }
 
 #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
@@ -569,17 +494,30 @@ fn view_grading(
     Ok(grading)
 }
 
+#[cfg(any(feature = "render", test))]
 pub(super) fn inspection(
     source: Value,
     field: Option<Arc<GpuFlatField>>,
     mapping: Mapping,
     matrix: glam::DMat3,
-    continuous: bool,
+    source_gain: f64,
     view: crate::photographic::stages::interpretation::InspectionView,
 ) -> Result<Value, Error> {
-    crate::source::validate_camera_matrix(matrix)?;
-    validate_camera_range(matrix, field.as_deref(), continuous)?;
-    view.inspect(camera_image(source, field, mapping)?, matrix)
+    let corrected = camera_image(source, field.clone(), mapping)?;
+    inspect_light(corrected, field.as_deref(), matrix, source_gain, view)
+}
+
+#[cfg(any(feature = "render", test))]
+fn inspect_light(
+    light: Value,
+    field: Option<&GpuFlatField>,
+    matrix: glam::DMat3,
+    source_gain: f64,
+    view: crate::photographic::stages::interpretation::InspectionView,
+) -> Result<Value, Error> {
+    crate::capture::validate_camera_matrix(matrix)?;
+    validate_camera_range(matrix, field, source_gain)?;
+    view.inspect(light, matrix)
 }
 
 /// Build an original-grid working-positive calculation from linear camera light at nominal white 1.
@@ -634,7 +572,14 @@ pub(crate) fn inspection_original(
             "inspection requires original camera cells",
         ));
     }
-    inspection(source, field, Mapping::Originals, matrix, true, view)
+    inspection(
+        source,
+        field,
+        Mapping::Originals,
+        matrix,
+        crate::capture::MAX_SOURCE_GAIN,
+        view,
+    )
 }
 
 #[cfg(all(feature = "render", feature = "raw", feature = "project"))]

@@ -16,8 +16,8 @@ use crate::evaluation::{
     aligned_units,
     value::{self, Access, Calculation},
 };
+use antitone_capture::FileKey;
 use antitone_raw::capture::{Capture, Samples};
-use antitone_source::FileKey;
 use std::sync::Arc;
 
 /// Develop the unrotated camera frame, in active-area coordinates at native pitch.

@@ -1,9 +1,9 @@
 //! Opt-in read-only photographs: shared preview latency and camera/zero/initialized panels.
 use super::*;
 use crate::{
+    capture::{CaptureInfo, FileKey, PixelCache},
     embedded_preview,
     processing::InputInterpretation,
-    source::{FileKey, PixelCache, SourceInfo},
 };
 use crate::{ocio::CpuRenderer, rendering::OutputTarget};
 use std::time::Instant;
@@ -21,7 +21,7 @@ fn photographic_reference_initialization() {
     let context = Context::new(&device, Default::default());
     for path in std::env::split_paths(&paths) {
         let start = Instant::now();
-        let info = SourceInfo::from(&antitone_raw::capture::inspect(&path).unwrap());
+        let info = CaptureInfo::from(&antitone_raw::capture::inspect(&path).unwrap());
         let file = FileKey::new(&path);
         let header_ms = start.elapsed().as_secs_f64() * 1000.;
         let store = Arc::new(PixelCache::new(128 << 20));
@@ -34,7 +34,7 @@ fn photographic_reference_initialization() {
         }
         let preview_ms = tick.elapsed().as_secs_f64() * 1000.;
         let tick = Instant::now();
-        let source = CapturedSource::open(&path).unwrap();
+        let source = LoadedCapture::open(&path).unwrap();
         let decode_ms = tick.elapsed().as_secs_f64() * 1000.;
         let tick = Instant::now();
         let memo = OnceLock::new();

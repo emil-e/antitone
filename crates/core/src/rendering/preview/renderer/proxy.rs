@@ -1,7 +1,7 @@
 //! Immutable camera samples and their use in a provisional display frame.
 use super::{PreviewEndpoint, PreviewRenderer};
 use crate::rendering::preview::{
-    DisplayFrame, GpuSourceProxy, PhotographRequest, view::rendering::Request,
+    DisplayFrame, GpuCaptureProxy, PhotographRequest, view::rendering::Request,
 };
 use crate::{
     Error, frame_raster::FrameRaster, photographic::graph::view_source::SourceRequest,
@@ -15,7 +15,7 @@ mod tests;
 impl PreviewRenderer {
     pub async fn request_frame(
         &self,
-        proxy: &GpuSourceProxy,
+        proxy: &GpuCaptureProxy,
         frame: FrameRaster,
         capture: PhotographRequest,
         target: OutputTarget,
@@ -30,7 +30,7 @@ impl PreviewRenderer {
     /// One working grid reconstructed from reduced camera samples.
     pub async fn proxy_image(
         &self,
-        proxy: &GpuSourceProxy,
+        proxy: &GpuCaptureProxy,
         capture: &PhotographRequest,
         frame: FrameRaster,
         endpoint: PreviewEndpoint,
@@ -43,7 +43,7 @@ impl PreviewRenderer {
 
     async fn proxy_definition(
         &self,
-        proxy: &GpuSourceProxy,
+        proxy: &GpuCaptureProxy,
         capture: &PhotographRequest,
         spec: SourceRequest,
         endpoint: PreviewEndpoint,
@@ -59,7 +59,7 @@ impl PreviewRenderer {
 
     async fn proxy_request(
         &self,
-        proxy: &GpuSourceProxy,
+        proxy: &GpuCaptureProxy,
         capture: &PhotographRequest,
         spec: SourceRequest,
         target: OutputTarget,

@@ -35,13 +35,13 @@ pub(in crate::editor) fn fixture_document() -> (
     (document, directory, device, queue)
 }
 
-pub(in crate::editor) struct ObservedSources {
-    loader: source_loading::SourceLoader,
-    backend: Arc<dyn SourceProvider>,
+pub(in crate::editor) struct ObservedCaptures {
+    loader: capture_loading::CaptureLoader,
+    backend: Arc<dyn CaptureProvider>,
 }
 
-impl ObservedSources {
-    pub(in crate::editor) fn provider(&self) -> Arc<dyn SourceProvider> {
+impl ObservedCaptures {
+    pub(in crate::editor) fn provider(&self) -> Arc<dyn CaptureProvider> {
         self.backend.clone()
     }
 
@@ -50,19 +50,19 @@ impl ObservedSources {
     }
 }
 
-pub(in crate::editor) fn observed() -> (ObservedSources, Arc<AtomicUsize>) {
+pub(in crate::editor) fn observed() -> (ObservedCaptures, Arc<AtomicUsize>) {
     let count = Arc::new(AtomicUsize::new(0));
     let observed = count.clone();
-    let loader = source_loading::SourceLoader::new();
+    let loader = capture_loading::CaptureLoader::new();
     let backend = ProviderFixture::observing(loader.provider(None), move |_, _| {
         observed.fetch_add(1, Ordering::Relaxed);
     });
-    (ObservedSources { loader, backend }, count)
+    (ObservedCaptures { loader, backend }, count)
 }
 
 fn detect(
     document: &mut Document,
-    scheduler: &ObservedSources,
+    scheduler: &ObservedCaptures,
     _device: &wgpu::Device,
     _queue: &crate::gpu::submission::Queue,
 ) {
@@ -126,7 +126,7 @@ fn region_acquisition_and_review_do_not_require_unrelated_look_device_admission(
     assert!(retained.retained_bytes() > 0);
     assert_eq!(count.load(Ordering::Relaxed), 2);
     loader.close();
-    for id in document.project.source_ids() {
+    for id in document.project.photo_ids() {
         let key = document.source_key(id).unwrap();
         let cached = retained.get(id, &key).unwrap();
         let samples = pollster::block_on(sampler.acquire(
@@ -213,7 +213,7 @@ fn unavailable_detected_components_are_reviewable_without_redetection() {
     detect(&mut document, &scheduler, &device, &queue);
     let mut metadata = (*document.spatial_metadata).clone();
     let row = &mut metadata.roll.as_mut().unwrap().sources[0];
-    let source = row.input.source;
+    let source = row.input.photo;
     row.sampling = Default::default();
     row.picture = None;
     metadata.validate().unwrap();
@@ -225,7 +225,7 @@ fn unavailable_detected_components_are_reviewable_without_redetection() {
         !approved
             .entries
             .iter()
-            .find(|r| r.source == source)
+            .find(|r| r.photo == source)
             .unwrap()
             .areas
             .ready()

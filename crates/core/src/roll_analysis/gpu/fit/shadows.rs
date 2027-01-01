@@ -288,7 +288,7 @@ mod tests {
     #[test]
     fn matched_flat_field_keeps_a_brightly_scanned_shadow_from_moving_black() {
         use super::super::{BaseSource, FrameMeasurements, InversionFrame, guard_shadows};
-        use crate::{coverage::Coverage, scan::CapturedSource, scan_regions::Areas};
+        use crate::{coverage::Coverage, scan::LoadedCapture, scan_regions::Areas};
 
         let fixture = |name| {
             std::path::Path::new(concat!(
@@ -298,7 +298,7 @@ mod tests {
             .join(name)
         };
         let (_device, queue, renderer) = crate::photographic::test_support::render_context();
-        let light = CapturedSource::open(&fixture("bare-light.dng")).unwrap();
+        let light = LoadedCapture::open(&fixture("bare-light.dng")).unwrap();
         let field = crate::flat_field::reference::estimate_from_light(
             renderer.evaluation(),
             &queue,
@@ -307,7 +307,7 @@ mod tests {
             || false,
         )
         .unwrap();
-        let scan = CapturedSource::open(&fixture("illuminated-patches.dng")).unwrap();
+        let scan = LoadedCapture::open(&fixture("illuminated-patches.dng")).unwrap();
         let input = AnalysisInput::capture(&scan, renderer.evaluation(), &queue, || false)
             .unwrap()
             .unwrap();

@@ -8,7 +8,7 @@ use std::sync::atomic::Ordering;
 
 fn cacheless_editor() -> (
     Editor,
-    crate::editor::analysis::preparation_tests::ObservedSources,
+    crate::editor::analysis::preparation_tests::ObservedCaptures,
     Arc<std::sync::atomic::AtomicUsize>,
     tempfile::TempDir,
 ) {
@@ -17,7 +17,7 @@ fn cacheless_editor() -> (
     let mut editor = Editor::new(&device, &queue);
     editor.document = document.into();
     editor.document.cache.set_budget(0);
-    editor.set_source_backend(Some(loader.provider()), None);
+    editor.set_capture_backend(Some(loader.provider()), None);
     AuthoredRebate::Roll.install(&mut editor);
     (editor, loader, loads, directory)
 }
@@ -35,7 +35,7 @@ fn estimate_result(
     let resources = roll_fit::Resources {
         correction: editor.correction(),
         hold_correction: None,
-        sources: editor.source_provider().unwrap(),
+        captures: editor.capture_provider().unwrap(),
         sampling_inputs: editor.document.sampling_inputs.access(),
     };
     let analysis = editor.document.photo_analysis.access();
@@ -180,7 +180,7 @@ fn analyze_and_auto_orient_share_both_heads_in_either_order_and_when_overlapping
             .unwrap();
         let grade = outcome.project(&before);
         assert_ne!(grade.input.film_baseline().exposure, 0.);
-        assert!(grade.sources.iter().all(|source| {
+        assert!(grade.photos.iter().all(|source| {
             source.adjustment_layers.as_ref().unwrap().records()[0]
                 .adjustment
                 .grade
@@ -191,11 +191,11 @@ fn analyze_and_auto_orient_share_both_heads_in_either_order_and_when_overlapping
         accepted.project = grade.into();
         // These edits are downstream of fixed-pose inference.
         *accepted.project.input.film_baseline_mut().unwrap() = Default::default();
-        accepted.project.sources[0]
+        accepted.project.photos[0]
             .orientation
             .get_or_insert_default()
             .turn_clockwise();
-        accepted.project.sources.reverse();
+        accepted.project.photos.reverse();
         editor.document.install(accepted);
         let (_, reused) = pollster::block_on(estimate(&editor));
         assert!(Arc::ptr_eq(&fit, &reused));
@@ -320,8 +320,8 @@ fn undoing_an_import_releases_its_camera_grids_and_the_old_roll_estimate() {
 
     let (mut editor, loader, _, _directory) = cacheless_editor();
     let mut before = editor.document.accepted().project.clone();
-    let removed = before.sources[1].id;
-    editor.document.viewer.reset(Some(before.sources[0].id));
+    let removed = before.photos[1].id;
+    editor.document.viewer.reset(Some(before.photos[0].id));
     before.remove_from_filmstrip(removed).unwrap();
     editor.record_edit(before, "Add scan", None);
 
@@ -335,7 +335,7 @@ fn undoing_an_import_releases_its_camera_grids_and_the_old_roll_estimate() {
     assert!(released_fit.upgrade().is_some() && released_raster.upgrade().is_some());
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.restore_history(Direction::Undo, cx));
-        app.read(|editor| assert!(!editor.document.accepted().project.contains_source(removed)));
+        app.read(|editor| assert!(!editor.document.accepted().project.contains_photo(removed)));
         assert!(released_fit.upgrade().is_none());
         assert!(released_raster.upgrade().is_none());
     });

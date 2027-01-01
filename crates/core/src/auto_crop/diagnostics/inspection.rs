@@ -1,8 +1,8 @@
 //! Original, uncorrected camera-light windows. This path never requests crop predictions.
 use super::*;
 use crate::{
-    evaluation::Context, gpu::submission::Queue, photographic::camera, rendering::OutputTarget,
-    scan::CapturedSource, source::FileKey,
+    capture::FileKey, evaluation::Context, gpu::submission::Queue, photographic::camera,
+    rendering::OutputTarget, scan::LoadedCapture,
 };
 use image::{Rgb, RgbImage};
 
@@ -31,7 +31,7 @@ impl Original {
 }
 
 fn write_window(
-    scan: &CapturedSource,
+    scan: &LoadedCapture,
     region: SourceRegion,
     prefix: &Path,
     context: &Context,
@@ -96,9 +96,7 @@ fn capture(
         if case.spec.windows.is_empty() {
             return Err("capture requires independently supplied windows for every case".into());
         }
-        let locator = case
-            .project
-            .resolve_path(case.spec.source, &case.project_path)?;
+        let locator = case.capture_path()?;
         originals.push(Original::new(locator, raw_root)?);
     }
     fs::create_dir(out)?;
@@ -118,7 +116,7 @@ fn capture(
             let path = original.captured.path();
             let header = crate::raw::capture::inspect(path).map_err(|e| e.to_string())?;
             crate::cache_observation::source_bound(&header)?;
-            CapturedSource::open(path).map_err(|e| e.to_string())
+            LoadedCapture::open(path).map_err(|e| e.to_string())
         })?;
         checkpoint()?;
         if SourceRegion::from(case.spec.active_area) != scan.area() {

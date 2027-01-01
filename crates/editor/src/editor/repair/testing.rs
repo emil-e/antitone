@@ -23,17 +23,17 @@ impl Editor {
             .is_some_and(|session| session.edit.borrow().show_masks)
     }
 
-    pub(in crate::editor) fn repairs_mut(&mut self, source: SourceId) -> RefMut<'_, RepairSet> {
+    pub(in crate::editor) fn repairs_mut(&mut self, source: PhotoId) -> RefMut<'_, RepairSet> {
         RefMut::map(self.document.fixture(), |document| {
             &mut document
                 .project
-                .source_mut(source)
+                .photo_mut(source)
                 .expect("accepted source")
                 .repairs
         })
     }
 
-    pub(super) fn reset_repairs(&mut self, source: SourceId) {
+    pub(super) fn reset_repairs(&mut self, source: PhotoId) {
         assert_eq!(self.document.view().id(), Some(source));
         if let Some(session) = self.repair_session() {
             session.reset().unwrap();
@@ -55,9 +55,9 @@ impl Editor {
             .get(&self.document.accepted(), self.document.view().id()?)
     }
 
-    pub(super) fn effective_repairs(&self, source: SourceId) -> Vec<Repair> {
+    pub(super) fn effective_repairs(&self, source: PhotoId) -> Vec<Repair> {
         let document = self.document.accepted();
-        let Ok(source) = document.project.source(source) else {
+        let Ok(source) = document.project.photo(source) else {
             return Vec::new();
         };
         let mut repairs = source.repairs.repairs().to_vec();
@@ -69,7 +69,7 @@ impl Editor {
         repairs
     }
 
-    pub(super) fn effective_repair(&self, source: SourceId, id: RepairId) -> Option<Repair> {
+    pub(super) fn effective_repair(&self, source: PhotoId, id: RepairId) -> Option<Repair> {
         self.effective_repairs(source)
             .into_iter()
             .find(|repair| repair.id == id)
