@@ -5,7 +5,7 @@ use crate::{
     color::Balance,
     coverage::Coverage,
     editor::{GpuHandles, measurement::query::Samples, source},
-    processing::{Calibration, Illumination, corrected_densities},
+    processing::{Calibration, CaptureSetup, corrected_densities},
     roll_analysis::balance_from_spans,
 };
 use glam::DVec3;
@@ -41,9 +41,9 @@ impl Reference {
     pub(in crate::editor::conversion_ui) fn span_balance(
         &self,
         calibration: Calibration,
-        light: Illumination,
+        setup: CaptureSetup,
     ) -> Result<Balance, Error> {
-        let spans = corrected_densities(self.mean, calibration, light, self.scan_basis)?;
+        let spans = corrected_densities(self.mean, calibration, setup, self.scan_basis)?;
         balance_from_spans(spans)
             .map_err(|_| {
                 Error::UnusableSample(

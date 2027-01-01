@@ -180,16 +180,13 @@ fn one_capture_supports_unity_for_negative_and_as_shot_for_digital() {
     let transforms = &key.info().transforms;
     let shot = transforms.as_shot.unwrap();
     assert_ne!(shot, transforms.unity);
+    let negative = document.image_recipe(id).unwrap();
     assert_eq!(
-        document
-            .image_recipe(id)
-            .unwrap()
-            .neutral
-            .processing_transform()
-            .unwrap()
-            .1
-            .matrix(),
-        transforms.unity
+        negative.neutral.processing_transform().unwrap().1,
+        crate::processing::InputBasis::Capture {
+            matrix: transforms.unity,
+            acquisition: key.info().acquisition,
+        }
     );
 
     document.project.input = crate::processing::InputSettings::Digital {};
@@ -202,8 +199,8 @@ fn one_capture_supports_unity_for_negative_and_as_shot_for_digital() {
     let digital = document.image_recipe(id).unwrap();
     let gain = digital.neutral.starting_exposure().unwrap().ev().exp2();
     assert_eq!(
-        digital.neutral.processing_transform().unwrap().1.matrix(),
-        shot * gain
+        digital.neutral.processing_transform().unwrap().1,
+        crate::processing::InputBasis::from(shot * gain)
     );
 }
 

@@ -11,7 +11,7 @@ use crate::{
     evaluation::{Function, Value, value},
     photographic::parameters::{CameraMatrix, matrix_columns},
     processing::{
-        Calibration, Illumination, InputBasis,
+        Calibration, CaptureSetup, InputBasis,
         film_basis::{K_DENSITY, K_TO_AP1},
     },
 };
@@ -62,11 +62,11 @@ fn corrected(camera: Value, calibration: Calibration, scanner: &Scanner) -> Resu
 pub(crate) fn corrected_densities(
     camera: Value,
     calibration: Calibration,
-    illumination: Illumination,
+    capture_setup: CaptureSetup,
     basis: InputBasis,
 ) -> Result<Value, Error> {
     require_base(calibration.validate()?)?;
-    let scanner = Scanner::new(illumination, basis)?;
+    let scanner = Scanner::new(capture_setup, basis)?;
     corrected(camera, calibration, &scanner)
 }
 
@@ -258,7 +258,7 @@ mod tests {
 
         let relit = NegativeInput {
             kind: NegativeKind::Colour {
-                illumination: Illumination::NarrowbandRgb {},
+                capture_setup: CaptureSetup::CameraRgb {},
                 gamma_balance: Balance::default(),
             },
             ..negative

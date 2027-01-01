@@ -4,7 +4,7 @@ use crate::evaluation as e;
 use crate::grade::GradeSettings;
 use crate::photographic::camera::ProcessingSource;
 use crate::photographic::camera::SourceGeometry;
-use crate::processing::{Characteristic, Illumination, NegativeInput, NegativeKind};
+use crate::processing::{CaptureSetup, Characteristic, NegativeInput, NegativeKind};
 
 #[test]
 fn resident_acquisition_inverts_before_fractional_coverage_with_rounded_proxy_dimensions() {
@@ -37,7 +37,7 @@ fn resident_acquisition_inverts_before_fractional_coverage_with_rounded_proxy_di
                 shoulder: 0.,
             },
             kind: NegativeKind::Colour {
-                illumination: Illumination::NarrowbandRgb {},
+                capture_setup: CaptureSetup::CameraRgb {},
                 gamma_balance: Default::default(),
             },
         };

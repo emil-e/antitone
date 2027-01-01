@@ -92,7 +92,11 @@ fn cold_grids_and_capture_pose_come_from_one_native_lease_without_a_metering_pre
     let sample = acquire();
     let transforms = &facts.info().unwrap().transforms;
     assert_ne!(transforms.as_shot.unwrap(), transforms.unity);
-    assert_eq!(sample.scan_basis, transforms.unity.into());
+    assert_eq!(
+        sample.scan_basis,
+        crate::source_recipe::SourceRecipe::from_key(&sample.key).scan_basis()
+    );
+    assert_eq!(sample.scan_basis.matrix(), transforms.unity);
     assert!(facts.initial_orientation().is_none());
     assert_eq!(
         sample.capture_orientation,

@@ -1021,14 +1021,15 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
                 editor.document.accepted().project.input.film_baseline(),
             )
         });
+        let basis = crate::source_recipe::SourceRecipe::from_capture(&scan, None).scan_basis();
         let (region, expected_ratios) = patches
             .iter()
             .find_map(|(region, rgb)| {
                 let spans = crate::processing::corrected_densities(
                     *rgb,
                     negative.calibration,
-                    negative.illumination().unwrap(),
-                    scan.info().transforms.unity,
+                    negative.capture_setup().unwrap(),
+                    basis,
                 )
                 .unwrap();
                 if spans.min_element() < 0.5 || spans.max_element() > 2. * spans.min_element() {
@@ -1085,7 +1086,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
             editor_input,
             roll,
             GradingSnapshot::new(vec![]).unwrap(),
-            scan.info().transforms.unity,
+            basis,
         )
         .unwrap();
         let (region, balance) = patches

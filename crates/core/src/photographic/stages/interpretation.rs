@@ -25,10 +25,10 @@ pub use model::{InputPipeline, InvertedPixel, corrected_densities, gamma_pivot_w
     feature = "render"
 ))]
 pub(crate) fn record_density_slope(
-    illumination: crate::processing::Illumination,
+    capture_setup: crate::processing::CaptureSetup,
     basis: crate::processing::InputBasis,
 ) -> Result<glam::DMat3, crate::Error> {
-    let scanner = scanner::Scanner::new(illumination, basis)?;
+    let scanner = scanner::Scanner::new(capture_setup, basis)?;
     Ok(crate::processing::film_basis::K_DENSITY * scanner.slope_at_base())
 }
 

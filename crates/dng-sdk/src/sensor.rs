@@ -36,6 +36,22 @@ pub struct SensorHeader {
     /// Ordered lists 1 (original raster), 2 (active raster), and 3 (active RGB).
     pub opcodes: [Vec<Opcode>; 3],
     pub profile: Profile,
+    pub linear_tags: Option<LinearRgbTags>,
+}
+
+/// Original declarations for a 16-bit LinearRaw SubIFD with a single matrix.
+/// The preview ICC belongs to the reduced RGB IFDs, not the measurement raster.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LinearRgbTags {
+    /// Row-major signed rationals, before SDK normalization or rounding.
+    pub matrix: [[i32; 2]; 9],
+    pub version: u32,
+    pub software: String,
+    pub unique_model: String,
+    pub page_name: String,
+    pub preview_depth: u32,
+    /// Populated only for 16-bit previews whose embedded profiles all agree.
+    pub preview_icc: Box<[u8]>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -150,6 +166,46 @@ pub(super) struct NativeSensor {
     delta_v: NativeSlice<f64>,
     table: NativeSlice<u16>,
     lists: [NativeSlice<NativeOpcode>; 3],
+    linear_tags: NativeLinearTags,
+}
+
+#[repr(C)]
+struct NativeLinearTags {
+    matrix: [[i32; 2]; 9],
+    version: u32,
+    preview_depth: u32,
+    software: [u8; 128],
+    unique_model: [u8; 128],
+    page_name: [u8; 32],
+    preview_icc: NativeSlice<u8>,
+}
+
+impl NativeLinearTags {
+    // The completed native allocation owns the optional preview ICC.
+    unsafe fn to_tags(&self) -> Option<LinearRgbTags> {
+        if self.preview_depth == 0 {
+            return None;
+        }
+        let text = |b: &[u8]| {
+            Some(
+                std::ffi::CStr::from_bytes_until_nul(b)
+                    .ok()?
+                    .to_str()
+                    .ok()?
+                    .trim()
+                    .to_owned(),
+            )
+        };
+        Some(LinearRgbTags {
+            matrix: self.matrix,
+            version: self.version,
+            software: text(&self.software)?,
+            unique_model: text(&self.unique_model)?,
+            page_name: text(&self.page_name)?,
+            preview_depth: self.preview_depth,
+            preview_icc: unsafe { self.preview_icc.as_slice() }.into(),
+        })
+    }
 }
 
 #[repr(C)]
@@ -209,6 +265,7 @@ impl NativeAllocation {
             levels,
             opcodes,
             profile: unsafe { sensor.profile.to_profile()? },
+            linear_tags: unsafe { sensor.linear_tags.to_tags() },
         })
     }
 }

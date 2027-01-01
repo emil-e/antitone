@@ -231,7 +231,7 @@ fn analyze_and_auto_orient_share_both_heads_in_either_order_and_when_overlapping
 
 #[test]
 fn black_and_white_analyze_skips_inference_but_auto_orient_can_read_the_fitted_positive() {
-    use crate::processing::{Illumination, Material};
+    use crate::processing::{CaptureSetup, Material};
 
     let (mut editor, loader, loads, _directory) = cacheless_editor();
     editor
@@ -261,20 +261,22 @@ fn black_and_white_analyze_skips_inference_but_auto_orient_can_read_the_fitted_p
     let (_, colour) = pollster::block_on(estimate(&editor));
     assert!(colour.negative().is_colour());
     assert_eq!(forwards(&editor), 4);
-    editor
-        .document
-        .fixture()
-        .project
-        .input
-        .scan_mut()
-        .unwrap()
-        .illumination = Illumination::NarrowbandRgb {};
-    let (_, rgb) = pollster::block_on(estimate(&editor));
-    assert_eq!(
-        rgb.negative().illumination(),
-        Some(Illumination::NarrowbandRgb {})
-    );
-    assert_eq!(forwards(&editor), 6);
+    for (setup, expected_forwards) in [
+        (CaptureSetup::CameraRgb {}, 6),
+        (CaptureSetup::ScannerRgb {}, 8),
+    ] {
+        editor
+            .document
+            .fixture()
+            .project
+            .input
+            .scan_mut()
+            .unwrap()
+            .capture_setup = setup;
+        let (_, rgb) = pollster::block_on(estimate(&editor));
+        assert_eq!(rgb.negative().capture_setup(), Some(setup));
+        assert_eq!(forwards(&editor), expected_forwards);
+    }
     assert_eq!(loads.load(Ordering::Relaxed), 2);
     loader.close();
 }

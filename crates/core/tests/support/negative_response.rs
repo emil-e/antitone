@@ -1,4 +1,4 @@
-use antitone::processing::{Illumination, NegativeInput};
+use antitone::processing::{CaptureSetup, NegativeInput};
 use glam::{DMat3, DVec3};
 use std::f64::consts::{LN_10, PI, SQRT_2};
 
@@ -77,10 +77,7 @@ pub const TO_AP1: DMat3 = DMat3::from_rows(
 
 /// Synthesize a scan from known record exposures, before the highlight tail.
 pub fn scan_for_records(negative: NegativeInput, exposure: DVec3) -> DVec3 {
-    assert_eq!(
-        negative.illumination(),
-        Some(Illumination::NarrowbandRgb {})
-    );
+    assert_eq!(negative.capture_setup(), Some(CaptureSetup::CameraRgb {}));
     let shape = negative.characteristic;
     let speed = 10_f64.powf(shape.toe * 0.15 / (shape.gamma - shape.shoulder * 0.15)) - 1.;
     let records = exposure.map(|e| {

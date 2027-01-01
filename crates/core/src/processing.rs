@@ -16,7 +16,7 @@ pub use crate::photographic::stages::{
 pub use characteristic::{BW_GAMMA, DEFAULT_GAMMA, DEFAULT_TOE};
 pub use film_noise::FilmNoiseReduction;
 pub use negative::{
-    Characteristic, FilmInterpretation, Illumination, Material, Negative, NegativeInput,
+    CaptureSetup, Characteristic, FilmInterpretation, Material, Negative, NegativeInput,
     NegativeKind,
 };
 
@@ -108,13 +108,19 @@ impl std::hash::Hash for FilmBaseline {
 /// Digital resolves its viewing matrix and starting exposure before interpretation.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum InputBasis {
-    Matrix(DMat3),
+    Capture {
+        matrix: DMat3,
+        acquisition: crate::capture::acquisition::Acquisition,
+    },
     SummedRgb,
 }
 
 impl From<DMat3> for InputBasis {
     fn from(matrix: DMat3) -> Self {
-        Self::Matrix(matrix)
+        Self::Capture {
+            matrix,
+            acquisition: Default::default(),
+        }
     }
 }
 
@@ -122,7 +128,7 @@ impl InputBasis {
     /// Matrix for viewing or Digital, not a sensor profile for RGB sums.
     pub fn matrix(self) -> DMat3 {
         match self {
-            Self::Matrix(matrix) => matrix,
+            Self::Capture { matrix, .. } => matrix,
             Self::SummedRgb => crate::capture::camera_basis::srgb_to_ap1(),
         }
     }
@@ -291,7 +297,7 @@ impl From<&InputInterpretation> for InputInterpretation {
 
 impl Default for InputInterpretation {
     fn default() -> Self {
-        Self::Negative(FilmInterpretation::default().captured(Illumination::default()))
+        Self::Negative(FilmInterpretation::default().captured(CaptureSetup::default()))
     }
 }
 
@@ -299,7 +305,7 @@ impl Default for InputInterpretation {
 #[cfg_attr(feature = "project", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "project", serde(deny_unknown_fields))]
 pub struct ScanSettings {
-    pub illumination: Illumination,
+    pub capture_setup: CaptureSetup,
     #[cfg_attr(
         feature = "project",
         serde(default, skip_serializing_if = "Orientation::is_identity")
@@ -381,8 +387,8 @@ impl InputSettings {
         }
     }
 
-    pub fn illumination(&self) -> Option<Illumination> {
-        self.scan().map(|scan| scan.illumination)
+    pub fn capture_setup(&self) -> Option<CaptureSetup> {
+        self.scan().map(|scan| scan.capture_setup)
     }
 
     pub fn scan_orientation(&self) -> Orientation {
@@ -408,7 +414,7 @@ impl InputSettings {
                 interpretation,
                 scan,
                 ..
-            } => InputInterpretation::Negative(interpretation.captured(scan.illumination)),
+            } => InputInterpretation::Negative(interpretation.captured(scan.capture_setup)),
         }
     }
 
@@ -467,7 +473,7 @@ impl InputSettings {
             ..
         } = self
         {
-            scan.illumination.validate()?;
+            scan.capture_setup.validate()?;
             noise_reduction.validate()?;
         }
         self.interpretation().validate_controls()
@@ -536,12 +542,12 @@ impl From<Calibration> for InputSettings {
 
 impl From<NegativeInput> for InputSettings {
     fn from(negative: NegativeInput) -> Self {
-        let (material, illumination) = match negative.kind {
+        let (material, capture_setup) = match negative.kind {
             NegativeKind::Colour {
                 gamma_balance,
-                illumination,
-            } => (Material::Colour { gamma_balance }, illumination),
-            NegativeKind::BlackAndWhite => (Material::BlackAndWhite {}, Illumination::default()),
+                capture_setup,
+            } => (Material::Colour { gamma_balance }, capture_setup),
+            NegativeKind::BlackAndWhite => (Material::BlackAndWhite {}, CaptureSetup::default()),
         };
         Self::Film {
             interpretation: FilmInterpretation::Negative {
@@ -550,7 +556,7 @@ impl From<NegativeInput> for InputSettings {
                 material,
             },
             scan: ScanSettings {
-                illumination,
+                capture_setup,
                 ..Default::default()
             },
             baseline: FilmBaseline::default(),
@@ -603,10 +609,10 @@ impl Pipeline {
     pub fn new(
         input: impl Into<InputInterpretation>,
         baseline: FilmBaseline,
-        matrix: DMat3,
+        basis: impl Into<InputBasis>,
     ) -> Result<Self, Error> {
         Ok(Self {
-            input: InputPipeline::new(input, matrix)?,
+            input: InputPipeline::new(input, basis)?,
             baseline: BaselineTransform::new(baseline),
         })
     }

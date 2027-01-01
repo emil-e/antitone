@@ -309,6 +309,7 @@ std::unique_ptr<Storage> read(Operation operation, const char *path,
     read_opcodes(host, *negative.Get(), ifd.fSamplesPerPixel, *source);
     if (operation == Operation::Decode)
         antitone_dng::copy_samples(host, *negative->Stage1Image(), options);
+    sensor.view.linear_tags = info.linear_tags(stream, source->icc);
     sniffer.Sniff();
     source->view.sensor = &sensor.view;
     return source;

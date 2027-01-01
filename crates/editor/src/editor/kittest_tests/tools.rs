@@ -213,19 +213,11 @@ fn pickers_paint_the_normal_source_and_positive_in_straightened_frames() {
                     e.displayed_frame().unwrap().view(),
                     preview.working.displayed.as_ref().unwrap(),
                 ));
-                let matrix = e
-                    .document
-                    .view()
-                    .loaded()
-                    .unwrap()
-                    .key()
-                    .info()
-                    .transforms
-                    .unity;
+                let basis = e.source_context().unwrap().recipe().scan_basis();
                 (
                     e.canvas_layout().unwrap().0,
                     e.document.target(),
-                    matrix,
+                    basis.matrix(),
                     matches!(kind, PickerCase::Wb).then(|| {
                         e.document
                             .project_snapshot()
@@ -236,7 +228,7 @@ fn pickers_paint_the_normal_source_and_positive_in_straightened_frames() {
                                     e.document.accepted().project.input.clone(),
                                     e.document.accepted().project.input.film_baseline(),
                                     layers,
-                                    matrix,
+                                    basis,
                                 )
                             })
                             .unwrap()

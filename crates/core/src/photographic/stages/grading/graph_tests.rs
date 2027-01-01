@@ -729,13 +729,13 @@ fn a_borrowed_source_can_deliver_a_whole_or_partial_region_without_processing() 
 fn gamma_pivot_holds_metered_grey_while_lower_and_higher_densities_shift_oppositely() {
     use crate::{
         color::{Balance, ap1_to_cones, opponent_coordinates},
-        processing::{Calibration, Illumination, NegativeInput, NegativeKind, gamma_pivot_wb},
+        processing::{Calibration, CaptureSetup, NegativeInput, NegativeKind, gamma_pivot_wb},
     };
     use glam::DMat3;
 
     let from = NegativeInput {
         kind: NegativeKind::Colour {
-            illumination: Illumination::NarrowbandRgb {},
+            capture_setup: CaptureSetup::CameraRgb {},
             gamma_balance: Balance::default(),
         },
         ..NegativeInput::from(Calibration {

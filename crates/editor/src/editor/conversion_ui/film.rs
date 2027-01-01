@@ -2,7 +2,7 @@ use super::Negative;
 use crate::{
     Error,
     editor::ui,
-    processing::{Illumination, Material},
+    processing::{CaptureSetup, Material},
     project::{Photo, Source},
 };
 
@@ -46,11 +46,11 @@ impl Negative {
         self.writer.commit(edit)
     }
 
-    pub(super) fn scan_light_controls(
+    pub(super) fn capture_setup_controls(
         &self,
         ui: &mut egui::Ui,
         pass: &ui::Pass<'_>,
-        light: Illumination,
+        setup: CaptureSetup,
         photos: &[Photo],
     ) {
         let rgb_count = photos
@@ -58,12 +58,12 @@ impl Negative {
             .filter(|photo| matches!(photo.source, Source::Rgb { .. }))
             .count();
         if rgb_count == 0 {
-            self.single_capture_light(ui, pass, "Scan light", light);
+            self.single_capture_setup(ui, pass, "Capture Setup", setup);
         } else if rgb_count == photos.len() {
             ui::section(
                 ui,
-                "scan-light",
-                "Scan light",
+                "capture-setup",
+                "Capture Setup",
                 ui::SectionHeader {
                     summary: "",
                     changed: false,
@@ -74,29 +74,39 @@ impl Negative {
                 |ui| ui.label("RGB (automatic for three-capture scans)"),
             );
         } else {
-            self.single_capture_light(ui, pass, "Scan light · single captures", light);
+            self.single_capture_setup(ui, pass, "Capture Setup · single captures", setup);
             ui.weak("Three-capture scans use RGB automatically.");
         }
     }
 
-    fn single_capture_light(
+    fn single_capture_setup(
         &self,
         ui: &mut egui::Ui,
         pass: &ui::Pass<'_>,
         title: &str,
-        light: Illumination,
+        setup: CaptureSetup,
     ) {
-        const WHITE: &str = "White light";
-        const RGB: &str = "RGB";
-        let (source, summary) = match light {
-            Illumination::White { temperature } => (WHITE, format!("{WHITE} · {temperature} K")),
-            Illumination::NarrowbandRgb {} => (RGB, RGB.to_owned()),
+        let mut scanner = matches!(
+            setup,
+            CaptureSetup::ScannerWhite {} | CaptureSetup::ScannerRgb {}
+        );
+        let mut rgb = matches!(
+            setup,
+            CaptureSetup::CameraRgb {} | CaptureSetup::ScannerRgb {}
+        );
+        let device = if scanner { "Scanner" } else { "Camera" };
+        let light = if rgb { "RGB" } else { "White" };
+        let summary = match setup {
+            CaptureSetup::CameraWhite { temperature } => {
+                format!("{device} · {light} · {temperature} K")
+            }
+            _ => format!("{device} · {light}"),
         };
-        let changed = light != Illumination::default();
+        let changed = setup != CaptureSetup::default();
         let editable = !pass.cx.has_modal();
         let (_, action) = ui::section_mixed(
             ui,
-            "scan-light",
+            "capture-setup",
             title,
             ui::SectionHeader {
                 summary: &summary,
@@ -109,59 +119,55 @@ impl Negative {
             |body| {
                 body.controls(|ui| {
                     ui.add_enabled_ui(editable, |ui| {
-                        let was_white = matches!(light, Illumination::White { .. });
-                        let mut white = was_white;
-                        let selection = ui::labelled_inspector_dropdown(
+                        let device = setup_dropdown(
                             ui,
-                            "light-source",
-                            "Light source",
-                            source,
-                            |ui| {
-                                if ui.selectable_value(&mut white, true, WHITE).clicked() {
-                                    ui.close();
-                                }
-                                if ui
-                                    .selectable_value(&mut white, false, RGB)
-                                    .on_hover_text(
-                                        "For scans with red, green and blue LEDs on together.",
-                                    )
-                                    .clicked()
-                                {
-                                    ui.close();
-                                }
-                            },
+                            "Device",
+                            &mut scanner,
+                            ("Camera", "Film photographed with a camera."),
+                            ("Scanner", "Film digitized with a film or flatbed scanner."),
                         );
-                        if white != was_white {
-                            self.edit_light(
-                                pass,
-                                ui::ControlResponse::action(selection.response.id, true),
-                                if white {
-                                    Illumination::default()
-                                } else {
-                                    Illumination::NarrowbandRgb {}
-                                },
-                            );
+                        let rgb_help = if scanner {
+                            "The scanner uses red, green and blue light separately."
+                        } else {
+                            "Red, green and blue LEDs are on together in one exposure."
+                        };
+                        let light = setup_dropdown(
+                            ui,
+                            "Light",
+                            &mut rgb,
+                            ("White", "A white light source illuminates the film."),
+                            ("RGB", rgb_help),
+                        );
+                        if let Some(id) = device.or(light) {
+                            let next = match (scanner, rgb) {
+                                (false, false) => CaptureSetup::default(),
+                                (false, true) => CaptureSetup::CameraRgb {},
+                                (true, false) => CaptureSetup::ScannerWhite {},
+                                (true, true) => CaptureSetup::ScannerRgb {},
+                            };
+                            self.edit_setup(pass, ui::ControlResponse::action(id, true), next);
                         }
                     });
                 });
-                if let Illumination::White { temperature } = light {
+                if let CaptureSetup::CameraWhite { temperature } = setup {
                     body.parameters(|ui| {
                         ui.add_enabled_ui(editable, |ui| {
                             let mut value = f64::from(temperature);
-                            let range = f64::from(Illumination::MIN_TEMPERATURE)
-                                ..=f64::from(Illumination::MAX_TEMPERATURE);
+                            let range = f64::from(CaptureSetup::MIN_TEMPERATURE)
+                                ..=f64::from(CaptureSetup::MAX_TEMPERATURE);
                             let response =
                                 ui::ParameterRow::new("scan-temperature", "Temperature", range)
-                                    .default_value(f64::from(Illumination::DEFAULT_TEMPERATURE))
+                                    .intrinsic_label()
+                                    .default_value(f64::from(CaptureSetup::DEFAULT_TEMPERATURE))
                                     .step(10.)
                                     .decimals(0)
                                     .unit("K")
                                     .show(ui, &mut value)
                                     .edit;
-                            self.edit_light(
+                            self.edit_setup(
                                 pass,
                                 response,
-                                Illumination::White {
+                                CaptureSetup::CameraWhite {
                                     temperature: value.round() as u16,
                                 },
                             );
@@ -171,24 +177,47 @@ impl Negative {
             },
         );
         if action.reset {
-            self.edit_light(
+            self.edit_setup(
                 pass,
-                ui::ControlResponse::action(ui.make_persistent_id("reset-scan-light"), true),
-                Illumination::default(),
+                ui::ControlResponse::action(ui.make_persistent_id("reset-capture-setup"), true),
+                CaptureSetup::default(),
             );
         }
     }
 
-    fn edit_light(&self, pass: &ui::Pass<'_>, response: ui::ControlResponse, light: Illumination) {
-        pass.project_control(&self.writer, response, "Scan light", None, |project| {
+    fn edit_setup(&self, pass: &ui::Pass<'_>, response: ui::ControlResponse, setup: CaptureSetup) {
+        pass.project_control(&self.writer, response, "Capture Setup", None, |project| {
             let scan = project
                 .input
                 .scan_mut()
-                .ok_or(Error::InvalidParameter("Scan light requires Film input"))?;
-            scan.illumination = light.validate()?;
+                .ok_or(Error::InvalidParameter("Capture setup requires Film input"))?;
+            scan.capture_setup = setup.validate()?;
             Ok(())
         });
     }
+}
+
+fn setup_dropdown(
+    ui: &mut egui::Ui,
+    name: &str,
+    value: &mut bool,
+    first: (&str, &str),
+    second: (&str, &str),
+) -> Option<egui::Id> {
+    let previous = *value;
+    let selected = if previous { second.0 } else { first.0 };
+    let choice = ui::labelled_inspector_dropdown(ui, name, name, selected, |ui| {
+        for (next, (label, help)) in [(false, first), (true, second)] {
+            if ui
+                .selectable_value(value, next, label)
+                .on_hover_text(help)
+                .clicked()
+            {
+                ui.close();
+            }
+        }
+    });
+    (*value != previous).then_some(choice.response.id)
 }
 
 #[cfg(test)]

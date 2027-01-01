@@ -7,36 +7,38 @@ use super::{
 };
 use crate::{Error, color::Balance, float_hash};
 
-/// The light used to capture a scan, independent of photographic white balance.
+/// Device and light used for a single scan, independent of photographic white balance.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "project", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(
     feature = "project",
     serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)
 )]
-pub enum Illumination {
-    White {
+pub enum CaptureSetup {
+    CameraWhite {
         temperature: u16,
     },
     /// A camera exposure with the red, green and blue emitters on together.
-    NarrowbandRgb {},
+    CameraRgb {},
+    ScannerWhite {},
+    ScannerRgb {},
 }
 
-impl Default for Illumination {
+impl Default for CaptureSetup {
     fn default() -> Self {
-        Self::White {
+        Self::CameraWhite {
             temperature: Self::DEFAULT_TEMPERATURE,
         }
     }
 }
 
-impl Illumination {
+impl CaptureSetup {
     pub const DEFAULT_TEMPERATURE: u16 = 6500;
     pub const MIN_TEMPERATURE: u16 = 2700;
     pub const MAX_TEMPERATURE: u16 = 11000;
 
     pub fn validate(self) -> Result<Self, Error> {
-        if let Self::White { temperature } = self
+        if let Self::CameraWhite { temperature } = self
             && !(Self::MIN_TEMPERATURE..=Self::MAX_TEMPERATURE).contains(&temperature)
         {
             return Err(Error::InvalidParameter(
@@ -105,7 +107,7 @@ impl Hash for Calibration {
     }
 }
 
-/// Authored negative material. Scan illumination belongs to the acquisition instead.
+/// Authored negative material. Capture setup belongs to the scan instead.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[cfg_attr(feature = "project", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(
@@ -173,7 +175,7 @@ impl Default for FilmInterpretation {
 }
 
 impl FilmInterpretation {
-    pub(super) fn captured(self, illumination: Illumination) -> Negative<Option<Calibration>> {
+    pub(super) fn captured(self, capture_setup: CaptureSetup) -> Negative<Option<Calibration>> {
         let Self::Negative {
             dmin,
             characteristic,
@@ -181,7 +183,7 @@ impl FilmInterpretation {
         } = self;
         let kind = match material {
             Material::Colour { gamma_balance } => NegativeKind::Colour {
-                illumination,
+                capture_setup,
                 gamma_balance,
             },
             Material::BlackAndWhite {} => NegativeKind::BlackAndWhite,
@@ -198,7 +200,7 @@ impl FilmInterpretation {
 #[derive(Debug, Clone, Copy, PartialEq, Hash)]
 pub enum NegativeKind {
     Colour {
-        illumination: Illumination,
+        capture_setup: CaptureSetup,
         gamma_balance: Balance,
     },
     BlackAndWhite,
@@ -207,7 +209,7 @@ pub enum NegativeKind {
 impl Default for NegativeKind {
     fn default() -> Self {
         Self::Colour {
-            illumination: Illumination::default(),
+            capture_setup: CaptureSetup::default(),
             gamma_balance: Balance::default(),
         }
     }
@@ -224,9 +226,9 @@ pub struct Negative<C = Calibration> {
 pub type NegativeInput = Negative<Calibration>;
 
 impl<C> Negative<C> {
-    pub fn illumination(&self) -> Option<Illumination> {
+    pub fn capture_setup(&self) -> Option<CaptureSetup> {
         match self.kind {
-            NegativeKind::Colour { illumination, .. } => Some(illumination),
+            NegativeKind::Colour { capture_setup, .. } => Some(capture_setup),
             NegativeKind::BlackAndWhite => None,
         }
     }
@@ -251,11 +253,11 @@ impl<C> Negative<C> {
     pub(super) fn validate_controls(&self) -> Result<(), Error> {
         self.characteristic.validate()?;
         if let NegativeKind::Colour {
-            illumination,
+            capture_setup,
             gamma_balance,
         } = self.kind
         {
-            illumination.validate()?;
+            capture_setup.validate()?;
             gamma_balance.offsets()?;
         }
         Ok(())

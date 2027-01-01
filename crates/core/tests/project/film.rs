@@ -111,16 +111,16 @@ fn film_characteristic_roundtrips_and_rejects_missing_or_unknown_shape() {
 }
 
 #[test]
-fn scan_light_and_material_roundtrip_without_cross_variant_fields() {
-    use antitone::processing::Illumination;
+fn capture_setup_and_material_roundtrip_without_cross_variant_fields() {
+    use antitone::processing::CaptureSetup;
 
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("negative.antitone");
     let mut film = project();
     let dmin = film.input.calibration();
     assert_eq!(
-        film.input.illumination(),
-        Some(Illumination::White { temperature: 6500 })
+        film.input.capture_setup(),
+        Some(CaptureSetup::CameraWhite { temperature: 6500 })
     );
     film.input.film_baseline_mut().unwrap().wb.tint = -0.3;
     film.input.film_baseline_mut().unwrap().exposure = 0.75;
@@ -129,19 +129,21 @@ fn scan_light_and_material_roundtrip_without_cross_variant_fields() {
     assert_eq!(film.input.film_baseline().wb, Balance::default());
     assert_eq!(film.input.film_baseline().exposure, 0.75);
     for light in [
-        Illumination::White { temperature: 9430 },
-        Illumination::NarrowbandRgb {},
+        CaptureSetup::CameraWhite { temperature: 9430 },
+        CaptureSetup::CameraRgb {},
+        CaptureSetup::ScannerWhite {},
+        CaptureSetup::ScannerRgb {},
     ] {
-        film.input.scan_mut().unwrap().illumination = light;
+        film.input.scan_mut().unwrap().capture_setup = light;
         film.save(&path, Save::Replace).unwrap();
         let mut restored = Project::load(&path).unwrap();
         assert_eq!(restored, film);
         assert_eq!(
-            restored.input.negative_input().unwrap().illumination(),
+            restored.input.negative_input().unwrap().capture_setup(),
             None
         );
         restored.input.set_material(Material::default());
-        assert_eq!(restored.input.illumination(), Some(light));
+        assert_eq!(restored.input.capture_setup(), Some(light));
         assert_eq!(restored.input.film_baseline().wb.tint, -0.3);
     }
     let wire = serde_json::to_value(&film).unwrap();
@@ -150,22 +152,22 @@ fn scan_light_and_material_roundtrip_without_cross_variant_fields() {
         serde_json::json!({"kind": "black_and_white"})
     );
     assert_eq!(
-        wire["input"]["scan"]["illumination"],
-        serde_json::json!({"kind": "narrowband_rgb"})
+        wire["input"]["scan"]["capture_setup"],
+        serde_json::json!({"kind": "scanner_rgb"})
     );
     let mut stale = wire.clone();
     stale["input"]["interpretation"]["material"]["gamma_balance"] =
         serde_json::json!({"warmth":0., "tint":0.});
     assert!(serde_json::from_value::<Project>(stale).is_err());
     let mut stale = wire;
-    stale["input"]["scan"]["illumination"]["temperature"] = 6500.into();
+    stale["input"]["scan"]["capture_setup"]["temperature"] = 6500.into();
     assert!(serde_json::from_value::<Project>(stale).is_err());
 
-    film.input.scan_mut().unwrap().illumination = Illumination::White { temperature: 11001 };
+    film.input.scan_mut().unwrap().capture_setup = CaptureSetup::CameraWhite { temperature: 11001 };
     assert!(film.save(&path, Save::Replace).is_err());
     assert_eq!(
-        Project::load(&path).unwrap().input.illumination(),
-        Some(Illumination::NarrowbandRgb {})
+        Project::load(&path).unwrap().input.capture_setup(),
+        Some(CaptureSetup::ScannerRgb {})
     );
 }
 

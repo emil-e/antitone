@@ -8,7 +8,7 @@ use antitone::color::{
 };
 use antitone::grade::GradeSettings;
 use antitone::processing::{
-    Calibration, Characteristic, DEFAULT_GAMMA, FilmBaseline, FilmInterpretation, Illumination,
+    Calibration, CaptureSetup, Characteristic, DEFAULT_GAMMA, FilmBaseline, FilmInterpretation,
     InputPipeline, InputSettings, Material, NegativeInput, NegativeKind, Pipeline,
     exposure_multiplier,
 };
@@ -26,7 +26,7 @@ fn neg(calibration: Calibration, gamma: f64, gamma_balance: Balance) -> Negative
             shoulder: 0.,
         },
         kind: NegativeKind::Colour {
-            illumination: Illumination::NarrowbandRgb {},
+            capture_setup: CaptureSetup::CameraRgb {},
             gamma_balance,
         },
     }
@@ -323,7 +323,7 @@ fn extreme_ratios_underflow_or_overflow_to_finite_response_limits() {
         antitone::processing::corrected_densities(
             scan,
             cal,
-            Illumination::NarrowbandRgb {},
+            CaptureSetup::CameraRgb {},
             DMat3::IDENTITY,
         )
         .unwrap()

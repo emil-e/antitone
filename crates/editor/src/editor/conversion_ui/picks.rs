@@ -58,7 +58,7 @@ impl Picks {
                 cx.status("Measure Dmin before picking gamma balance");
                 return;
             };
-            let Some(light) = negative.illumination() else {
+            let Some(setup) = negative.capture_setup() else {
                 cx.status("Gamma balance requires a colour negative");
                 return;
             };
@@ -69,7 +69,7 @@ impl Picks {
                 return;
             };
             let result = sample
-                .span_balance(negative.calibration, light)
+                .span_balance(negative.calibration, setup)
                 .and_then(|balance| apply_gamma_balance(&visit, edit, balance));
             match result {
                 Ok(()) => cx.status("Gamma balance set"),

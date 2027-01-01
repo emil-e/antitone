@@ -23,7 +23,7 @@ mod lut;
 mod source;
 pub use source::{Capture, Source};
 
-pub const SCHEMA_VERSION: u32 = 56;
+pub const SCHEMA_VERSION: u32 = 57;
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct SchemaVersion;

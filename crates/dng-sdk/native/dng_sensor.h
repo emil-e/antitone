@@ -52,6 +52,7 @@ struct AntitoneDngSensor {
     antitone_dng::Slice<double> black, white, delta_h, delta_v;
     antitone_dng::Slice<uint16_t> table;
     antitone_dng::Slice<antitone_dng::Opcode> lists[3];
+    AntitoneDngLinearTags linear_tags;
 };
 
 namespace antitone_dng {

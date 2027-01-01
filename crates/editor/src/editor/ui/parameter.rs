@@ -17,6 +17,7 @@ pub(in crate::editor) const DEFAULT_EXPOSURE: f64 = 0.;
 pub(in crate::editor) struct ParameterRow<'a> {
     id: egui::Id,
     label: &'a str,
+    intrinsic_label: bool,
     range: RangeInclusive<f64>,
     slider_range: Option<RangeInclusive<f64>>,
     default_value: Option<f64>,
@@ -57,6 +58,7 @@ impl<'a> ParameterRow<'a> {
         Self {
             id: egui::Id::new(id),
             label,
+            intrinsic_label: false,
             range,
             slider_range: None,
             default_value: None,
@@ -80,6 +82,12 @@ impl<'a> ParameterRow<'a> {
             .decimals(0);
         row.step_names = Some(names);
         row
+    }
+
+    /// Let a standalone row use the full label instead of aligning its track with other rows.
+    pub fn intrinsic_label(mut self) -> Self {
+        self.intrinsic_label = true;
+        self
     }
 
     /// Enables name gestures and the numeric context-menu reset.
@@ -147,7 +155,11 @@ struct TrackInteraction {
 }
 
 fn parameter_name(ui: &mut Ui, row: &ParameterRow<'_>) -> Response {
-    let label = name_label(ui, row.label);
+    let label = if row.intrinsic_label {
+        ui.add(egui::Label::new(row.label).truncate().selectable(false))
+    } else {
+        name_label(ui, row.label)
+    };
     if let Some(help) = row.help {
         label.clone().on_hover_text(help);
     }

@@ -1,7 +1,7 @@
 use super::{workflow::enter_numeric, *};
 use crate::{
     editor::history::Direction,
-    processing::{Characteristic, Illumination, InputSettings},
+    processing::{CaptureSetup, Characteristic, InputSettings},
 };
 use egui::accesskit::Role;
 
@@ -11,7 +11,7 @@ fn click(h: &mut Harness<'_, Editor>, role: Role, name: &str) {
     h.step();
 }
 
-fn capture_scan_light(h: &mut Harness<'_, Editor>, name: &str) {
+fn capture_setup(h: &mut Harness<'_, Editor>, name: &str) {
     if std::env::var_os("ANTITONE_UI_CAPTURE").is_some() {
         workflow::wait_settled(h);
         scroll_to_control(h, Role::RadioButton, "Colour");
@@ -21,39 +21,71 @@ fn capture_scan_light(h: &mut Harness<'_, Editor>, name: &str) {
     }
 }
 
+fn choose(h: &mut Harness<'_, Editor>, control: &str, value: &str) {
+    click(h, Role::ComboBox, control);
+    click(h, Role::Button, value);
+}
+
 #[test]
-fn scan_light_reinterprets_the_loaded_scan_without_recalibration() {
+fn capture_setup_reinterprets_the_loaded_scan_without_recalibration() {
     tools::calibrated_harness(|mut h| {
         stage(&mut h, "Conversion");
-        scroll_to_control(&mut h, Role::Button, "Scan light");
-        assert!(h.query_by_label("White light · 6500 K").is_some());
-        assert!(
-            h.query_by_role_and_label(Role::ComboBox, "Light source")
-                .is_none()
-        );
+        scroll_to_control(&mut h, Role::Button, "Capture Setup");
+        assert!(h.query_by_label("Camera · White · 6500 K").is_some());
+        for label in ["Device", "Light"] {
+            assert!(h.query_by_role_and_label(Role::ComboBox, label).is_none());
+        }
         let (original, visit) =
             h.read(|e| (e.document.accepted().project.clone(), e.visit_lifetime()));
+        let check_setup = |h: &mut Harness<'_, Editor>, setup| {
+            let mut expected = original.clone();
+            expected.input.scan_mut().unwrap().capture_setup = setup;
+            h.read(|e| assert_eq!(e.document.accepted().project, expected));
+            h.step();
+            assert_eq!(
+                h.query_by_role_and_label(Role::SpinButton, "Temperature")
+                    .is_some(),
+                matches!(setup, CaptureSetup::CameraWhite { .. }),
+            );
+        };
 
-        click(&mut h, Role::Button, "Scan light");
+        click(&mut h, Role::Button, "Capture Setup");
+        let slider = h.get_by_role_and_label(Role::Slider, "Temperature");
+        assert_eq!(slider.accesskit_node().min_numeric_value(), Some(2700.));
+        assert_eq!(slider.accesskit_node().max_numeric_value(), Some(11000.));
+        let warm = CaptureSetup::CameraWhite { temperature: 4500 };
         enter_numeric(&mut h, "Temperature", "4500");
-        let mut white = original.clone();
-        white.input.scan_mut().unwrap().illumination = Illumination::White { temperature: 4500 };
-        h.read(|e| assert_eq!(e.document.accepted().project, white));
-        capture_scan_light(&mut h, "conversion-scan-light");
-        click(&mut h, Role::ComboBox, "Light source");
-        click(&mut h, Role::Button, "RGB");
-        workflow::wait_settled(&mut h);
-        assert!(
-            h.query_by_role_and_label(Role::SpinButton, "Temperature")
-                .is_none()
-        );
-        let mut rgb = original.clone();
-        rgb.input.scan_mut().unwrap().illumination = Illumination::NarrowbandRgb {};
-        h.read(|e| assert_eq!(e.document.accepted().project, rgb));
+        check_setup(&mut h, warm);
+        capture_setup(&mut h, "conversion-capture-setup");
+        choose(&mut h, "Light", "RGB");
+        check_setup(&mut h, CaptureSetup::CameraRgb {});
         h.enter(|editor, cx| editor.restore_history(Direction::Undo, cx));
+        check_setup(&mut h, warm);
+
         scroll_to_control(&mut h, Role::SpinButton, "Temperature");
-        h.read(|e| assert_eq!(e.document.accepted().project, white));
-        click(&mut h, Role::Button, "Reset Scan light");
+        h.get_by_role_and_label(Role::SpinButton, "Temperature")
+            .click_secondary();
+        h.try_run_realtime().unwrap();
+        h.get_by_label("Reset to default").click();
+        h.step();
+        check_setup(&mut h, CaptureSetup::default());
+
+        enter_numeric(&mut h, "Temperature", "4500");
+        choose(&mut h, "Light", "RGB");
+        choose(&mut h, "Light", "White");
+        check_setup(&mut h, CaptureSetup::default());
+        enter_numeric(&mut h, "Temperature", "4500");
+        choose(&mut h, "Device", "Scanner");
+        check_setup(&mut h, CaptureSetup::ScannerWhite {});
+        capture_setup(&mut h, "conversion-scanner-white");
+        choose(&mut h, "Device", "Camera");
+        check_setup(&mut h, CaptureSetup::default());
+        choose(&mut h, "Light", "RGB");
+        choose(&mut h, "Device", "Scanner");
+        check_setup(&mut h, CaptureSetup::ScannerRgb {});
+        click(&mut h, Role::Button, "Capture Setup");
+        assert!(h.query_by_label("Adjusted · Scanner · RGB").is_some());
+        click(&mut h, Role::Button, "Reset Capture Setup");
         workflow::wait_settled(&mut h);
         h.read(|e| {
             assert_eq!(e.document.accepted().project, original);
@@ -64,7 +96,7 @@ fn scan_light_reinterprets_the_loaded_scan_without_recalibration() {
 }
 
 #[test]
-fn scan_light_is_automatic_for_triples_and_editable_for_added_single_captures() {
+fn capture_setup_is_automatic_for_triples_and_editable_for_added_single_captures() {
     use crate::project::{Photo, Project, Save, Source};
 
     let directory = tempfile::tempdir().unwrap();
@@ -80,7 +112,8 @@ fn scan_light_is_automatic_for_triples_and_editable_for_added_single_captures() 
         }),
         ..Default::default()
     };
-    project.input.scan_mut().unwrap().illumination = Illumination::White { temperature: 4500 };
+    project.input.scan_mut().unwrap().capture_setup =
+        CaptureSetup::CameraWhite { temperature: 4500 };
     let triple = project
         .add_photo(Photo::new(Source::Rgb {
             inputs: Box::new(inputs),
@@ -98,9 +131,10 @@ fn scan_light_is_automatic_for_triples_and_editable_for_added_single_captures() 
                 .is_some()
         );
         for (role, label) in [
-            (Role::Button, "Scan light"),
-            (Role::Button, "Reset Scan light"),
-            (Role::ComboBox, "Light source"),
+            (Role::Button, "Capture Setup"),
+            (Role::Button, "Reset Capture Setup"),
+            (Role::ComboBox, "Device"),
+            (Role::ComboBox, "Light"),
             (Role::SpinButton, "Temperature"),
         ] {
             assert!(h.query_by_role_and_label(role, label).is_none(), "{label}");
@@ -109,11 +143,16 @@ fn scan_light_is_automatic_for_triples_and_editable_for_added_single_captures() 
             assert_eq!(e.input(), project.input);
             assert!(!e.document.dirty());
         });
-        capture_scan_light(&mut h, "conversion-triple");
+        capture_setup(&mut h, "conversion-triple");
 
         h.enter(|editor, cx| editor.add_raws(vec![fixture("patches.dng")], cx));
         wait_for(&mut h, |e| e.document.importing.is_none());
-        click(&mut h, Role::Button, "Scan light · single captures");
+        scroll_to_control(&mut h, Role::Button, "Capture Setup · single captures");
+        assert!(
+            h.query_by_label("Adjusted · Camera · White · 4500 K")
+                .is_some()
+        );
+        click(&mut h, Role::Button, "Capture Setup · single captures");
         assert!(
             h.query_by_label("Three-capture scans use RGB automatically.")
                 .is_some()
@@ -123,10 +162,10 @@ fn scan_light_is_automatic_for_triples_and_editable_for_added_single_captures() 
             assert_eq!(e.document.view().id(), Some(triple));
             assert_eq!(e.input(), project.input);
         });
-        capture_scan_light(&mut h, "conversion-mixed");
-        click(&mut h, Role::ComboBox, "Light source");
-        click(&mut h, Role::Button, "RGB");
-        project.input.scan_mut().unwrap().illumination = Illumination::NarrowbandRgb {};
+        capture_setup(&mut h, "conversion-mixed");
+        choose(&mut h, "Device", "Scanner");
+        choose(&mut h, "Light", "RGB");
+        project.input.scan_mut().unwrap().capture_setup = CaptureSetup::ScannerRgb {};
         h.read(|e| assert_eq!(e.input(), project.input));
     });
 }
@@ -159,7 +198,7 @@ fn film_material_is_one_undoable_change_and_only_colour_offers_colour_calibratio
                 baseline.exposure = -1.;
                 noise_reduction.chroma = 0.55;
                 noise_reduction.luminance = 0.25;
-                scan.illumination = Illumination::NarrowbandRgb {};
+                scan.capture_setup = CaptureSetup::ScannerRgb {};
             }
             (
                 editor.document.accepted().project.clone(),
@@ -169,7 +208,7 @@ fn film_material_is_one_undoable_change_and_only_colour_offers_colour_calibratio
         stage(&mut h, "Conversion");
         click(&mut h, Role::Button, "Noise Reduction");
         let colour_controls = [
-            (Role::Button, "Scan light"),
+            (Role::Button, "Capture Setup"),
             (Role::Button, "White balance"),
             (Role::Button, "Hold midtone colour"),
             (Role::Button, calibration::GAMMA_PICK_LABEL),
@@ -209,6 +248,7 @@ fn film_material_is_one_undoable_change_and_only_colour_offers_colour_calibratio
         let bw = h.read(|e| {
             assert!(e.test_pick().is_none());
             assert!(e.input().is_black_and_white());
+            assert_eq!(e.input().scan(), original.input.scan());
             assert_eq!(e.input().calibration(), original.input.calibration());
             assert_eq!(e.characteristic(), Characteristic::black_and_white());
             assert_eq!(e.input().film_baseline().wb, Balance::default());

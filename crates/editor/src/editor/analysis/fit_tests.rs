@@ -236,7 +236,7 @@ fn fresh_negative_analysis_measures_film_base_and_undo_restores_the_uncalibrated
 fn black_and_white_fit_commits_calibration_and_exposure_without_overwriting_inactive_colour() {
     use crate::{
         color::Balance,
-        processing::{Illumination, Material},
+        processing::{CaptureSetup, Material},
     };
 
     let scheduler = capture_loading::CaptureLoader::new();
@@ -249,7 +249,7 @@ fn black_and_white_fit_commits_calibration_and_exposure_without_overwriting_inac
         let mut document = editor.document.fixture();
         let input = &mut document.project.input;
         input.film_baseline_mut().unwrap().wb = saved;
-        input.scan_mut().unwrap().illumination = Illumination::NarrowbandRgb {};
+        input.scan_mut().unwrap().capture_setup = CaptureSetup::ScannerRgb {};
         input.set_material(Material::BlackAndWhite {});
         input.film_baseline_mut().unwrap().exposure = -6.;
     }
@@ -278,7 +278,7 @@ fn black_and_white_fit_commits_calibration_and_exposure_without_overwriting_inac
         let mut colour = accepted.input.clone();
         colour.set_material(Material::default());
         assert_eq!(colour.film_baseline().wb, saved);
-        assert_eq!(colour.illumination(), Some(Illumination::NarrowbandRgb {}));
+        assert_eq!(colour.capture_setup(), Some(CaptureSetup::ScannerRgb {}));
         app.enter(|e, cx| e.restore_history(Direction::Undo, cx));
         app.run_until(LIMIT, |e| !e.interaction_blocked());
         app.read(|e| assert_eq!(e.document.accepted().project, before));

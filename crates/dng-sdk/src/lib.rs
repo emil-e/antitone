@@ -13,7 +13,9 @@ pub mod profile;
 mod sensor;
 pub use identify::declares_dng;
 pub use profile::{AsShot, CaptureWhite, Profile};
-pub use sensor::{Decoded, GainMap, Levels, Opcode, Samples, SensorHeader, Warp, decode, inspect};
+pub use sensor::{
+    Decoded, GainMap, Levels, LinearRgbTags, Opcode, Samples, SensorHeader, Warp, decode, inspect,
+};
 
 #[derive(Clone, Default)]
 pub struct Cancellation(Arc<AtomicBool>);

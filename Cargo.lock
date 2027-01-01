@@ -445,6 +445,7 @@ dependencies = [
  "dunce",
  "glam",
  "image",
+ "lcms2",
  "log",
  "tempfile",
 ]

@@ -3,7 +3,7 @@
 use super::*;
 use crate::{
     photographic::stages::interpretation::{InputTransform, operation},
-    processing::{Calibration, Illumination, InputBasis, NegativeInput},
+    processing::{Calibration, CaptureSetup, InputBasis, NegativeInput},
 };
 #[cfg(test)]
 use glam::DMat3;
@@ -15,10 +15,10 @@ mod tests;
 pub fn corrected_densities(
     camera: Value,
     calibration: Calibration,
-    illumination: Illumination,
+    capture_setup: CaptureSetup,
     basis: impl Into<InputBasis>,
 ) -> Result<Value, Error> {
-    operation::corrected_densities(camera, calibration, illumination, basis.into())
+    operation::corrected_densities(camera, calibration, capture_setup, basis.into())
 }
 
 /// The interpreted working positive before exposure, white balance or grading.

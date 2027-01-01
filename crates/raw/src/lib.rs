@@ -6,6 +6,7 @@ use antitone_native_logging as _;
 #[cfg(feature = "dng-sdk")]
 pub use antitone_dng_sdk as dng;
 
+pub mod acquisition;
 pub mod lens;
 mod region;
 pub use region::Rect;

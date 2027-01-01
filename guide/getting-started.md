@@ -18,7 +18,7 @@ stores your edits; the RAW files stay separate and unchanged.
 ## 2. Check the scan setup
 
 In **Conversion** (the film-frame tab), select **Film negative**, then **Colour** or
-**B&W**. For colour, check [Scan light](conversion.md#scan-light) against your light source.
+**B&W**. For colour, set [Capture Setup](conversion.md#capture-setup) to match the device and light you used.
 Expand **Scan geometry** and use its turn and flip buttons to orient the scans.
 If you photographed a bare-light reference to correct uneven lighting, set up
 [Flat-field correction](conversion.md#flat-field-correction) before calibrating.

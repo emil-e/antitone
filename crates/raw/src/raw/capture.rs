@@ -5,7 +5,7 @@ use std::path::Path;
 
 use glam::DMat3;
 
-use crate::{Error, Rect, lens::EmbeddedLensGeometry};
+use crate::{Error, Rect, acquisition::Acquisition, lens::EmbeddedLensGeometry};
 
 #[cfg(feature = "dng-sdk")]
 mod dng;
@@ -81,6 +81,7 @@ pub struct Header {
     pub date_time_original: [u8; 19],
     pub geometry: Geometry,
     pub colour: Colour,
+    pub acquisition: Acquisition,
     pub corrections: Corrections,
 }
 

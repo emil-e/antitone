@@ -136,7 +136,7 @@ fn saved_negative_noise_reduction_is_roll_wide_and_leaves_the_neutral_prefix_unc
 
 #[test]
 fn changing_interpretation_preserves_the_resolved_source() {
-    use antitone::processing::{Illumination, Material};
+    use antitone::processing::{CaptureSetup, Material};
 
     let (mut project, id) = project();
     let capture = |project: &Project| {
@@ -145,7 +145,7 @@ fn changing_interpretation_preserves_the_resolved_source() {
             .unwrap()
     };
     let white = capture(&project);
-    project.input.scan_mut().unwrap().illumination = Illumination::NarrowbandRgb {};
+    project.input.scan_mut().unwrap().capture_setup = CaptureSetup::CameraRgb {};
     let rgb = capture(&project);
     assert_eq!(white.neutral.source, rgb.neutral.source);
     assert_ne!(white.neutral.interpretation, rgb.neutral.interpretation);
@@ -175,7 +175,7 @@ fn changing_interpretation_preserves_the_resolved_source() {
         .unwrap()
         .source
         .set_starting_ev(Some(2.));
-    project.input.scan_mut().unwrap().illumination = Illumination::default();
+    project.input.scan_mut().unwrap().capture_setup = CaptureSetup::default();
     project.input.film_baseline_mut().unwrap().wb.tint = -0.5;
     assert_eq!(silver, capture(&project));
     project.input.set_material(Material::default());

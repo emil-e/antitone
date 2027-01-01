@@ -87,7 +87,7 @@ fn noise_reduction_follows_the_negative_roll_and_input_history() {
         wait_for(&mut h, |e| shows_settings(e, second, None));
         assert!(h.query_by_role_and_label(Role::Button, LABEL).is_none());
         assert!(
-            h.query_by_role_and_label(Role::Button, "Scan light")
+            h.query_by_role_and_label(Role::Button, "Capture Setup")
                 .is_none()
         );
         for choice in ["Colour", "B&W"] {

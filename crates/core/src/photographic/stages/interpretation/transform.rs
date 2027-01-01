@@ -140,7 +140,7 @@ impl Hash for InputTransform {
 }
 
 impl InputTransform {
-    // Key the effective conversion. A roll light can change without altering
+    // Key the effective conversion. The setup can change without altering
     // an ordered RGB scan, just as a viewing matrix cannot affect silver.
     fn key(&self) -> Key {
         match self.conversion() {
@@ -222,7 +222,10 @@ impl InputTransform {
         input: impl Into<InputInterpretation>,
         reference_ev: Option<f64>,
     ) -> Result<Self, Error> {
-        Self::from_camera(input, &source.info().transforms, reference_ev)
+        let input = input.into();
+        let basis = crate::source_recipe::SourceRecipe::from_capture(source, None)
+            .input_basis(input, reference_ev)?;
+        Self::new(input, basis)
     }
 
     pub fn source_continuous(

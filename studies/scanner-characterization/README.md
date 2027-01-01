@@ -1,6 +1,8 @@
-# Predicting how a camera reads film
+# Predicting how a scan reads film
 
 **Match the model to what each channel measures.** The [installed fits](../../assets/scan/README.md) predict camera densities from net Academy printing densities (APD). A simultaneous RGB capture measures three sensor channels under one mixture of lights. An ordered RGB triple measures three lights, summing the sensor channels within each exposure. A third, separated model assumes that only the matching sensor channel contributes under each light.
+
+For a white-light flatbed or dedicated scanner, see [Broadband scanners](broadband.md). That comparison tests the inverse with and without calibration evidence, including the effect of film controls.
 
 ## Test a model without the training bank
 

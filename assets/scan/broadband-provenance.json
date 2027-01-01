@@ -1,0 +1,51 @@
+{
+  "versions": {
+    "colour-science": "0.4.7",
+    "numpy": "2.5.5",
+    "scipy": "1.18.1"
+  },
+  "coordinates": {
+    "matrix": "row-normalized AP1 to device",
+    "icc": "row-normalized log D50-relative XYZ to log device",
+    "generic": "no features"
+  },
+  "systems": {
+    "bell": {
+      "count": 10851,
+      "f64le_sha256": "c941f966886fb52d427d0ff2ce48e44c8a6af232f83307f5780691ddc61777ca"
+    },
+    "band": {
+      "count": 13988,
+      "f64le_sha256": "3637dc0ee847fcdae06de7941692f30b3af6cd945305a775c7c82c3799287b52"
+    }
+  },
+  "input_sha256": {
+    "optics.npz": "9f12cf1a43afd02d35a0b13633288a3632d46b452f9560360f9496f3358c5090",
+    "apd_numeric": "50bfb192b467f41a6903e44c4d4f15bb5413937f8b94b0696330019d37952f1f",
+    "IESTM30_15_Sspds.dat": "304065654536bacbe2478f50014bbbfbf0d55cb3f3b44ccbb62ed5f546b1e863",
+    "charts/HR-1_i1Pro3_M0.cgats.txt": "1a050ebf49c8656f7078839fa176a6cc09bdfc2fcc9d8d01b98e01cae63eae52",
+    "materials/paper/kodak_2383.json": "0f4b4b986088d442e0178c5f2e44715e6f2004e98c97210e8ae32613e652848a",
+    "spektrafilm/catalog.json.z": "b478445ff9ed75f0933ec9c4288ba1b55cd0d3f77594e5b04c8aacb6e140170f",
+    "spektrafilm/irradiance_xy_tc.f16.z": "75aa975b223ddb700f46bd5a42381ea7f5a8a35bb9e02219a89e5db939909222",
+    "spektrafilm/input_gamut_D55.f64.z": "399edf781c2f84384225e45f705ec64c71d458ae3acbe8eb293b32ef6fe73fa2",
+    "spektrafilm/input_gamut_T.f64.z": "7d015c33fcd8d245aa6b23661c1af8d9da3a89e02d77d00c55171d66a42c780f"
+  },
+  "producer_sha256": {
+    "broadband.py": "d0a5fae4577434109e4913353be75418ea26b1a4a6444a31505128a3cdd11ac3",
+    "broadband_inputs.py": "b0357488df09ed139b9d593410cf38c7bddeafd621807dcea6d47926002706d2",
+    "calibrate.py": "7c50c48e93f90d9a859b696b82e1043ce3c52b35b65c8325f0607bc830d90b52",
+    "fit.py": "d2c5c946767298848fc92ae00041bbc2a4e7faa9c00763eead9e9d16adf7a7cd",
+    "inputs.py": "efbfb83fcb45e71157c6e880d07e04368b3f145522e555eedee59b882d4ab753",
+    "materials.py": "580b03c318b3b63f0f6efcdd287da69ce92c917c1bfe5be8b59db0ee2e2f620b",
+    "optics.py": "3620dab40c4e760f0ccdb4266d93f77a25e1cbdd0aaaf5ffb0591ed857668280",
+    "projection.py": "9b18c474b2791c5cde75d874e1789597518d3d503ff0b5cb6fbbfd1a67db7033",
+    "scanner_inputs.py": "3bf626eee17eead8dc61a363df0d4b713cf9af10fdc52e3e2c2d676986d2bf37",
+    "spectra.py": "d0253509f14f23a1c44e1f0538f6fee02ffc0a1f4b7a86b7479af7fc52741d88",
+    "benchmarks/athanor.py": "69d5208b763504a42706218fdffa09c03c61b1bc80fb2f0150f7065d2ee4a511"
+  },
+  "output_sha256": {
+    "broadband-matrix.f64": "c829d849aa2631026a65dc3c11e8be8a4340691de23a3ea9915ab134708f0c65",
+    "broadband-icc.f64": "df2a72f8371246869a635171af7dbb285ebe6f933b9cf16aa40b89afd9e7b3e5",
+    "broadband-generic.f64": "7103f8127044bbdb04dbed2c480a88a2642d823ab6c0db85bef7f049d4f61388"
+  }
+}
