@@ -1,10 +1,6 @@
-//! Photographic interpretation and measurements over capture pixels.
+//! Capture aliases and test-only reference images.
 pub use antitone_capture::{CameraIdentity, CaptureProxy, LoadedCapture};
 
-#[cfg(feature = "gpu")]
-mod analysis;
-#[cfg(feature = "gpu")]
-pub use analysis::AnalysisInput;
 #[cfg(all(feature = "gpu", any(test, feature = "test-fixtures")))]
 mod image_source;
 #[cfg(all(feature = "gpu", any(test, feature = "test-fixtures")))]

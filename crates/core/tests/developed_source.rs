@@ -1,14 +1,15 @@
 #![cfg(all(feature = "raw", feature = "gpu"))]
 
 use antitone::{
-    capture::CaptureInfo,
+    capture::{CaptureInfo, LoadedCapture},
     evaluation::Context,
     flat_field::FlatField,
     gpu::{submission::Queue, test_device},
     photographic::camera,
     raw::{Rect, capture},
     sampling::camera::reference,
-    scan::{AnalysisInput, CameraReference, LoadedCapture},
+    scan::CameraReference,
+    source_measurements::SourceGrid,
 };
 use glam::DVec3;
 use std::sync::{Arc, Barrier};
@@ -58,7 +59,7 @@ fn the_decoded_capture_matches_inspection_and_yields_unbalanced_camera_light() {
     let samples = light(&source, &context, &queue);
     assert_eq!(samples.len(), fixture::SIDE.pow(2) as usize);
     let expected = DVec3::new(8000., 16000., 24000.) / 65535.;
-    let sites = AnalysisInput::capture(&source, &context, &queue, || false)
+    let sites = SourceGrid::capture(&source, &context, &queue, || false)
         .unwrap()
         .unwrap();
     assert_eq!(sites.size(), [fixture::SIDE; 2]);

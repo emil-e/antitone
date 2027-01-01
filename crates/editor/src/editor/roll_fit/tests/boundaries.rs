@@ -18,10 +18,7 @@ fn sampled() -> (
     };
     let mut fit = resources.fit(request, None).unwrap();
     for index in 0..fit.capture.frames.len() {
-        assert!(
-            fit.sample_input(index, fit.capture.frames[index].grid.clone(), || false)
-                .unwrap()
-        );
+        assert!(fit.sample_acquired(index).unwrap());
     }
     (fit, directory, loader)
 }
@@ -63,16 +60,11 @@ fn reviewed_picture_must_intersect_its_source() {
         renderers: Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),
     };
     let mut fit = resources.fit(request, None).unwrap();
-    assert!(
-        fit.sample_input(0, fit.capture.frames[0].grid.clone(), || false)
-            .unwrap()
-    );
+    assert!(fit.sample_acquired(0).unwrap());
     Arc::make_mut(&mut fit.capture.request).areas.entries[0]
         .areas
         .edit_picture(Coverage::rectangle(rect([600, 600, 64, 64])));
-    let error = fit
-        .sample_input(0, fit.capture.frames[0].grid.clone(), || false)
-        .unwrap_err();
+    let error = fit.sample_acquired(0).unwrap_err();
     assert!(
         error
             .to_string()

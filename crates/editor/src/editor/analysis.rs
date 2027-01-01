@@ -28,7 +28,7 @@ use std::{cell::RefCell, rc::Rc, sync::Arc};
 
 use crate::roll_analysis::{
     self,
-    gpu::fit::{BalanceSource, BaseSource},
+    fit::{BalanceSource, BaseSource},
 };
 
 #[cfg(all(test, target_os = "macos"))]
@@ -43,7 +43,7 @@ pub(super) use super::roll_fit::{self as fit, Approved, Request, verify};
 pub(super) use super::roll_fit::{ReviewedPhoto, rect};
 use super::roll_fit::{assemble_review, verify_areas};
 #[cfg(test)]
-use crate::roll_analysis::gpu::fit::{picture_sample_floor, sampling_inset};
+use crate::roll_analysis::{fit::picture_sample_floor, sampling::sampling_inset};
 
 #[cfg(test)]
 mod acknowledgement_tests;

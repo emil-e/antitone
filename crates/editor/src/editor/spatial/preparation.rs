@@ -17,7 +17,7 @@ pub(in crate::editor) enum Progress {
 
 struct CapturedFrame {
     input: crate::spatial_metadata::Input,
-    grid: Arc<crate::scan::AnalysisInput>,
+    grid: Arc<crate::source_measurements::SourceGrid>,
 }
 
 struct GeometryFrame {
@@ -35,7 +35,7 @@ fn geometry_frames(
         geometry_frame(
             capture.input,
             capture.grid.size(),
-            |index| capture.grid.pixel(index).map(|[r, g, b, _]| [r, g, b]),
+            |index| capture.grid.pixel(index),
             checkpoint,
         )
     })

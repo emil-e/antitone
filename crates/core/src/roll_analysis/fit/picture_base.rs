@@ -93,17 +93,15 @@ fn roll_reference(peaks: &[DVec3]) -> Option<DVec3> {
 mod tests {
     use super::*;
     use crate::{
+        capture::LoadedCapture,
         coverage::Coverage,
         processing::{Calibration, NegativeInput},
-        roll_analysis::gpu::{
-            CameraSampler,
-            fit::{
-                BaseSource, FrameMeasurements, MIN_PICTURE_SAMPLES, fit_inversion, rebate_row,
-                sample_frame,
-            },
+        roll_analysis::{
+            fit::{BaseSource, MIN_PICTURE_SAMPLES, fit_inversion, rebate_row},
+            sampling::{CameraSampler, FrameMeasurements},
         },
-        scan::{AnalysisInput, LoadedCapture},
         scan_regions::Areas,
+        source_measurements::SourceGrid,
     };
     use std::sync::Arc;
 
@@ -116,7 +114,7 @@ mod tests {
         let scan = LoadedCapture::open(file.path()).unwrap();
         let (_device, queue, renderer) = crate::photographic::test_support::render_context();
         let grid = Arc::new(
-            AnalysisInput::capture(&scan, renderer.evaluation(), &queue, || false)
+            SourceGrid::capture(&scan, renderer.evaluation(), &queue, || false)
                 .unwrap()
                 .unwrap(),
         );
@@ -141,7 +139,8 @@ mod tests {
         areas.edit_picture(Coverage::rectangle(area));
         let measure = |areas: &Areas| {
             let matrix = scan.info().transforms.unity;
-            sample_frame(&sampler, area, matrix.into(), areas, None, &|| false)
+            sampler
+                .sample_frame(matrix.into(), areas, None, &|| false)
                 .unwrap()
                 .unwrap()
         };

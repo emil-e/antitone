@@ -1,11 +1,12 @@
-use super::{BaseSource, InversionFrame, RebateSample, SamplingEligibility};
+use super::{BaseSource, InversionFrame};
+use crate::roll_analysis::sampling::{RebateSample, SamplingEligibility};
 use crate::{
     Error,
     flat_field::FlatField,
     photographic::stages::interpretation::record_density_slope,
     processing::{InputBasis, NegativeInput},
     raw::Rect,
-    scan::AnalysisInput,
+    source_measurements::SourceGrid,
 };
 use glam::{DMat3, DVec3};
 use rayon::prelude::*;
@@ -36,7 +37,7 @@ pub(super) fn rebate_reference<'a>(
 }
 
 pub(super) struct PictureGrid<'a> {
-    pub input: &'a AnalysisInput,
+    pub input: &'a SourceGrid,
     pub field: Option<&'a FlatField>,
     pub support: &'a SamplingEligibility<'a>,
 }
@@ -267,7 +268,7 @@ fn noise_squared(channel: &mut Vec<f64>, differences: impl Iterator<Item = f64>)
 }
 
 fn frame_scale(
-    input: &AnalysisInput,
+    input: &SourceGrid,
     field: Option<&FlatField>,
     support: &SamplingEligibility<'_>,
     guard: &ShadowGuard,
@@ -470,7 +471,7 @@ mod tests {
     #[test]
     fn matched_flat_field_keeps_a_brightly_scanned_shadow_from_moving_black() {
         use super::super::FrameMeasurements;
-        use crate::{coverage::Coverage, scan::LoadedCapture, scan_regions::Areas};
+        use crate::{capture::LoadedCapture, coverage::Coverage, scan_regions::Areas};
 
         let fixture = |name| {
             std::path::Path::new(concat!(
@@ -490,7 +491,7 @@ mod tests {
         )
         .unwrap();
         let scan = LoadedCapture::open(&fixture("illuminated-patches.dng")).unwrap();
-        let input = AnalysisInput::capture(&scan, renderer.evaluation(), &queue, || false)
+        let input = SourceGrid::capture(&scan, renderer.evaluation(), &queue, || false)
             .unwrap()
             .unwrap();
         let matrix = scan.info().transforms.unity;

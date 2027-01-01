@@ -11,7 +11,10 @@ pub(super) fn photograph(
     Ok(recipe)
 }
 
-pub(super) fn source_grid(document: &Document, id: PhotoId) -> Arc<crate::scan::AnalysisInput> {
+pub(super) fn source_grid(
+    document: &Document,
+    id: PhotoId,
+) -> Arc<crate::source_measurements::SourceGrid> {
     let loader = crate::capture::CaptureLoader::new();
     let samples = pollster::block_on(source_sampling::Sampler::default().acquire(
         document,

@@ -7,7 +7,7 @@ use crate::{
     geometry::Orientation,
     photo_acquisition::{PhotoFacts, Photos},
     project::PhotoId,
-    scan::AnalysisInput,
+    source_measurements::SourceGrid,
     source_recipe::{LoadedSource, SourceKey, SourceRecipe},
 };
 use futures_util::{
@@ -23,7 +23,7 @@ use std::{
 pub(super) struct SourceSamples {
     pub key: SourceKey,
     pub scan_basis: crate::processing::InputBasis,
-    pub grid: Arc<AnalysisInput>,
+    pub grid: Arc<SourceGrid>,
     /// Capture pose, independent of the current crop or edited orientation.
     pub capture_orientation: Option<Orientation>,
 }
@@ -139,12 +139,12 @@ impl SamplingInputs {
     }
 
     #[cfg(test)]
-    pub fn get(&self, id: PhotoId, key: &SourceKey) -> Option<Arc<AnalysisInput>> {
+    pub fn get(&self, id: PhotoId, key: &SourceKey) -> Option<Arc<SourceGrid>> {
         Some(self.state.lock().unwrap().get(id, key)?.grid.clone())
     }
 
     #[cfg(test)]
-    pub fn insert(&self, id: PhotoId, key: SourceKey, grid: Arc<AnalysisInput>) {
+    pub fn insert(&self, id: PhotoId, key: SourceKey, grid: Arc<SourceGrid>) {
         let source = SourceRecipe::from_key(&key);
         assert_eq!(grid.area(), source.area());
         self.access().record(
@@ -323,7 +323,7 @@ async fn capture_grid(
         }
         let source = SourceRecipe::from_key(&key);
         let Some(grid) =
-            AnalysisInput::from_source(&source, &native, &gpu.evaluation, &gpu.queue, || {
+            SourceGrid::from_source(&source, &native, &gpu.evaluation, &gpu.queue, || {
                 stop.is_cancelled()
             })?
         else {

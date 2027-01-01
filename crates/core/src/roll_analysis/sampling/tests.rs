@@ -1,5 +1,55 @@
 use super::*;
-use crate::geometry::SourceRegion;
+use crate::{evaluation::Context, geometry::SourceRegion, source_recipe::SourceRecipe};
+
+#[test]
+fn analysis_grid_preserves_constructed_source_range_for_correction_admission() {
+    use crate::{
+        capture::{CaptureKey, CaptureLoader, Priority},
+        source_recipe::{Inputs, SourceKey},
+    };
+
+    let file = crate::raw::fixture::bayer_dng_with_rgb([6000, 12000, 9000]);
+    let (device, queue) = crate::gpu::test_device();
+    let context = Context::new(&device, Default::default());
+    let scan = LoadedCapture::open(file.path()).unwrap();
+    let physical = SourceRecipe::from_capture(&scan, None);
+    let key = CaptureKey::new(scan.path(), scan.info());
+    let key = SourceKey::new(Inputs::Rgb(Box::new(std::array::from_fn(|_| {
+        Inputs::Capture(key.clone())
+    }))))
+    .unwrap();
+    let loader = CaptureLoader::new();
+    let loaded = pollster::block_on(key.load(&loader, Priority::Foreground)).unwrap();
+    let rgb = SourceRecipe::from_pixels(&loaded, None);
+    let field = Arc::new(
+        crate::photographic::stages::flat_field::GpuFlatField::new(
+            &device,
+            Arc::new(
+                crate::flat_field::FlatField::from_nodes(
+                    scan.info().area,
+                    [2, 2],
+                    vec![DVec3::splat(5e34); 4],
+                )
+                .unwrap(),
+            ),
+        )
+        .unwrap(),
+    );
+    let single = crate::source_recipe::LoadedSource::capture(scan);
+    for (source, pixels, gain, admitted) in [
+        (physical, single, crate::capture::MAX_SOURCE_GAIN, true),
+        (rgb, loaded, 3. * crate::capture::MAX_SOURCE_GAIN, false),
+    ] {
+        let grid = SourceGrid::from_source(&source, &pixels, &context, &queue, || false)
+            .unwrap()
+            .unwrap();
+        assert_eq!(grid.source_gain(), gain);
+        assert_eq!(
+            CameraSampler::captured(&context, &queue, Arc::new(grid), Some(field.clone()),).is_ok(),
+            admitted
+        );
+    }
+}
 
 fn positions(
     source: SourceRegion,
@@ -143,13 +193,12 @@ fn photo_subset_readback_matches_the_ungraded_scalar_positive() {
     ));
     let capture = LoadedCapture::open(path).unwrap();
     let raw = crate::scan::CameraReference::new(&capture, renderer.evaluation(), &queue).unwrap();
-    let source = crate::source_recipe::SourceRecipe::from_capture(&capture, None);
-    let grid =
-        AnalysisInput::from_source(&source, &capture, renderer.evaluation(), &queue, || false)
-            .unwrap()
-            .unwrap();
+    let source = SourceRecipe::from_capture(&capture, None);
+    let grid = SourceGrid::from_source(&source, &capture, renderer.evaluation(), &queue, || false)
+        .unwrap()
+        .unwrap();
     let grid = Arc::new(grid);
-    let (size, sites) = grid.photo_sites();
+    let (size, sites) = photo_sites(&grid);
     assert_eq!(size.into_iter().max(), Some(384));
     assert_ne!(size, grid.size());
     let field = variable_field(capture.area());
@@ -186,7 +235,7 @@ fn photo_subset_readback_matches_the_ungraded_scalar_positive() {
         .unwrap();
     let [width, height] = size;
     assert_eq!(actual.len(), (width * height) as usize);
-    for (i, &pixel) in grid.photo_sites().1.zip(&actual).step_by(131) {
+    for (i, &pixel) in photo_sites(&grid).1.zip(&actual).step_by(131) {
         let point = grid.position(i).unwrap();
         let camera = raw.corrected(Some(&field), point).unwrap();
         let expected = reference.apply(camera, point).unwrap().rgb;
@@ -206,11 +255,10 @@ fn roll_sampling_rejects_an_oversized_request_even_if_no_sites_would_pass() {
     let area = source.area();
     let limit = crate::roll_analysis::MAX_SAMPLES_PER_FRAME;
 
-    let selected = sampler
-        .input
-        .select(area, limit + 1, |_| true, &mut || false)
-        .unwrap()
-        .unwrap();
+    let selected =
+        selection::picture_sites(&sampler.input, area, limit + 1, |_| true, &mut || false)
+            .unwrap()
+            .unwrap();
     assert!(!selected.is_empty());
     let empty = sampler
         .sample(area, limit, |_| false, || false)
@@ -234,22 +282,20 @@ fn gathered_work_reads_only_selected_cached_centres_after_the_original_is_releas
     assert!(weak.upgrade().is_none());
     let count = crate::roll_analysis::MAX_SAMPLES_PER_FRAME;
     let image = sampler.gathered(vec![0; count]).unwrap();
-    let request = sampler
-        .model
-        .context
+    let request = renderer
+        .evaluation()
         .request(
             image.clone(),
             evaluation::Region {
                 bounds: image.domain().finite().unwrap(),
                 grid: image.domain().grid,
             },
-            BUDGET,
+            crate::roll_analysis::response::BUDGET,
         )
         .unwrap();
     let mut delivered = 0;
-    let stats = sampler
-        .model
-        .context
+    let stats = renderer
+        .evaluation()
         .read(
             &queue,
             &request,
@@ -316,7 +362,7 @@ fn one_cached_payload_supports_changed_regions_and_correction_without_original_p
         let a = scan.area();
         let weak = Arc::downgrade(&scan);
         let input = Arc::new(
-            AnalysisInput::capture(&scan, renderer.evaluation(), &queue, || false)
+            SourceGrid::capture(&scan, renderer.evaluation(), &queue, || false)
                 .unwrap()
                 .unwrap(),
         );

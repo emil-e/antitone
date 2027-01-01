@@ -72,7 +72,7 @@ fn render_roll(
             record.grade_snapshot(),
             source.scan_basis(),
         )?;
-        let grid = crate::scan::AnalysisInput::from_source(
+        let grid = crate::source_measurements::SourceGrid::from_source(
             &source,
             &photo,
             &gpu.evaluation,
@@ -80,7 +80,7 @@ fn render_roll(
             || false,
         )?
         .ok_or(crate::Error::Cancelled)?;
-        let ([w, h], sites) = grid.photo_sites();
+        let ([w, h], sites) = crate::roll_analysis::sampling::photo_sites(&grid);
         let mut working = Vec::with_capacity((w * h) as usize);
         let mut luminances = Vec::new();
         let mut camera_picture = Vec::new();
