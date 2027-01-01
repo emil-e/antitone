@@ -79,7 +79,7 @@ impl Negative {
         self.material_control(ui, pass, input.is_colour_negative());
         let colour = self.input().is_some_and(|input| input.is_colour_negative());
         if colour {
-            self.scan_light_controls(ui, pass, scan.illumination, &project.photos);
+            self.capture_setup_controls(ui, pass, scan.capture_setup, &project.photos);
         }
         let capabilities = input.capabilities();
         if capabilities.flat_field {

@@ -180,12 +180,12 @@ pub fn fit_inversion(
         return Ok(None);
     };
     let negative = negative.validate()?;
-    let Some(illumination) = negative.illumination() else {
+    let Some(capture_setup) = negative.capture_setup() else {
         return Ok(Some((FittedInversion::unconstrained(negative), source)));
     };
     let model = ResponseModel::new(evaluation, queue);
-    let Some(densities) = model.measure(&samples, cancelled, |camera, matrix| {
-        camera_response::corrected_densities(camera, negative.calibration, illumination, matrix)
+    let Some(densities) = model.measure(&samples, cancelled, |camera, basis| {
+        camera_response::corrected_densities(camera, negative.calibration, capture_setup, basis)
     })?
     else {
         return Ok(None);
@@ -345,7 +345,7 @@ mod tests {
 
     #[test]
     fn fit_measures_marginal_densities_at_the_guarded_base_in_each_camera_basis() {
-        use crate::processing::{Illumination, NegativeKind, corrected_densities};
+        use crate::processing::{CaptureSetup, NegativeKind, corrected_densities};
         let (scan, _, areas) = review_fixture();
         let (_device, queue, renderer) = crate::photographic::test_support::render_context();
         let grid = AnalysisInput::capture(&scan, renderer.evaluation(), &queue, || false)
@@ -359,8 +359,20 @@ mod tests {
             rebate: rebate_row([base; 80]),
             picture: vec![base * DVec3::new(0.25, 0.38, 0.43); 512],
         };
+        use crate::capture::acquisition::{AcquisitionIcc, IccSource};
+        let mut info = scan.info().clone();
+        info.acquisition.icc = Some(AcquisitionIcc {
+            source: IccSource::SilverFastPreview,
+            slopes: glam::DMat3::from_rows(
+                DVec3::new(1.99, -0.8, -0.19),
+                DVec3::new(-0.13, 1.16, -0.03),
+                DVec3::new(0.2, -0.26, 1.06),
+            ),
+        });
+        let linked = crate::source_recipe::SourceRecipe::capture(info.into(), None).scan_basis();
         for scan_basis in [
-            crate::processing::InputBasis::Matrix(glam::DMat3::IDENTITY),
+            linked,
+            glam::DMat3::IDENTITY.into(),
             crate::processing::InputBasis::SummedRgb,
         ] {
             let second = FrameMeasurements {
@@ -374,11 +386,16 @@ mod tests {
                 regions: None,
                 measurements,
             });
-            for illumination in [Illumination::default(), Illumination::NarrowbandRgb {}] {
+            for capture_setup in [
+                CaptureSetup::default(),
+                CaptureSetup::CameraRgb {},
+                CaptureSetup::ScannerWhite {},
+                CaptureSetup::ScannerRgb {},
+            ] {
                 let input = NegativeInput {
                     calibration: Calibration { dmin: DVec3::ONE },
                     kind: NegativeKind::Colour {
-                        illumination,
+                        capture_setup,
                         gamma_balance: Default::default(),
                     },
                     characteristic: Default::default(),
@@ -400,7 +417,7 @@ mod tests {
                     corrected_densities(
                         frame.picture[0],
                         calibration,
-                        illumination,
+                        capture_setup,
                         frame.scan_basis,
                     )
                     .unwrap()

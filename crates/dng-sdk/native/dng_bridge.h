@@ -21,6 +21,13 @@ template <class T> struct Slice {
 };
 } // namespace antitone_dng
 
+struct AntitoneDngLinearTags {
+    int32_t matrix[9][2];
+    uint32_t version, preview_depth;
+    char software[128], unique_model[128], page_name[32];
+    antitone_dng::Slice<uint8_t> preview_icc;
+};
+
 struct AntitoneDngSensor;
 
 struct AntitoneDngOptions {

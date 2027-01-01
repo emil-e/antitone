@@ -469,6 +469,36 @@ fn parameter_grid_aligns_tracks_and_values_with_or_without_units() {
 }
 
 #[test]
+fn standalone_rows_fit_the_label_without_moving_the_numeric_column() {
+    let context = egui::Context::default();
+    let row = ParameterRow::new("temperature", "Temperature", 2700.0..=11000.0)
+        .decimals(0)
+        .unit("K");
+    let mut value = 11000.;
+    let mut show = |row: &ParameterRow<'_>| {
+        frame_at(
+            &context,
+            &mut value,
+            row,
+            270.,
+            true,
+            vec![],
+            egui::Modifiers::NONE,
+            None,
+        )
+    };
+    let ((_, aligned, _), _) = show(&row);
+    let ((slider, numeric, label), output) = show(&row.intrinsic_label());
+    assert!(output.shapes.iter().any(|shape| matches!(
+        &shape.shape, egui::Shape::Text(text)
+            if text.galley.job.text == "Temperature" && !text.galley.elided
+    )));
+    assert!(label.rect.right() < slider.rect.left());
+    assert!(slider.rect.right() < numeric.rect.left());
+    assert_eq!(numeric.rect.x_range(), aligned.rect.x_range());
+}
+
+#[test]
 fn double_clicking_the_name_resets_the_value() {
     let context = egui::Context::default();
     let mut value = 0.5;

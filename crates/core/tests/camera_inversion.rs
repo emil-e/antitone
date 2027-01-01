@@ -3,7 +3,7 @@ use antitone::{
     color::{Balance, neutral_wb, wb_matrix},
     grade::{GradeSettings, GradingSnapshot},
     processing::{
-        Calibration, Characteristic, FilmBaseline, Illumination, InputPipeline, NegativeInput,
+        Calibration, CaptureSetup, Characteristic, FilmBaseline, InputPipeline, NegativeInput,
         Pipeline, corrected_densities,
     },
     sampling::white_balance,
@@ -144,7 +144,7 @@ fn gamma_fit_recovers_corrected_spans_across_densities_not_camera_light_or_ap1()
 
     // Follow a ray in net printing densities. Project it through the offline
     // narrowband fit: the sensor readings curve even as the balance stays fixed.
-    let light = Illumination::NarrowbandRgb {};
+    let light = CaptureSetup::CameraRgb {};
     let cal = calibration();
     let linear = DVec3::new(0.5035222487782861, 0.44245460495766525, 0.38433952873592064);
     let bend = DVec3::new(
@@ -204,14 +204,14 @@ fn invalid_camera_basis_and_nonfinite_measurements_reject() {
     for invalid in [DMat3::ZERO, DMat3::from_diagonal(DVec3::splat(f64::NAN))] {
         assert!(Pipeline::new(calibration(), FilmBaseline::default(), invalid).is_err());
         assert!(
-            corrected_densities(probe(), calibration(), Illumination::default(), invalid).is_err()
+            corrected_densities(probe(), calibration(), CaptureSetup::default(), invalid).is_err()
         );
     }
     assert!(
         corrected_densities(
             DVec3::splat(f64::NAN),
             calibration(),
-            Illumination::default(),
+            CaptureSetup::default(),
             matrix()
         )
         .is_err()

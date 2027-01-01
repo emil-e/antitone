@@ -1,4 +1,5 @@
 //! Physical RAW acquisition, immutable camera samples and optional retention.
+pub use antitone_raw::acquisition;
 pub mod camera_basis;
 mod error;
 mod sample_grid;

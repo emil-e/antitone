@@ -137,7 +137,7 @@ struct ShadowGuard {
 
 impl ShadowGuard {
     fn new(negative: NegativeInput, basis: InputBasis) -> Result<Self, Error> {
-        let records = if let Some(light) = negative.illumination() {
+        let records = if let Some(light) = negative.capture_setup() {
             let slope = record_density_slope(light, basis)?;
             // A common log gain moves each record by its row sum. Normalize
             // so that each row predicts the log gain needed to reach zero.
@@ -351,7 +351,7 @@ mod tests {
 
     #[test]
     fn colour_uses_the_second_record_crossing_not_the_second_scanner_channel() {
-        use crate::processing::{Illumination, NegativeKind};
+        use crate::processing::{CaptureSetup, NegativeKind};
 
         let base = DVec3::new(0.5, 0.25, 0.125);
         let mut negative = NegativeInput::from(Calibration { dmin: base });
@@ -379,7 +379,7 @@ mod tests {
         assert!((1.101..1.102).contains(&summed.ratio(shadow, &quiet)));
 
         negative.kind = NegativeKind::Colour {
-            illumination: Illumination::NarrowbandRgb {},
+            capture_setup: CaptureSetup::CameraRgb {},
             gamma_balance: Default::default(),
         };
         let simultaneous = ShadowGuard::new(negative, camera.into()).unwrap();

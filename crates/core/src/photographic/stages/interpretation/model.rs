@@ -6,7 +6,7 @@ use crate::{
     capture::validate_camera_matrix,
     color::{Balance, ap1_to_cones, opponent_coordinates},
     processing::{
-        Calibration, Characteristic, Illumination, InputBasis, InputInterpretation, NegativeKind,
+        Calibration, CaptureSetup, Characteristic, InputBasis, InputInterpretation, NegativeKind,
         characteristic::{Curve, MIDDLE_GREY, Reference},
         film_basis::{K_DENSITY, K_TO_AP1},
     },
@@ -112,11 +112,11 @@ fn check_sample(scan: DVec3) -> Result<(), Error> {
 pub fn corrected_densities(
     camera: DVec3,
     calibration: Calibration,
-    illumination: Illumination,
+    capture_setup: CaptureSetup,
     basis: impl Into<InputBasis>,
 ) -> Result<DVec3, Error> {
     check_sample(camera)?;
-    let scanner = Scanner::new(illumination, basis.into())?;
+    let scanner = Scanner::new(capture_setup, basis.into())?;
     Ok(scanner.apply(measured(camera, calibration.validate()?)))
 }
 
@@ -161,11 +161,11 @@ impl Conversion {
                 inversion: Inversion::new(Reference::BLACK_AND_WHITE.with_shape(shape)),
             },
             NegativeKind::Colour {
-                illumination,
+                capture_setup,
                 gamma_balance,
             } => Self::Colour {
                 calibration,
-                scanner: Box::new(Scanner::new(illumination, basis)?),
+                scanner: Box::new(Scanner::new(capture_setup, basis)?),
                 slopes: gamma_balance.offsets()?.exp(),
                 inversion: Inversion::new(Reference::COLOUR.with_shape(shape)),
             },

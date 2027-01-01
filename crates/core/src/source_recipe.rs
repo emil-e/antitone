@@ -103,7 +103,10 @@ impl SourceRecipe {
 
     pub fn scan_basis(&self) -> InputBasis {
         match &self.binding {
-            Inputs::Capture(binding) => InputBasis::Matrix(binding.info.transforms.unity),
+            Inputs::Capture(binding) => InputBasis::Capture {
+                matrix: binding.info.transforms.unity,
+                acquisition: binding.info.acquisition,
+            },
             Inputs::Rgb(_) => InputBasis::SummedRgb,
         }
     }

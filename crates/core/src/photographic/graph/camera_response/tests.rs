@@ -92,8 +92,14 @@ fn scanner_measurements_clip_each_channel_independently_before_characterization(
     ];
     let camera = source(Arc::new(CameraLight(samples.to_vec())));
     let matrix = crate::photographic::graph::test_support::matrix();
-    for illumination in [Illumination::default(), Illumination::NarrowbandRgb {}] {
-        let image = corrected_densities(camera.clone(), calibration, illumination, matrix).unwrap();
+    for capture_setup in [
+        CaptureSetup::default(),
+        CaptureSetup::CameraRgb {},
+        CaptureSetup::ScannerWhite {},
+        CaptureSetup::ScannerRgb {},
+    ] {
+        let image =
+            corrected_densities(camera.clone(), calibration, capture_setup, matrix).unwrap();
         assert_eq!(
             camera.domain().finite().unwrap(),
             image.domain().finite().unwrap()
@@ -115,7 +121,7 @@ fn scanner_measurements_clip_each_channel_independently_before_characterization(
             let [r, g, b, _] = sample;
             let scan = DVec3::new(r.into(), g.into(), b.into());
             let expected =
-                crate::processing::corrected_densities(scan, calibration, illumination, matrix)
+                crate::processing::corrected_densities(scan, calibration, capture_setup, matrix)
                     .unwrap();
             let tolerance = 2e-5 * expected.abs().max_element().max(1.);
             assert!(
@@ -159,11 +165,11 @@ fn ordered_rgb_uses_channel_sums_even_when_the_single_capture_light_changes() {
         ]])))
     }))
     .unwrap();
-    let render = |source: &SourceRecipe, illumination| {
+    let render = |source: &SourceRecipe, capture_setup| {
         let negative = NegativeInput {
             calibration,
             kind: NegativeKind::Colour {
-                illumination,
+                capture_setup,
                 gamma_balance: Balance::default(),
             },
             characteristic: Characteristic::colour(),
@@ -174,11 +180,20 @@ fn ordered_rgb_uses_channel_sums_even_when_the_single_capture_light_changes() {
             .positive(light.clone())
             .unwrap()
     };
-    let rgb = Illumination::NarrowbandRgb {};
-    let white = Illumination::default();
+    let rgb = CaptureSetup::CameraRgb {};
+    let white = CaptureSetup::default();
     let summed = render(&triple, white);
-    assert!(summed.same_definition(&render(&triple, rgb)));
+    for setup in [
+        rgb,
+        CaptureSetup::ScannerWhite {},
+        CaptureSetup::ScannerRgb {},
+    ] {
+        assert!(summed.same_definition(&render(&triple, setup)));
+    }
     assert!(!summed.same_definition(&render(&single, rgb)));
+    let separated = render(&single, CaptureSetup::ScannerRgb {});
+    assert!(!separated.same_definition(&summed));
+    assert!(!separated.same_definition(&render(&single, rgb)));
     assert!(!render(&single, white).same_definition(&render(&single, rgb)));
     let density = crate::processing::corrected_densities(
         DVec3::from_array(transmission),
@@ -208,11 +223,11 @@ fn balanced_colour_reaches_signed_hdr_working_light_without_a_pixel_black_cutoff
         [0., 0., 0., 0.],
     ];
     let camera = source(Arc::new(CameraLight(samples.to_vec())));
-    for illumination in [Illumination::default(), Illumination::NarrowbandRgb {}] {
+    for capture_setup in [CaptureSetup::default(), CaptureSetup::CameraRgb {}] {
         let input = NegativeInput {
             calibration,
             kind: NegativeKind::Colour {
-                illumination,
+                capture_setup,
                 gamma_balance: Balance {
                     warmth: 0.4,
                     tint: 0.12,

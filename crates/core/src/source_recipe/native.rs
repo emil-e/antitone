@@ -29,10 +29,15 @@ struct Inspected {
 impl SourceKey {
     pub fn new(inputs: Inputs<CaptureKey>) -> Result<Self, Error> {
         inputs.require_frame(|capture| capture.info().area)?;
-        let mut info = inputs.first().info().clone();
-        if matches!(inputs, Inputs::Rgb(_)) {
-            info.transforms = *super::RGB_VIEW;
-        }
+        let info = match &inputs {
+            Inputs::Capture(key) => key.info().clone(),
+            // The component profiles describe the cameras, not their channel sums.
+            Inputs::Rgb(_) => CaptureInfo {
+                area: inputs.first().info().area,
+                transforms: *super::RGB_VIEW,
+                acquisition: Default::default(),
+            },
+        };
         Ok(Self(Arc::new(Inspected { inputs, info })))
     }
 
@@ -83,6 +88,39 @@ impl SourceKey {
             inputs,
         }))
     }
+}
+
+#[test]
+fn acquisition_evidence_identifies_the_capture_not_an_rgb_composite() {
+    use crate::{capture::acquisition::MatrixEvidence, processing::InputBasis};
+
+    let mut info = CaptureInfo::synthetic([0, 0, 16, 16], glam::DMat3::IDENTITY.to_cols_array_2d());
+    let path = Path::new("scan.dng");
+    let unknown = SourceKey::from(CaptureKey::new(path, &info));
+    info.acquisition.matrix = MatrixEvidence::Informative;
+    let capture = CaptureKey::new(path, &info);
+    let known = SourceKey::from(capture.clone());
+    let recipe = SourceRecipe::from_key(&known);
+    assert!(!recipe.matches_key(&unknown));
+    assert_ne!(known, unknown);
+    assert_eq!(
+        recipe.scan_basis(),
+        InputBasis::Capture {
+            matrix: info.transforms.unity,
+            acquisition: info.acquisition,
+        }
+    );
+
+    let inputs = Inputs::Rgb(Box::new(std::array::from_fn(|_| {
+        Inputs::Capture(capture.clone())
+    })));
+    let rgb = SourceKey::new(inputs).unwrap();
+    assert_eq!(rgb.inputs().first().info(), &info);
+    assert_eq!(rgb.info().acquisition, Default::default());
+    assert_eq!(
+        SourceRecipe::from_key(&rgb).scan_basis(),
+        InputBasis::SummedRgb
+    );
 }
 
 impl From<CaptureKey> for SourceKey {

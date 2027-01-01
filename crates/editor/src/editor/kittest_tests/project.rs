@@ -507,7 +507,7 @@ fn working_pixel(harness: &Harness<'_, Editor>) -> DVec3 {
         input,
         roll,
         snapshot,
-        scan.info().transforms.unity,
+        crate::source_recipe::SourceRecipe::from_capture(&scan, None).scan_basis(),
     )
     .unwrap()
     .apply(pixel, point)

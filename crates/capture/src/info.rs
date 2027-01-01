@@ -1,5 +1,5 @@
 //! Development-independent framing and colour facts shared by inspection and decode.
-use crate::camera_basis::CameraTransforms;
+use crate::{acquisition::Acquisition, camera_basis::CameraTransforms};
 #[cfg(feature = "native")]
 use antitone_raw::Rect;
 use glam::DMat3;
@@ -9,6 +9,7 @@ pub struct CaptureInfo {
     /// Unoriented photographic frame on the active-area lattice.
     pub area: [u32; 4],
     pub transforms: CameraTransforms,
+    pub acquisition: Acquisition,
 }
 
 impl CaptureInfo {
@@ -17,6 +18,7 @@ impl CaptureInfo {
         let unity = DMat3::from_cols_array_2d(&matrix);
         Self {
             area,
+            acquisition: Acquisition::default(),
             transforms: CameraTransforms {
                 unity,
                 as_shot: Some(unity),
@@ -37,6 +39,10 @@ impl CaptureInfo {
         if !transforms.unity.is_finite()
             || transforms.daylight.is_some_and(|basis| !basis.is_finite())
             || transforms.as_shot.is_some_and(|basis| !basis.is_finite())
+            || info
+                .acquisition
+                .icc
+                .is_some_and(|icc| !icc.slopes.is_finite())
         {
             return Err(crate::Error::Raw(
                 "non-finite camera colour metadata".into(),
@@ -58,6 +64,7 @@ impl From<&antitone_raw::capture::Header> for CaptureInfo {
         Self {
             area: [x, y, width, height],
             transforms: CameraTransforms::from(&header.colour),
+            acquisition: header.acquisition,
         }
     }
 }

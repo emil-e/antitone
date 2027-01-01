@@ -211,7 +211,7 @@ fn cold_reopened_exports_apply_successful_heals_and_leave_failed_targets_unchang
             recipe.neutral.input(),
             recipe.baseline,
             recipe.grade.clone(),
-            scan.info().transforms.unity,
+            recipe.neutral.source.scan_basis(),
         )
         .unwrap();
         assert_eq!(recipe.repairs.len(), 1);

@@ -288,7 +288,12 @@ fn cold_export_binds_captured_framing_and_flat_field_after_acquisition() {
     let scan = crate::scan::LoadedCapture::open(&capture_path).unwrap();
     let light =
         crate::scan::CameraReference::new(&scan, renderer.evaluation(), renderer.queue()).unwrap();
-    let pipeline = Pipeline::new(input, roll, scan.info().transforms.unity).unwrap();
+    let pipeline = Pipeline::new(
+        input,
+        roll,
+        crate::source_recipe::SourceRecipe::from_capture(&scan, None).scan_basis(),
+    )
+    .unwrap();
     let composition = Composition::with_crop(
         scan.area(),
         roll_orientation,

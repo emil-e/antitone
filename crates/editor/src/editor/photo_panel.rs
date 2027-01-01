@@ -86,8 +86,8 @@ mod tests {
         let mut document = Document::default();
         document.import(&[file.path().to_owned()]).unwrap();
         document.project.set_dmin(Some([0.25; 3]));
-        document.project.input.scan_mut().unwrap().illumination =
-            crate::processing::Illumination::NarrowbandRgb {};
+        document.project.input.scan_mut().unwrap().capture_setup =
+            crate::processing::CaptureSetup::CameraRgb {};
         let photo = document.project.photos[0].id;
         let mut scope = DocumentScope::from(document);
         scope.viewer.reset(Some(photo));

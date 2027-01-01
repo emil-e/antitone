@@ -135,11 +135,28 @@ fn digital_export_meters_an_existing_film_capture_without_reloading_it() {
 
 #[test]
 fn cold_batch_pixels_match_each_sources_accepted_grade_not_active_or_later_settings() {
+    check_cold_batch(crate::processing::CaptureSetup::default());
+}
+
+#[test]
+fn cold_batch_keeps_the_captured_scanner_response_after_a_switch_to_camera() {
+    check_cold_batch(crate::processing::CaptureSetup::ScannerWhite {});
+}
+
+fn check_cold_batch(setup: crate::processing::CaptureSetup) {
     let mut editor = fixture();
+    editor
+        .document
+        .fixture()
+        .project
+        .input
+        .scan_mut()
+        .unwrap()
+        .capture_setup = setup;
     let directory = tempfile::tempdir().unwrap();
     let project = editor.document.accepted().project.clone();
     let renderer = editor.display.renderer.as_ref().unwrap();
-    let calibration = project.calibration().unwrap().unwrap();
+    let negative = project.input.negative_input().unwrap();
     let mut scans = Vec::new();
     let mut grades = Vec::new();
     for id in project.photo_ids() {
@@ -153,17 +170,17 @@ fn cold_batch_pixels_match_each_sources_accepted_grade_not_active_or_later_setti
             crate::scan::CameraReference::new(&scan, renderer.evaluation(), renderer.queue())
                 .unwrap();
         scans.push((
-            scan.info().transforms.unity,
+            crate::source_recipe::SourceRecipe::from_capture(&scan, None).scan_basis(),
             camera.sample([200, 200]).unwrap(),
         ));
     }
     let scalar = |source: usize, grade: usize| {
-        let (matrix, sample) = scans[source];
+        let (basis, sample) = scans[source];
         let pipeline = crate::adjustment_layers::AdjustmentLayerPipeline::new(
-            (calibration).validate().unwrap(),
+            negative,
             project.input.film_baseline(),
             grades[grade].clone(),
-            matrix,
+            basis,
         )
         .unwrap();
         crate::color::ap1_to_ap0() * pipeline.apply(sample, [200, 200]).unwrap().rgb
@@ -178,14 +195,12 @@ fn cold_batch_pixels_match_each_sources_accepted_grade_not_active_or_later_setti
     let mut settings = draft(directory.path());
     settings.precision = ExrPrecision::Full;
     let request = editor.capture_export(&settings).unwrap();
-    editor
-        .document
-        .fixture()
-        .project
-        .input
-        .film_baseline_mut()
-        .unwrap()
-        .exposure += 1.;
+    {
+        let mut document = editor.document.fixture();
+        let input = &mut document.project.input;
+        input.scan_mut().unwrap().capture_setup = Default::default();
+        input.film_baseline_mut().unwrap().exposure += 1.;
+    }
     editor.set_test_photo_settings(|photo| photo.exposure += 2.);
 
     {

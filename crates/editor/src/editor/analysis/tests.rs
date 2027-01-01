@@ -330,7 +330,7 @@ fn partial_shared_wb_contribution_is_reported_without_omitting_the_photo() {
 
 #[test]
 fn a_late_fit_cannot_replace_newer_film_or_photo_edits() {
-    use crate::processing::{Illumination, Material};
+    use crate::processing::{CaptureSetup, Material};
     for change in 0..4 {
         let mut editor = state();
         let (analysis, fitted) = captured_fit(&editor);
@@ -339,7 +339,7 @@ fn a_late_fit_cannot_replace_newer_film_or_photo_edits() {
             0 => *project.input.film_baseline_mut().unwrap() = Default::default(),
             1 => project.photos[0].adjustment_layers = None,
             2 => project.input.set_material(Material::BlackAndWhite {}),
-            _ => project.input.scan_mut().unwrap().illumination = Illumination::NarrowbandRgb {},
+            _ => project.input.scan_mut().unwrap().capture_setup = CaptureSetup::CameraRgb {},
         })
         .unwrap();
         editor.commit_project(edit).unwrap();

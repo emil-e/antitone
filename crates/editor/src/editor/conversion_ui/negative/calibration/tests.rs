@@ -178,7 +178,7 @@ fn film_base_pick_enables_negative_and_is_the_only_edit() {
 fn gamma_reference_on_an_ordered_source_uses_the_summed_response() {
     use crate::{
         editor::tests::{authored_fixture, complete_document_operation},
-        processing::{Illumination, InputSettings},
+        processing::{CaptureSetup, InputSettings},
         project::{Photo, Project, Save, Source},
     };
     let codes = [5000, 7000, 9000];
@@ -212,8 +212,13 @@ fn gamma_reference_on_an_ordered_source_uses_the_summed_response() {
     let reference = measured_reference(&editor, patch(&editor));
     let spans = DVec3::new(0.57, 0.44, 0.28);
     let expected = spans / (spans.x * spans.y * spans.z).cbrt();
-    for light in [Illumination::default(), Illumination::NarrowbandRgb {}] {
-        let balance = reference.span_balance(calibration, light).unwrap();
+    for setup in [
+        CaptureSetup::default(),
+        CaptureSetup::CameraRgb {},
+        CaptureSetup::ScannerWhite {},
+        CaptureSetup::ScannerRgb {},
+    ] {
+        let balance = reference.span_balance(calibration, setup).unwrap();
         let actual = balance.offsets().unwrap().exp();
         assert!(actual.abs_diff_eq(expected, 2e-5), "{actual:?}");
     }
@@ -234,7 +239,7 @@ fn gamma_picker_uses_film_base_at_submit_and_edits_only_gamma_balance() {
     let raw = DVec3::new(0.8, 1., 1.25);
     let dmin = camera * raw.exp();
     editor.load_input(Calibration { dmin }.into());
-    let light = crate::processing::Illumination::NarrowbandRgb {};
+    let setup = crate::processing::CaptureSetup::CameraRgb {};
     editor
         .document
         .fixture()
@@ -242,16 +247,10 @@ fn gamma_picker_uses_film_base_at_submit_and_edits_only_gamma_balance() {
         .input
         .scan_mut()
         .unwrap()
-        .illumination = light;
-    let matrix = editor
-        .source_context()
-        .unwrap()
-        .pixels
-        .info()
-        .transforms
-        .unity;
-    let spans = crate::processing::corrected_densities(camera, Calibration { dmin }, light, matrix)
-        .unwrap();
+        .capture_setup = setup;
+    let basis = editor.source_context().unwrap().recipe().scan_basis();
+    let spans =
+        crate::processing::corrected_densities(camera, Calibration { dmin }, setup, basis).unwrap();
     let expected = spans / (spans.x * spans.y * spans.z).cbrt();
     assert!((expected - raw).abs().max_element() > 0.001);
     editor.set_gamma(0.92);
@@ -332,7 +331,7 @@ fn another_edit_supersedes_submitted_calibration_before_resume_or_after_measurem
                 editor.set_dmin(Some(dmin));
                 let negative = editor.input().negative_input().unwrap();
                 let balance = sample
-                    .span_balance(negative.calibration, negative.illumination().unwrap())
+                    .span_balance(negative.calibration, negative.capture_setup().unwrap())
                     .unwrap();
                 assert_ne!(balance, editor.gamma_balance());
             } else {
@@ -400,7 +399,7 @@ fn gamma_picker_rejects_lighter_patches_and_out_of_range_balance_without_editing
             .input
             .scan_mut()
             .unwrap()
-            .illumination = crate::processing::Illumination::NarrowbandRgb {};
+            .capture_setup = crate::processing::CaptureSetup::CameraRgb {};
         editor
             .document
             .fixture()

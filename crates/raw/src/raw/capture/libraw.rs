@@ -58,6 +58,7 @@ pub(super) fn header(decoder: &LibRawHandle) -> Result<Header, Error> {
             crop: metadata.native_image_area()?,
             exif_orientation,
         },
+        acquisition: Acquisition::default(),
         colour: Colour::Matrix {
             to_linear_srgb: DMat3::from_cols_array(&metadata.rgb_cam),
             daylight: gains(metadata.daylight_mul),

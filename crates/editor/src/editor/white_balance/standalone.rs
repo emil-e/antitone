@@ -71,8 +71,8 @@ fn exercise(display: super::Display, finishes: &[Finish]) {
     let mut document = Document::default();
     document.import(&[file.path().to_owned()]).unwrap();
     document.project.set_dmin(Some([0.3, 0.25, 0.2]));
-    document.project.input.scan_mut().unwrap().illumination =
-        crate::processing::Illumination::NarrowbandRgb {};
+    document.project.input.scan_mut().unwrap().capture_setup =
+        crate::processing::CaptureSetup::CameraRgb {};
     let photo = document.project.photos[0].id;
     let loader = CaptureLoader::new();
     let ready = prepare_photo(&document, photo, &loader, None);

@@ -18,6 +18,8 @@ struct Case {
     #[serde(default)]
     black_and_white: bool,
     #[serde(default)]
+    capture_setup: crate::processing::CaptureSetup,
+    #[serde(default)]
     reference: Option<PathBuf>,
     #[serde(default)]
     area: Option<[u32; 4]>,
@@ -178,12 +180,18 @@ fn diagnose_sample_rolls() {
                 Duration::from_secs(300),
                 |editor, cx| editor.add_raws(case.sources.clone(), cx),
             );
-            if case.black_and_white {
+            if case.black_and_white
+                || case.capture_setup != crate::processing::CaptureSetup::default()
+            {
                 let mut edit = editor.edit_project("Film material").unwrap();
                 edit.update(|project| {
-                    project
-                        .input
-                        .set_material(crate::processing::Material::BlackAndWhite {})
+                    project.input.scan_mut().unwrap().capture_setup =
+                        case.capture_setup.validate().unwrap();
+                    if case.black_and_white {
+                        project
+                            .input
+                            .set_material(crate::processing::Material::BlackAndWhite {});
+                    }
                 })
                 .unwrap();
                 editor.commit_project(edit).unwrap();
@@ -208,6 +216,7 @@ fn diagnose_sample_rolls() {
             }
             let before = editor.document.accepted().project.clone();
             assert_eq!(before.input.is_black_and_white(), case.black_and_white);
+            assert_eq!(before.input.capture_setup(), Some(case.capture_setup));
             let started = std::time::Instant::now();
             let mut picture = case.area.map(rect);
             if prepared {
@@ -237,6 +246,10 @@ fn diagnose_sample_rolls() {
                 assert_eq!(
                     accepted.project.input.is_black_and_white(),
                     case.black_and_white
+                );
+                assert_eq!(
+                    accepted.project.input.capture_setup(),
+                    Some(case.capture_setup)
                 );
                 if case.black_and_white {
                     assert_eq!(

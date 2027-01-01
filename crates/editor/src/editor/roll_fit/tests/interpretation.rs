@@ -179,13 +179,13 @@ fn fitting_uses_each_acquired_camera_mapping_across_capture_whites_and_correctio
         let retained = crate::editor::source_sampling::SamplingInputs::fixture(&scope.accepted());
         let sampling_inputs = retained.access();
         let document = scope.accepted();
-        let mut acquired_matrices = Vec::new();
+        let mut acquired_bases = Vec::new();
         for id in document.project.photo_ids() {
             let photo = pollster::block_on(
                 crate::editor::source::acquire(&document, id, captures.clone()).unwrap(),
             )
             .unwrap();
-            let matrix = photo.info().transforms.unity;
+            let basis = crate::source_recipe::SourceRecipe::from_key(photo.key()).scan_basis();
             let samples = pollster::block_on(sampling_inputs.acquire(
                 &document,
                 id,
@@ -195,14 +195,17 @@ fn fitting_uses_each_acquired_camera_mapping_across_capture_whites_and_correctio
             .unwrap()
             .unwrap();
             assert_eq!(samples.key.info(), photo.info());
-            assert_eq!(matrix, samples.key.info().transforms.unity);
-            acquired_matrices.push(matrix);
+            assert_eq!(basis, samples.scan_basis);
+            acquired_bases.push(basis);
             assert_eq!(&samples.key, &document.source_key(id).unwrap());
         }
-        assert_eq!(acquired_matrices[0] != acquired_matrices[1], mixed_matrices);
-        for (id, matrix) in document.project.photo_ids().zip(&acquired_matrices) {
+        assert_eq!(
+            acquired_bases[0].matrix() != acquired_bases[1].matrix(),
+            mixed_matrices
+        );
+        for (id, basis) in document.project.photo_ids().zip(&acquired_bases) {
             let resolved = document.known_info(id).unwrap();
-            assert_eq!(resolved.transforms.unity, *matrix);
+            assert_eq!(resolved.transforms.unity, basis.matrix());
         }
         if corrected {
             let map = Arc::new(
@@ -231,9 +234,9 @@ fn fitting_uses_each_acquired_camera_mapping_across_capture_whites_and_correctio
         let correction = input(&resources, &request);
         let before = request.document.project.clone();
         let fit = resources.fit(request.clone(), correction).unwrap();
-        assert_eq!(fit.capture.frames.len(), acquired_matrices.len());
-        for (frame, matrix) in fit.capture.frames.iter().zip(&acquired_matrices) {
-            assert_eq!(frame.scan_basis, (*matrix).into());
+        assert_eq!(fit.capture.frames.len(), acquired_bases.len());
+        for (frame, basis) in fit.capture.frames.iter().zip(acquired_bases) {
+            assert_eq!(frame.scan_basis, basis);
         }
         let outcome = pollster::block_on(fit.run_for_test(Cancellation::default(), |_, _| {}))
             .unwrap()

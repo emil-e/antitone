@@ -17,6 +17,7 @@ fn standard_bayer_preserves_integer_sites_and_the_native_colour_basis() {
     let raw = capture::decode(file.path()).unwrap();
     let header = raw.header();
     assert_eq!(header.geometry.raster, [raw_fixture::SIDE; 2]);
+    assert_eq!(header.acquisition, Default::default());
     let matrix = match &header.colour {
         Colour::Matrix { to_linear_srgb, .. } => to_linear_srgb,
         #[cfg(feature = "dng-sdk")]

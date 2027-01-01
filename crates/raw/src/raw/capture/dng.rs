@@ -5,6 +5,8 @@ use crate::{
 };
 use antitone_dng_sdk as sdk;
 
+mod acquisition;
+
 pub(super) fn thumbnail(
     path: &Path,
     capture_flip: i32,
@@ -101,6 +103,9 @@ fn bayer(mut cfa: [u8; 4], [x, y]: [u32; 2]) -> Result<ColourFilterArray, Error>
 }
 
 fn split(sensor: sdk::SensorHeader) -> (Header, sdk::Levels) {
+    let make = ffi_string(&sensor.capture.make);
+    let model = ffi_string(&sensor.capture.model);
+    let acquisition = acquisition::evidence(&sensor, &make, &model);
     let [x, y] = sensor.active_origin;
     let [width, height] = sensor.dimensions;
     let [recorded, linear, reconstructed] = sensor.opcodes.map(|list| {
@@ -124,8 +129,8 @@ fn split(sensor: sdk::SensorHeader) -> (Header, sdk::Levels) {
             .collect()
     });
     let header = Header {
-        make: ffi_string(&sensor.capture.make),
-        model: ffi_string(&sensor.capture.model),
+        make,
+        model,
         date_time_original: *sensor.capture.capture_time.first_chunk().unwrap(),
         geometry: Geometry {
             raster: sensor.original_dimensions,
@@ -138,6 +143,7 @@ fn split(sensor: sdk::SensorHeader) -> (Header, sdk::Levels) {
             crop: sensor.default_crop.into(),
             exif_orientation: sensor.orientation,
         },
+        acquisition,
         colour: Colour::Profile(Box::new(sensor.profile)),
         corrections: Corrections {
             recorded,

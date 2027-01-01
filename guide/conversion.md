@@ -3,29 +3,33 @@
 Choose **Film negative** for RAW scans that need inversion and **Digital** for
 photographs taken with a digital camera. For film, choose **Colour** or **B&W**
 before calibration. B&W combines the scan channels into a neutral positive, so
-Scan light, Gamma Balance, Chroma noise reduction and Film white balance are hidden.
+Capture Setup, Gamma Balance, Chroma noise reduction and Film white balance are hidden.
 You can still tint the result in Photo or Project.
 
 Switching between Colour and B&W resets Gamma, Gamma Balance, Toe and Shoulder.
 It keeps the measured film base and exposure. Returning to Colour also restores
-the stored scan light and Film white balance.
+the stored capture setup and Film white balance.
 
 Switching to Digital asks before discarding authored Film settings. Individual photo
 edits stay in place. Use **Undo** to restore the previous mode and Film settings.
 
-## Scan light
+## Capture Setup
 
-For colour negatives scanned in **one exposure**, choose **White light** and set
-the colour temperature in kelvin (default 6500 K), or choose **RGB** if red,
-green and blue LEDs lit the film together.
+For colour negatives, choose the **Device** and **Light** you used to scan the roll.
+Antitone doesn’t choose them from the file.
 
-If the project groups **three exposures** as one photo, one each under red,
-green and blue light, Antitone uses RGB automatically. On a mixed roll,
-**Scan light** controls all single-capture photos, even when you’re viewing
-a three-capture photo.
+- **Camera → White**: set **Temperature** to the colour temperature of the backlight
+  in kelvin, not the light in the original scene. It starts at 6500 K.
+- **Camera → RGB**: the camera made one exposure with red, green and blue LEDs on together.
+- **Scanner → White**: a flatbed or dedicated film scanner used white light.
+- **Scanner → RGB**: the scanner illuminated the film separately with red, green and blue light.
 
-Changing the light keeps your calibration. Rerun Analyze before grading if you
-want a fresh starting point.
+For a photo built from **three RAW files**, one exposure under each colour,
+Antitone uses the three measurements automatically. On a mixed roll, Capture Setup
+affects only single-file photos, even when you’re viewing a three-file photo.
+
+Changing or resetting Capture Setup keeps your measured film base and grade.
+Rerun [Analyze](analyze.md) before grading if you want a fresh starting point.
 
 ## Flat-field correction
 

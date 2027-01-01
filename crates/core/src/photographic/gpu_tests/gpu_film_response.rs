@@ -6,7 +6,7 @@ use crate::{
     gpu::source::ProcessingSource,
     photographic::stages::interpretation::InputTransform,
     processing::{
-        Calibration, Characteristic, FilmBaseline, Illumination, InputPipeline, NegativeInput,
+        Calibration, CaptureSetup, Characteristic, FilmBaseline, InputPipeline, NegativeInput,
         NegativeKind,
     },
 };
@@ -140,7 +140,7 @@ fn shaped_responses_recover_declared_record_exposures_before_ap1_wb_and_exposure
                         gamma: [0.4, 0.65, 1.][case / 15 % 3],
                     },
                     kind: NegativeKind::Colour {
-                        illumination: Illumination::NarrowbandRgb {},
+                        capture_setup: CaptureSetup::CameraRgb {},
                         gamma_balance,
                     },
                 };
@@ -235,10 +235,10 @@ fn captured_light_and_camera_characterize_density_before_balance_and_signed_ap1(
             warmth: 0.2,
             tint: -0.1,
         };
-        for (matrix, illumination, gamma_balance, density, expected) in [
+        for (matrix, capture_setup, gamma_balance, density, expected) in [
             (
                 camera,
-                Illumination::White { temperature: 2700 },
+                CaptureSetup::CameraWhite { temperature: 2700 },
                 balance,
                 probe,
                 [
@@ -249,21 +249,21 @@ fn captured_light_and_camera_characterize_density_before_balance_and_signed_ap1(
             ),
             (
                 camera,
-                Illumination::default(),
+                CaptureSetup::default(),
                 balance,
                 probe,
                 [0.1925537546964658, 0.09076704213427629, 0.07802054110290513],
             ),
             (
                 camera,
-                Illumination::White { temperature: 11000 },
+                CaptureSetup::CameraWhite { temperature: 11000 },
                 balance,
                 probe,
                 [0.20176697890276835, 0.093201361046068, 0.079353904479762],
             ),
             (
                 camera,
-                Illumination::NarrowbandRgb {},
+                CaptureSetup::CameraRgb {},
                 balance,
                 probe,
                 [0.0922545875540422, 0.07015777081258995, 0.06762924098233883],
@@ -273,7 +273,7 @@ fn captured_light_and_camera_characterize_density_before_balance_and_signed_ap1(
             // sensor polynomial and solves at the limited tangent points.
             (
                 DMat3::IDENTITY,
-                Illumination::default(),
+                CaptureSetup::default(),
                 Balance::default(),
                 DVec3::new(1.7, 0.04, 1.6),
                 [2902.8073186666957, 70.20261522069524, 2103.7054907928687],
@@ -282,7 +282,7 @@ fn captured_light_and_camera_characterize_density_before_balance_and_signed_ap1(
             // remains signed and substantially above unity.
             (
                 DMat3::IDENTITY,
-                Illumination::NarrowbandRgb {},
+                CaptureSetup::CameraRgb {},
                 Balance {
                     warmth: 0.4,
                     tint: -0.4,
@@ -299,7 +299,7 @@ fn captured_light_and_camera_characterize_density_before_balance_and_signed_ap1(
                     shoulder: 0.02,
                 },
                 kind: NegativeKind::Colour {
-                    illumination,
+                    capture_setup,
                     gamma_balance,
                 },
             };
