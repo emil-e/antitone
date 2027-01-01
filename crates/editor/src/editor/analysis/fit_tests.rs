@@ -106,7 +106,10 @@ fn reviewed_fit_with_browsing(hold_source: bool) {
                 .view()
                 .loaded()
                 .unwrap_or_else(|| panic!("{}", e.status));
-            assert_eq!(ready.key, e.document.accepted().source_key(other).unwrap());
+            assert_eq!(
+                ready.key(),
+                &e.document.accepted().source_key(other).unwrap()
+            );
             assert!(view.is_live());
             assert!(e.document.analysis_review().is_none());
             assert_eq!(e.inspector_tab, crate::editor::ui::InspectorTab::Rendering);

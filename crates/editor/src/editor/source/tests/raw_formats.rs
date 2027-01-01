@@ -43,7 +43,7 @@ fn authored_capture_balance_is_per_source_across_input_stage_switches() {
             .iter()
             .zip([[2048., 1024., 1536.], [4096., 1024., 2048.]])
         {
-            let loaded = crate::editor::prepare_photo(&document, source.id, &loader, None).capture;
+            let loaded = crate::editor::prepare_photo(&document, source.id, &loader, None);
             let scan = loaded.inputs().first().clone();
             assert_eq!(
                 scan.raw().header().colour.capture_balance(),
@@ -169,13 +169,14 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
                 .unwrap()
             };
             let acquired = load(&document, loader.provider(None));
-            let scan = acquired.capture.inputs().first().clone();
+            let scan = acquired.inputs().first().clone();
+            let reference = accepted.exposure_slot(id).get();
             assert_eq!(scan.area(), header.developed_area());
             assert_eq!(scan.raw().header().geometry, header.geometry);
             assert!(scan.info().transforms.unity.is_finite());
             if digital {
-                assert!(acquired.reference.is_some());
-                eprintln!("{} brightness={:?}", path.display(), acquired.reference);
+                assert!(reference.is_some());
+                eprintln!("{} brightness={reference:?}", path.display());
             }
             let measure = |source: &LoadedCapture| {
                 let area = source.area();
@@ -199,7 +200,7 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
                     crate::photographic::camera::proxy(display.evaluation(), &queue, &scan)
                         .unwrap(),
                 ),
-                &acquired.key,
+                acquired.key(),
             );
             assert!(
                 proxy
@@ -281,7 +282,7 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
             let reopened = load(&reopened_scope, provider);
             let mut export_recipe = reopened_scope.accepted().image_recipe(id).unwrap();
             assert_eq!(misses.load(Ordering::Relaxed), 1);
-            let reopened_scan = reopened.capture.inputs().first().clone();
+            let reopened_scan = reopened.inputs().first().clone();
             assert!(
                 !Arc::ptr_eq(&reopened_scan, &scan),
                 "cold reopen must acquire an independent physical capture lease"
@@ -292,14 +293,12 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
                 "save/reopen must preserve acquired camera pixels"
             );
             assert_eq!(
-                reopened
-                    .reference
-                    .as_ref()
+                reopened_scope
+                    .accepted()
+                    .exposure_slot(id)
+                    .get()
                     .map(crate::exposure_reference::ReferenceExposure::ev),
-                acquired
-                    .reference
-                    .as_ref()
-                    .map(crate::exposure_reference::ReferenceExposure::ev)
+                reference.map(crate::exposure_reference::ReferenceExposure::ev)
             );
             let crop = composition.cropped(export_patch.unwrap()).unwrap();
             export_recipe.composition = crop;

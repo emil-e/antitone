@@ -55,8 +55,9 @@ mod preferences;
 mod recent_projects;
 mod tool;
 mod ui;
-use crate::photo_acquisition::NativePhoto;
 use crate::project::{Photo, PhotoId};
+#[cfg(test)]
+use crate::source_recipe::LoadedSource;
 use document::Document;
 mod file_picker;
 mod files;
@@ -163,7 +164,7 @@ fn prepare_photo(
     id: PhotoId,
     loader: &capture_loading::CaptureLoader,
     cache: Option<Arc<crate::capture::PixelCache>>,
-) -> NativePhoto {
+) -> Arc<LoadedSource> {
     pollster::block_on(source::acquire(document, id, loader.provider(cache)).unwrap()).unwrap()
 }
 

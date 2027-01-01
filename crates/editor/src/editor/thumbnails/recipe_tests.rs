@@ -419,8 +419,8 @@ fn resident_and_worker_cards_share_the_display_calculation_resources_across_pain
     let renderer = thumbnails.processed.gpu.as_ref().unwrap();
     let proxy = crate::editor::tests::fixture_proxy(
         renderer,
-        Arc::new(crate::editor::tests::camera_proxy(&photo.capture)),
-        &photo.key,
+        Arc::new(crate::editor::tests::camera_proxy(&photo)),
+        photo.key(),
     );
     let image = renderer
         .resident_proxy(proxy, OutputTarget::DisplayP3)

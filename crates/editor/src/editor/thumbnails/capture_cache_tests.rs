@@ -50,7 +50,7 @@ async fn gpu() -> (wgpu::Device, crate::gpu::submission::Queue) {
 fn prepare(
     document: &Document,
     cache: &Arc<crate::capture::PixelCache>,
-) -> (NativePhoto, Arc<LoadedCapture>) {
+) -> (Arc<crate::source_recipe::LoadedSource>, Arc<LoadedCapture>) {
     let id = document.project.photos[0].id;
     let ready = prepare_photo(
         document,
@@ -58,7 +58,7 @@ fn prepare(
         &capture_loading::CaptureLoader::new(),
         Some(cache.clone()),
     );
-    let scan = single_capture(&ready.capture).clone();
+    let scan = single_capture(&ready).clone();
     (ready, scan)
 }
 
@@ -255,7 +255,7 @@ fn foreground_and_candidate_reads_share_the_scope_cache() {
         let (_, warm) = prepare(&document, &scope.cache);
         assert!(Arc::ptr_eq(&scan, &warm));
         assert_authored_mosaic(&warm);
-        assert!(first.key.matches(&first.capture));
+        assert!(first.key().matches(&first));
         let before = scope.cache.charges();
         let candidate = scope.capture();
         let (_, borrowed) = prepare(&candidate, &scope.cache);
@@ -438,7 +438,7 @@ fn cancelled_gpu_ticket_keeps_proper_disk_demand_during_foreground_acquisition()
                 source::acquire(&document, id, loader.provider(Some(scope.cache.clone()))).unwrap();
             std::thread::scope(|threads| {
                 let foreground = threads.spawn(|| pollster::block_on(load).unwrap());
-                let scan = foreground.join().unwrap().capture;
+                let scan = foreground.join().unwrap();
                 assert!(!background.is_retired());
                 assert!(background.resume());
                 let expected_proxy = camera_proxy(&scan);
@@ -556,7 +556,7 @@ fn support_measured_after_native_acquisition_preserves_exact_samples() {
                 .unwrap()
                 .await
                 .unwrap();
-        let support = crate::background::run(move |_| measure(single_capture(&acquired.capture)))
+        let support = crate::background::run(move |_| measure(single_capture(&acquired)))
             .await
             .unwrap()
             .unwrap();

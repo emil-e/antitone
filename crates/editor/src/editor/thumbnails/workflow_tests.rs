@@ -737,7 +737,7 @@ fn retiring_thumbnail_document_does_not_cancel_an_independent_foreground_request
     with_application(editor, |app| {
         let foreground = app
             .access()
-            .spawn(move |_| async move { load.await.map(|photo| photo.key.file().clone()) })
+            .spawn(move |_| async move { load.await.map(|photo| photo.key().file().clone()) })
             .unwrap();
         let other_request = control.wait_in(app, Duration::from_secs(10));
         assert_eq!(other_request.priority, Priority::Foreground);

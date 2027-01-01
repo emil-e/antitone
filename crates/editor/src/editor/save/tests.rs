@@ -121,10 +121,11 @@ fn queued_save_excludes_later_discoveries_and_keeps_them_for_the_next_save() {
         app.pump();
         let measured = app.read(|e| {
             assert!(e.document.write.pending());
-            let photo = crate::editor::prepare_photo(&e.document.accepted(), id, &loader, None);
-            assert!(e.document.accepted().image_recipe(id).is_ok());
+            let document = e.document.accepted();
+            crate::editor::prepare_photo(&document, id, &loader, None);
+            assert!(document.image_recipe(id).is_ok());
             let Some(crate::exposure_reference::ReferenceExposure::Matched(exposure)) =
-                photo.reference
+                document.exposure_slot(id).get()
             else {
                 panic!("expected a measured starting exposure");
             };
@@ -365,7 +366,7 @@ fn acquisition_validates_physical_inputs_without_editor_and_keeps_the_parent_cac
         crate::editor::source::acquire(&document, source, provider.clone()).unwrap(),
     )
     .unwrap();
-    assert!(Arc::ptr_eq(acquired.capture.inputs().first(), &scan));
+    assert!(Arc::ptr_eq(acquired.inputs().first(), &scan));
     let mut candidate = document.clone();
     candidate.project.photo_mut(source).unwrap().source =
         crate::project::Source::capture("missing-source.dng".into());

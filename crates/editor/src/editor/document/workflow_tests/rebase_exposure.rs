@@ -72,8 +72,10 @@ fn opening_without_saved_exposure_is_independent_of_the_previous_documents_refer
                 });
                 app.read(|e| {
                     let ready = e.document.view().loaded().expect("opened source");
-                    values.push(ready.reference.as_ref().unwrap().clone());
-                    leases.push(ready.capture.clone());
+                    let id = e.document.view().id().unwrap();
+                    let document = e.document.accepted();
+                    values.push(document.exposure_slot(id).get().unwrap().clone());
+                    leases.push(ready);
                 });
             }
         });
@@ -107,13 +109,10 @@ fn reopening_and_saving_again_keep_the_source_baseline() {
             !e.interaction_blocked() && !e.document.view().loading()
         });
         app.read(|e| {
+            e.document.view().loaded().expect("opened photo");
+            assert_eq!(e.document.view().id(), Some(id));
             assert_eq!(
-                e.document
-                    .view()
-                    .loaded()
-                    .expect("opened photo")
-                    .reference
-                    .as_ref(),
+                e.document.accepted().exposure_slot(id).get(),
                 Some(&ReferenceExposure::Recorded(baseline.ev()))
             );
             assert_eq!(
@@ -384,19 +383,12 @@ fn undoing_an_import_then_adding_another_photo_does_not_reuse_the_removed_baseli
             !e.interaction_blocked() && !e.document.view().loading()
         });
         app.read(|e| {
-            assert!(
-                (e.document
-                    .view()
-                    .loaded()
-                    .unwrap()
-                    .reference
-                    .as_ref()
-                    .unwrap()
-                    .ev()
-                    - 1.3)
-                    .abs()
-                    < 0.03
-            )
+            let document = e.document.accepted();
+            let id = e.document.view().id().unwrap();
+            assert_eq!(id, removed_id);
+            assert!(e.document.view().loaded().is_some());
+            let reference = document.exposure_slot(id).get().unwrap();
+            assert!((reference.ev() - 1.3).abs() < 0.03)
         });
         app.enter(|e, cx| e.restore_history(crate::editor::history::Direction::Undo, cx));
         app.run_until(Duration::from_secs(15), |e| {
@@ -415,19 +407,12 @@ fn undoing_an_import_then_adding_another_photo_does_not_reuse_the_removed_baseli
             !e.interaction_blocked() && !e.document.view().loading()
         });
         app.read(|e| {
-            assert!(
-                (e.document
-                    .view()
-                    .loaded()
-                    .unwrap()
-                    .reference
-                    .as_ref()
-                    .unwrap()
-                    .ev()
-                    - 2.3)
-                    .abs()
-                    < 0.03
-            );
+            let document = e.document.accepted();
+            let id = e.document.view().id().unwrap();
+            assert_eq!(id, document.project.photos[1].id);
+            assert!(e.document.view().loaded().is_some());
+            let reference = document.exposure_slot(id).get().unwrap();
+            assert!((reference.ev() - 2.3).abs() < 0.03);
             assert!(
                 e.history_label(crate::editor::history::Direction::Redo)
                     .is_none()

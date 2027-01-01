@@ -95,7 +95,7 @@ fn an_unlisted_caller_awaits_the_whole_interaction_and_receives_its_own_value_ty
     }
     let editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
     let requested = region(&editor);
-    let source = editor.source_context().unwrap().capture;
+    let source = editor.source_context().unwrap().pixels;
     let gpu = editor.gpu.clone().unwrap();
     let expected = crate::sampling::camera::reference_coverage(
         &source,
@@ -106,7 +106,7 @@ fn an_unlisted_caller_awaits_the_whole_interaction_and_receives_its_own_value_ty
     )
     .unwrap();
     let before = editor.document.accepted().project.clone();
-    let image = editor.source_context().unwrap().capture;
+    let image = editor.source_context().unwrap().pixels;
     let called = Arc::new(AtomicBool::new(false));
     with_application(editor, |app| {
         let sampled = called.clone();
@@ -387,7 +387,7 @@ fn retirement_withdraws_running_work_without_releasing_its_physical_inputs() {
     for drop_caller in [false, true] {
         let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
         editor.document.cache.set_budget(0);
-        let image = editor.source_context().unwrap().capture;
+        let image = editor.source_context().unwrap().pixels;
         let source = Arc::downgrade(&image);
         let gpu = editor.gpu.clone().unwrap();
         let before = editor.document.accepted().project.clone();

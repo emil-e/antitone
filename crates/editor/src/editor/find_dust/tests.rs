@@ -153,7 +153,7 @@ fn review_patches_show_the_grade_and_look_without_film_texture() {
     let render = |recipe: &ImageRecipe| {
         // The film-base transition and the interior ramp have different local exposures.
         let points = vec![[96, 160], [320, 320]];
-        pollster::block_on(patches::render(points, &ready.capture, recipe, renderer)).unwrap()
+        pollster::block_on(patches::render(points, &ready, recipe, renderer)).unwrap()
     };
 
     let mut recipe = editor.document.photograph().unwrap();
@@ -246,7 +246,7 @@ fn a_late_patch_uses_the_correction_captured_before_undo() {
             (
                 open(e, cx),
                 e.document.photograph().unwrap(),
-                e.document.view().loaded().unwrap().capture.clone(),
+                e.document.view().loaded().unwrap(),
                 e.display.renderer.clone().unwrap(),
             )
         });
@@ -620,7 +620,7 @@ fn private_scan_review_approval_and_single_undo() {
                         .take(12)
                         .map(|(i, c)| (i + 1, c.suggestion.point, c.suggestion.mask.clone()))
                         .collect(),
-                    patches.capture.clone(),
+                    patches.source.clone(),
                 )
             }
             _ => panic!("{}", app.read(|e| e.status.get())),

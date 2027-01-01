@@ -115,7 +115,7 @@ fn retiring_the_visit_drops_its_pending_canvas_proxy() {
         );
         app.read(|editor| {
             let ready = editor.document.view().loaded().unwrap();
-            assert_eq!(ready.key.path(), other_path);
+            assert_eq!(ready.key().path(), other_path);
             assert!(editor.document.view().preview().developed_proxy().is_none());
             assert!(editor.document.view().preview().proxy_error().is_none());
         });
@@ -392,7 +392,7 @@ fn selected_native_pixels_need_only_the_source_loader() {
                     .accepted()
                     .source_key(id)
                     .unwrap()
-                    .matches(&ready.capture)
+                    .matches(&ready)
             );
             assert!(e.document.view().preview().developed_proxy().is_none());
             assert!(!e.document.view().preview().preparing_proxy());
@@ -409,11 +409,11 @@ fn requested_source_becomes_ready_without_painting_and_preserves_authored_pixels
         app.run_until(Duration::from_secs(15), |e| !e.document.view().loading());
         app.read(|e| {
             let ready = e.document.view().loaded().unwrap();
-            assert_eq!(ready.key.path(), path());
+            assert_eq!(ready.key().path(), path());
             assert!(!e.document.view().loading());
             assert!(e.activities.view().is_none());
             assert_eq!(e.document.cache.charges().retained, 0);
-            let scan = ready.capture.clone();
+            let scan = ready.clone();
             let gpu = e.gpu.as_ref().unwrap();
             let value = crate::sampling::camera::reference(
                 &scan,
@@ -488,7 +488,7 @@ fn browsing_retires_acquired_source_delivery_without_blocking_unrelated_cpu_work
         app.run_until(Duration::from_secs(10), |e| !e.document.view().loading());
         app.read(|e| {
             assert_eq!(e.document.view().id(), Some(next));
-            assert_eq!(e.document.view().loaded().unwrap().key.path(), next_path);
+            assert_eq!(e.document.view().loaded().unwrap().key().path(), next_path);
         });
     });
 }
@@ -599,7 +599,7 @@ fn input_switch_retires_old_source_presentations_in_both_completion_orders() {
                 (
                     editor.visit_lifetime(),
                     editor.status.get(),
-                    editor.document.view().loaded().map(|ready| ready.capture),
+                    editor.document.view().loaded(),
                 )
             });
             if let Some(reply) = reply {
@@ -620,7 +620,7 @@ fn input_switch_retires_old_source_presentations_in_both_completion_orders() {
                 assert_eq!(editor.status.get(), status);
                 match (current, &editor.document.view().loaded()) {
                     (Some(current), Some(ready)) => {
-                        assert!(Arc::ptr_eq(&current, &ready.capture))
+                        assert!(Arc::ptr_eq(&current, ready))
                     }
                     (None, None) => {}
                     _ => panic!("retired completion replaced current presentation"),

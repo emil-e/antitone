@@ -304,7 +304,7 @@ fn manual_repair_keeps_healing_and_source_routing_coherent_through_edits() {
         wait_for(&mut h, |editor| {
             editor.document.view().preview().working.idle()
         });
-        let capture = h.read(|e| e.document.view().loaded().unwrap().capture);
+        let capture = h.read(|e| e.document.view().loaded().unwrap());
         click_photo_at(&mut h, egui::pos2(96., 32.), egui::Modifiers::NONE);
         wait_for_repairs(&mut h, 1);
         let sig = h.read(|editor| editor.repair_signature().unwrap());
@@ -507,12 +507,7 @@ fn manual_repair_keeps_healing_and_source_routing_coherent_through_edits() {
         click_photo_at(&mut h, egui::pos2(32., 96.), egui::Modifiers::NONE);
         wait_for_repairs(&mut h, 2);
         h.read(|editor| assert!(same.same_definition(&editor.repair_images()[0])));
-        h.read(|e| {
-            assert!(Arc::ptr_eq(
-                &e.document.view().loaded().unwrap().capture,
-                &capture
-            ))
-        });
+        h.read(|e| assert!(Arc::ptr_eq(&e.document.view().loaded().unwrap(), &capture)));
         h.read(|editor| {
             let working = &editor.document.view().preview().working;
             let shown = working.regional().unwrap();
@@ -614,7 +609,7 @@ fn accepted_repairs_remain_in_the_painted_image_after_crop_replaces_repair() {
                 let repairs = &view.capture().recipe().unwrap().repairs;
                 assert_eq!(repairs.len(), 1);
                 assert_eq!(&repairs[0].mask, evaluated.mask());
-                assert!(view.matches_camera(&e.document.view().loaded().unwrap().capture));
+                assert!(view.matches_camera(&e.document.view().loaded().unwrap()));
                 assert!(Arc::ptr_eq(e.displayed_frame().unwrap().view(), view));
                 assert!(preview.fallback.demand().is_none());
                 assert!(

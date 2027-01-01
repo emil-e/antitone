@@ -159,7 +159,7 @@ impl PhotoView {
                 status.set(format!(
                     "{} • {} × {}",
                     ready
-                        .key
+                        .key()
                         .path()
                         .file_name()
                         .unwrap_or_default()

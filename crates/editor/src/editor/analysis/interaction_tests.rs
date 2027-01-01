@@ -154,7 +154,7 @@ fn held_work<I: 'static, T: Send + 'static>(
                     stopped.wait().await;
                     Ok(None)
                 },
-                async { physical.await.map(|photo| Some(photo.capture)) },
+                async { physical.await.map(Some) },
             )
             .await
             .map_err(|error| error.to_string())?

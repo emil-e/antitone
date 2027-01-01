@@ -174,7 +174,7 @@ impl measurement::Visit {
             }
         };
         self.measure(cx, display, patch, move |gpu, context, region, stopped| {
-            let source = &context.capture;
+            let source = &context.pixels;
             let reference = context.reference.as_ref();
             let field = context.correction.gpu()?;
             match input {

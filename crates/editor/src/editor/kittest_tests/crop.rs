@@ -20,7 +20,7 @@ fn assert_crop_patch_pixels(harness: &mut Harness<'_, Editor>, capture: &RefCell
                         editor.document.accepted().project.input.clone(),
                         editor.document.accepted().project.input.film_baseline(),
                         layers,
-                        ready.key.info().transforms.unity,
+                        ready.key().info().transforms.unity,
                     )
                 })
                 .unwrap(),
@@ -459,7 +459,7 @@ fn crop_preview_keeps_original_coordinate_repairs_through_rotation_and_resize() 
                             e.document.accepted().project.input.clone(),
                             e.document.accepted().project.input.film_baseline(),
                             layers,
-                            ready.key.info().transforms.unity,
+                            ready.key().info().transforms.unity,
                         )
                     })
                     .unwrap(),

@@ -54,7 +54,7 @@ impl Editor {
         let ready = self.document.view().loaded().unwrap();
         debug_assert_eq!(recipe.composition.area(), ready.area());
         Ok(Some(PhotoRequest {
-            capture: input.capture.clone(),
+            source: input.clone(),
             path: photo.path,
             plan: format.plan(),
             recipe,
@@ -332,7 +332,6 @@ fn application_retirement_signals_stop_but_keeps_the_export_source_until_cleanup
             .view()
             .loaded()
             .unwrap()
-            .capture
             .inputs()
             .first()
             .raw(),
@@ -572,7 +571,6 @@ fn document_retirement_releases_queued_export_inputs_before_dispatch() {
                 .view()
                 .loaded()
                 .unwrap()
-                .capture
                 .inputs()
                 .first()
                 .raw(),
@@ -666,7 +664,6 @@ fn document_retirement_cancels_export_while_the_physical_call_keeps_its_inputs()
             .view()
             .loaded()
             .unwrap()
-            .capture
             .inputs()
             .first()
             .raw(),

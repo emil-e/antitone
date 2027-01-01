@@ -437,7 +437,7 @@ fn flat_and_photo_previews_complete_independently_and_closing_flat_only_retires_
             editor.install_flat_fixture(
                 Some(crate::editor::flat::Reference {
                     path: source.key().path().to_owned(),
-                    capture: source.clone(),
+                    source: source.clone(),
                     preview: editor.display.photo_preview(),
                 }),
                 None,
@@ -515,7 +515,7 @@ fn captured_recipe_pixels_survive_live_edits_and_repeated_presentation() {
     frame.output = [32, 24];
     let requested = demand(
         frame,
-        editor.source_context().unwrap().capture,
+        editor.source_context().unwrap().pixels,
         PhotographRequest::Recipe(recipe),
     );
     let mut changed = requested.clone();
@@ -637,7 +637,7 @@ fn authored_donor_change_replaces_the_rendered_repair() {
     let frame = FrameRaster::new(recipe.composition, local(32.), local(64.), [32, 32]).unwrap();
     let initial = demand(
         frame,
-        editor.source_context().unwrap().capture,
+        editor.source_context().unwrap().pixels,
         PhotographRequest::Recipe(Arc::new(recipe.clone())),
     );
     let mut edited = recipe;
@@ -819,7 +819,7 @@ fn visit_retirement_drops_queued_support_and_cannot_restore_the_old_source() {
 fn ordinary_canvas_during_save_keeps_acquisition_and_tracks_current_demand() {
     let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
     editor.document.view().set_source(true);
-    let input = editor.source_context().unwrap().capture;
+    let input = editor.source_context().unwrap().pixels;
     let scan = input.clone();
     let composition =
         Composition::new(scan.area(), Default::default(), Default::default()).unwrap();
@@ -1045,7 +1045,7 @@ fn repaired_previews_preserve_constant_light_across_pans_between_repairs() {
         let device = preview.evaluation().device().clone();
         let queue = preview.queue().clone();
         preview.evaluation().set_retention_limit(capacity);
-        let pixels = editor.source_context().unwrap().capture;
+        let pixels = editor.source_context().unwrap().pixels;
         let coverage = |frame: FrameRaster, x: f64| frame.min.0[0] <= x && x < frame.max.0[0];
         assert!(coverage(left, 90.) && !coverage(left, 500.));
         assert!(coverage(right, 500.) && !coverage(right, 90.));
@@ -1145,7 +1145,7 @@ fn repaired_and_unrepaired_views_remain_drawable_through_revisit_and_eviction() 
         frame.max.0[0] -= 16.;
         let demand = demand(
             frame,
-            editor.source_context().unwrap().capture,
+            editor.source_context().unwrap().pixels,
             PhotographRequest::Recipe(recipe),
         );
         let preview = editor.display.renderer.clone().unwrap();

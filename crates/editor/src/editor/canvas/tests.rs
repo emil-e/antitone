@@ -242,13 +242,13 @@ fn source_inspection_uses_acquired_pixels_while_the_cached_proxy_is_still_select
     let area = ready.area();
     editor.use_test_thumbnails(None);
     editor.thumbnail_images_mut().seed(
-        ready.key.info(),
-        ready.key.file().clone(),
-        Arc::new(crate::editor::tests::camera_proxy(&ready.capture)),
+        ready.key().info(),
+        ready.key().file().clone(),
+        Arc::new(crate::editor::tests::camera_proxy(&ready)),
     );
     editor.document.view().restore_cached();
     let context = egui::Context::default();
-    let source = ready.capture.clone();
+    let source = ready.clone();
     with_application(editor, |app| {
         let paint_sample = || {
             let mut output = context.run_ui(Default::default(), |ui| {
@@ -646,8 +646,8 @@ fn rapid_proxy_edits_wait_for_one_submission_then_render_the_latest() {
     let photo = editor.document.view().loaded().unwrap();
     let proxy = crate::editor::tests::fixture_proxy(
         &renderer,
-        Arc::new(crate::editor::tests::camera_proxy(&photo.capture)),
-        &photo.key,
+        Arc::new(crate::editor::tests::camera_proxy(&photo)),
+        photo.key(),
     );
     let composition =
         crate::geometry::Composition::new(photo.area(), Default::default(), Default::default())
@@ -717,8 +717,8 @@ fn same_proxy_inspection_reuses_unchanged_correction_but_refreshes_changed_proje
     let photo = editor.document.view().loaded().unwrap();
     let proxy = crate::editor::tests::fixture_proxy(
         preview,
-        Arc::new(crate::editor::tests::camera_proxy(&photo.capture)),
-        &photo.key,
+        Arc::new(crate::editor::tests::camera_proxy(&photo)),
+        photo.key(),
     );
 
     let layout = editor.document.view().viewport_mut().layout(

@@ -101,7 +101,7 @@ fn an_interpreted_pixel_lease_remains_discoverable_across_cache_scopes() {
     let photo = block_on(
         crate::photo_acquisition::Photos { captures: provider }.acquire(
             file.path().into(),
-            facts,
+            facts.clone(),
             &InputSettings::Digital {},
             None,
             &context,
@@ -109,12 +109,12 @@ fn an_interpreted_pixel_lease_remains_discoverable_across_cache_scopes() {
         ),
     )
     .unwrap();
-    assert!(photo.reference.is_some());
+    assert!(facts.reference.get().is_some());
 
     let next_provider = loader.provider(Some(Arc::new(PixelCache::new(0))));
     let next = block_on(next_provider.load_capture(key, Priority::Foreground)).unwrap();
     assert!(
-        Arc::ptr_eq(photo.capture.inputs().first(), &next),
+        Arc::ptr_eq(photo.inputs().first(), &next),
         "live interpreted pixels avoid another decode across scopes"
     );
 }

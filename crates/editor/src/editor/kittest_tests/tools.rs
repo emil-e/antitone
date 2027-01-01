@@ -182,11 +182,11 @@ fn pickers_paint_the_normal_source_and_positive_in_straightened_frames() {
                 let pixels = crate::scan::CaptureProxy::from_cached(
                     [2, 2],
                     vec![[0.125, 0.125, 0.125, 0.]; 4],
-                    ready.key.info().transforms.unity,
+                    ready.key().info().transforms.unity,
                 )
                 .unwrap();
                 let proxy =
-                    crate::editor::tests::fixture_proxy(preview, Arc::new(pixels), &ready.key);
+                    crate::editor::tests::fixture_proxy(preview, Arc::new(pixels), ready.key());
                 e.document.view().preview_mut().set_proxy(proxy);
             });
             let (tab, label, kind) = if angle == 0. {
@@ -218,7 +218,7 @@ fn pickers_paint_the_normal_source_and_positive_in_straightened_frames() {
                     .view()
                     .loaded()
                     .unwrap()
-                    .key
+                    .key()
                     .info()
                     .transforms
                     .unity;

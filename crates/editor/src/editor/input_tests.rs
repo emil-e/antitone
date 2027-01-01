@@ -321,8 +321,7 @@ fn acquisition_shares_inspection_in_session_and_resolves_again_after_reopen() {
         });
     let acquisition = crate::acquisition::Acquisition::new(backend, scope.cache.clone(), None);
     let load = source::acquire(&scope.accepted(), id, acquisition.photos.captures.clone()).unwrap();
-    let photo = pollster::block_on(load).unwrap();
-    let scan = photo.capture;
+    let scan = pollster::block_on(load).unwrap();
     assert_eq!(
         scan.inputs()
             .first()
@@ -378,7 +377,6 @@ fn acquisition_shares_inspection_in_session_and_resolves_again_after_reopen() {
     let acquired = prepare_photo(&reopened.accepted(), id, &cold, None);
     assert_eq!(
         acquired
-            .capture
             .inputs()
             .first()
             .raw()
@@ -387,12 +385,9 @@ fn acquisition_shares_inspection_in_session_and_resolves_again_after_reopen() {
             .capture_balance(),
         Some([4., 1., 2.])
     );
-    assert_ne!(
-        acquired.key.info().transforms.as_shot.unwrap(),
-        first_matrix
-    );
+    assert_ne!(acquired.info().transforms.as_shot.unwrap(), first_matrix);
     assert_eq!(
-        sample(&acquired.capture),
+        sample(&acquired),
         pixel,
         "as-shot balance belongs to interpretation"
     );
@@ -440,7 +435,7 @@ fn switching_to_digital_shares_the_inflight_capture_and_acquires_the_missing_ref
                 Some("Input stage")
             );
         });
-        let key = old.key.clone();
+        let key = crate::source_recipe::SourceKey::from(old.key.clone());
         assert!(
             old.resume(),
             "switching stages must not withdraw the physical request"
@@ -451,8 +446,10 @@ fn switching_to_digital_shares_the_inflight_capture_and_acquires_the_missing_ref
         app.read(|editor| {
             let ready = editor.document.view().loaded().expect("new interpretation");
             assert!(held.take().is_none(), "no second decode");
-            assert_eq!(ready.key, key.into());
-            assert!(ready.reference.is_some());
+            assert_eq!(ready.key(), &key);
+            let id = editor.document.view().id().unwrap();
+            let document = editor.document.accepted();
+            let reference = document.exposure_slot(id).get().unwrap();
             assert_eq!(
                 editor
                     .document
@@ -460,7 +457,7 @@ fn switching_to_digital_shares_the_inflight_capture_and_acquires_the_missing_ref
                     .unwrap()
                     .neutral
                     .starting_exposure(),
-                ready.reference.as_ref()
+                Some(reference)
             );
             assert_eq!(
                 editor.document.accepted().project.input,
@@ -498,7 +495,7 @@ fn stage_changes_and_history_reuse_the_lease_without_optional_retention() {
         app.run_until(Duration::from_secs(15), settled);
         let film = app.read(|editor| {
             let film = editor.document.view().loaded().unwrap();
-            assert!(film.reference.is_none());
+            assert!(editor.document.accepted().exposure_slot(id).get().is_none());
             assert!(
                 editor.document.view().preview().developed_proxy().is_none(),
                 "a cold visit should not generate a provisional image"
@@ -509,10 +506,14 @@ fn stage_changes_and_history_reuse_the_lease_without_optional_retention() {
         app.run_until(Duration::from_secs(15), settled);
         let reference = app.read(|editor| {
             let digital = editor.document.view().loaded().unwrap();
-            assert!(Arc::ptr_eq(&film.capture, &digital.capture));
-            let reference = digital
-                .reference
-                .expect("Digital metered the retained capture");
+            assert!(Arc::ptr_eq(&film, &digital));
+            let reference = editor
+                .document
+                .accepted()
+                .exposure_slot(id)
+                .get()
+                .expect("Digital metered the retained capture")
+                .clone();
             #[cfg(target_os = "macos")]
             {
                 assert!(matches!(
@@ -528,7 +529,7 @@ fn stage_changes_and_history_reuse_the_lease_without_optional_retention() {
             app.run_until(Duration::from_secs(15), settled);
             app.read(|editor| {
                 let ready = editor.document.view().loaded().unwrap();
-                assert!(Arc::ptr_eq(&film.capture, &ready.capture));
+                assert!(Arc::ptr_eq(&film, &ready));
                 let recipe = editor.document.photograph().unwrap();
                 assert_eq!(
                     recipe.neutral.starting_exposure(),
@@ -575,7 +576,7 @@ fn missing_and_corrupt_photos_fail_locally_while_mixed_camera_photos_load_after_
         app.run_until(Duration::from_secs(15), |editor| {
             !editor.document.view().loading()
         });
-        let pixels = app.read(|editor| editor.document.view().loaded().unwrap().capture.clone());
+        let pixels = app.read(|editor| editor.document.view().loaded().unwrap());
         for (&id, path) in ids[1..3].iter().zip(&paths[1..3]) {
             app.enter(|editor, cx| editor.browse_photo(id, cx));
             app.run_until(Duration::from_secs(15), |editor| {
@@ -607,7 +608,7 @@ fn missing_and_corrupt_photos_fail_locally_while_mixed_camera_photos_load_after_
         app.read(|editor| {
             let ready = editor.document.view().loaded().unwrap();
             assert_ne!(
-                ready.key.info().transforms.unity,
+                ready.info().transforms.unity,
                 pixels.info().transforms.unity
             );
             assert!(editor.document.accepted().project.input.is_negative());
@@ -619,7 +620,7 @@ fn missing_and_corrupt_photos_fail_locally_while_mixed_camera_photos_load_after_
         app.read(|editor| {
             let ready = editor.document.view().loaded().unwrap();
             assert!(
-                Arc::ptr_eq(pixels.inputs().first(), ready.capture.inputs().first()),
+                Arc::ptr_eq(pixels.inputs().first(), ready.inputs().first()),
                 "compatible live cache inputs remain reusable after other photos fail"
             );
             assert_eq!(
@@ -631,7 +632,7 @@ fn missing_and_corrupt_photos_fail_locally_while_mixed_camera_photos_load_after_
                     .processing_transform()
                     .unwrap()
                     .1,
-                ready.key.info().transforms.unity
+                ready.info().transforms.unity
             );
             assert_eq!(
                 editor.history_label(history::Direction::Undo),

@@ -88,7 +88,10 @@ fn assert_matched_reference_in_views(film_enabled: bool) {
                 0.
             );
             assert_eq!(editor.photo_settings().exposure, 0.);
-            let reference = editor.document.view().loaded().unwrap().reference.unwrap();
+            assert!(editor.document.view().loaded().is_some());
+            let id = editor.document.view().id().unwrap();
+            let document = editor.document.accepted();
+            let reference = document.exposure_slot(id).get().unwrap();
             assert!(matches!(
                 reference,
                 crate::exposure_reference::ReferenceExposure::Matched(_)
@@ -152,11 +155,13 @@ fn explicit_digital_switch_prepares_reused_negative_pixels_before_ready() {
             !editor.interaction_blocked()
                 && editor.document.view().preview().working.support_ready()
         });
-        let (selected, native, capture_key) = h.read(|editor| {
-            assert!(editor.document.accepted().project.input.is_negative());
+        let (selected, native, source_key) = h.read(|editor| {
+            let document = editor.document.accepted();
+            assert!(document.project.input.is_negative());
+            let id = editor.document.view().id().unwrap();
             let ready = editor.document.view().loaded().unwrap();
-            assert!(ready.reference.is_none());
-            (editor.document.view().id(), ready.capture, ready.key)
+            assert!(document.exposure_slot(id).get().is_none());
+            (id, ready, document.source_key(id).unwrap())
         });
         h.enter(|editor, cx| editor.add_raws(vec![second], cx));
         wait_for(&mut h, |editor| {
@@ -164,11 +169,12 @@ fn explicit_digital_switch_prepares_reused_negative_pixels_before_ready() {
                 && editor.document.view().preview().working.support_ready()
         });
         h.read(|editor| {
-            assert!(editor.document.accepted().project.input.is_negative());
-            assert_eq!(editor.document.view().id(), selected);
+            let document = editor.document.accepted();
+            assert!(document.project.input.is_negative());
+            assert_eq!(editor.document.view().id(), Some(selected));
             let ready = editor.document.view().loaded().unwrap();
-            assert!(ready.reference.is_none());
-            assert!(Arc::ptr_eq(&native, &ready.capture));
+            assert!(document.exposure_slot(selected).get().is_none());
+            assert!(Arc::ptr_eq(&native, &ready));
         });
 
         stage(&mut h, "Conversion");
@@ -193,19 +199,21 @@ fn explicit_digital_switch_prepares_reused_negative_pixels_before_ready() {
                 editor.document.accepted().project.input,
                 crate::processing::InputSettings::Digital {}
             );
-            assert_eq!(editor.document.view().id(), selected);
+            assert_eq!(editor.document.view().id(), Some(selected));
             let ready = editor.document.view().loaded().unwrap();
             assert_eq!(
-                ready.key, capture_key,
+                ready.key(),
+                &source_key,
                 "changing interpretation must keep the original capture key"
             );
             assert!(
-                Arc::ptr_eq(&native, &ready.capture),
+                Arc::ptr_eq(&native, &ready),
                 "Digital must meter the same selected capture"
             );
-            let reference = ready
-                .reference
-                .as_ref()
+            let document = editor.document.accepted();
+            let reference = document
+                .exposure_slot(selected)
+                .get()
                 .expect("Digital readiness must include preparation");
             assert!((reference.ev() - 1.3).abs() < 0.03, "{reference:?}");
             assert!(!editor.document.view().showing_source());
@@ -286,9 +294,11 @@ fn opening_same_source_with_different_normalization_replaces_navigation_pixels_a
             h.render().unwrap();
             let center = h.read(|editor| {
                 if stage > 0 {
+                    assert!(editor.document.view().loaded().is_some());
+                    assert_eq!(editor.document.view().id(), Some(id));
                     assert_eq!(
-                        editor.document.view().loaded().unwrap().reference,
-                        Some(ReferenceExposure::Recorded(0.))
+                        editor.document.accepted().exposure_slot(id).get(),
+                        Some(&ReferenceExposure::Recorded(0.))
                     );
                 }
                 editor.canvas_layout().unwrap().0.image.center()
@@ -364,8 +374,11 @@ fn unusable_recorded_digital_ev_leaves_source_view_and_other_photos_available() 
         });
         h.read(|editor| {
             assert_eq!(editor.document.view().id(), Some(bad));
-            let ready = editor.document.view().loaded().unwrap();
-            assert_eq!(ready.reference, Some(ReferenceExposure::Recorded(1000.)));
+            assert!(editor.document.view().loaded().is_some());
+            assert_eq!(
+                editor.document.accepted().exposure_slot(bad).get(),
+                Some(&ReferenceExposure::Recorded(1000.))
+            );
             assert!(!editor.document.dirty());
         });
 

@@ -77,7 +77,7 @@ pub(super) fn calibrated_workflow<R>(
         wait_opened_photo(&mut harness);
         harness.read(|editor| {
             assert!(document::same_path(
-                editor.document.view().loaded().unwrap().key.path(),
+                editor.document.view().loaded().unwrap().key().path(),
                 &photo
             ));
             assert!(!editor.document.view().showing_source());
@@ -149,7 +149,14 @@ fn reopened_source_uses_daylight_in_both_targets_without_idle_refinement() {
                 editor.status
             );
             assert!(editor.document.accepted().project.input.is_negative());
-            assert!(editor.document.view().loaded().unwrap().reference.is_none());
+            assert!(
+                editor
+                    .document
+                    .accepted()
+                    .exposure_slot(editor.document.view().id().unwrap())
+                    .get()
+                    .is_none()
+            );
         });
         let path = directory.path().join("source.antitone.json");
         let saved = harness.read(|editor| {
@@ -257,7 +264,7 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
                     .view()
                     .loaded()
                     .unwrap()
-                    .key
+                    .key()
                     .path()
                     .file_name()
                     .unwrap(),
@@ -322,7 +329,7 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
                     .view()
                     .loaded()
                     .unwrap()
-                    .key
+                    .key()
                     .path()
                     .file_name()
                     .unwrap(),
@@ -506,7 +513,7 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
                     .view()
                     .loaded()
                     .unwrap()
-                    .key
+                    .key()
                     .path()
                     .file_name()
                     .unwrap(),
@@ -537,7 +544,7 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
                 .find_photo(&fixture("patches.dng"));
             assert_eq!(editor.document.view().id(), reference);
             assert_eq!(
-                editor.document.view().loaded().unwrap().key.path(),
+                editor.document.view().loaded().unwrap().key().path(),
                 fixture("patches.dng")
             );
             reference
@@ -592,8 +599,7 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
                 .unwrap()
         });
         let photo_id = harness.read(|editor| editor.document.view().id().unwrap());
-        let original_pixels =
-            harness.read(|editor| editor.document.view().loaded().unwrap().capture);
+        let original_pixels = harness.read(|editor| editor.document.view().loaded().unwrap());
         let area = harness.read(|editor| editor.document.view().loaded().unwrap().area());
         let mut layers = AdjustmentLayers::default();
         for exposure in [0.5, -0.25] {
@@ -654,7 +660,7 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
                 assert!(!working.preparing());
                 let ready = editor.document.view().loaded().unwrap();
                 assert!(
-                    std::sync::Arc::ptr_eq(&original_pixels, &ready.capture),
+                    std::sync::Arc::ptr_eq(&original_pixels, &ready),
                     "layer edits must keep the original native pixels"
                 );
             });
@@ -662,14 +668,7 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
         harness.enter(|editor, cx| {
             let mut bad = editor.document.view().photograph().unwrap();
             // A capture for a different camera basis must never publish over live detail.
-            let mut incompatible = editor
-                .document
-                .view()
-                .loaded()
-                .unwrap()
-                .capture
-                .info()
-                .clone();
+            let mut incompatible = editor.document.view().loaded().unwrap().info().clone();
             incompatible.transforms.unity.x_axis.x *= 1.01;
             bad.neutral.source = crate::source_recipe::SourceRecipe::capture(
                 incompatible.into(),

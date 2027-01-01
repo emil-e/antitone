@@ -4,7 +4,7 @@ fn acquire(
     scope: &DocumentScope,
     id: PhotoId,
     loader: &capture_loading::CaptureLoader,
-) -> Result<crate::photo_acquisition::NativePhoto, Error> {
+) -> Result<Arc<crate::source_recipe::LoadedSource>, Error> {
     let load = crate::editor::source::acquire(
         &scope.accepted(),
         id,
@@ -29,7 +29,7 @@ fn mixed_import_preserves_negative_and_the_active_workspace() {
         app.run_until(Duration::from_secs(15), |editor| {
             !editor.document.view().loading()
         });
-        let capture = app.read(|editor| editor.document.view().loaded().unwrap().capture);
+        let source = app.read(|editor| editor.document.view().loaded().unwrap());
         let before = app.update(|editor| {
             editor.document.view().viewport_mut().zoom = Some(1.75);
             editor
@@ -52,8 +52,8 @@ fn mixed_import_preserves_negative_and_the_active_workspace() {
             assert_eq!(editor.document.view().viewport().zoom, Some(1.75));
             assert!(editor.document.viewer.visit.panel.layers.show_coverage());
             assert!(Arc::ptr_eq(
-                &capture,
-                &editor.document.view().loaded().unwrap().capture
+                &source,
+                &editor.document.view().loaded().unwrap()
             ));
             assert_eq!(
                 editor
@@ -64,7 +64,7 @@ fn mixed_import_preserves_negative_and_the_active_workspace() {
                     .processing_transform()
                     .unwrap()
                     .1,
-                capture.info().transforms.unity
+                source.info().transforms.unity
             );
             assert_eq!(
                 editor.history_label(history::Direction::Undo),
@@ -80,8 +80,8 @@ fn mixed_import_preserves_negative_and_the_active_workspace() {
             assert_eq!(editor.document.view().id(), Some(selected));
             assert!(editor.document.viewer.visit.panel.layers.show_coverage());
             assert!(Arc::ptr_eq(
-                &capture,
-                &editor.document.view().loaded().unwrap().capture
+                &source,
+                &editor.document.view().loaded().unwrap()
             ));
             assert_eq!(
                 editor
@@ -92,7 +92,7 @@ fn mixed_import_preserves_negative_and_the_active_workspace() {
                     .processing_transform()
                     .unwrap()
                     .1,
-                capture.info().transforms.unity
+                source.info().transforms.unity
             );
         });
     });
@@ -142,8 +142,8 @@ fn undo_and_reopen_restore_calibration_while_every_camera_can_acquire() {
             .read(|editor| acquire(&editor.document, ids[0], &loader))
             .unwrap();
         assert_ne!(
-            digital_b.capture.info().transforms.unity,
-            negative_a.capture.info().transforms.unity
+            digital_b.info().transforms.unity,
+            negative_a.info().transforms.unity
         );
         app.update(|editor| {
             let mut edit = editor.edit_project("Calibration fixture").unwrap();

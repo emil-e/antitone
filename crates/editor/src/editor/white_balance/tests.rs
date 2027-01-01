@@ -55,6 +55,23 @@ fn film_balance_publishes_to_the_live_photograph_without_a_workspace() {
     assert!(set_film_white_balance(&writer, balance).is_err());
 }
 
+fn measure_selected_layer(editor: &Editor, region: Coverage) -> Balance {
+    let document = editor.document.accepted();
+    let id = editor.document.view().id().unwrap();
+    let pixels = editor.document.view().loaded().unwrap();
+    LayerInput::capture(editor)
+        .unwrap()
+        .measure(
+            &pixels,
+            document.exposure_slot(id).get(),
+            None,
+            region,
+            measurement::query_gpu(editor.gpu.as_ref()).unwrap(),
+            &|| false,
+        )
+        .unwrap()
+}
+
 fn warm_layer() -> crate::adjustment_layers::AdjustmentLayer {
     crate::adjustment_layers::AdjustmentLayer::global(GradeSettings {
         wb: Balance {
@@ -97,7 +114,7 @@ fn film_wb_feature_measures_before_its_existing_balance_and_adjustment_layers() 
     let context = editor.source_context().unwrap();
     let gpu = editor.gpu.as_ref().unwrap();
     let working = crate::scan::ImageSource::new(
-        &context.capture,
+        &context.pixels,
         editor.input(),
         context.reference.as_ref().map(|reference| reference.ev()),
         None,
@@ -110,8 +127,8 @@ fn film_wb_feature_measures_before_its_existing_balance_and_adjustment_layers() 
     assert!((working - DVec3::splat(working.y)).abs().max_element() > 0.001);
     let expected = query::baseline(
         measurement::query_gpu(editor.gpu.as_ref()).unwrap(),
-        &editor.document.view().loaded().unwrap().capture,
-        editor.document.view().loaded().unwrap().reference.as_ref(),
+        &context.pixels,
+        context.reference.as_ref(),
         None,
         region,
         film_wb_input(&editor.document.view().handle()).unwrap(),
@@ -232,7 +249,7 @@ fn layer_white_balance_pick_neutralizes_the_captured_input_after_preceding_layer
     let captured_image = editor.source_context().unwrap();
     let gpu = editor.gpu.as_ref().unwrap();
     let camera_mean = crate::sampling::camera::reference_coverage(
-        &ready.capture,
+        &ready,
         None,
         region,
         &gpu.evaluation,
@@ -254,7 +271,7 @@ fn layer_white_balance_pick_neutralizes_the_captured_input_after_preceding_layer
         .unwrap();
     let actual = captured
         .measure(
-            &captured_image.capture,
+            &captured_image.pixels,
             captured_image.reference.as_ref(),
             None,
             region,
@@ -285,24 +302,13 @@ fn picking_outside_a_mask_replaces_only_wb_with_the_full_strength_correction() {
         crate::editor::tests::authored_fixture(&["patches.dng"]),
         InputSettings::Digital {},
     );
-    let ready = editor.document.view().loaded().unwrap();
     let region = Coverage::rectangle(Rect {
         x: 88,
         y: 66,
         width: 80,
         height: 58,
     });
-    let global = LayerInput::capture(&editor)
-        .unwrap()
-        .measure(
-            &ready.capture,
-            ready.reference.as_ref(),
-            None,
-            region,
-            measurement::query_gpu(editor.gpu.as_ref()).unwrap(),
-            &|| false,
-        )
-        .unwrap();
+    let global = measure_selected_layer(&editor, region);
     assert_ne!(global, Balance::default());
 
     let selected = AdjustmentLayer {
@@ -416,19 +422,7 @@ fn wb_target_is_locked_while_open_and_cancel_allows_a_new_layer_pick_without_old
                 undo.as_deref()
             );
         });
-        let expected = app.read(|editor| {
-            LayerInput::capture(editor)
-                .unwrap()
-                .measure(
-                    &editor.document.view().loaded().unwrap().capture,
-                    editor.document.view().loaded().unwrap().reference.as_ref(),
-                    None,
-                    region,
-                    measurement::query_gpu(editor.gpu.as_ref()).unwrap(),
-                    &|| false,
-                )
-                .unwrap()
-        });
+        let expected = app.read(|editor| measure_selected_layer(editor, region));
         assert_ne!(expected, app.read(|editor| editor.photo_settings().wb));
         app.enter(|editor, cx| editor.begin_test_picker(PickerCase::Wb, cx));
         app.pump();
@@ -532,18 +526,7 @@ fn check_submitted_wb(next: NextTool) {
         width: 32,
         height: 32,
     });
-    let ready = editor.document.view().loaded().unwrap();
-    let expected = LayerInput::capture(&editor)
-        .unwrap()
-        .measure(
-            &ready.capture,
-            ready.reference.as_ref(),
-            None,
-            region,
-            measurement::query_gpu(editor.gpu.as_ref()).unwrap(),
-            &|| false,
-        )
-        .unwrap();
+    let expected = measure_selected_layer(&editor, region);
     assert_ne!(expected, editor.photo_settings().wb);
     let gate = testing::Gate::after_work();
     editor
@@ -661,17 +644,7 @@ fn the_modal_measurement_blocks_layer_list_input_until_completion() {
         width: 32,
         height: 32,
     });
-    let balance = LayerInput::capture(&editor)
-        .unwrap()
-        .measure(
-            &editor.document.view().loaded().unwrap().capture,
-            editor.document.view().loaded().unwrap().reference.as_ref(),
-            None,
-            region,
-            measurement::query_gpu(editor.gpu.as_ref()).unwrap(),
-            &|| false,
-        )
-        .unwrap();
+    let balance = measure_selected_layer(&editor, region);
     assert_ne!(balance, editor.photo_settings().wb);
     let gate = testing::Gate::install(&mut editor);
     crate::application::test_support::with_application(editor, |app| {
@@ -765,17 +738,7 @@ fn completed_wb_measurement_cannot_publish_after_cancellation_photo_or_document_
             width: 32,
             height: 32,
         });
-        let would_apply = LayerInput::capture(&editor)
-            .unwrap()
-            .measure(
-                &editor.document.view().loaded().unwrap().capture,
-                editor.document.view().loaded().unwrap().reference.as_ref(),
-                None,
-                region,
-                measurement::query_gpu(editor.gpu.as_ref()).unwrap(),
-                &|| false,
-            )
-            .unwrap();
+        let would_apply = measure_selected_layer(&editor, region);
         assert_ne!(would_apply, editor.photo_settings().wb);
         let gate = testing::Gate::after_work();
         editor
@@ -859,8 +822,7 @@ fn photo_wb_pick_uses_its_captured_baseline_before_upstream_contrast() {
         .set(baseline.clone())
         .unwrap();
     editor = crate::editor::tests::accepted_input(editor, InputSettings::Digital {});
-    let ready = editor.document.view().loaded().unwrap();
-    let scan = ready.capture.clone();
+    let scan = editor.document.view().loaded().unwrap();
     let scan_reference = Some(baseline);
     let patch = Rect {
         x: scan.area().x + 8,
@@ -895,7 +857,7 @@ fn photo_wb_pick_uses_its_captured_baseline_before_upstream_contrast() {
         .adjustment_layers = Some(layers);
     editor.select_adjustment_layer(crate::editor::adjustment_layers::Target::Layer(selected));
 
-    let gpu = editor.gpu.as_ref().unwrap();
+    let gpu = editor.gpu.clone().unwrap();
     let camera = crate::scan::CameraReference::new(&scan, &gpu.evaluation, &gpu.queue).unwrap();
     let expected_signature = crate::scan::ImageSource::new(
         &scan,
@@ -914,7 +876,7 @@ fn photo_wb_pick_uses_its_captured_baseline_before_upstream_contrast() {
     );
     let captured = LayerInput::capture(&editor).unwrap();
     let captured_image = editor.source_context().unwrap();
-    let zero_image = editor.source_context().unwrap().capture;
+    assert_eq!(captured_image.reference, scan_reference);
     let mut control = LayerInput::capture(&editor).unwrap();
     control.recipe.neutral.interpretation = crate::image_recipe::Interpretation::Digital {
         reference: Some(ReferenceExposure::Unavailable(
@@ -923,22 +885,22 @@ fn photo_wb_pick_uses_its_captured_baseline_before_upstream_contrast() {
     };
     let control = control
         .measure(
-            &zero_image,
+            &captured_image.pixels,
             None,
             None,
             Coverage::rectangle(patch),
-            measurement::query_gpu(editor.gpu.as_ref()).unwrap(),
+            &gpu,
             &|| false,
         )
         .unwrap();
-    editor.document.view().loaded_mut().unwrap().reference = None;
+    drop(editor);
     let balance = captured
         .measure(
-            &captured_image.capture,
+            &captured_image.pixels,
             captured_image.reference.as_ref(),
             None,
             Coverage::rectangle(patch),
-            measurement::query_gpu(editor.gpu.as_ref()).unwrap(),
+            &gpu,
             &|| false,
         )
         .unwrap();

@@ -430,7 +430,7 @@ fn filmstrip_add_scans_keeps_the_active_photo_and_ignores_duplicates() {
             (
                 editor.document.view().id(),
                 editor.visit_lifetime(),
-                editor.document.view().loaded().unwrap().capture,
+                editor.document.view().loaded().unwrap(),
             )
         });
         let chosen = vec![first.clone(), added.clone(), added.clone()];
@@ -452,7 +452,7 @@ fn filmstrip_add_scans_keeps_the_active_photo_and_ignores_duplicates() {
             assert_eq!(editor.document.view().id(), selected);
             assert!(view.is_live());
             assert!(Arc::ptr_eq(
-                &editor.document.view().loaded().unwrap().capture,
+                &editor.document.view().loaded().unwrap(),
                 &pixels
             ));
         });
@@ -774,8 +774,9 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
         wait_opened_photo(&mut harness);
         harness.read(|editor| {
             let ready = editor.document.view().loaded().unwrap();
-            assert!(ready.key.matches(&scan));
-            assert!(ready.reference.is_none());
+            assert!(ready.key().matches(&scan));
+            let id = editor.document.view().id().unwrap();
+            assert!(editor.document.accepted().exposure_slot(id).get().is_none());
         });
         let before_open = harness.read(|editor| editor.document.accepted().project.clone());
         open_project(&mut harness, directory.path().join("film.antitone"));
@@ -793,8 +794,9 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
         harness.read(|editor| assert_eq!(editor.document.view().id(), Some(ids[1])));
         harness.read(|editor| {
             let ready = editor.document.view().loaded().unwrap();
-            assert_eq!(ready.key.info(), scan.info());
-            assert!(ready.reference.is_none());
+            assert_eq!(ready.info(), scan.info());
+            let document = editor.document.accepted();
+            assert!(document.exposure_slot(ids[1]).get().is_none());
             let recipe = editor.document.view().photograph().unwrap();
             assert_eq!(
                 recipe.neutral.processing_transform().unwrap().1,
@@ -1077,7 +1079,6 @@ fn switch_to_negative_after_file_removal(keep_active: bool) {
         let (source, records, capture) = harness.read(|editor| {
             let ready = editor.document.view().loaded().unwrap();
             let balance = ready
-                .capture
                 .inputs()
                 .first()
                 .raw()
@@ -1092,13 +1093,13 @@ fn switch_to_negative_after_file_removal(keep_active: bool) {
                     < 1e-6
             );
             assert_ne!(
-                ready.key.info().transforms.as_shot.unwrap(),
-                ready.key.info().transforms.unity
+                ready.info().transforms.as_shot.unwrap(),
+                ready.info().transforms.unity
             );
             (
                 editor.document.view().id(),
                 editor.document.accepted().project.photos.clone(),
-                Arc::downgrade(&ready.capture),
+                Arc::downgrade(&ready),
             )
         });
         std::fs::remove_file(&path).unwrap();
@@ -1148,7 +1149,7 @@ fn switch_to_negative_after_file_removal(keep_active: bool) {
             assert_eq!(editor.document.view().id(), source);
             if keep_active {
                 let ready = editor.document.view().loaded().unwrap();
-                assert!(Arc::ptr_eq(&capture.upgrade().unwrap(), &ready.capture));
+                assert!(Arc::ptr_eq(&capture.upgrade().unwrap(), &ready));
             } else {
                 assert!(editor.document.view().loaded().is_none());
             }

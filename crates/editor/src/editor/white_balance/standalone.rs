@@ -169,7 +169,7 @@ fn exercise(display: super::Display, finishes: &[Finish]) {
                 let recipe = viewer.photograph().unwrap();
                 assert_eq!(recipe.baseline.exposure, ev);
                 let light = crate::scan::ImageSource::from_recipe(
-                    &ready.capture,
+                    &ready,
                     &recipe.neutral,
                     &gpu.evaluation,
                     &gpu.queue,

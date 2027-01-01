@@ -1,7 +1,7 @@
 //! Viewer owns roll selection and the current visit. A Viewer handle follows
 //! navigation; a PhotoHandle expires on departure, even on a same-photo restart.
 use super::{
-    Document, NativePhoto, Photo, PhotoId,
+    Document, Photo, PhotoId,
     canvas::preview::{PaintStage, PhotoPreview, Pixels, Preview},
     editing::session::{PhotoTarget, Reader, Writer},
     photo_scope::PhotoScope,
@@ -17,7 +17,7 @@ use crate::{
     image_recipe::ImageRecipe,
     raw::Rect,
     rendering::preview::{GpuCaptureProxy, PhotographRequest},
-    source_recipe::SourceKey,
+    source_recipe::{LoadedSource, SourceKey},
     viewport::{CanvasLayout, ImageView, Viewport},
 };
 use std::{
@@ -295,7 +295,7 @@ impl PhotoView {
         Ok(())
     }
 
-    pub(super) fn loaded(&self) -> Option<NativePhoto> {
+    pub(super) fn loaded(&self) -> Option<Arc<LoadedSource>> {
         self.0.visit.borrow().source.loaded().cloned()
     }
 
@@ -341,7 +341,12 @@ impl PhotoView {
     }
 
     fn native_area(&self) -> Option<Rect> {
-        self.0.visit.borrow().source.loaded().map(NativePhoto::area)
+        self.0
+            .visit
+            .borrow()
+            .source
+            .loaded()
+            .map(|source| source.area())
     }
 
     pub(super) fn framing(&self, area: Rect) -> Result<Composition, Error> {
@@ -398,7 +403,7 @@ impl PhotoView {
             ..
         } = &mut *visit;
         let pixels = Pixels {
-            native: source.loaded().map(|photo| &photo.capture),
+            native: source.loaded(),
             cached: camera.current(&self.0.shared.reader, id).map(|p| &p.proxy),
         };
         let image = preview.image(canvas, view, pixels, capture, executor)?;
@@ -462,7 +467,7 @@ impl PhotoHandle {
         PhotoView(self.0.upgrade()?).area()
     }
 
-    pub(super) fn loaded(&self) -> Option<NativePhoto> {
+    pub(super) fn loaded(&self) -> Option<Arc<LoadedSource>> {
         PhotoView(self.0.upgrade()?).loaded()
     }
 
@@ -523,7 +528,7 @@ impl PhotoHandle {
         let input = state.shared.reader.effective()?.input.clone();
         let visit = state.visit.borrow();
         let preview = if let Some(photo) = visit.source.loaded() {
-            crate::source_recipe::SourceRecipe::from_key(&photo.key)
+            crate::source_recipe::SourceRecipe::from_key(photo.key())
                 .transforms()
                 .viewing()
         } else {
@@ -551,7 +556,7 @@ impl State {
             id,
             effective_crop: source.crop,
             orientation: document.photo_orientation_for(source),
-            loaded: visit.source.loaded().map(|ready| ready.key.clone()),
+            loaded: visit.source.loaded().map(|ready| ready.key().clone()),
         })
     }
 }
@@ -578,7 +583,7 @@ impl PhotoView {
         std::cell::RefMut::map(self.0.visit.borrow_mut(), |v| &mut v.source)
     }
 
-    pub(super) fn set_loaded(&self, ready: Option<NativePhoto>) {
+    pub(super) fn set_loaded(&self, ready: Option<Arc<LoadedSource>>) {
         if ready.is_none() {
             self.0.visit.borrow_mut().camera.release_upload();
         }
@@ -593,17 +598,17 @@ impl PhotoView {
         let renderer = self.preview().renderer().unwrap();
         let proxy = super::tests::fixture_proxy(
             &renderer,
-            Arc::new(super::tests::camera_proxy(&photo.capture)),
-            &photo.key,
+            Arc::new(super::tests::camera_proxy(&photo)),
+            photo.key(),
         );
         self.preview_mut().set_proxy(proxy);
     }
 
-    pub(super) fn loaded_mut(&self) -> Option<std::cell::RefMut<'_, NativePhoto>> {
+    pub(super) fn loaded_mut(&self) -> Option<std::cell::RefMut<'_, Arc<LoadedSource>>> {
         std::cell::RefMut::filter_map(self.acquisition_mut(), |source| source.loaded_mut()).ok()
     }
 
-    pub(super) fn take_loaded(&self) -> Option<NativePhoto> {
+    pub(super) fn take_loaded(&self) -> Option<Arc<LoadedSource>> {
         self.acquisition_mut().take_loaded()
     }
 }

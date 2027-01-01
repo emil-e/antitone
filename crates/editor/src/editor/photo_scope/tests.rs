@@ -141,7 +141,7 @@ fn revisiting_the_same_source_does_not_restore_its_departed_measurement() {
         .view()
         .loaded()
         .unwrap()
-        .key
+        .key()
         .path()
         .to_owned();
     let (provider, held) =
@@ -255,7 +255,7 @@ fn successful_source_revisit_cannot_restore_departed_measurement_results() {
                 let ready = editor.document.view().loaded().unwrap_or_else(|| {
                     panic!("revisit did not produce a source: {}", editor.status)
                 });
-                assert_eq!(ready.key.path(), path);
+                assert_eq!(ready.key().path(), path);
             }
         });
         drop(hold);
@@ -269,7 +269,7 @@ fn successful_source_revisit_cannot_restore_departed_measurement_results() {
                     .view()
                     .loaded()
                     .unwrap_or_else(|| panic!("revisit failed: {}", editor.status))
-                    .key
+                    .key()
                     .path(),
                 path
             );
@@ -293,7 +293,7 @@ fn leaving_a_visit_retires_its_real_measurement_without_releasing_running_inputs
         ))
         .unwrap();
     let before = editor.document.accepted().project.clone();
-    let source = Arc::downgrade(&editor.document.view().loaded().unwrap().capture);
+    let source = Arc::downgrade(&editor.document.view().loaded().unwrap());
     let gate = testing::Gate::install(&mut editor);
 
     with_application(editor, |app| {

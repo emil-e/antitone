@@ -111,7 +111,7 @@ fn cold_digital_reopen_uses_current_as_shot_wb_and_keeps_authored_wb() {
         0.125
     );
     let loader = capture_loading::CaptureLoader::new();
-    let scan = crate::editor::prepare_photo(&opened, id, &loader, None).capture;
+    let scan = crate::editor::prepare_photo(&opened, id, &loader, None);
     assert_eq!(scan.info(), current_default.info());
     assert_eq!(
         camera_cells(scan.inputs().first()),
@@ -146,7 +146,6 @@ fn alternate_wb_resolves_again_from_raw_on_reopen_without_remetering_digital() {
     let first = load(&scope);
     assert_eq!(
         first
-            .capture
             .inputs()
             .first()
             .raw()
@@ -155,8 +154,8 @@ fn alternate_wb_resolves_again_from_raw_on_reopen_without_remetering_digital() {
             .capture_balance(),
         Some([2., 1., 3.])
     );
-    let original_matrix = first.key.info().transforms.as_shot.unwrap();
-    assert_eq!(first.key, scope.accepted().source_key(id).unwrap());
+    let original_matrix = first.info().transforms.as_shot.unwrap();
+    assert_eq!(first.key(), &scope.accepted().source_key(id).unwrap());
 
     let path = directory.path().join("roll.antitone");
     scope.capture().save(&path, Save::New).unwrap();
@@ -173,7 +172,6 @@ fn alternate_wb_resolves_again_from_raw_on_reopen_without_remetering_digital() {
     let second = crate::editor::prepare_photo(&reopened.accepted(), id, &loader, None);
     assert_eq!(
         second
-            .capture
             .inputs()
             .first()
             .raw()
@@ -182,16 +180,16 @@ fn alternate_wb_resolves_again_from_raw_on_reopen_without_remetering_digital() {
             .capture_balance(),
         Some([4., 1., 2.])
     );
-    assert_ne!(
-        second.key.info().transforms.as_shot.unwrap(),
-        original_matrix
+    assert_ne!(second.info().transforms.as_shot.unwrap(), original_matrix);
+    assert_eq!(
+        reopened.accepted().exposure_slot(id).get(),
+        Some(&ReferenceExposure::Recorded(ev))
     );
-    assert_eq!(second.reference, Some(ReferenceExposure::Recorded(ev)));
     let recipe = reopened.accepted().image_recipe(id).unwrap();
     let (_, matrix) = recipe.neutral.processing_transform().unwrap();
     assert_eq!(
         matrix,
-        second.key.info().transforms.as_shot.unwrap() * ev.exp2()
+        second.info().transforms.as_shot.unwrap() * ev.exp2()
     );
     assert!(!reopened.dirty());
     loader.close();
@@ -233,7 +231,7 @@ fn cold_acquisition_uses_the_current_dng_matrix_for_preview_and_export() {
     let loader = capture_loading::CaptureLoader::new();
     let acquired = crate::editor::prepare_photo(&reopened.accepted(), id, &loader, None);
     let preview = reopened.accepted().image_recipe(id).unwrap();
-    let current_matrix = acquired.key.info().transforms.as_shot.unwrap();
+    let current_matrix = acquired.info().transforms.as_shot.unwrap();
     assert_ne!(original_matrix, current_matrix);
     assert_eq!(
         preview.neutral.processing_transform().unwrap().1,
@@ -242,7 +240,7 @@ fn cold_acquisition_uses_the_current_dng_matrix_for_preview_and_export() {
 
     let project = Project::load(&path).unwrap();
     let export = project
-        .image_recipe_for_capture(id, acquired.capture.inputs().first().as_ref(), None)
+        .image_recipe_for_capture(id, acquired.inputs().first().as_ref(), None)
         .unwrap();
     assert_eq!(
         export.neutral.processing_transform().unwrap().1,
@@ -394,34 +392,37 @@ fn cold_preparation_and_export_acquire_captures_on_both_backends() {
                 &loader,
                 Some(opened.cache.clone()),
             );
-            assert!(
-                matches!(ready.capture.inputs().first().raw().samples(), crate::raw::capture::Samples::Mosaic {pattern,..} if pattern.period() == 2)
-            );
+            assert!(matches!(
+                ready.inputs().first().raw().samples(),
+                crate::raw::capture::Samples::Mosaic { pattern, .. } if pattern.period() == 2
+            ));
             let context = Context {
-                capture: ready.capture.clone(),
-                reference: ready.reference.clone(),
+                pixels: ready,
+                reference: opened.accepted().exposure_slot(id).get().cloned(),
                 correction,
             };
-            assert_eq!(context.capture.info(), &expected);
+            assert_eq!(context.pixels.info(), &expected);
             if digital {
                 assert_eq!(
-                    ready.reference,
+                    context.reference,
                     Some(ReferenceExposure::Recorded(baseline.ev()))
                 );
             }
-            assert_eq!(ready.area(), context.capture.area());
+            let capture = context.pixels.inputs().first();
+            assert_eq!(context.pixels.area(), capture.area());
             let provider = loader.provider(None);
+            let key = context.pixels.key().inputs().first().clone();
             assert!(
-                pollster::block_on(provider.load_preview(ready.key.inputs().first().clone()))
+                pollster::block_on(provider.load_preview(key))
                     .unwrap()
                     .is_some()
             );
             let recipe = reopened_project
-                .image_recipe_for_capture(id, ready.capture.inputs().first().as_ref(), None)
+                .image_recipe_for_capture(id, capture, None)
                 .unwrap();
-            assert_eq!(recipe.composition.area(), ready.area());
+            assert_eq!(recipe.composition.area(), context.pixels.area());
             let prepared_recipe = recipe
-                .with_acquired_reference(&context.capture, context.reference.as_ref())
+                .with_acquired_reference(&context.pixels, context.reference.as_ref())
                 .unwrap();
             assert_eq!(
                 prepared_recipe.neutral.starting_exposure(),
@@ -439,7 +440,7 @@ fn cold_preparation_and_export_acquire_captures_on_both_backends() {
             let request = pollster::block_on(
                 crate::gpu_export::PreparedExport::new(&renderer, plan)
                     .unwrap()
-                    .calculation(&context.capture, &prepared_recipe),
+                    .calculation(&context.pixels, &prepared_recipe),
             )
             .unwrap();
             crate::gpu_export::write(

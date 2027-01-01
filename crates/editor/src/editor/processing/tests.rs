@@ -46,13 +46,10 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
     // The local-layer samples below exist only on the synthetic proxy grid.
     editor.document.view().preview_mut().working.proxy_only = true;
     let proxy = crate::editor::tests::fixture_proxy(&renderer, pixels, &key);
-    editor.document.view().set_loaded(Some(NativePhoto {
-        reference: None,
-        capture: crate::source_recipe::LoadedSource::capture(
-            crate::editor::tests::captured_fixture(),
-        ),
-        key,
-    }));
+    editor.document.view().set_loaded(Some(
+        crate::source_recipe::LoadedSource::capture(crate::editor::tests::captured_fixture())
+            .fixture_with_key(key),
+    ));
     editor.document.view().preview_mut().set_proxy(proxy);
     editor.document.view().set_source(false);
     editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
@@ -244,7 +241,14 @@ fn measured_film_base_is_captured_by_editor_and_document_recipes() {
         photo.id = PhotoId(0);
         photo.source = crate::project::Source::capture("coarser-source.ARW".into());
         photo.adjustment_layers = None;
-        let info = editor.document.view().loaded().unwrap().key.info().clone();
+        let info = editor
+            .document
+            .view()
+            .loaded()
+            .unwrap()
+            .key()
+            .info()
+            .clone();
         let second = editor
             .document
             .fixture()

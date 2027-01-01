@@ -21,7 +21,7 @@ fn reference_viewing_white_follows_the_scanning_pixels_not_the_photo_input() {
         harness.read(|e| {
             let state = e.document.flat_edit().unwrap();
             let state = state.borrow();
-            let source = &state.reference.as_ref().unwrap().capture;
+            let source = &state.reference.as_ref().unwrap().source;
             let transform = source
                 .info()
                 .transforms
@@ -82,7 +82,7 @@ fn a_uniform_cached_proxy_can_paint_but_cannot_supply_flat_scopes_or_measurement
             let crate::editor::canvas::ImageSource::Native(native) = input.source() else {
                 panic!("scope demand followed the provisional proxy");
             };
-            assert!(Arc::ptr_eq(native, &reference.capture));
+            assert!(Arc::ptr_eq(native, &reference.source));
             let trace = scope_binding::read_trace(editor);
             assert_eq!(
                 editor.scopes.settings(input.target()).plot,
@@ -177,7 +177,7 @@ fn standalone_reference_supplies_the_painted_canvas_and_scopes_at_both_layouts()
                 let state = editor.document.flat_edit().unwrap();
                 let state = state.borrow();
                 let ready = state.reference.as_ref().unwrap();
-                let reference = &ready.capture;
+                let reference = &ready.source;
                 let layout = editor.canvas_layout().unwrap().0;
                 assert_eq!(
                     layout.composition,

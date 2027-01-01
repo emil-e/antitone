@@ -157,7 +157,7 @@ fn one_manual_picture_area_survives_browsing_and_fits_the_roll_in_one_edit() {
                     .any(|s| matches!(s.shape, egui::Shape::Callback(_)))
             );
             offscreen.render(&ctx, &output).unwrap();
-            let camera = browsing.current().loaded().unwrap().capture;
+            let camera = browsing.current().loaded().unwrap();
             painted
                 .view()
                 .matches_camera(&camera)

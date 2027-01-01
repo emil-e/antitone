@@ -361,7 +361,7 @@ fn same_visit_replay_leaves_the_current_source_toggle_alone() {
         let mut editor = controller();
         let before = editor.history_snapshot();
         let visit = editor.visit_lifetime();
-        let pixels = editor.document.view().loaded().unwrap().capture.clone();
+        let pixels = editor.document.view().loaded().unwrap();
         editor
             .document
             .fixture()
@@ -383,7 +383,7 @@ fn same_visit_replay_leaves_the_current_source_toggle_alone() {
         );
         assert!(visit.is_live());
         assert!(Arc::ptr_eq(
-            &editor.document.view().loaded().unwrap().capture,
+            &editor.document.view().loaded().unwrap(),
             &pixels,
         ));
 
@@ -397,7 +397,7 @@ fn same_visit_replay_leaves_the_current_source_toggle_alone() {
         );
         assert!(visit.is_live());
         assert!(Arc::ptr_eq(
-            &editor.document.view().loaded().unwrap().capture,
+            &editor.document.view().loaded().unwrap(),
             &pixels,
         ));
     }
@@ -472,7 +472,7 @@ fn save_as_keeps_removed_source_identity_available_to_the_undo_snapshot() {
     assert_eq!(restored, identity);
     let loader = crate::capture::CaptureLoader::new();
     let acquired = crate::editor::prepare_photo(&document, removed, &loader, None);
-    assert_eq!(acquired.key.info().area, document.fixture_area(removed));
+    assert_eq!(acquired.key().info().area, document.fixture_area(removed));
     loader.close();
 }
 

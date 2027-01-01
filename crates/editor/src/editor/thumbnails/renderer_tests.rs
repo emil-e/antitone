@@ -318,7 +318,7 @@ fn authored_trace_and_selected_pixels_survive_disk_thumbnail_requests() {
             &capture_loading::CaptureLoader::new(),
             None,
         );
-        let native = ready.capture.clone();
+        let native = ready.clone();
         let directory = tempfile::tempdir().unwrap();
         let mut seeded = ThumbnailImages::with_disk(
             device.clone(),
@@ -327,11 +327,11 @@ fn authored_trace_and_selected_pixels_survive_disk_thumbnail_requests() {
             Some(disk::DiskCache::at(directory.path().into())),
         );
         let proxy = Arc::new(crate::editor::tests::camera_proxy(&native));
-        seeded.seed_proxy(ready.key.clone(), proxy.clone());
+        seeded.seed_proxy(ready.key().clone(), proxy.clone());
         let key = tests::key(&document, source.id);
 
         let renderer = renderers.renderer(&queue);
-        let upload = crate::editor::tests::fixture_proxy(&renderer, proxy, &ready.key);
+        let upload = crate::editor::tests::fixture_proxy(&renderer, proxy, ready.key());
         let image = renderer
             .resident_proxy(upload, OutputTarget::DisplayP3)
             .unwrap();

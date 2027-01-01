@@ -15,7 +15,7 @@ fn save_baseline(editor: &mut Editor, path: &std::path::Path) {
 #[test]
 fn successful_new_or_open_retires_a_running_search_without_accepting_or_waiting_for_it() {
     for open in [false, true] {
-        let mut editor = editor();
+        let mut editor = coherent_editor();
         let directory = tempfile::tempdir().unwrap();
         save_baseline(&mut editor, &directory.path().join("old.antitone"));
         let next = directory.path().join("next.antitone");
@@ -64,10 +64,10 @@ fn successful_new_or_open_retires_a_running_search_without_accepting_or_waiting_
                     editor.status.get(),
                 )
             });
-            let capture = &call.input.context.capture;
-            let area = capture.area();
+            let pixels = &call.input.context.pixels;
+            let area = pixels.area();
             let camera = crate::scan::CameraReference::new(
-                capture,
+                pixels,
                 crate::editor::tests::fixture_evaluation(),
                 &crate::editor::tests::fixture_gpu().1,
             )

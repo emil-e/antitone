@@ -1,6 +1,6 @@
 //! A cache hit bridges selection and the first drawable working frame.
 use super::{
-    Document, Error, Executor, GpuCaptureProxy, NativePhoto, PhotoId, PhotoView, Rect, Visit,
+    Document, Error, Executor, GpuCaptureProxy, LoadedSource, PhotoId, PhotoView, Rect, Visit,
 };
 use crate::{
     acquisition::Acquisition, application::Task, rendering::preview::PreviewRenderer,
@@ -106,14 +106,18 @@ impl Camera {
 }
 
 impl Visit {
-    pub(super) fn native_arrived(&mut self, photo: Option<&NativePhoto>, executor: &Executor<'_>) {
-        let Some(photo) = photo else {
+    pub(super) fn native_arrived(
+        &mut self,
+        source: Option<&LoadedSource>,
+        executor: &Executor<'_>,
+    ) {
+        let Some(source) = source else {
             self.preview.clear();
             self.camera.release_upload();
             return;
         };
         if let Some(hit) = self.camera.cached() {
-            if hit.key == photo.key {
+            if &hit.key == source.key() {
                 self.preview.set_proxy(hit.proxy.clone());
             } else {
                 self.preview.clear();
@@ -123,9 +127,9 @@ impl Visit {
         }
 
         // A slow disk hit may still be useful. Never generate a proxy from
-        // the capture here: the requested working image gets the GPU first.
+        // the source here: the requested working image gets the GPU first.
         if let Some(lookup) = self.camera.lookup.take() {
-            let key = photo.key.clone();
+            let key = source.key().clone();
             self.preview.prepare_proxy(
                 async move {
                     Ok(lookup
@@ -143,10 +147,14 @@ impl Visit {
 impl PhotoView {
     pub(in crate::editor) fn drawable_area(&self) -> Option<Rect> {
         let visit = self.0.visit.borrow();
-        visit.source.loaded().map(NativePhoto::area).or_else(|| {
-            let hit = visit.camera.current(&self.0.shared.reader, visit.id())?;
-            Some(crate::source_recipe::SourceRecipe::from_key(&hit.key).area())
-        })
+        visit
+            .source
+            .loaded()
+            .map(|source| source.area())
+            .or_else(|| {
+                let hit = visit.camera.current(&self.0.shared.reader, visit.id())?;
+                Some(crate::source_recipe::SourceRecipe::from_key(&hit.key).area())
+            })
     }
 
     pub(in crate::editor) fn pending_proxy(&self) -> Option<Arc<GpuCaptureProxy>> {

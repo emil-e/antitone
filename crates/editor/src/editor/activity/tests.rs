@@ -293,11 +293,13 @@ fn export_blocks_the_workspace_before_its_progress_modal_becomes_prominent() {
 #[test]
 fn matching_success_retires_source_and_measurement_activity() {
     for operation in [0, 2] {
-        let mut editor = fixture();
-        add_ready_fixture(&mut editor);
-        if operation == 2 {
-            editor = crate::editor::tests::with_document_services(editor);
-        }
+        let editor = if operation == 2 {
+            crate::editor::tests::authored_fixture(&["patches.dng"])
+        } else {
+            let mut editor = fixture();
+            add_ready_fixture(&mut editor);
+            editor
+        };
         let hold = crate::background::testing::pause();
         crate::application::test_support::with_application(editor, |app| {
             if operation == 2 {
@@ -313,10 +315,8 @@ fn matching_success_retires_source_and_measurement_activity() {
                     source_completion = Some(ready);
                 }
                 _ => {
-                    let source = editor.document.view().loaded().unwrap().capture.clone();
+                    let source = editor.document.view().loaded().unwrap();
                     let area = source.area();
-                    // The synthetic SDK source marks its repeated borders ineligible.
-                    // This scenario needs a successful pick, not a rejected capture.
                     editor.set_test_pick_region(Some(Coverage::rectangle(Rect {
                         x: area.x + 8,
                         y: area.y + 8,

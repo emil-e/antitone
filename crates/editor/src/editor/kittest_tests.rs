@@ -272,7 +272,7 @@ fn same_detail(
     shown: &crate::rendering::preview::DisplayFrame,
     previous: &crate::rendering::preview::DisplayFrame,
 ) -> bool {
-    let source = editor.document.view().loaded().unwrap().capture;
+    let source = editor.document.view().loaded().unwrap();
     shown.frame() == previous.frame()
         && shown.matches_camera(&source)
         && previous.matches_camera(&source)

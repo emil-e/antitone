@@ -155,7 +155,7 @@ fn failed_map_acceptance_restores_transient_edit_without_accepting_document_chan
     let undo = editor
         .history_label(crate::editor::history::Direction::Undo)
         .map(str::to_owned);
-    let pixels = editor.document.view().loaded().unwrap().capture.clone();
+    let pixels = editor.document.view().loaded().unwrap();
     let reference = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
         .join("tests/fixtures/raw/bare-light.dng");
     with_application(editor, |app| {
@@ -176,10 +176,7 @@ fn failed_map_acceptance_restores_transient_edit_without_accepting_document_chan
         app.read(|e| {
             assert!(e.document.flat_edit().is_none() && e.test_pick().is_none());
             assert_eq!(e.document.accepted().project, original);
-            assert!(Arc::ptr_eq(
-                &pixels,
-                &e.document.view().loaded().unwrap().capture
-            ));
+            assert!(Arc::ptr_eq(&pixels, &e.document.view().loaded().unwrap()));
             assert!(!e.document.view().showing_source());
             assert_eq!(
                 e.dialogs.message().unwrap().title,
@@ -257,10 +254,10 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
     .write();
     let image = Reference {
         path: reference.path().into(),
-        capture: LoadedSource::capture(LoadedCapture::open(reference.path()).unwrap()),
+        source: LoadedSource::capture(LoadedCapture::open(reference.path()).unwrap()),
         preview: editor.display.photo_preview(),
     };
-    let area = image.capture.area();
+    let area = image.source.area();
     assert!(area.x > 0 && area.y > 0);
     let region = Rect {
         x: area.x + 25,

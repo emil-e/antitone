@@ -85,7 +85,7 @@ fn grading_history_preserves_the_pending_visit_and_its_source_request() {
                     .view()
                     .loaded()
                     .unwrap()
-                    .key
+                    .key()
                     .path()
                     .ends_with("roll-1.dng")
             );
@@ -176,7 +176,7 @@ fn undoing_the_input_mode_retires_the_visit_but_shares_the_pending_capture() {
             (id, editor.visit_lifetime())
         });
         let digital = held.wait_in(app, Duration::from_secs(15));
-        let physical = digital.key.clone();
+        let expected = crate::source_recipe::SourceKey::from(digital.key.clone());
 
         app.enter(|editor, cx| editor.restore_history(Direction::Undo, cx));
         assert!(!visit.is_live());
@@ -189,9 +189,9 @@ fn undoing_the_input_mode_retires_the_visit_but_shares_the_pending_capture() {
             assert_eq!(editor.document.view().id(), Some(id));
             assert!(editor.document.accepted().project.input.is_negative());
             let ready = editor.document.view().loaded().unwrap();
-            assert_eq!(ready.key, physical.into());
+            assert_eq!(ready.key(), &expected);
             assert!(
-                ready.reference.is_none(),
+                editor.document.accepted().exposure_slot(id).get().is_none(),
                 "Film did not meter a Digital reference"
             );
             assert!(held.take().is_none());
@@ -225,7 +225,7 @@ fn history_replaces_the_visit_when_the_same_photo_points_to_another_file() {
         app.run_until(Duration::from_secs(15), |editor| {
             !editor.document.view().loading()
         });
-        app.read(|editor| assert_eq!(editor.document.view().loaded().unwrap().key.path(), copy));
+        app.read(|editor| assert_eq!(editor.document.view().loaded().unwrap().key().path(), copy));
 
         app.enter(|editor, cx| editor.restore_history(Direction::Undo, cx));
         let restored = held.wait_in(app, Duration::from_secs(15));
@@ -238,7 +238,7 @@ fn history_replaces_the_visit_when_the_same_photo_points_to_another_file() {
         app.read(|editor| {
             assert_eq!(editor.document.view().id(), Some(id));
             assert_eq!(
-                editor.document.view().loaded().unwrap().key.path(),
+                editor.document.view().loaded().unwrap().key().path(),
                 original
             );
         });
@@ -306,7 +306,7 @@ fn rapid_history_retires_old_photo_presentation_in_both_source_delivery_orders()
                             .view()
                             .loaded()
                             .unwrap()
-                            .key
+                            .key()
                             .path()
                             .ends_with("roll-1.dng")
                     )
@@ -337,7 +337,7 @@ fn rapid_history_retires_old_photo_presentation_in_both_source_delivery_orders()
                         .view()
                         .loaded()
                         .unwrap()
-                        .key
+                        .key()
                         .path()
                         .ends_with("roll-0.dng")
                 )
@@ -362,7 +362,7 @@ fn rapid_history_retires_old_photo_presentation_in_both_source_delivery_orders()
                         .view()
                         .loaded()
                         .unwrap()
-                        .key
+                        .key()
                         .path()
                         .ends_with("roll-0.dng")
                 );

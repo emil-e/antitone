@@ -1,69 +1,52 @@
-//! A photograph's sensor measurements and optional Digital starting exposure.
+//! Load a photo’s complete source independently of Digital metering.
 use super::{PhotoFacts, Photos};
 use crate::{
     Error,
     capture::Priority,
     evaluation::Context,
-    exposure_reference::ReferenceExposure,
     geometry::Orientation,
     gpu::submission::Queue,
     processing::InputSettings,
-    source_recipe::{LoadedSource, SourceKey},
+    source_recipe::{Inputs, LoadedSource},
 };
 use std::{path::PathBuf, sync::Arc};
 
-#[derive(Clone)]
-pub struct NativePhoto {
-    pub key: SourceKey,
-    pub capture: Arc<LoadedSource>,
-    pub reference: Option<ReferenceExposure>,
-}
-
-impl NativePhoto {
-    pub fn area(&self) -> crate::raw::Rect {
-        self.key.info().area.into()
-    }
-
+impl Photos {
     pub async fn ensure_reference(
-        &mut self,
-        photos: &Photos,
+        &self,
+        source: &LoadedSource,
         facts: Arc<PhotoFacts>,
         context: &Context,
         queue: &Queue,
     ) -> Result<(), Error> {
-        if !facts.matches_key(&self.key) {
+        if !facts.matches_key(source.key()) {
             return Err(Error::Project(
                 "reference belongs to a different source".into(),
             ));
         }
-        let capture = match self.capture.inputs() {
-            crate::source_recipe::Inputs::Capture(capture) => Some(capture.clone()),
-            crate::source_recipe::Inputs::Rgb(_) => None,
+        let capture = match source.inputs() {
+            Inputs::Capture(capture) => Some(capture.clone()),
+            Inputs::Rgb(_) => None,
         };
-        self.reference = Some(
-            photos
-                .starting_exposure(
-                    &self.key,
-                    facts,
-                    capture,
-                    Priority::Foreground,
-                    context,
-                    queue,
-                )
-                .await?,
-        );
+        self.starting_exposure(
+            source.key(),
+            facts,
+            capture,
+            Priority::Foreground,
+            context,
+            queue,
+        )
+        .await?;
         Ok(())
     }
-}
 
-impl Photos {
-    /// A pending or completed capture can survive a change of interpretation.
-    pub fn capture(
+    /// A pending or completed source load can survive a change of interpretation.
+    pub fn load_source(
         &self,
         locator: PathBuf,
         facts: Arc<PhotoFacts>,
         orientation: Option<Orientation>,
-    ) -> impl Future<Output = Result<NativePhoto, Error>> + use<> {
+    ) -> impl Future<Output = Result<Arc<LoadedSource>, Error>> + use<> {
         let photos = self.clone();
         async move {
             let at_source = |error| match error {
@@ -77,18 +60,12 @@ impl Photos {
                 .map_err(at_source)?;
             crate::project::require_orientation(orientation, facts.initial_orientation())
                 .map_err(at_source)?;
-            let capture = key
-                .load(photos.captures.as_ref(), Priority::Foreground)
+            key.load(photos.captures.as_ref(), Priority::Foreground)
                 .await
                 .map_err(|error| match error {
                     Error::Project(_) => error,
                     _ => at_source(error),
-                })?;
-            Ok(NativePhoto {
-                key,
-                capture,
-                reference: facts.reference.get().cloned(),
-            })
+                })
         }
     }
 
@@ -100,20 +77,20 @@ impl Photos {
         orientation: Option<Orientation>,
         context: &Context,
         queue: &Queue,
-    ) -> impl Future<Output = Result<NativePhoto, Error>> + use<> {
-        let capture = self.capture(locator, facts.clone(), orientation);
+    ) -> impl Future<Output = Result<Arc<LoadedSource>, Error>> + use<> {
+        let load = self.load_source(locator, facts.clone(), orientation);
         let photos = self.clone();
         let meter = !input.is_negative();
         let context = context.clone();
         let queue = queue.clone();
         async move {
-            let mut photo = capture.await?;
+            let source = load.await?;
             if meter {
-                photo
-                    .ensure_reference(&photos, facts, &context, &queue)
+                photos
+                    .ensure_reference(&source, facts, &context, &queue)
                     .await?;
             }
-            Ok(photo)
+            Ok(source)
         }
     }
 }
@@ -140,8 +117,11 @@ mod tests {
         let photos = Photos {
             captures: Arc::new(Existing(source)),
         };
-        let result =
-            pollster::block_on(photos.capture(file.path().into(), facts, Some(Default::default())));
+        let result = pollster::block_on(photos.load_source(
+            file.path().into(),
+            facts,
+            Some(Default::default()),
+        ));
         assert!(matches!(result, Err(Error::Project(_))));
     }
 }

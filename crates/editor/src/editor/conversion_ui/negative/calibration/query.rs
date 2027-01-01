@@ -21,9 +21,9 @@ pub(in crate::editor::conversion_ui) fn reference(
     coverage: Coverage,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Reference, Error> {
-    let source = context.source();
+    let source = context.recipe();
     let samples = Samples::new(gpu, &source, coverage, cancelled)?;
-    let light = source.original(&context.capture, context.correction.gpu()?)?;
+    let light = source.original(&context.pixels, context.correction.gpu()?)?;
     let mean = samples.mean(light, cancelled)?;
     if mean.min_element() <= 0. {
         return Err(Error::UnusableSample(

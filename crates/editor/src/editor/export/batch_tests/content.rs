@@ -105,7 +105,8 @@ fn digital_export_meters_an_existing_film_capture_without_reloading_it() {
         editor.add_raws(vec![file.path().to_owned()], cx);
     });
     let visit = editor.document.view().loaded().unwrap();
-    assert!(visit.reference.is_none());
+    let id = editor.document.view().id().unwrap();
+    assert!(editor.document.accepted().exposure_slot(id).get().is_none());
 
     // Capture Digital intent before another visit or thumbnail has performed metering.
     editor.document.fixture().project.input = crate::processing::InputSettings::Digital {};
@@ -116,7 +117,7 @@ fn digital_export_meters_an_existing_film_capture_without_reloading_it() {
     let Input::Ready(ready) = &request.photos[0].input else {
         panic!("the loaded capture should survive a change of interpretation");
     };
-    assert!(Arc::ptr_eq(&ready.capture, &visit.capture));
+    assert!(Arc::ptr_eq(ready, &visit));
     let mut services = editor.output_services().unwrap();
     services.captures = ProviderFixture::observing(services.captures, |_, _| {
         panic!("metering should use the existing sensor data");

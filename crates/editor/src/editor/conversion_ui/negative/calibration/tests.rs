@@ -63,7 +63,7 @@ fn measured_reference(editor: &Editor, region: crate::coverage::Coverage) -> que
     let context = editor.source_context().unwrap();
     let gpu = measurement::query_gpu(editor.gpu.as_ref()).unwrap();
     let reference = crate::sampling::camera::reference_coverage(
-        &context.capture,
+        &context.pixels,
         context.correction.map().map(std::sync::Arc::as_ref),
         region,
         &gpu.evaluation,
@@ -93,7 +93,7 @@ fn reference_accepts_positive_camera_light_below_one_code_but_not_zero() {
         let editor = setup(file.path().to_str().unwrap());
         let gpu = editor.gpu.as_ref().unwrap();
         let mut context = editor.source_context().unwrap();
-        let area = context.capture.area();
+        let area = context.pixels.area();
         let map = crate::flat_field::FlatField::from_nodes(
             [area.x, area.y, area.width, area.height],
             [2, 2],
@@ -201,7 +201,7 @@ fn gamma_picker_uses_film_base_at_submit_and_edits_only_gamma_balance() {
     let matrix = editor
         .source_context()
         .unwrap()
-        .capture
+        .pixels
         .info()
         .transforms
         .unity;

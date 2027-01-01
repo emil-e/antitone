@@ -68,7 +68,7 @@ fn paint_selection(app: &mut TestApplication<'_, ()>, viewer: &Browser) {
         renderer.render(&context, &output).unwrap();
         native
             .as_ref()
-            .is_none_or(|photo| painted.view().matches_camera(&photo.capture))
+            .is_none_or(|photo| painted.view().matches_camera(photo))
     });
 }
 
@@ -161,7 +161,7 @@ fn a_disk_preview_survives_browsing_in_another_viewer_and_hands_off_to_native() 
         assert!(returning.resume());
         app.run_until(WAIT, |_| !left.loading());
         let native = left.loaded().unwrap();
-        assert_eq!(native.key.inputs().first(), &native_key);
+        assert_eq!(native.key().inputs().first(), &native_key);
         assert!(
             left.preview()
                 .developed_proxy()
@@ -182,8 +182,8 @@ fn a_disk_preview_survives_browsing_in_another_viewer_and_hands_off_to_native() 
             !right.loading()
         });
         assert!(Arc::ptr_eq(
-            native.capture.inputs().first(),
-            right.loaded().unwrap().capture.inputs().first()
+            native.inputs().first(),
+            right.loaded().unwrap().inputs().first()
         ));
         drop(left);
         drop(right);
@@ -308,7 +308,7 @@ fn a_warm_digital_preview_cannot_supply_another_registrations_starting_exposure(
             &upload,
             right.preview().developed_proxy().unwrap()
         ));
-        let reference = right.loaded().unwrap().reference.unwrap();
+        let reference = fresh.accepted().exposure_slot(b).get().unwrap().clone();
         assert_eq!(
             right.photograph().unwrap().neutral.starting_exposure(),
             Some(&reference)

@@ -10,14 +10,14 @@ pub(in crate::editor) fn capture_selected_demand(editor: &mut Editor) {
         Some(registered_files(&document, id).expect("registered fixture photo"));
 }
 
-pub(in crate::editor) fn complete(editor: &mut Editor, result: Result<NativePhoto, String>) {
+pub(in crate::editor) fn complete(editor: &mut Editor, result: Result<Arc<LoadedSource>, String>) {
     editor.source_result(result);
 }
 
 pub(in crate::editor) fn pending(
     editor: &mut Editor,
     cx: &UiContext<'_, Editor>,
-) -> oneshot::Sender<Result<NativePhoto, String>> {
+) -> oneshot::Sender<Result<Arc<LoadedSource>, String>> {
     let (reply, result) = oneshot::channel();
     editor.document.view().acquisition_mut().task = cx.spawn(move |cx| async move {
         if let Ok(result) = result.await {

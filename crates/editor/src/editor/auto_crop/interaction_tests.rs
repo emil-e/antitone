@@ -153,10 +153,11 @@ fn captured_loaded_source_keys_accept_locator_aliases_but_reject_foreign_inputs(
             let file = if foreign {
                 thumbnails::FileKey::from_locator(&directory.path().join("foreign.ARW"))
             } else {
-                ready.key.file().clone()
+                ready.key().file().clone()
             };
-            ready.key =
-                crate::capture::CaptureKey::for_load(&locator, file, ready.key.info()).into();
+            *ready = ready.fixture_with_key(
+                crate::capture::CaptureKey::for_load(&locator, file, ready.key().info()).into(),
+            );
         }
         let before = editor.document.accepted().project.clone();
         editor.begin_auto_crop_review(vec![id]);

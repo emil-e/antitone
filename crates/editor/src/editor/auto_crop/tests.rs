@@ -104,8 +104,8 @@ pub(super) fn unprepared_fixture() -> (Editor, tempfile::TempDir) {
         .source = crate::project::Source::capture(path.clone());
     let info = {
         let mut ready = editor.document.view().loaded_mut().unwrap();
-        let info = ready.key.info().clone();
-        ready.key = crate::capture::CaptureKey::new(&path, &info).into();
+        let info = ready.key().info().clone();
+        *ready = ready.fixture_with_key(crate::capture::CaptureKey::new(&path, &info).into());
         info
     };
     for i in 1..4 {
@@ -156,7 +156,7 @@ fn browse(editor: &mut Editor, index: usize, cx: &UiContext<'_, Editor>) {
     let mut ready = editor.document.view().take_loaded().unwrap();
     editor.select_roll_photo(index, egui::Modifiers::NONE, cx);
     let id = editor.document.view().id().unwrap();
-    ready.key = editor.document.accepted().source_key(id).unwrap();
+    ready = ready.fixture_with_key(editor.document.accepted().source_key(id).unwrap());
     crate::editor::source::testing::complete(editor, Ok(ready));
 }
 
@@ -878,14 +878,16 @@ fn unavailable_photo_proposal_does_not_replace_a_manual_draft() {
     let viewport = e.document.view().viewport();
     {
         let mut ready = e.document.view().loaded_mut().unwrap();
-        let mut incompatible = ready.key.info().clone();
+        let mut incompatible = ready.key().info().clone();
         incompatible.transforms.unity.x_axis.x *= 1.01;
-        ready.key = crate::capture::CaptureKey::for_load(
-            ready.key.path(),
-            ready.key.file().clone(),
-            &incompatible,
-        )
-        .into();
+        *ready = ready.fixture_with_key(
+            crate::capture::CaptureKey::for_load(
+                ready.key().path(),
+                ready.key().file().clone(),
+                &incompatible,
+            )
+            .into(),
+        );
     }
     with_application(e, |app| {
         suggest_photo_crop(app);
@@ -900,8 +902,8 @@ fn unavailable_photo_proposal_does_not_replace_a_manual_draft() {
             assert!(matches!(warnings.as_slice(), [(id, message)]
                 if *id == photo && message.contains("Automatic crop unavailable")));
 
-            e.document.view().loaded_mut().unwrap().key =
-                e.document.accepted().source_key(photo).unwrap();
+            let mut ready = e.document.view().loaded_mut().unwrap();
+            *ready = ready.fixture_with_key(e.document.accepted().source_key(photo).unwrap());
         });
         suggest_photo_crop(app);
         app.update(|e| {

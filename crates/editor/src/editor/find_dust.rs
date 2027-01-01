@@ -189,7 +189,7 @@ fn detect(
         .ok_or("Missing camera evaluation services")?;
     let search = services.detector.clone();
     let native = match view.loaded() {
-        Some(ready) => futures_util::future::Either::Left(std::future::ready(Ok(ready.capture))),
+        Some(ready) => futures_util::future::Either::Left(std::future::ready(Ok(ready))),
         None => {
             let key = document.source_key(photo_id).map_err(|e| e.to_string())?;
             let provider = services
@@ -213,10 +213,10 @@ fn detect(
     let recipe = view.photograph().map_err(|e| e.to_string());
     Ok(async move {
         let native = native.await?;
-        let capture = native.clone();
+        let source = native.clone();
         let suggestions = crate::background::run(move |cancel| {
             search.find(
-                &capture,
+                &source,
                 &gpu.evaluation,
                 &gpu.queue,
                 composition,
@@ -236,7 +236,7 @@ fn detect(
                 })
                 .collect(),
             patches: Arc::new(patches::Inputs {
-                capture: native,
+                source: native,
                 recipe,
             }),
         })
@@ -288,7 +288,7 @@ impl Review {
             let selected: Vec<_> = checked(&choice.candidates, self.sensitivity)
                 .map(|(rank, c)| (rank, c.suggestion.point, c.suggestion.mask.clone()))
                 .collect();
-            (selected, choice.patches.capture.clone())
+            (selected, choice.patches.source.clone())
         };
         if !selected.is_empty()
             && let Err(error) = self.apply(cx, selected, native)
@@ -555,7 +555,7 @@ impl Review {
                 let reporter = activity.reporter();
                 let work = async {
                     let context = source::Context {
-                        capture: native,
+                        pixels: native,
                         reference: None,
                         correction: correction.acquire().await?.into(),
                     };

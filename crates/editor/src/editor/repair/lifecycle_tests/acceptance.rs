@@ -379,11 +379,12 @@ fn impossible_stroke_is_rejected_whole_without_changing_existing_repairs() {
                 width: 96,
                 height: 96,
             };
-            let mut ready = e.document.view().loaded_mut().unwrap();
-            let mut info = ready.key.info().clone();
+            let ready = e.document.view().loaded().unwrap();
+            let mut info = ready.info().clone();
             info.area = [active.x, active.y, active.width, active.height];
-            ready.key = crate::capture::CaptureKey::new(ready.key.path(), &info).into();
-            drop(ready);
+            let key = crate::capture::CaptureKey::new(ready.key().path(), &info);
+            let cropped = ready.fixture_with_key(key.into());
+            e.document.view().set_loaded(Some(cropped));
 
             let before = e.history_snapshot();
             e.begin_repair_mask(None);
@@ -670,7 +671,7 @@ fn graph_completion_keeps_photo_basis_and_does_not_invalidate_an_independent_ref
     }
     let recipe = capture(&e);
     let photo = e.source_context().unwrap();
-    let scan = photo.capture.clone();
+    let scan = photo.pixels;
 
     let gpu = e.gpu.clone().unwrap();
     let input =
@@ -687,9 +688,14 @@ fn graph_completion_keeps_photo_basis_and_does_not_invalidate_an_independent_ref
         })
         .collect::<Vec<_>>();
     let other = super::super::super::tests::authored_fixture(&["bare-light.dng"]);
-    let reference = other.document.view().take_loaded().unwrap();
-    let reference_scan = reference.capture.clone();
-    let reference_scan_reference = reference.reference.clone();
+    let reference_id = other.document.view().id().unwrap();
+    let reference_scan = other.document.view().take_loaded().unwrap();
+    let reference_ev = other
+        .document
+        .accepted()
+        .exposure_slot(reference_id)
+        .get()
+        .map(|reference| reference.ev());
     assert!(
         crate::scan::ImageSource::from_recipe(
             &reference_scan,
@@ -702,22 +708,16 @@ fn graph_completion_keeps_photo_basis_and_does_not_invalidate_an_independent_ref
     let wrong_source = crate::scan::ImageSource::new(
         &reference_scan,
         recipe.neutral.input(),
-        reference_scan_reference
-            .as_ref()
-            .map(|reference| reference.ev()),
+        reference_ev,
         None,
         &gpu.evaluation,
         &gpu.queue,
     )
     .unwrap();
-    let uncorrected = photo.capture.clone();
-    let uncorrected_reference = photo.reference.clone();
     let wrong_correction = crate::scan::ImageSource::new(
-        &uncorrected,
+        &scan,
         recipe.neutral.input(),
-        uncorrected_reference
-            .as_ref()
-            .map(|reference| reference.ev()),
+        photo.reference.as_ref().map(|reference| reference.ev()),
         None,
         &gpu.evaluation,
         &gpu.queue,
@@ -740,7 +740,9 @@ fn graph_completion_keeps_photo_basis_and_does_not_invalidate_an_independent_ref
     with_application(e, |app| {
         paint(app);
         app.pump();
-        app.update(|e| super::super::super::tests::paused_reference_fixture(e, reference, None));
+        app.update(|e| {
+            super::super::super::tests::paused_reference_fixture(e, reference_scan.clone(), None)
+        });
         drop(hold);
         app.run_until(Duration::from_secs(15), |e| {
             e.document
@@ -765,7 +767,7 @@ fn graph_completion_keeps_photo_basis_and_does_not_invalidate_an_independent_ref
             let reference = flat.reference.as_ref().unwrap();
             assert!(reference.preview.working.requested_capture().is_none());
             assert!(Arc::ptr_eq(
-                reference.capture.inputs().first(),
+                reference.source.inputs().first(),
                 reference_scan.inputs().first()
             ));
             completed.clone()
@@ -839,7 +841,7 @@ fn navigation_discards_the_unfinished_stroke_and_returning_can_start_a_new_one()
             queue(e, [50, 50], cx);
         });
         let call = gate.next(app);
-        let captured = call.input.context.capture.clone();
+        let captured = call.input.context.pixels.clone();
         app.enter(|e, cx| {
             e.select_roll_photo(index, egui::Modifiers::NONE, cx);
             assert_eq!(e.document.view().id(), Some(other));
@@ -858,7 +860,7 @@ fn navigation_discards_the_unfinished_stroke_and_returning_can_start_a_new_one()
             assert!(e.document.accepted().repairs(other).is_none());
             assert!(!Arc::ptr_eq(
                 captured.inputs().first(),
-                e.document.view().loaded().unwrap().capture.inputs().first()
+                e.document.view().loaded().unwrap().inputs().first()
             ));
         });
         let index = app.read(|e| {
@@ -945,7 +947,7 @@ fn rapid_stroke_batches_publish_every_accepted_repair_with_the_latest_grade_afte
     let mut e = coherent_editor();
     e.begin_repair();
     let source = e.document.view().id().unwrap();
-    let area = e.source_context().unwrap().capture.area();
+    let area = e.source_context().unwrap().pixels.area();
     assert!(
         area.width >= 80 && area.height >= 80,
         "fixture needs room for64 separate masks and valid donor exteriors"

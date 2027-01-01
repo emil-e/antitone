@@ -290,7 +290,7 @@ fn repaired_selected_preview_paints_until_the_detailed_view_is_actually_ready() 
                     view.capture()
                         .recipe()
                         .is_some_and(|recipe| recipe.repairs.len() == 1)
-                        && view.matches_camera(&e.document.view().loaded().unwrap().capture)
+                        && view.matches_camera(&e.document.view().loaded().unwrap())
                 })
         });
         h.step();

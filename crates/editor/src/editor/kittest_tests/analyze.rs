@@ -951,7 +951,7 @@ fn recovery_shares_one_editable_outline_across_layouts_and_photo_visits() {
         assert_ne!(edited, prior);
         harness.read(|editor| assert_eq!(editor.document.accepted().project, before));
         let visit = harness.read(|editor| editor.visit_lifetime());
-        let original = harness.read(|editor| editor.document.view().loaded().unwrap().capture);
+        let original = harness.read(|editor| editor.document.view().loaded().unwrap());
         visit_photo(&mut harness, before.photos[1].id);
         harness.read(|editor| assert_ne!(editor.document.view().id(), first));
         assert!(!visit.is_live());
@@ -959,7 +959,7 @@ fn recovery_shares_one_editable_outline_across_layouts_and_photo_visits() {
             let working = &editor.document.view().preview().working;
             working.displayed.as_ref().is_some_and(|view| {
                 view.is_inspection()
-                    && view.matches_camera(&editor.document.view().loaded().unwrap().capture)
+                    && view.matches_camera(&editor.document.view().loaded().unwrap())
                     && !view.matches_camera(&original)
             })
         });

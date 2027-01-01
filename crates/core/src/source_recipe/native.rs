@@ -120,6 +120,15 @@ impl LoadedSource {
         self.inputs.first().capture_flip()
     }
 
+    /// Controller fixtures can exercise a different registration without decoding another file.
+    #[cfg(feature = "test-fixtures")]
+    pub fn fixture_with_key(&self, key: SourceKey) -> Arc<Self> {
+        Arc::new(Self {
+            key,
+            inputs: self.inputs.clone(),
+        })
+    }
+
     pub fn capture(capture: Arc<LoadedCapture>) -> Arc<Self> {
         Arc::new(capture.into())
     }

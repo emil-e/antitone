@@ -174,7 +174,7 @@ fn cancelling_input_confirmation_preserves_the_visit_source_and_history() {
         .exposure = 0.25;
     editor.record_edit(before, "Exposure", None);
     let accepted = editor.document.accepted().project.clone();
-    let source = editor.document.view().loaded().unwrap().capture.clone();
+    let source = editor.document.view().loaded().unwrap();
     let view = editor.visit_lifetime();
     with_application(editor, |app| {
         app.enter(|editor, cx| {
@@ -184,7 +184,7 @@ fn cancelling_input_confirmation_preserves_the_visit_source_and_history() {
             assert!(editor.dialogs.is_open());
             assert!(view.is_live());
             assert!(Arc::ptr_eq(
-                &editor.document.view().loaded().unwrap().capture,
+                &editor.document.view().loaded().unwrap(),
                 &source
             ));
         });
@@ -195,7 +195,7 @@ fn cancelling_input_confirmation_preserves_the_visit_source_and_history() {
         app.read(|editor| {
             assert!(view.is_live());
             assert!(Arc::ptr_eq(
-                &editor.document.view().loaded().unwrap().capture,
+                &editor.document.view().loaded().unwrap(),
                 &source
             ));
             assert_eq!(editor.document.accepted().project, accepted);

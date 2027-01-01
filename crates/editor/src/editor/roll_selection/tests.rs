@@ -283,7 +283,7 @@ fn removing_every_photo_clears_working_images_and_stale_replies_but_keeps_roll_b
             expected.photos.clear();
             let ready = editor.document.view().take_loaded().unwrap();
             let obsolete = crate::editor::source::testing::pending(editor, cx);
-            let source = Arc::downgrade(&ready.capture);
+            let source = Arc::downgrade(&ready);
             editor.remove_selected_photos(editor.document.selection().ids().to_vec(), cx);
             assert_eq!(editor.document.accepted().project, expected);
             assert!(editor.document.view().id().is_none());

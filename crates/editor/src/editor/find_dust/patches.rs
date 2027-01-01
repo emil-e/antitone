@@ -12,7 +12,7 @@ use std::sync::Arc;
 const PATCH_SIZE: [u32; 2] = [65; 2];
 
 pub(super) struct Inputs {
-    pub(super) capture: Arc<crate::source_recipe::LoadedSource>,
+    pub(super) source: Arc<crate::source_recipe::LoadedSource>,
     pub(super) recipe: Result<ImageRecipe, String>,
 }
 
@@ -68,7 +68,7 @@ pub(super) fn load_visible(
             let renderer = renderer.ok_or("Missing display services")?;
             let points = needed.iter().map(|(_, p)| *p).collect();
             let recipe = inputs.recipe.as_ref().map_err(Clone::clone)?;
-            render(points, &inputs.capture, recipe, &renderer)
+            render(points, &inputs.source, recipe, &renderer)
                 .await
                 .map_err(|e| e.to_string())
         }
@@ -102,11 +102,11 @@ pub(super) fn load_visible(
 
 pub(super) async fn render(
     proposals: Vec<[u32; 2]>,
-    capture: &Arc<crate::source_recipe::LoadedSource>,
+    source: &Arc<crate::source_recipe::LoadedSource>,
     recipe: &ImageRecipe,
     renderer: &PreviewRenderer,
 ) -> Result<Vec<Vec<u8>>, Error> {
-    let graded = renderer.graded_positive(capture, recipe)?;
+    let graded = renderer.graded_positive(source, recipe)?;
     let target = OutputTarget::Srgb;
     let mut graphs = std::collections::BTreeMap::new();
     let area = recipe.neutral.source.area();

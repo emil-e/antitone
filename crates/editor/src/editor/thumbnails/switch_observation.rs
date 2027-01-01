@@ -336,7 +336,7 @@ fn workload(
                 }
                 let accepted_view_seconds = selection_start.elapsed().as_secs_f64();
                 let selected_source = app
-                    .read(|e| e.document.view().loaded().map(|ready| ready.capture))
+                    .read(|e| e.document.view().loaded())
                     .ok_or("settled selection has no captured source")?;
                 calibration::source_bound(single_capture(&selected_source).raw().header())?;
                 let lease = Arc::downgrade(single_capture(&selected_source));

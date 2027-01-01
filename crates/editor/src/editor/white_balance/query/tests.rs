@@ -14,6 +14,8 @@ fn layer_picks_ignore_weight_but_grading_applies_it_at_original_pixel_centres() 
     );
     let gpu = measurement::query_gpu(editor.gpu.as_ref()).unwrap();
     let ready = editor.document.view().loaded().unwrap();
+    let document = editor.document.accepted();
+    let id = editor.document.view().id().unwrap();
     let patch = SourceRegion {
         x: ready.area().x + 8,
         y: ready.area().y + 8,
@@ -24,12 +26,12 @@ fn layer_picks_ignore_weight_but_grading_applies_it_at_original_pixel_centres() 
     let mut recipe = editor.document.photograph().unwrap();
     let source = &recipe.neutral.source;
     let samples = Samples::new(gpu, source, coverage, &|| false).unwrap();
-    let light = source.original(&ready.capture, None).unwrap();
+    let light = source.original(&ready, None).unwrap();
     let pick = |recipe: &ImageRecipe| {
         layer(
             gpu,
-            &ready.capture,
-            ready.reference.as_ref(),
+            &ready,
+            document.exposure_slot(id).get(),
             None,
             coverage,
             LayerInput::new(recipe.clone(), 0),
@@ -143,7 +145,7 @@ fn film_and_layer_picks_apply_the_scan_correction_once() {
         let gpu = editor.gpu.as_ref().unwrap();
         let film = baseline(
             gpu,
-            &context.capture,
+            &context.pixels,
             None,
             field.clone(),
             coverage,
@@ -153,7 +155,7 @@ fn film_and_layer_picks_apply_the_scan_correction_once() {
         .unwrap();
         let photo = layer(
             gpu,
-            &context.capture,
+            &context.pixels,
             None,
             field,
             coverage,
@@ -188,6 +190,8 @@ fn layer_queries_cancel_without_poisoning_later_queries() {
     );
     let gpu = measurement::query_gpu(editor.gpu.as_ref()).unwrap();
     let ready = editor.document.view().loaded().unwrap();
+    let document = editor.document.accepted();
+    let id = editor.document.view().id().unwrap();
     let area = ready.area();
     let coverage = Coverage::rectangle(SourceRegion {
         x: area.x + area.width / 3,
@@ -198,8 +202,8 @@ fn layer_queries_cancel_without_poisoning_later_queries() {
     let pick = |cancelled: &dyn Fn() -> bool| {
         layer(
             gpu,
-            &ready.capture,
-            ready.reference.as_ref(),
+            &ready,
+            document.exposure_slot(id).get(),
             None,
             coverage,
             LayerInput::capture(&editor).unwrap(),
@@ -242,7 +246,7 @@ fn white_balance_queries_include_black_camera_samples_in_a_usable_patch() {
         };
         let gpu = measurement::query_gpu(editor.gpu.as_ref()).unwrap();
         let context = editor.source_context().unwrap();
-        let scan = context.capture;
+        let scan = context.pixels;
         let available = context.reference.as_ref();
         let coverage = Coverage::rectangle(scan.area());
         let sampled = crate::scan::ImageSource::new(
@@ -328,7 +332,7 @@ fn white_balance_queries_keep_signed_working_light_and_recorded_hdr_exposure() {
     });
 
     for ev in [0., 8.] {
-        let scan = editor.source_context().unwrap().capture;
+        let scan = editor.source_context().unwrap().pixels;
         let scan_reference = Some(crate::exposure_reference::ReferenceExposure::Matched(
             crate::exposure_reference::StartingExposure {
                 ev,

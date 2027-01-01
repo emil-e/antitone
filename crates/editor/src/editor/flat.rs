@@ -349,7 +349,7 @@ impl FlatField {
 
 pub(super) struct Reference {
     pub path: PathBuf,
-    pub capture: Arc<LoadedSource>,
+    pub source: Arc<LoadedSource>,
     pub preview: PhotoPreview,
 }
 
@@ -407,9 +407,9 @@ impl tool::Tool for FlatTool {
         cx: &Context<'_>,
     ) -> Option<canvas::Paint> {
         let Reference {
-            capture, preview, ..
+            source, preview, ..
         } = self.reference.as_mut()?;
-        let composition = Composition::new(capture.area(), Default::default(), Default::default())
+        let composition = Composition::new(source.area(), Default::default(), Default::default())
             .expect("prepared source area");
         let blocked = cx.has_modal();
         let view = AreaView::new(canvas, &mut self.viewport, composition, blocked);
@@ -417,7 +417,7 @@ impl tool::Tool for FlatTool {
         let viewing = self.settings.get();
         let request = crate::photographic::parameters::ProcessingParameters::source_preview(
             viewing.exposure,
-            capture
+            source
                 .info()
                 .transforms
                 .viewing()
@@ -425,7 +425,7 @@ impl tool::Tool for FlatTool {
         )
         .and_then(PhotographRequest::inspection);
         let pixels = Pixels {
-            native: Some(capture),
+            native: Some(source),
             cached: None,
         };
         let result = request.and_then(|request| {
@@ -458,7 +458,7 @@ impl tool::Tool for FlatTool {
         let (Some(reference), Some(coverage)) = (self.reference.as_ref(), self.region) else {
             return Stay;
         };
-        let Some(region) = coverage.exact_rectangle(reference.capture.area()) else {
+        let Some(region) = coverage.exact_rectangle(reference.source.area()) else {
             let message = "Flat-field support must be an integer source rectangle";
             cx.status(message);
             cx.report(support_failed(message.into()));
@@ -473,7 +473,7 @@ impl tool::Tool for FlatTool {
         };
         let cache = display.corrections().clone();
         let measurement = estimate(
-            reference.capture.clone(),
+            reference.source.clone(),
             reference.path.clone(),
             region,
             display,
@@ -489,7 +489,7 @@ impl tool::Tool for FlatTool {
 }
 
 async fn estimate(
-    capture: Arc<LoadedSource>,
+    source: Arc<LoadedSource>,
     path: PathBuf,
     region: Rect,
     display: Arc<PreviewRenderer>,
@@ -501,7 +501,7 @@ async fn estimate(
         reference_field::estimate_from_light(
             display.evaluation(),
             display.queue(),
-            SourceRecipe::from_key(capture.key()).original(&capture, None)?,
+            SourceRecipe::from_key(source.key()).original(&source, None)?,
             region,
             || stop.is_cancelled(),
         )
@@ -601,12 +601,12 @@ async fn prepare_reference(
         async move { acquisition.proxies.cached(&renderer, &lookup).await },
         &cx.executor(),
     );
-    let capture = key
+    let source = key
         .load(captures.as_ref(), Priority::Foreground)
         .await
         .map_err(|error| format!("{}: {error}", path.display()))?;
 
-    let scan = capture.clone();
+    let scan = source.clone();
     let context = display.evaluation().clone();
     let queue = display.queue().clone();
     let region = crate::background::run(move |stop| {
@@ -627,7 +627,7 @@ async fn prepare_reference(
     Ok((
         Reference {
             path,
-            capture,
+            source,
             preview,
         },
         region,

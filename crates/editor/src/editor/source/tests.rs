@@ -135,15 +135,15 @@ fn acquisition_preserves_source_identity_and_authored_samples_outside_the_editor
     .unwrap();
     let photo = pollster::block_on(load).unwrap();
     assert_eq!(document.cache.charges().retained, 0);
-    assert_eq!(photo.key, document.accepted().source_key(id).unwrap());
+    assert_eq!(photo.key(), &document.accepted().source_key(id).unwrap());
     assert_eq!(
-        photo.key.path(),
+        photo.key().path(),
         document.accepted().capture_path(id).unwrap()
     );
-    let scan = photo.capture.inputs().first().clone();
+    let scan = photo.inputs().first().clone();
     let shared = pollster::block_on(capture_loading::CaptureProvider::load_capture(
         &scheduler,
-        photo.key.inputs().first().clone(),
+        photo.key().inputs().first().clone(),
         capture_loading::Priority::Foreground,
     ))
     .unwrap();

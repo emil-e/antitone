@@ -112,7 +112,7 @@ fn unavailable_reference_preparation_restores_working_context_and_preserves_fail
         .view()
         .loaded()
         .unwrap()
-        .key
+        .key()
         .path()
         .to_owned();
     let editor = crate::editor::tests::complete_reference_operation(
@@ -127,7 +127,7 @@ fn unavailable_reference_preparation_restores_working_context_and_preserves_fail
     assert!(!editor.interaction_blocked() && !editor.document.write.pending());
     assert!(editor.document.flat_edit().is_none() && editor.test_pick().is_none());
     assert!(visit.is_live());
-    assert_eq!(editor.document.view().loaded().unwrap().key.path(), path);
+    assert_eq!(editor.document.view().loaded().unwrap().key().path(), path);
     assert!(!editor.document.view().showing_source());
     assert_eq!(editor.document.accepted().project, before);
     assert_eq!(

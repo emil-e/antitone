@@ -451,7 +451,7 @@ fn reference_view_zoom_pan_and_cancel_leave_the_working_view_and_render_products
         let (photo, viewport, mode, displayed, visit) = harness.update(|e| {
             let viewer = e.document.view();
             (
-                viewer.loaded().unwrap().capture,
+                viewer.loaded().unwrap(),
                 viewer.viewport(),
                 e.document.view().showing_source(),
                 viewer
@@ -474,7 +474,7 @@ fn reference_view_zoom_pan_and_cancel_leave_the_working_view_and_render_products
             assert_eq!(viewer.viewport(), viewport);
             assert_eq!(e.document.view().showing_source(), mode);
             assert!(visit.is_live());
-            assert!(Arc::ptr_eq(&photo, &viewer.loaded().unwrap().capture));
+            assert!(Arc::ptr_eq(&photo, &viewer.loaded().unwrap()));
             assert!(Arc::ptr_eq(
                 &displayed,
                 viewer
@@ -509,7 +509,7 @@ fn reference_view_zoom_pan_and_cancel_leave_the_working_view_and_render_products
                     .reference
                     .as_ref()
                     .unwrap()
-                    .capture
+                    .source
                     .area()
             );
             assert_ne!(shown_area, e.document.view().loaded().unwrap().area());
@@ -682,7 +682,7 @@ fn correction_reset_preserves_a_completed_numeric_edit_and_finishes_without_anot
         harness.enter(|e, cx| e.add_raws(vec![fixture("illuminated-patches.dng")], cx));
         wait_opened_photo(&mut harness);
         harness.update(|e| {
-            let scan = e.source_context().unwrap().capture;
+            let scan = e.source_context().unwrap().pixels;
             e.set_dmin(Some(
                 crate::sampling::camera::reference(
                     &scan,
@@ -872,7 +872,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
                         .reference
                         .as_ref()
                         .unwrap()
-                        .capture
+                        .source
                         .area(),
                 )
                 .unwrap()
@@ -888,7 +888,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
                         .reference
                         .as_ref()
                         .unwrap()
-                        .capture
+                        .source
                         .area(),
                 )
                 .unwrap()
@@ -921,7 +921,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
                         .reference
                         .as_ref()
                         .unwrap()
-                        .capture
+                        .source
                         .area(),
                 )
                 .unwrap()

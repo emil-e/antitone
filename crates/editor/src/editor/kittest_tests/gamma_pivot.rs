@@ -237,9 +237,9 @@ fn roll_colour(h: &Harness<'_, Editor>, patch: Rect) -> DVec3 {
         let photo = editor
             .document
             .accepted()
-            .find_photo(ready.key.path())
+            .find_photo(ready.key().path())
             .unwrap();
-        let capture = &ready.capture;
+        let capture = &ready;
         let recipe = editor.document.photograph_for(photo).unwrap();
         let source = &recipe.neutral.source;
         let samples = crate::editor::measurement::query::Samples::new(
@@ -275,7 +275,7 @@ fn gamma_and_save_need_no_pixels_from_the_loading_photo() {
                 .document
                 .view()
                 .loaded()
-                .is_some_and(|ready| ready.key.path().file_name().unwrap() == "patches.dng")
+                .is_some_and(|ready| ready.key().path().file_name().unwrap() == "patches.dng")
         });
         stage(&mut h, "Conversion");
 

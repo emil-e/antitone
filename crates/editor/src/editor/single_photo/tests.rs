@@ -1,7 +1,7 @@
 use crate::{
     application::Application,
     editor::{
-        Activities, Document, NativePhoto, context::Context, correction, dialogs::Dialogs,
+        Activities, Document, context::Context, correction, dialogs::Dialogs,
         editing::session::Editing, flat::FlatField, fullscreen, measurement, status::Status,
         tests::captured_fixture, tool::ToolHost, ui, viewer::Viewer,
         workspace_input::WorkspaceInput,
@@ -32,11 +32,9 @@ fn controls_navigate_and_inspect_a_laid_out_photo_before_pixels_arrive() {
         measurement::Services::new(correction.handle(None), None, None),
     );
     viewer.reset(Some(id));
-    viewer.view().set_loaded(Some(NativePhoto {
-        reference: None,
-        capture: crate::source_recipe::LoadedSource::capture(captured_fixture()),
-        key,
-    }));
+    viewer.view().set_loaded(Some(
+        crate::source_recipe::LoadedSource::capture(captured_fixture()).fixture_with_key(key),
+    ));
     let flat = FlatField::new(
         viewer.settings(),
         editing.writer(),

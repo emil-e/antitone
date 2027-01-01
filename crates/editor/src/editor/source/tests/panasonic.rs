@@ -37,7 +37,7 @@ fn switching_input_stage_preserves_corrected_rw2_geometry() {
     let mut previous = None;
     for input in [InputSettings::default(), InputSettings::Digital {}] {
         opened.project.input = input;
-        let source = crate::editor::prepare_photo(&opened, id, &loader, None).capture;
+        let source = crate::editor::prepare_photo(&opened, id, &loader, None);
         assert_eq!(source.area(), corrected_area);
         let samples = camera_cells(source.inputs().first());
         assert_eq!(samples.len(), 82 * 82);

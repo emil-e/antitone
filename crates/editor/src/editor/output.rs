@@ -4,13 +4,13 @@ use crate::{
     cancellation::Cancellation,
     export::{FileFormat, Overwrite, Plan},
     image_recipe::ImageRecipe,
-    photo_acquisition::{NativePhoto, Photos},
+    photo_acquisition::Photos,
     source_recipe::LoadedSource,
 };
 use std::{collections::HashSet, ops::ControlFlow, path::Path};
 
 pub(super) struct PhotoRequest {
-    pub capture: Arc<LoadedSource>,
+    pub source: Arc<LoadedSource>,
     pub path: PathBuf,
     pub plan: Plan,
     pub recipe: ImageRecipe,
@@ -101,7 +101,7 @@ impl Services {
                 )
                 .await;
             let result = match prepared {
-                // Borrow so this iteration retains the capture through progress reporting.
+                // Borrow so this iteration retains the source through progress reporting.
                 ControlFlow::Continue(ref photo) => {
                     self.export_photo(
                         photo,
@@ -167,19 +167,19 @@ impl Services {
                 None => backend,
             };
             let photos = Photos { captures };
-            let mut native = match photo.input {
-                Input::Ready(native) => *native,
+            let source = match photo.input {
+                Input::Ready(source) => source,
                 Input::Acquire(locator) => {
                     photos
-                        .capture(locator, photo.facts.clone(), registered.orientation)
+                        .load_source(locator, photo.facts.clone(), registered.orientation)
                         .await?
                 }
             };
-            // A capture from a Film visit may not have been metered for Digital yet.
+            // A source from a Film visit may not have been metered for Digital yet.
             if !photo.project.input.is_negative() {
-                native
+                photos
                     .ensure_reference(
-                        &photos,
+                        &source,
                         photo.facts.clone(),
                         self.display.evaluation(),
                         self.display.queue(),
@@ -187,7 +187,7 @@ impl Services {
                     .await?;
             }
             let recipe = document::registered_recipe(&photo.project, registered, &photo.facts)?;
-            Ok::<_, Error>((native.capture, recipe))
+            Ok::<_, Error>((source, recipe))
         };
         let (input, recipe) = match futures_lite::future::or(
             async {
@@ -215,7 +215,7 @@ impl Services {
             return ControlFlow::Break(PhotoResult::Cancelled);
         }
         ControlFlow::Continue(PhotoRequest {
-            capture: input,
+            source: input,
             path: photo.path,
             plan,
             recipe,
@@ -256,7 +256,7 @@ impl Services {
                 .clone()
                 .write_one(
                     PhotoRequest {
-                        capture: photo.capture.clone(),
+                        source: photo.source.clone(),
                         path: path.clone(),
                         plan: photo.plan,
                         recipe: photo.recipe.clone(),
@@ -320,7 +320,7 @@ impl Services {
                 cancelled.wait().await;
                 Err(Error::Cancelled)
             },
-            plan.calculation(&request.capture, &request.recipe),
+            plan.calculation(&request.source, &request.recipe),
         )
         .await?;
         crate::background::run(move |_| {
@@ -390,7 +390,7 @@ pub(super) enum Collision {
 }
 
 pub(super) enum Input {
-    Ready(Box<NativePhoto>),
+    Ready(Arc<LoadedSource>),
     Acquire(PathBuf),
 }
 
@@ -676,11 +676,13 @@ impl Editor {
         let locator = document.capture_path(id)?;
         let ready = self.document.view().loaded().filter(|ready| {
             self.document.view().id() == Some(id)
-                && ready.key.path() == locator
-                && facts.known_key(&locator).is_ok_and(|key| key == ready.key)
+                && ready.key().path() == locator
+                && facts
+                    .known_key(&locator)
+                    .is_ok_and(|key| &key == ready.key())
         });
         let input = match ready {
-            Some(ready) => Input::Ready(Box::new(ready)),
+            Some(ready) => Input::Ready(ready),
             None => Input::Acquire(locator),
         };
         Ok(Photo {

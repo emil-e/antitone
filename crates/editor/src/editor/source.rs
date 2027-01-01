@@ -1,6 +1,6 @@
 //! Explicit source acquisition and preparation. Each consumer leases immutable
-//! capture and carries its own correction; no selected-source slot is needed.
-use super::{Document, Editor, NativePhoto, UiContext, capture_loading, viewer::Navigation};
+//! source pixels and carries its own correction; no selected-source slot is needed.
+use super::{Document, Editor, UiContext, capture_loading, viewer::Navigation};
 #[cfg(test)]
 use crate::scan::LoadedCapture;
 use crate::{
@@ -10,7 +10,7 @@ use crate::{
 };
 use futures_util::{
     FutureExt,
-    future::{LocalBoxFuture, Shared},
+    future::{Either, LocalBoxFuture, Shared},
 };
 #[cfg(test)]
 use std::path::PathBuf;
@@ -27,15 +27,15 @@ mod workflow_tests;
 
 #[derive(Clone)]
 pub(super) struct Context {
-    pub capture: Arc<LoadedSource>,
+    pub pixels: Arc<LoadedSource>,
     pub reference: Option<crate::exposure_reference::ReferenceExposure>,
     pub correction: super::correction::Resources,
 }
 
 impl Context {
-    pub(super) fn source(&self) -> crate::source_recipe::SourceRecipe {
+    pub(super) fn recipe(&self) -> crate::source_recipe::SourceRecipe {
         crate::source_recipe::SourceRecipe::from_pixels(
-            &self.capture,
+            &self.pixels,
             self.correction.map().cloned(),
         )
     }
@@ -46,12 +46,12 @@ impl Context {
         gpu: &'a super::GpuHandles,
         recipe: &crate::image_recipe::ImageRecipe,
     ) -> Result<crate::repair::image_source::Source<'a>, Error> {
-        let recipe = recipe.with_acquired_reference(&self.capture, self.reference.as_ref())?;
+        let recipe = recipe.with_acquired_reference(&self.pixels, self.reference.as_ref())?;
         crate::repair::image_source::Source::from_recipe(
             self.correction.gpu()?,
             &gpu.evaluation,
             &gpu.queue,
-            &self.capture,
+            &self.pixels,
             &recipe,
         )
     }
@@ -86,25 +86,33 @@ impl Access {
     ) -> Result<impl Future<Output = Result<Context, String>> + use<>, String> {
         let project = self.reader.effective().map_err(|error| error.to_string())?;
         let correction = self.correction.resolve(project.input.flat_field())?;
-        let photo = match self.viewer.loaded() {
-            Some(ready) => futures_util::future::Either::Left(std::future::ready(Ok(ready))),
-            None => {
-                let id = self.viewer.id().ok_or("No selected photo")?;
-                let provider = self.provider.clone().ok_or("Source services unavailable")?;
-                let document = self.reader.accepted().map_err(|error| error.to_string())?;
-                futures_util::future::Either::Right(
-                    Request::new(&document, id, provider, None)
-                        .map_err(|error| error.to_string())?
-                        .prepare(self.viewer.gpu()),
+        let id = self.viewer.id().ok_or("No selected photo")?;
+        let document = self.reader.accepted().map_err(|error| error.to_string())?;
+        let (source, facts) = match self.viewer.loaded() {
+            Some(ready) => {
+                let photo = document
+                    .project
+                    .photo(id)
+                    .map_err(|error| error.to_string())?;
+                (
+                    Either::Left(std::future::ready(Ok(ready))),
+                    document.photo_facts(photo),
                 )
+            }
+            None => {
+                let provider = self.provider.clone().ok_or("Source services unavailable")?;
+                let request = Request::new(&document, id, provider, None)
+                    .map_err(|error| error.to_string())?;
+                let facts = request.facts.clone();
+                (Either::Right(request.prepare(self.viewer.gpu())), facts)
             }
         };
 
         Ok(Box::pin(async move {
-            let photo = photo.await.map_err(|error| error.to_string())?;
+            let pixels = source.await.map_err(|error| error.to_string())?;
             Ok(Context {
-                capture: photo.capture,
-                reference: photo.reference,
+                pixels,
+                reference: facts.reference.get().cloned(),
                 correction: correction.acquire().await?.into(),
             })
         }))
@@ -139,8 +147,13 @@ impl Editor {
         let ready = self.document.view().loaded()?;
         let correction = self.correction();
         Some(Context {
-            capture: ready.capture,
-            reference: ready.reference,
+            pixels: ready,
+            reference: self
+                .document
+                .accepted()
+                .exposure_slot(self.document.view().id()?)
+                .get()
+                .cloned(),
             correction: if correction.error().is_some() {
                 Default::default()
             } else {
@@ -150,14 +163,14 @@ impl Editor {
     }
 }
 
-pub(super) type Completion<'a> = Result<&'a NativePhoto, String>;
+pub(super) type Completion<'a> = Result<&'a LoadedSource, String>;
 
 #[cfg(test)]
 pub(super) fn acquire(
     document: &Document,
     id: crate::project::PhotoId,
     captures: Arc<dyn capture_loading::CaptureProvider>,
-) -> Result<impl Future<Output = Result<NativePhoto, Error>> + use<>, Error> {
+) -> Result<impl Future<Output = Result<Arc<LoadedSource>, Error>> + use<>, Error> {
     let photo = document.project.photo(id)?;
     Ok(Photos { captures }.acquire(
         document.capture_path(id)?,
@@ -169,12 +182,12 @@ pub(super) fn acquire(
     ))
 }
 
-// Interpretation changes retire the view, not the physical request. Only an
+// Interpretation changes retire the view, not the source load. Only an
 // interested visit drives this future; abandoning the last one withdraws it.
-type Physical = Shared<LocalBoxFuture<'static, Result<NativePhoto, Error>>>;
+type SourceLoad = Shared<LocalBoxFuture<'static, Result<Arc<LoadedSource>, Error>>>;
 
 struct Request {
-    physical: Physical,
+    load: SourceLoad,
     photos: Photos,
     facts: Arc<crate::photo_acquisition::PhotoFacts>,
     digital: bool,
@@ -190,41 +203,39 @@ impl Request {
         let photo = document.project.photo(id)?;
         let facts = document.photo_facts(photo);
         let photos = Photos { captures };
-        let physical = match previous.and_then(|state| state.reuse(facts.files())) {
-            Some(physical) => physical,
+        let load = match previous.and_then(|state| state.reuse(facts.files())) {
+            Some(load) => load,
             None => photos
-                .capture(document.capture_path(id)?, facts.clone(), photo.orientation)
+                .load_source(document.capture_path(id)?, facts.clone(), photo.orientation)
                 .boxed_local()
                 .shared(),
         };
         Ok(Self {
-            physical,
+            load,
             photos,
             facts,
             digital: !document.project.input.is_negative(),
         })
     }
 
-    async fn prepare(self, gpu: Option<super::GpuHandles>) -> Result<NativePhoto, Error> {
-        let mut photo = self.physical.await?;
-        // A retained capture may predate metering by this or another consumer.
-        photo.reference = self.facts.reference.get().cloned();
-        if self.digital && photo.reference.is_none() {
+    async fn prepare(self, gpu: Option<super::GpuHandles>) -> Result<Arc<LoadedSource>, Error> {
+        let source = self.load.await?;
+        if self.digital && self.facts.reference.get().is_none() {
             let gpu =
                 gpu.ok_or_else(|| Error::Gpu("Digital exposure services unavailable".into()))?;
-            photo
-                .ensure_reference(&self.photos, self.facts, &gpu.evaluation, &gpu.queue)
+            self.photos
+                .ensure_reference(&source, self.facts, &gpu.evaluation, &gpu.queue)
                 .await?;
         }
-        Ok(photo)
+        Ok(source)
     }
 }
 
 #[derive(Default)]
 pub(super) struct State {
     files: Option<Inputs<capture_loading::FileKey>>,
-    physical: Option<Physical>,
-    task: Option<crate::application::Task<Option<NativePhoto>>>,
+    load: Option<SourceLoad>,
+    task: Option<crate::application::Task<Option<Arc<LoadedSource>>>>,
 }
 
 fn registered_files(
@@ -240,7 +251,7 @@ impl State {
         self.task.as_ref().is_some_and(|task| task.get().is_none())
     }
 
-    pub(super) fn loaded(&self) -> Option<&NativePhoto> {
+    pub(super) fn loaded(&self) -> Option<&Arc<LoadedSource>> {
         self.task.as_ref()?.get()?.as_ref()
     }
 
@@ -248,14 +259,14 @@ impl State {
         self.files == registered_files(document, id)
     }
 
-    fn reuse(&self, files: &Inputs<capture_loading::FileKey>) -> Option<Physical> {
+    fn reuse(&self, files: &Inputs<capture_loading::FileKey>) -> Option<SourceLoad> {
         if self.files.as_ref()? != files {
             return None;
         }
         // A failed request holds no lease and must not prevent a later retry.
-        self.physical
+        self.load
             .as_ref()
-            .filter(|physical| !matches!(physical.peek(), Some(Err(_))))
+            .filter(|load| !matches!(load.peek(), Some(Err(_))))
             .cloned()
     }
 
@@ -273,10 +284,7 @@ impl State {
             .and_then(|provider| {
                 Request::new(document, id, provider, previous).map_err(|error| error.to_string())
             });
-        let physical = request
-            .as_ref()
-            .ok()
-            .map(|request| request.physical.clone());
+        let load = request.as_ref().ok().map(|request| request.load.clone());
         let repaint = executor.clone();
         let task = executor.spawn(async move {
             let started = std::time::Instant::now();
@@ -288,7 +296,7 @@ impl State {
                 Err(error) => Err(error),
             };
             log::debug!(acquisition_seconds = started.elapsed().as_secs_f64(); "selected_source");
-            let photo = match result {
+            let source = match result {
                 Ok(ready) => {
                     complete(Ok(&ready));
                     Some(ready)
@@ -299,11 +307,11 @@ impl State {
                 }
             };
             repaint.request_repaint();
-            photo
+            source
         });
         Ok(Self {
             files: registered_files(document, id),
-            physical,
+            load,
             task: Some(task.ok_or(Error::Cancelled)?),
         })
     }
@@ -315,17 +323,17 @@ impl State {
         self.files.as_ref().map(Inputs::first)
     }
 
-    pub(super) fn install(&mut self, photo: Option<NativePhoto>) {
-        self.physical = None;
-        self.task = photo.map(|photo| crate::application::Task::completed(Some(photo)));
+    pub(super) fn install(&mut self, source: Option<Arc<LoadedSource>>) {
+        self.load = None;
+        self.task = source.map(|source| crate::application::Task::completed(Some(source)));
     }
 
-    pub(super) fn loaded_mut(&mut self) -> Option<&mut NativePhoto> {
+    pub(super) fn loaded_mut(&mut self) -> Option<&mut Arc<LoadedSource>> {
         self.task.as_mut()?.get_mut()?.as_mut()
     }
 
-    pub(super) fn take_loaded(&mut self) -> Option<NativePhoto> {
-        self.physical = None;
+    pub(super) fn take_loaded(&mut self) -> Option<Arc<LoadedSource>> {
+        self.load = None;
         self.task.take()?.get_mut()?.take()
     }
 }
@@ -352,9 +360,12 @@ impl Editor {
     }
 
     #[cfg(test)]
-    fn source_result(&mut self, result: Result<NativePhoto, String>) {
+    fn source_result(&mut self, result: Result<Arc<LoadedSource>, String>) {
         let view = self.document.view();
-        view.source_arrived(result.as_ref().map_err(Clone::clone), &self.status.handle());
+        view.source_arrived(
+            result.as_deref().map_err(Clone::clone),
+            &self.status.handle(),
+        );
         view.set_loaded(result.ok());
     }
 }

@@ -40,7 +40,7 @@ impl Browser {
         &mut self,
         id: PhotoId,
         executor: &Executor<'scope>,
-        arrived: impl FnOnce(Result<&NativePhoto, String>) + 'scope,
+        arrived: impl FnOnce(source::Completion<'_>) + 'scope,
     ) -> Result<(), Error> {
         self.viewer.selection.activate(id);
         let previous = self.viewer.replace_visit();
@@ -257,7 +257,7 @@ fn viewers_share_edits_but_browse_paint_and_retire_independently() {
         assert!(editing.writer().commit(drag).is_err());
         assert_eq!(right.photograph().unwrap(), original);
         app.run_until(Duration::from_secs(30), |_| ready(&left));
-        assert_eq!(left.loaded().unwrap().key.path(), files[1].path());
+        assert_eq!(left.loaded().unwrap().key().path(), files[1].path());
         assert_eq!(
             handle.current().photograph().unwrap(),
             editing.accepted().image_recipe(b).unwrap()
@@ -268,7 +268,7 @@ fn viewers_share_edits_but_browse_paint_and_retire_independently() {
         assert!(first.selected().is_none());
         assert!(editing.edit_photo("Expired", target).is_err());
         assert_eq!(right.viewport().zoom, Some(1.));
-        assert_eq!(right.loaded().unwrap().key.path(), files[0].path());
+        assert_eq!(right.loaded().unwrap().key().path(), files[0].path());
         drop(left);
         assert!(matches!(
             handle.current().photograph(),

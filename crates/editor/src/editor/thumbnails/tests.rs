@@ -1015,12 +1015,12 @@ fn negative_source_preview_routes_libraw_and_sdk_viewing_white_to_canvas_and_car
             .set_source_white_balance(SourceWhiteBalance::AsShot);
         let ready = editor.document.view().loaded().unwrap();
         assert!(editor.input().is_negative() && !editor.input().ready());
-        let header = single_capture(&ready.capture).raw().header();
+        let header = single_capture(&ready).raw().header();
         assert_eq!(
             matches!(header.colour, crate::raw::capture::Colour::Profile(_)),
             uses_sdk
         );
-        let info = ready.capture.info();
+        let info = ready.info();
         let transforms = info.transforms;
         let balanced = transforms.as_shot.unwrap();
         // Both views start with the same camera light. Apply the display white

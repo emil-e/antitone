@@ -56,9 +56,9 @@ fn ordinary_photo_loading_retains_the_native_lease_in_the_fresh_document_cache()
             assert!(previous.upgrade().is_none());
             assert!(!previous.ptr_eq(&Arc::downgrade(&e.document.cache)));
             let ready = e.document.view().loaded().expect("opened source ready");
-            let key = ready.key.inputs().first().clone();
-            let cached = e.document.cache.get(&key).unwrap();
-            assert!(Arc::ptr_eq(&cached, ready.capture.inputs().first()));
+            let key = ready.key().inputs().first();
+            let cached = e.document.cache.get(key).unwrap();
+            assert!(Arc::ptr_eq(&cached, ready.inputs().first()));
         });
         drop(snapshot);
     });
@@ -190,17 +190,19 @@ fn input_stage_switch_and_history_apply_each_photographs_transform_to_one_captur
                 (e.document.capture(), e.capture_provider().unwrap())
             });
             for id in snapshot.project.photo_ids() {
-                let photo = pollster::block_on(
+                let source = pollster::block_on(
                     crate::editor::source::acquire(&snapshot, id, provider.clone()).unwrap(),
                 )
                 .unwrap();
-                assert_eq!(photo.key.info(), photo.capture.info());
-                let transforms = &photo.key.info().transforms;
+                assert_eq!(source.key(), &snapshot.source_key(id).unwrap());
+                assert_eq!(source.info(), source.inputs().first().info());
+                let transforms = &source.info().transforms;
                 let recipe = snapshot.image_recipe(id).unwrap();
                 let expected = if target.is_negative() {
                     transforms.unity
                 } else {
-                    transforms.as_shot.unwrap() * photo.reference.unwrap().ev().exp2()
+                    let reference = snapshot.exposure_slot(id).get().unwrap();
+                    transforms.as_shot.unwrap() * reference.ev().exp2()
                 };
                 assert_eq!(recipe.neutral.processing_transform().unwrap().1, expected);
             }
@@ -271,8 +273,8 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
             );
             let proxy = crate::editor::tests::fixture_proxy(
                 &cold.renderer(preview.queue()),
-                Arc::new(crate::editor::tests::camera_proxy(&uncorrected.capture)),
-                &uncorrected.key,
+                Arc::new(crate::editor::tests::camera_proxy(&uncorrected)),
+                uncorrected.key(),
             );
             (
                 e.document.accepted().project.input.clone(),
@@ -399,7 +401,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
 
     fn proxy_pixels(
         e: &Editor,
-        ready: &crate::editor::NativePhoto,
+        ready: &crate::source_recipe::LoadedSource,
         proxy: &crate::rendering::preview::GpuCaptureProxy,
         input: InputSettings,
     ) -> Vec<[f32; 4]> {
@@ -424,16 +426,18 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
             .project
             .photo(e.document.view().id().unwrap())
             .unwrap();
+        let facts = document.photo_facts(source);
+        let reference = facts.reference.get().cloned().unwrap_or(
+            crate::exposure_reference::ReferenceExposure::Unavailable(
+                crate::exposure_reference::UnavailableReference::NoUsablePreview,
+            ),
+        );
         let recipe = project
             .image_recipe_from_source(
                 source,
-                crate::source_recipe::SourceRecipe::from_key(&ready.key),
-                ready.reference.clone().or(Some(
-                    crate::exposure_reference::ReferenceExposure::Unavailable(
-                        crate::exposure_reference::UnavailableReference::NoUsablePreview,
-                    ),
-                )),
-                document.photo_facts(source).initial_orientation(),
+                crate::source_recipe::SourceRecipe::from_key(ready.key()),
+                Some(reference),
+                facts.initial_orientation(),
             )
             .unwrap();
         let view = pollster::block_on(preview.request_frame(
@@ -477,7 +481,7 @@ fn failed_open_preserves_the_accepted_document_history_and_pixels() {
             (
                 e.document.accepted().project.clone(),
                 e.visit_lifetime(),
-                e.document.view().loaded().unwrap().capture.clone(),
+                e.document.view().loaded().unwrap(),
                 e.document.cache.clone(),
             )
         });
@@ -490,10 +494,7 @@ fn failed_open_preserves_the_accepted_document_history_and_pixels() {
             assert!(e.document_command_available());
             assert_eq!(e.document.accepted().project, snapshot);
             assert!(visit.is_live());
-            assert!(Arc::ptr_eq(
-                &e.document.view().loaded().unwrap().capture,
-                &native
-            ));
+            assert!(Arc::ptr_eq(&e.document.view().loaded().unwrap(), &native));
             assert!(Arc::ptr_eq(&store, &e.document.cache));
             assert_eq!(
                 e.history_label(crate::editor::history::Direction::Undo),

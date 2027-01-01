@@ -54,7 +54,7 @@ fn supplied_m9_editor_import_save_open_and_bounded_exports() {
         );
         let visit = editor.document.view().loaded().unwrap();
         assert!(matches!(
-            visit.capture.inputs().first().raw().header().colour,
+            visit.inputs().first().raw().header().colour,
             crate::raw::capture::Colour::Profile(_)
         ));
         editor.set_dmin(Some(DVec3::splat(0.75)));
@@ -163,8 +163,7 @@ fn authored_rgb_photo_opens_inspects_and_exports_the_ordered_exposures() {
     let source = &recipe.neutral.source;
     let renderer = editor.display.renderer.as_ref().unwrap();
     let camera =
-        crate::scan::CameraReference::new(&ready.capture, renderer.evaluation(), renderer.queue())
-            .unwrap();
+        crate::scan::CameraReference::new(&ready, renderer.evaluation(), renderer.queue()).unwrap();
     let area = source.area();
     let center = [area.x + area.width / 2, area.y + area.height / 2];
     let sample = camera.sample(center).unwrap();
@@ -195,7 +194,7 @@ fn authored_rgb_photo_opens_inspects_and_exports_the_ordered_exposures() {
         PhotographRequest::Recipe(Arc::new(film)),
     ] {
         let work = pollster::block_on(renderer.working_view(
-            &ready.capture,
+            &ready,
             &request,
             frame,
             OutputTarget::Srgb,
@@ -203,7 +202,7 @@ fn authored_rgb_photo_opens_inspects_and_exports_the_ordered_exposures() {
         ))
         .unwrap();
         let image = pollster::block_on(work).unwrap();
-        assert!(image.detail.matches_camera(&ready.capture));
+        assert!(image.detail.matches_camera(&ready));
         assert_eq!(image.detail.size(), frame.output);
     }
 

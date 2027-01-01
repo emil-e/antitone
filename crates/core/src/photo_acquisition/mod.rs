@@ -12,7 +12,7 @@ pub(crate) mod proxy;
 mod starting_exposure;
 
 pub use facts::PhotoFacts;
-pub use native::NativePhoto;
+
 pub use proxy::{ProxyRequest, ProxySamples};
 
 #[cfg(all(test, feature = "render"))]

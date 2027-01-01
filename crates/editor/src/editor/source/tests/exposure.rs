@@ -61,12 +61,12 @@ fn digital_acquisition_resolves_before_ready_reuses_cached_source_and_leaves_oth
         )
         .unwrap()
     };
-    let photo = load(&document);
-    assert!(document.cache.get_preview(photo.key.file()).is_some());
-    let source = photo.capture;
-    let reference = photo
-        .reference
-        .as_ref()
+    let source = load(&document);
+    assert!(document.cache.get_preview(source.key().file()).is_some());
+    let reference = document
+        .accepted()
+        .exposure_slot(first_id)
+        .get()
         .expect("acquisition must resolve before publication")
         .clone();
     assert!(
@@ -82,10 +82,7 @@ fn digital_acquisition_resolves_before_ready_reuses_cached_source_and_leaves_oth
         .unwrap();
     assert!(document.cache.get(&key).is_none());
     let again = load(&document);
-    assert!(Arc::ptr_eq(
-        source.inputs().first(),
-        again.capture.inputs().first()
-    ));
+    assert!(Arc::ptr_eq(source.inputs().first(), again.inputs().first()));
     assert_eq!(requests.load(Ordering::SeqCst), 1);
     document
         .fixture()
@@ -100,7 +97,14 @@ fn digital_acquisition_resolves_before_ready_reuses_cached_source_and_leaves_oth
         .unwrap(),
     );
     let edited = load(&document);
-    assert_eq!(edited.reference.as_ref(), Some(&reference));
+    assert!(Arc::ptr_eq(
+        source.inputs().first(),
+        edited.inputs().first()
+    ));
+    assert_eq!(
+        document.accepted().exposure_slot(first_id).get(),
+        Some(&reference)
+    );
     assert_eq!(
         document
             .accepted()
@@ -149,11 +153,14 @@ fn digital_acquisition_resolves_before_ready_reuses_cached_source_and_leaves_oth
     reopened.cache.set_budget(64 << 20);
     let reacquired = load(&reopened);
     assert_eq!(
-        reacquired.reference,
-        Some(ReferenceExposure::Recorded(reference.ev()))
+        reopened.accepted().exposure_slot(first_id).get(),
+        Some(&ReferenceExposure::Recorded(reference.ev()))
     );
     assert!(
-        reopened.cache.get_preview(reacquired.key.file()).is_none(),
+        reopened
+            .cache
+            .get_preview(reacquired.key().file())
+            .is_none(),
         "saved exposure should not require the embedded metering preview"
     );
 }
@@ -181,7 +188,6 @@ fn offscreen_known_reference_is_captured_without_rejecting_extreme_grades_or_rea
         &loader,
         Some(editor.document.cache.clone()),
     )
-    .capture
     .info()
     .transforms
     .as_shot

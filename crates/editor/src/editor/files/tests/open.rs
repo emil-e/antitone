@@ -159,7 +159,7 @@ fn reopened_edits_bind_to_the_current_decoder_rectangle() {
                 .view()
                 .loaded()
                 .unwrap_or_else(|| panic!("{}", editor.status));
-            let active = ready.key.info().area;
+            let active = ready.key().info().area;
             assert_ne!(active, original_area);
             let composition = editor
                 .document
@@ -205,7 +205,7 @@ fn unreadable_malformed_and_unsupported_projects_preserve_the_current_document_a
     std::fs::write(&invalid_baseline, serde_json::to_vec(&invalid).unwrap()).unwrap();
     let accepted = editor.document.accepted().project.clone();
     let visit = editor.visit_lifetime();
-    let native = editor.document.view().loaded().unwrap().capture.clone();
+    let native = editor.document.view().loaded().unwrap();
     with_application(editor, |app| {
         for path in [
             directory.path().join("absent.antitone"),
@@ -229,7 +229,7 @@ fn unreadable_malformed_and_unsupported_projects_preserve_the_current_document_a
                 assert!(visit.is_live());
                 assert_eq!(editor.document.view().viewport().zoom, Some(1.375));
                 assert!(Arc::ptr_eq(
-                    &editor.document.view().loaded().unwrap().capture,
+                    &editor.document.view().loaded().unwrap(),
                     &native
                 ));
                 assert_eq!(
@@ -426,7 +426,7 @@ fn undo_restores_an_incompatible_crop_without_losing_the_raw_or_panicking_on_pai
         }
         let raw = app.read(|e| {
             assert!(e.document.view().area().is_some());
-            e.document.view().loaded().unwrap().capture.clone()
+            e.document.view().loaded().unwrap()
         });
         app.enter(|e, cx| e.restore_history(history::Direction::Undo, cx));
         let context = egui::Context::default();
@@ -437,10 +437,7 @@ fn undo_restores_an_incompatible_crop_without_losing_the_raw_or_panicking_on_pai
         );
         app.read(|e| {
             assert_eq!(e.photo_crop(), incompatible);
-            assert!(Arc::ptr_eq(
-                &e.document.view().loaded().unwrap().capture,
-                &raw
-            ));
+            assert!(Arc::ptr_eq(&e.document.view().loaded().unwrap(), &raw));
             assert!(e.canvas_layout().is_none());
             assert!(!e.document.dirty());
         });

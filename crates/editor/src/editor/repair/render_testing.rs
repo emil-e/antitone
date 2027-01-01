@@ -164,7 +164,7 @@ impl Editor {
         };
         let prepared = Arc::new(
             completed
-                .with_acquired_reference(&context.capture, context.reference.as_ref())
+                .with_acquired_reference(&context.pixels, context.reference.as_ref())
                 .unwrap(),
         );
         prepared
@@ -174,7 +174,7 @@ impl Editor {
                 Arc::new(Image {
                     recipe: prepared.clone(),
                     repair: repair.clone(),
-                    source: context.capture.clone(),
+                    source: context.pixels.clone(),
                     correction: context.correction.gpu().unwrap(),
                     gpu: self.gpu.clone().expect("image-query GPU"),
                 })

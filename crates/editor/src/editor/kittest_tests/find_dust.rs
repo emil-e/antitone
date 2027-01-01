@@ -172,7 +172,7 @@ fn private_find_dust_review_and_repaired_canvas() {
         h.enter(|e, cx| e.add_raws(vec![raw], cx));
         wait_opened_photo(&mut h);
         h.update(|e| {
-            let photo_id = e.document.view().loaded().unwrap().capture;
+            let photo_id = e.document.view().loaded().unwrap();
             let camera =
                 CameraReference::new(&photo_id, fixture_evaluation(), &fixture_gpu().1).unwrap();
             let area = photo_id.area();

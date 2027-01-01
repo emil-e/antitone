@@ -185,7 +185,7 @@ fn fitting_uses_each_acquired_camera_mapping_across_capture_whites_and_correctio
                 crate::editor::source::acquire(&document, id, captures.clone()).unwrap(),
             )
             .unwrap();
-            let matrix = photo.capture.info().transforms.unity;
+            let matrix = photo.info().transforms.unity;
             let samples = pollster::block_on(sampling_inputs.acquire(
                 &document,
                 id,
@@ -194,7 +194,7 @@ fn fitting_uses_each_acquired_camera_mapping_across_capture_whites_and_correctio
             ))
             .unwrap()
             .unwrap();
-            assert_eq!(samples.key.info(), photo.capture.info());
+            assert_eq!(samples.key.info(), photo.info());
             assert_eq!(matrix, samples.key.info().transforms.unity);
             acquired_matrices.push(matrix);
             assert_eq!(&samples.key, &document.source_key(id).unwrap());

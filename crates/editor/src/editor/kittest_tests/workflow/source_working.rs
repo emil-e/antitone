@@ -104,13 +104,13 @@ fn digital_source_scale_import_save_open_and_inspection_keep_zero_exposure_contr
             );
             assert_eq!(editor.photo_settings().exposure, 0.);
             let ready = editor.document.view().loaded().unwrap();
-            let transforms = ready.key.info().transforms;
+            let transforms = ready.key().info().transforms;
             assert_eq!(
                 transforms.as_shot.unwrap(),
                 transforms.unity * glam::DMat3::from_diagonal(DVec3::new(4., 1., 2.))
             );
             assert!(matches!(
-                ready.capture.inputs().first().raw().header().colour,
+                ready.inputs().first().raw().header().colour,
                 crate::raw::capture::Colour::Matrix { .. }
             ));
             editor.document.accepted().project.clone()
@@ -129,7 +129,14 @@ fn digital_source_scale_import_save_open_and_inspection_keep_zero_exposure_contr
         h.read(|editor| {
             assert!(editor.document.view().showing_source());
             // The inspected frame uses the same as-shot transform, without the starting EV.
-            let info = editor.document.view().loaded().unwrap().key.info().clone();
+            let info = editor
+                .document
+                .view()
+                .loaded()
+                .unwrap()
+                .key()
+                .info()
+                .clone();
             let adjustment = info.transforms.as_shot.unwrap() * info.transforms.unity.inverse();
             assert_eq!(
                 bytemuck::bytes_of(&editor.source_parameters(0.).unwrap()),
@@ -181,7 +188,7 @@ fn negative_viewing_white_and_exposure_update_canvas_and_source_card_without_red
                     == 1
         });
         let accepted = h.read(|editor| editor.document.accepted().project.clone());
-        let native = h.read(|editor| editor.document.view().loaded().unwrap().capture);
+        let native = h.read(|editor| editor.document.view().loaded().unwrap());
         let support = h.read(|editor| {
             editor
                 .document
@@ -249,7 +256,7 @@ fn negative_viewing_white_and_exposure_update_canvas_and_source_card_without_red
                 assert_eq!(editor.document.view().viewing().exposure, ev);
                 assert_eq!(editor.document.accepted().project, accepted);
                 assert!(Arc::ptr_eq(
-                    &editor.document.view().loaded().unwrap().capture,
+                    &editor.document.view().loaded().unwrap(),
                     &native
                 ));
                 let working = &editor.document.view().preview().working;
@@ -412,8 +419,8 @@ fn selected_native_pixels_and_primary_view_do_not_wait_for_the_canvas_proxy() {
             let output::Input::Ready(pixels) = photo.input else {
                 panic!("output should use the acquired lease while the canvas proxy is pending");
             };
-            assert!(Arc::ptr_eq(&pixels.capture, &ready.capture));
-            pixels.capture
+            assert!(Arc::ptr_eq(&pixels, &ready));
+            pixels
         });
 
         // A warm card could have bypassed the parked lookup at selection time.
@@ -439,7 +446,7 @@ fn selected_native_pixels_and_primary_view_do_not_wait_for_the_canvas_proxy() {
             let source = editor
                 .source_context()
                 .expect("proxy failure did not retire the source");
-            assert!(Arc::ptr_eq(&source.capture, &native));
+            assert!(Arc::ptr_eq(&source.pixels, &native));
             assert!(editor.displayed_frame().is_some());
             assert!(editor.preview_failure_status().is_none());
         });
@@ -676,7 +683,7 @@ fn sony_source_inspection_and_positive_share_the_capture() {
         h.render().unwrap();
         h.step();
         let accepted = h.read(|editor| editor.document.accepted().project.clone());
-        let capture = h.read(|editor| editor.document.view().loaded().unwrap().capture);
+        let capture = h.read(|editor| editor.document.view().loaded().unwrap());
         let original = h.read(|editor| {
             editor
                 .document
@@ -725,7 +732,7 @@ fn sony_source_inspection_and_positive_share_the_capture() {
             h.read(|editor| assert_eq!(editor.document.view().showing_source(), source));
             h.read(|editor| {
                 assert!(Arc::ptr_eq(
-                    &editor.document.view().loaded().unwrap().capture,
+                    &editor.document.view().loaded().unwrap(),
                     &capture
                 ))
             });
@@ -816,7 +823,7 @@ fn uncalibrated_source_keeps_coherent_detail_and_inspection_through_zero_retenti
                 let working = &editor.document.view().preview().working;
                 let current = working.regional().unwrap();
                 assert_ne!(current.frame(), retained.frame());
-                assert!(current.matches_camera(&editor.document.view().loaded().unwrap().capture));
+                assert!(current.matches_camera(&editor.document.view().loaded().unwrap()));
             });
             harness.read(|editor| {
                 let working = &editor.document.view().preview().working;
@@ -888,7 +895,7 @@ fn uncalibrated_source_keeps_coherent_detail_and_inspection_through_zero_retenti
             let working = &editor.document.view().preview().working;
             let current = working.regional().unwrap();
             assert_ne!(current.frame(), retained.frame());
-            assert!(current.matches_camera(&editor.document.view().loaded().unwrap().capture));
+            assert!(current.matches_camera(&editor.document.view().loaded().unwrap()));
         });
         harness.read(|editor| {
             let working = &editor.document.view().preview().working;

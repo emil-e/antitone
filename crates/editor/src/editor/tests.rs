@@ -666,12 +666,12 @@ pub(super) fn fixture_proxy(
 // service behavior use begin_flat_edit with a live application instead.
 pub(super) fn paused_reference_fixture(
     editor: &mut Editor,
-    reference: NativePhoto,
+    reference: Arc<LoadedSource>,
     region: Option<Rect>,
 ) {
     let view = Some(flat::Reference {
-        path: reference.key.path().to_owned(),
-        capture: reference.capture,
+        path: reference.key().path().to_owned(),
+        source: reference,
         preview: editor.display.photo_preview(),
     });
     editor.install_flat_fixture(view, region.map(Coverage::rectangle));
@@ -725,11 +725,9 @@ pub(super) fn add_ready_fixture(editor: &mut Editor) {
     crate::editor::source::testing::capture_selected_demand(editor);
     let key = editor.document.accepted().source_key(id).unwrap();
     let proxy = fixture_proxy(&renderer, pixels, &key);
-    editor.document.view().set_loaded(Some(NativePhoto {
-        reference: None,
-        capture: crate::source_recipe::LoadedSource::capture(captured_fixture()),
-        key,
-    }));
+    editor.document.view().set_loaded(Some(
+        LoadedSource::capture(captured_fixture()).fixture_with_key(key),
+    ));
     if proxy_only {
         // Controller-only surfaces have no executor. Supply a ready synthetic
         // photograph for both the ordinary canvas and source pickers.

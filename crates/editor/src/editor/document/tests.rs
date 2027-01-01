@@ -10,7 +10,7 @@ mod admission;
 
 fn acquired_source(document: &Document, id: PhotoId) -> Arc<crate::scan::LoadedCapture> {
     let loader = crate::capture::CaptureLoader::new();
-    let source = crate::editor::prepare_photo(document, id, &loader, None).capture;
+    let source = crate::editor::prepare_photo(document, id, &loader, None);
     let capture = source.inputs().first().clone();
     loader.close();
     capture

@@ -119,11 +119,11 @@ mod tests {
         let file = crate::raw_fixture::bayer_dng_with_rgb([65535; 3]);
         let editor = crate::editor::tests::authored_fixture(&[file.path().to_str().unwrap()]);
         let gpu = editor.gpu.as_ref().unwrap();
-        let capture = &editor.document.view().loaded().unwrap().capture;
-        let source = SourceRecipe::from_pixels(capture, None);
+        let pixels = editor.document.view().loaded().unwrap();
+        let source = SourceRecipe::from_pixels(&pixels, None);
         let coverage = Coverage::rectangle(source.area());
         let samples = Samples::new(gpu, &source, coverage, &|| false).unwrap();
-        let light = source.original(capture, None).unwrap();
+        let light = source.original(&pixels, None).unwrap();
         assert_eq!(samples.mean(light, &|| false).unwrap(), DVec3::ONE);
     }
 }
