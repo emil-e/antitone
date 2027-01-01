@@ -55,7 +55,7 @@ impl CaptureProvider for NativeOnly {
 }
 
 #[test]
-fn cold_grids_and_capture_pose_come_from_one_native_lease_without_a_metering_preview() {
+fn cold_grid_and_capture_pose_come_from_one_native_lease_without_a_metering_preview() {
     let raw = crate::dng_fixture::Fixture {
         side: 512,
         orientation: 6,
@@ -105,25 +105,17 @@ fn cold_grids_and_capture_pose_come_from_one_native_lease_without_a_metering_pre
             ..Default::default()
         })
     );
-    assert_eq!(sample.photo_grid.size().into_iter().max(), Some(384));
-    assert_eq!(sample.photo_grid.area(), sample.grid.area());
-    assert_eq!(
-        retained.retained_bytes(),
-        sample.grid.retained_bytes() + sample.photo_grid.retained_bytes(),
-    );
+    assert_eq!(sample.grid.area(), facts.info().unwrap().area.into());
+    assert_eq!(retained.retained_bytes(), sample.grid.retained_bytes());
     let reused = acquire();
     assert!(Arc::ptr_eq(&sample.grid, &reused.grid));
-    assert!(Arc::ptr_eq(&sample.photo_grid, &reused.photo_grid));
     assert_eq!(sample.capture_orientation, reused.capture_orientation);
     assert_eq!(provider.inspections.load(Ordering::Relaxed), 1);
     assert_eq!(provider.loads.load(Ordering::Relaxed), 1);
 
     document.project.input = InputSettings::default();
     retained.retain(&document);
-    assert_eq!(
-        retained.retained_bytes(),
-        sample.grid.retained_bytes() + sample.photo_grid.retained_bytes()
-    );
+    assert_eq!(retained.retained_bytes(), sample.grid.retained_bytes());
     let changed =
         block_on(sampler.acquire(&document, id, provider.clone(), &Cancellation::default()))
             .unwrap()
@@ -131,12 +123,11 @@ fn cold_grids_and_capture_pose_come_from_one_native_lease_without_a_metering_pre
     assert_eq!(changed.key, sample.key);
     assert_eq!(provider.loads.load(Ordering::Relaxed), 1);
     assert!(Arc::ptr_eq(&sample.grid, &changed.grid));
-    assert!(Arc::ptr_eq(&sample.photo_grid, &changed.photo_grid));
     provider.loader.close();
 }
 
 #[test]
-fn rgb_grids_sample_the_whole_source_and_reordering_a_nonfirst_input_retires_them() {
+fn rgb_grid_samples_the_whole_source_and_reordering_a_nonfirst_input_retires_it() {
     use crate::project::{Photo, Source};
 
     let codes = [6000, 12000, 18000];
@@ -178,7 +169,6 @@ fn rgb_grids_sample_the_whole_source_and_reordering_a_nonfirst_input_retires_the
     assert_eq!(provider.loads.load(Ordering::Relaxed), 3);
     let reused = acquire(&document);
     assert!(Arc::ptr_eq(&original.grid, &reused.grid));
-    assert!(Arc::ptr_eq(&original.photo_grid, &reused.photo_grid));
     assert_eq!(provider.loads.load(Ordering::Relaxed), 3);
 
     let Source::Rgb { inputs } = &mut document.project.photo_mut(id).unwrap().source else {
@@ -196,7 +186,6 @@ fn rgb_grids_sample_the_whole_source_and_reordering_a_nonfirst_input_retires_the
         [18000., 54000., 36000.],
     );
     assert!(!Arc::ptr_eq(&original.grid, &reordered.grid));
-    assert!(!Arc::ptr_eq(&original.photo_grid, &reordered.photo_grid));
     assert_eq!(provider.loads.load(Ordering::Relaxed), 6);
     provider.loader.close();
 }
@@ -235,7 +224,6 @@ fn a_cold_grid_ignores_the_roll_flat_field_and_survives_its_removal() {
     retained.retain(&document);
     let reused = acquire(&document);
     assert!(Arc::ptr_eq(&samples.grid, &reused.grid));
-    assert!(Arc::ptr_eq(&samples.photo_grid, &reused.photo_grid));
     assert_eq!(provider.loads.load(Ordering::Relaxed), 1);
     provider.loader.close();
 }
@@ -250,7 +238,7 @@ fn a_matching_locator_cannot_substitute_for_the_registered_file() {
         capture::FileKey::new(requested.path()),
         native.info(),
     );
-    let result = block_on(capture_grids(
+    let result = block_on(capture_grid(
         key.into(),
         LoadedSource::capture(native),
         fixture_gpu(),
@@ -260,7 +248,7 @@ fn a_matching_locator_cannot_substitute_for_the_registered_file() {
 }
 
 #[test]
-fn grading_keeps_both_grids_but_replacing_the_source_releases_them() {
+fn grading_keeps_the_grid_but_replacing_the_source_releases_it() {
     let editor = authored_fixture(&["roll-0.dng", "roll-1.dng"]);
     let mut document = editor.document.capture();
     let id = document.project.photos[0].id;
@@ -283,7 +271,6 @@ fn grading_keeps_both_grids_but_replacing_the_source_releases_them() {
     loader.close();
     let reused = acquire(&document);
     assert!(Arc::ptr_eq(&input.grid, &reused.grid));
-    assert!(Arc::ptr_eq(&input.photo_grid, &reused.photo_grid));
 
     document.project.photo_mut(id).unwrap().source =
         crate::project::Source::capture("unavailable.dng".into());
@@ -308,7 +295,6 @@ fn document_install_releases_removed_inputs_without_reviving_stale_retention() {
     .unwrap()
     .unwrap();
     let weak = Arc::downgrade(&samples.grid);
-    let weak_photo = Arc::downgrade(&samples.photo_grid);
     assert!(editor.document.sampling_inputs.retained_bytes() > 0);
 
     let mut removed = captured.clone();
@@ -316,13 +302,13 @@ fn document_install_releases_removed_inputs_without_reviving_stale_retention() {
     editor.document.install(removed);
     assert_eq!(editor.document.sampling_inputs.retained_bytes(), 0);
     assert!(
-        weak.upgrade().is_some() && weak_photo.upgrade().is_some(),
-        "a consumer retains both acquired grids"
+        weak.upgrade().is_some(),
+        "a consumer retains the acquired grid"
     );
     drop(samples);
     assert!(
-        weak.upgrade().is_none() && weak_photo.upgrade().is_none(),
-        "document snapshots and waiters don't pin other grids"
+        weak.upgrade().is_none(),
+        "document snapshots and waiters don't pin the grid"
     );
 
     let late = block_on(job.acquire(
@@ -403,7 +389,7 @@ fn pending_grids_join_only_the_same_complete_ordered_source() {
 }
 
 #[test]
-fn cacheless_waiters_share_acquisition_and_both_grids_when_one_cancels() {
+fn cacheless_waiters_share_acquisition_and_grid_when_one_cancels() {
     use crate::editor::source::provider_fixture::ProviderFixture;
 
     let raw = crate::dng_fixture::Fixture {
@@ -441,12 +427,7 @@ fn cacheless_waiters_share_acquisition_and_both_grids_when_one_cancels() {
     let second = block_on(second).unwrap().unwrap();
     let third = block_on(third).unwrap().unwrap();
     assert!(Arc::ptr_eq(&second.grid, &third.grid));
-    assert!(Arc::ptr_eq(&second.photo_grid, &third.photo_grid));
-    assert_ne!(second.grid.size(), second.photo_grid.size());
-    assert_eq!(
-        retained.retained_bytes(),
-        second.grid.retained_bytes() + second.photo_grid.retained_bytes(),
-    );
+    assert_eq!(retained.retained_bytes(), second.grid.retained_bytes());
     loader.close();
 }
 
@@ -458,7 +439,7 @@ fn retiring_a_running_capture_keeps_the_native_lease_until_the_worker_stops() {
     let weak = Arc::downgrade(&native);
     let (entered, started) = mpsc::channel();
     let (release, resume) = mpsc::channel();
-    let mut capture = Box::pin(capture_grids(
+    let mut capture = Box::pin(capture_grid(
         key.into(),
         LoadedSource::capture(native),
         fixture_gpu(),

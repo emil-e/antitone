@@ -10,16 +10,10 @@ use crate::{
     project::PhotoId,
     roll_analysis::{
         self, FittedInversion,
-        gpu::{
-            CameraSampler,
-            film_photo::{PhotoEvidence, PhotoPrediction, predict_photo},
-            fit::{
-                self, BalanceSource, BaselineEvidence, BaselineFrame, FrameDomain,
-                FrameMeasurements, InversionFrame,
-            },
-        },
+        fit::{self, BalanceSource, BaselineEvidence, BaselineFrame, FrameDomain, InversionFrame},
+        photo::{PhotoEvidence, PhotoPrediction, predict_photo},
+        sampling::{CameraSampler, FrameMeasurements},
     },
-    scan::AnalysisInput,
     scan_regions::Areas,
     source_recipe::SourceKey,
     spatial_metadata::SourceRegions,
@@ -34,11 +28,11 @@ mod areas;
 mod tests;
 
 #[cfg(all(test, target_os = "macos"))]
-use crate::roll_analysis::{MAX_SAMPLES_PER_FRAME, gpu::fit::MIN_PICTURE_SAMPLES};
+use crate::roll_analysis::{MAX_SAMPLES_PER_FRAME, fit::MIN_PICTURE_SAMPLES};
 #[cfg(test)]
 use crate::{
     raw::Rect,
-    roll_analysis::{FrameSamples, gpu::fit::SamplingEligibility},
+    roll_analysis::{FrameSamples, sampling::SamplingEligibility},
 };
 pub(super) use areas::{Approved, Request, assemble_review, verify, verify_areas};
 #[cfg(test)]
@@ -277,7 +271,7 @@ impl CapturedRoll {
                     &self.queue,
                     self.correction.clone(),
                     PhotoEvidence {
-                        grid: &frame.photo_grid,
+                        grid: &frame.grid,
                         scan_basis: frame.scan_basis,
                         scan,
                         capture_pose: frame.capture_orientation,
@@ -360,29 +354,18 @@ impl Fit {
         )
     }
 
-    fn sample_input(
-        &mut self,
-        index: usize,
-        input: Arc<AnalysisInput>,
-        cancelled: impl Fn() -> bool,
-    ) -> Result<bool, Error> {
+    fn sample_frame(&mut self, index: usize, cancelled: impl Fn() -> bool) -> Result<bool, Error> {
         if cancelled() {
             return Ok(false);
         }
-        let active = input.area();
-        if active != self.capture.frames[index].grid.area() {
-            return Err(Error::InvalidParameter(
-                "captured sample grid differs from source",
-            ));
-        }
-        let evaluation = self.capture.evaluation.clone();
-        let queue = self.capture.queue.clone();
-        let sampler =
-            CameraSampler::captured(&evaluation, &queue, input, self.capture.correction.clone())?;
         let frame = &self.capture.frames[index];
-        let Some(measured) = fit::sample_frame(
-            &sampler,
-            active,
+        let sampler = CameraSampler::captured(
+            &self.capture.evaluation,
+            &self.capture.queue,
+            frame.grid.clone(),
+            self.capture.correction.clone(),
+        )?;
+        let Some(measured) = sampler.sample_frame(
             frame.scan_basis,
             self.capture.reviewed_areas(index),
             self.capture.regions(index),
@@ -535,10 +518,9 @@ impl Fit {
                 return Ok(None);
             }
             progress(index, total);
-            let input = self.capture.frames[index].grid.clone();
             let retired = cancelled.clone();
             let measured = background::compute(cancelled, move || {
-                let keep = self.sample_input(index, input, || retired.is_cancelled())?;
+                let keep = self.sample_frame(index, || retired.is_cancelled())?;
                 Ok((self, keep))
             })
             .await?;

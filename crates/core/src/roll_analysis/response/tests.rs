@@ -2,8 +2,8 @@ use super::*;
 use crate::{
     color::{AP1_TO_XYZ, Balance, wb_matrix},
     photographic::graph::camera_response,
-    processing::{Calibration, InputPipeline},
-    roll_analysis::gpu::fit::{BalanceSource, BaselineEvidence, BaselineFrame, FrameDomain},
+    processing::{Calibration, InputPipeline, NegativeInput},
+    roll_analysis::fit::{BalanceSource, BaselineEvidence, BaselineFrame, FrameDomain},
 };
 use glam::DMat3;
 

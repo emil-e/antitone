@@ -9,14 +9,37 @@ use glam::{DMat2, DVec3};
 
 mod anchor_spans;
 mod density_plane;
+mod median_wb;
+
 #[cfg(all(
     feature = "gpu",
     feature = "raw",
     feature = "project",
     feature = "render"
 ))]
-pub mod gpu;
-mod median_wb;
+pub mod fit;
+#[cfg(all(
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render",
+    feature = "photo-inference"
+))]
+pub mod photo;
+#[cfg(all(
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
+mod response;
+#[cfg(all(
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
+pub mod sampling;
 
 pub use anchor_spans::balance_from_spans;
 

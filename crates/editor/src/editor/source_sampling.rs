@@ -7,7 +7,7 @@ use crate::{
     geometry::Orientation,
     photo_acquisition::{PhotoFacts, Photos},
     project::PhotoId,
-    scan::AnalysisInput,
+    source_measurements::SourceGrid,
     source_recipe::{LoadedSource, SourceKey, SourceRecipe},
 };
 use futures_util::{
@@ -23,8 +23,7 @@ use std::{
 pub(super) struct SourceSamples {
     pub key: SourceKey,
     pub scan_basis: crate::processing::InputBasis,
-    pub grid: Arc<AnalysisInput>,
-    pub photo_grid: Arc<AnalysisInput>,
+    pub grid: Arc<SourceGrid>,
     /// Capture pose, independent of the current crop or edited orientation.
     pub capture_orientation: Option<Orientation>,
 }
@@ -140,12 +139,12 @@ impl SamplingInputs {
     }
 
     #[cfg(test)]
-    pub fn get(&self, id: PhotoId, key: &SourceKey) -> Option<Arc<AnalysisInput>> {
+    pub fn get(&self, id: PhotoId, key: &SourceKey) -> Option<Arc<SourceGrid>> {
         Some(self.state.lock().unwrap().get(id, key)?.grid.clone())
     }
 
     #[cfg(test)]
-    pub fn insert(&self, id: PhotoId, key: SourceKey, grid: Arc<AnalysisInput>) {
+    pub fn insert(&self, id: PhotoId, key: SourceKey, grid: Arc<SourceGrid>) {
         let source = SourceRecipe::from_key(&key);
         assert_eq!(grid.area(), source.area());
         self.access().record(
@@ -153,7 +152,6 @@ impl SamplingInputs {
             SourceSamples {
                 key,
                 scan_basis: source.scan_basis(),
-                photo_grid: grid.clone(),
                 grid,
                 capture_orientation: None,
             },
@@ -175,7 +173,7 @@ impl SamplingInputs {
             .slots
             .values()
             .filter_map(|slot| slot.samples.as_ref())
-            .flat_map(|samples| [&samples.grid, &samples.photo_grid])
+            .map(|samples| &samples.grid)
             .filter(|grid| seen.insert(Arc::as_ptr(grid)))
             .map(|grid| grid.retained_bytes())
             .sum()
@@ -251,7 +249,7 @@ impl Sampler {
                 .boxed()
                 .shared()
         };
-        // Keep the flight joinable until the first live waiter publishes its grids.
+        // Keep the flight joinable until the first live waiter publishes its grid.
         let samples = futures_lite::future::or(
             async {
                 cancelled.wait().await;
@@ -301,7 +299,7 @@ async fn load_samples(
 ) -> Result<Option<SourceSamples>, Error> {
     let gpu = gpu.ok_or_else(|| Error::Gpu("GPU resources unavailable for analysis".into()))?;
     let native = key.load(provider.as_ref(), Priority::Foreground).await?;
-    capture_grids(
+    capture_grid(
         key,
         native,
         gpu,
@@ -311,7 +309,7 @@ async fn load_samples(
     .await
 }
 
-async fn capture_grids(
+async fn capture_grid(
     key: SourceKey,
     native: Arc<LoadedSource>,
     gpu: GpuHandles,
@@ -324,22 +322,17 @@ async fn capture_grids(
             return Ok(None);
         }
         let source = SourceRecipe::from_key(&key);
-        let light = source.original(&native, None)?;
-        let Some((grid, photo_grid)) = AnalysisInput::capture_with_photo_grid(
-            &source,
-            light,
-            &gpu.evaluation,
-            &gpu.queue,
-            || stop.is_cancelled(),
-        )?
+        let Some(grid) =
+            SourceGrid::from_source(&source, &native, &gpu.evaluation, &gpu.queue, || {
+                stop.is_cancelled()
+            })?
         else {
             return Ok(None);
         };
         Ok(Some(SourceSamples {
             key,
             scan_basis: source.scan_basis(),
-            grid,
-            photo_grid,
+            grid: Arc::new(grid),
             capture_orientation: native
                 .capture_flip()
                 .ok()

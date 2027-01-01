@@ -301,7 +301,7 @@ fn an_installed_inversion_can_orient_a_roll_without_clear_rebate() {
     let (_, fit) = pollster::block_on(estimate_result(&editor));
     assert_eq!(
         fit.unwrap().unwrap().base_source,
-        crate::roll_analysis::gpu::fit::BaseSource::PictureShadows
+        crate::roll_analysis::fit::BaseSource::PictureShadows
     );
     assert_eq!(
         editor.document.accepted().project,

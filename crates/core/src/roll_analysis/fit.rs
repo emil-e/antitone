@@ -1,27 +1,28 @@
 //! Film inversion and baseline fitting from captured source evidence.
 
-use super::{CameraSampler, ResponseModel};
+use super::{
+    response::ResponseModel,
+    sampling::{FrameMeasurements, SamplingEligibility},
+};
 use crate::{
     Error, evaluation,
     flat_field::FlatField,
     gpu::submission::Queue,
     photographic::graph::camera_response,
     processing::{Calibration, InputInterpretation},
-    raw::Rect,
-    roll_analysis::{self, FittedInversion, FrameSamples, MAX_SAMPLES_PER_FRAME},
-    scan::AnalysisInput,
+    roll_analysis::{self, FittedInversion, FrameSamples},
     scan_regions::Areas,
+    source_measurements::SourceGrid,
     spatial_metadata::SourceRegions,
 };
+#[cfg(test)]
 use glam::DVec3;
 
 mod baseline;
 mod picture_base;
-mod sampling_eligibility;
 mod shadows;
 
 pub use baseline::{BalanceSource, BaselineEvidence, BaselineFrame, FrameDomain, check_proposal};
-pub use sampling_eligibility::{SamplingEligibility, sampling_inset};
 
 /// Resolve the 0.5% picture tail with more than a singleton rank.
 pub const MIN_PICTURE_SAMPLES: usize = 512;
@@ -55,12 +56,8 @@ pub fn supported_frames<'a>(
     Ok(frames)
 }
 
-/// Corrected light and its position on the statistical grid, in raster order.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct RebateSample {
-    pub light: DVec3,
-    pub(super) grid: [u32; 2],
-}
+#[cfg(test)]
+use super::sampling::{CameraSampler, RebateSample};
 
 #[cfg(test)]
 fn rebate_row(light: impl IntoIterator<Item = DVec3>) -> Vec<RebateSample> {
@@ -74,57 +71,9 @@ fn rebate_row(light: impl IntoIterator<Item = DVec3>) -> Vec<RebateSample> {
         .collect()
 }
 
-/// Corrected original-site samples admitted by the captured spatial support.
-pub struct FrameMeasurements {
-    pub scan_basis: crate::processing::InputBasis,
-    pub rebate: Vec<RebateSample>,
-    pub picture: Vec<DVec3>,
-}
-
-pub fn sample_frame(
-    sampler: &CameraSampler<'_>,
-    active: Rect,
-    scan_basis: crate::processing::InputBasis,
-    areas: &Areas,
-    regions: Option<&SourceRegions>,
-    cancelled: &impl Fn() -> bool,
-) -> Result<Option<FrameMeasurements>, Error> {
-    if cancelled() {
-        return Ok(None);
-    }
-    let support = SamplingEligibility::new(active, areas, regions)?;
-    let rebate = if support.can_supply_rebate() {
-        let Some(samples) = sampler.sample_rebate(active, |f| support.rebate(f), cancelled)? else {
-            return Ok(None);
-        };
-        samples
-    } else {
-        Default::default()
-    };
-    let picture = if areas.picture.is_none() {
-        Vec::new()
-    } else {
-        let Some(picture) = sampler.sample(
-            active,
-            MAX_SAMPLES_PER_FRAME,
-            |f| support.picture(f),
-            cancelled,
-        )?
-        else {
-            return Ok(None);
-        };
-        picture
-    };
-    Ok(Some(FrameMeasurements {
-        scan_basis,
-        rebate,
-        picture,
-    }))
-}
-
 /// Retain the spatial grid and support for picture-shadow measurements.
 pub struct InversionFrame<'a> {
-    pub grid: &'a AnalysisInput,
+    pub grid: &'a SourceGrid,
     pub areas: &'a Areas,
     pub regions: Option<&'a SourceRegions>,
     pub measurements: &'a FrameMeasurements,
@@ -200,10 +149,11 @@ pub fn fit_inversion(
 mod tests {
     use super::*;
     use crate::{
+        capture::LoadedCapture,
         coverage::Coverage,
         processing::NegativeInput,
         project::PhotoId,
-        scan::LoadedCapture,
+        raw::Rect,
         spatial_metadata::{Boundary, Input, Region},
     };
     use std::{path::PathBuf, sync::Arc};
@@ -278,10 +228,9 @@ mod tests {
     #[test]
     fn one_clear_rebate_row_between_strata_can_supply_the_measured_base() {
         let (scan, regions, areas) = review_fixture();
-        let area = scan.area();
         let (_device, queue, renderer) = crate::photographic::test_support::render_context();
         let grid = Arc::new(
-            AnalysisInput::capture(&scan, renderer.evaluation(), &queue, || false)
+            SourceGrid::capture(&scan, renderer.evaluation(), &queue, || false)
                 .unwrap()
                 .unwrap(),
         );
@@ -289,16 +238,15 @@ mod tests {
 
         let sampler =
             CameraSampler::retained(renderer.evaluation(), &queue, grid.clone(), None).unwrap();
-        let measurements = sample_frame(
-            &sampler,
-            area,
-            scan.info().transforms.unity.into(),
-            &areas,
-            Some(&regions),
-            &|| false,
-        )
-        .unwrap()
-        .unwrap();
+        let measurements = sampler
+            .sample_frame(
+                scan.info().transforms.unity.into(),
+                &areas,
+                Some(&regions),
+                &|| false,
+            )
+            .unwrap()
+            .unwrap();
         assert_eq!(measurements.rebate.len(), 496);
 
         let frame = InversionFrame {
@@ -348,7 +296,7 @@ mod tests {
         use crate::processing::{CaptureSetup, NegativeKind, corrected_densities};
         let (scan, _, areas) = review_fixture();
         let (_device, queue, renderer) = crate::photographic::test_support::render_context();
-        let grid = AnalysisInput::capture(&scan, renderer.evaluation(), &queue, || false)
+        let grid = SourceGrid::capture(&scan, renderer.evaluation(), &queue, || false)
             .unwrap()
             .unwrap();
         // Roll-0's picture ramp reaches 2048 codes above black. Supply a

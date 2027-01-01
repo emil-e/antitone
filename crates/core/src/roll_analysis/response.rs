@@ -1,27 +1,21 @@
-//! GPU sampling and photographic response for roll analysis.
+//! Batch selected camera samples through the photographic graph and read responses in order.
 
 use super::{FrameSamples, MAX_SAMPLES_PER_FRAME};
-use crate::{Error, evaluation, processing::NegativeInput};
+use crate::{Error, evaluation};
 use glam::DVec3;
 use std::{
     cell::{Cell, RefCell},
     sync::Arc,
 };
 
-#[cfg(feature = "photo-inference")]
-pub mod film_photo;
-pub mod fit;
-mod sampling;
-pub use sampling::CameraSampler;
-
 #[cfg(test)]
 mod tests;
 
 // Camera samples and their pointwise responses share an index grid, not a
 // reconstructed image. Physical support is selected before gathering the sites.
-const BUDGET: evaluation::Tiling = evaluation::Tiling { tile: [1, 8192] };
+pub(super) const BUDGET: evaluation::Tiling = evaluation::Tiling { tile: [1, 8192] };
 
-fn site_domain(count: usize) -> Result<evaluation::Domain, Error> {
+pub(super) fn site_domain(count: usize) -> Result<evaluation::Domain, Error> {
     let count = u32::try_from(count)
         .ok()
         .filter(|v| *v > 0)
@@ -64,17 +58,20 @@ impl evaluation::Source for CorrectedSites {
     }
 }
 
-struct ResponseModel<'a> {
+pub(super) struct ResponseModel<'a> {
     context: &'a evaluation::Context,
     queue: &'a crate::gpu::submission::Queue,
 }
 
 impl<'a> ResponseModel<'a> {
-    fn new(context: &'a evaluation::Context, queue: &'a crate::gpu::submission::Queue) -> Self {
+    pub(super) fn new(
+        context: &'a evaluation::Context,
+        queue: &'a crate::gpu::submission::Queue,
+    ) -> Self {
         Self { context, queue }
     }
 
-    fn measure(
+    pub(super) fn measure(
         &self,
         frames: &[FrameSamples<'_>],
         cancelled: &impl Fn() -> bool,
@@ -110,7 +107,7 @@ impl<'a> ResponseModel<'a> {
         Ok(Some(measured))
     }
 
-    fn read_rgb(
+    pub(super) fn read_rgb(
         &self,
         image: evaluation::Value,
         cancelled: &mut impl FnMut() -> bool,

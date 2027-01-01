@@ -2,7 +2,7 @@
 use super::super::Document;
 use crate::{
     Error, coverage::Coverage, project::PhotoId, raw::Rect,
-    roll_analysis::gpu::fit::sampling_inset, scan_regions::Areas,
+    roll_analysis::sampling::sampling_inset, scan_regions::Areas,
 };
 
 #[derive(Clone)]

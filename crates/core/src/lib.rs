@@ -139,6 +139,8 @@ pub mod scan;
 pub mod scan_regions;
 
 pub mod capture;
+#[cfg(all(feature = "raw", feature = "gpu"))]
+pub mod source_measurements;
 pub mod source_recipe;
 
 #[cfg(feature = "project")]

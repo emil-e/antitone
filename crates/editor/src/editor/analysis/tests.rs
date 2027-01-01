@@ -856,7 +856,7 @@ fn real_ambiguous_first_frame_uses_roll_opening_instead_of_holder() {
             .source(before.photos[0].id)
             .unwrap();
         let eligible =
-            crate::roll_analysis::gpu::fit::SamplingEligibility::new(active, areas, Some(regions))
+            crate::roll_analysis::sampling::SamplingEligibility::new(active, areas, Some(regions))
                 .unwrap();
         let site = |x, y| Rect::from([x, y, 1, 1]);
         for y in [255, 2700, 5400] {

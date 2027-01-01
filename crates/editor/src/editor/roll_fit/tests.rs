@@ -28,7 +28,7 @@ mod interpretation;
 
 impl Fit {
     fn sample_acquired(&mut self, index: usize) -> Result<bool, Error> {
-        self.sample_input(index, self.capture.frames[index].grid.clone(), || false)
+        self.sample_frame(index, || false)
     }
 }
 
@@ -211,30 +211,25 @@ fn captured_inputs_fit_reviewed_support_and_keep_only_bounded_statistics_per_fra
     }
     let mut retained_state = services.fit(request.clone(), captured.clone()).unwrap();
 
-    let mut other = crate::editor::Document::default();
+    // A caller with another document can acquire a different grid under the same
+    // photo ID, but cannot replace the retained frame the fit samples.
+    let mut other = Document::default();
     let wrong = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
         .join("tests/fixtures/raw/bare-light.dng");
     other.import(&[wrong]).unwrap();
-    let wrong_grid = pollster::block_on(Sampler::default().acquire(
+    let id = other.project.photos[0].id;
+    let key = request.document.source_key(id).unwrap();
+    let original = retained.get(id, &key).unwrap();
+    let foreign = pollster::block_on(services.sampling_inputs.acquire(
         &other,
-        other.project.photos[0].id,
+        id,
         services.captures.clone(),
         &Cancellation::default(),
     ))
     .unwrap()
-    .unwrap()
-    .grid;
-    let mut rejected = services.fit(request.clone(), captured.clone()).unwrap();
-    assert!(matches!(
-        rejected.sample_input(0, wrong_grid, || false),
-        Err(Error::InvalidParameter(
-            "captured sample grid differs from source"
-        ))
-    ));
-    assert!(
-        rejected.owned.is_empty(),
-        "incompatible retained data must not silently fall back to source statistics"
-    );
+    .unwrap();
+    assert_ne!(foreign.grid.area(), original.area());
+    assert!(Arc::ptr_eq(&original, &retained.get(id, &key).unwrap()));
 
     for index in 0..before.photos.len() {
         assert!(state.sample_acquired(index).unwrap());

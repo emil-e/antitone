@@ -14,7 +14,8 @@ use crate::{
     },
     raw::Rect,
     roll_analysis::{
-        FittedInversion, FrameSamples, FrameStatistics, Proposal, anchor_spans, gpu::ResponseModel,
+        FittedInversion, FrameSamples, FrameStatistics, Proposal, anchor_spans,
+        response::ResponseModel,
     },
 };
 use glam::{DMat2, DVec2, DVec3};
