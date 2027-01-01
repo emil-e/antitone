@@ -6,7 +6,7 @@ use crate::{
     flat_field::FlatField,
     gpu::submission::Queue,
     photographic::graph::camera_response,
-    processing::{Calibration, InputInterpretation, NegativeInput},
+    processing::{Calibration, InputInterpretation},
     raw::Rect,
     roll_analysis::{self, FittedInversion, FrameSamples, MAX_SAMPLES_PER_FRAME},
     scan::AnalysisInput,
@@ -14,7 +14,6 @@ use crate::{
     spatial_metadata::SourceRegions,
 };
 use glam::{DMat3, DVec3};
-use rayon::prelude::*;
 
 mod baseline;
 mod picture_base;
@@ -177,7 +176,7 @@ pub fn fit_inversion(
             "roll analysis requires a negative input",
         ))?
         .validate()?;
-    let Some(negative) = guard_shadows(frames, field, negative, source, cancelled)? else {
+    let Some(negative) = shadows::guard_shadows(frames, field, negative, source, cancelled)? else {
         return Ok(None);
     };
     let negative = negative.validate()?;
@@ -197,53 +196,12 @@ pub fn fit_inversion(
     )
 }
 
-fn guard_shadows(
-    frames: &[InversionFrame<'_>],
-    field: Option<&FlatField>,
-    mut negative: NegativeInput,
-    source: BaseSource,
-    cancelled: &(impl Fn() -> bool + Sync),
-) -> Result<Option<NegativeInput>, Error> {
-    let guard = match source {
-        BaseSource::Rebate => {
-            let rebates = frames
-                .iter()
-                .map(|frame| frame.measurements.rebate.as_slice());
-            shadows::ShadowGuard::from_rebate(negative, rebates)
-        }
-        BaseSource::PictureShadows => shadows::ShadowGuard::undiscounted(negative),
-    };
-
-    // All frames test the same original base. Collect in source order so
-    // worker completion order cannot decide which error or cancellation wins.
-    let measure = |frame: &InversionFrame<'_>| {
-        if cancelled() {
-            return Ok(None);
-        }
-        if frame.areas.picture.is_none() {
-            return Ok(Some(1.));
-        }
-        let support = SamplingEligibility::new(frame.grid.area(), frame.areas, frame.regions)?;
-        shadows::frame_scale(frame.grid, field, &support, &guard, cancelled)
-    };
-    let scales: Vec<_> = frames.par_iter().map(measure).collect();
-    let mut scale = 1.;
-    for result in scales {
-        let Some(frame_scale) = result? else {
-            return Ok(None);
-        };
-        scale = f64::max(scale, frame_scale);
-    }
-    log::debug!(scale; "analysis_shadow_guard");
-    negative.calibration.dmin *= scale;
-    Ok(Some(negative))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{
         coverage::Coverage,
+        processing::NegativeInput,
         project::PhotoId,
         scan::LoadedCapture,
         spatial_metadata::{Boundary, Input, Region},
