@@ -2,7 +2,7 @@
 
 [Find dust](../../crates/dust-detection/src/search.rs) and the [measurement tool](measure.rs) share a [GPU reader](../../crates/dust-detection/src/photo.rs). It evaluates the immutable RAW capture in bounded regions at native resolution, before flat-field correction, repair, inversion or grading. Camera RGB is signed and unbalanced, with nominal white at 1. Spot measurements use the camera-to-AP1 matrix for unity white balance. Strand contrast and mask fitting use camera RGB directly.
 
-Find dust groups spot and [strand](#learning-to-recognize-strands) suggestions for [review and approval](../../docs/editor.md#repair-and-find-dust). A suggestion does not choose a donor or commit a repair. The refit commands below are for spots only.
+Find dust groups spot and [strand](#learning-to-recognize-strands) suggestions for [review and approval](../../guide/grading.md#find-dust). A suggestion does not choose a donor or commit a repair. The refit commands below are for spots only.
 
 ## What the spot classifier sees
 

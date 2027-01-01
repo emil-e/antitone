@@ -11,7 +11,7 @@ The [manifest](inference.sha256) pins both photo heads. They consume normalized 
 
 The ONNX graph retains the trial's two-head expected-colour ensemble (seeds 27103 and 27330). The heads were fit on 486 digital photographs: 320 private Sony RAWs with recorded camera auto WB as the reference and 166 [Cube++](https://doi.org/10.5281/zenodo.4153431) Canon RAWs with agreed-face chart illuminants (CC BY 4.0). Cube++ camera WB and split-face chart labels were excluded from supervision. The encoder was frozen; each head used 360 AdamW updates with capture-date weighting. The Centred RGB fit protocol has SHA-256 `1c04a89406d1b7616229f06829669b3b00ba77f4805a24d9044f849625256daf`.
 
-Held Sony, Cube++ and INTEL-TAU references check agreement with camera policy or charts, not preferred film colour. Film replay and blind review evaluate the resulting grade; film scans did not train either head. The [low-chroma fallback](../../../../docs/roll-analysis.md#4-set-shared-photographic-wb) is a roll statistic, not a trained classifier.
+Held Sony, Cube++ and INTEL-TAU references check agreement with camera policy or charts, not preferred film colour. Film replay and blind review evaluate the resulting grade; film scans did not train either head. The [low-chroma fallback](../../../../docs/roll-analysis.md#white-balance-and-exposure) is a roll statistic, not a trained classifier.
 
 ## Orientation head
 

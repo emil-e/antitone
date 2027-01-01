@@ -36,7 +36,7 @@ Both paths calibrate print time per response so neutral AP1 0.18 returns to 0.18
 
 Paper total density becomes neutral reflection `R(λ) = 10^(-D)`, with no additional base. Measured paper-white/image-tone spectra are unavailable. Pinned Spektrafilm algorithms supply interpolation and one-absorber density-to-light conversion. Integrating the D50 reflection with the CIE 1931 observer gives relative luminance equal to reflectance.
 
-The viewing transform matches neutral CIECAM16 lightness from a D50 print at 500 lux in average surround to a D65 display at 100 cd/m² in dim surround. Both assume full adaptation, 20% background and adapting luminance one fifth of white. These assumed conditions deepen shadows (10% reflectance maps to about 6.8% display luminance) without changing paper density or stretching endpoints. The generator inverts the neutral axis of the shared authoring DRT. The [display DRT](../../docs/colour-and-output.md#render-for-a-declared-target) is separate from the baked LUT.
+The viewing transform matches neutral CIECAM16 lightness from a D50 print at 500 lux in average surround to a D65 display at 100 cd/m² in dim surround. Both assume full adaptation, 20% background and adapting luminance one fifth of white. These assumed conditions deepen shadows (10% reflectance maps to about 6.8% display luminance) without changing paper density or stretching endpoints. The generator inverts the neutral axis of the shared authoring DRT. The [display DRT](../../docs/processing.md#output) is separate from the baked LUT.
 
 ## Add a film or paper
 

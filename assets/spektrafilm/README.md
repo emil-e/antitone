@@ -24,7 +24,7 @@ Printing media include papers and printing films. With **Simulated negative: Non
 
 Only final numeric LUTs execute on photographic pixels. Treatments use the shared 65³ float32 authoring grid; explicit bake dimensions remain available for diagnostics.
 
-Source interpretation, photographic grading and existing grain remain upstream of this treatment. The [output guide](../../docs/colour-and-output.md) owns selection and viewing, and [project storage](../../docs/projects.md#save-colour-treatment-choices) owns saved material selections.
+Source interpretation, photographic grading and existing grain remain upstream of this treatment. Projects store the material choices independently of [display rendering](../../docs/processing.md#output).
 
 ## Reading the evidence
 

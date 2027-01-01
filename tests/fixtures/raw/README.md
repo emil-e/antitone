@@ -40,7 +40,7 @@ The recipe evaluates that field as exact integer ratios before rounding to senso
 
 `roll-0.dng` and `roll-1.dng` are each 524,934 bytes with 512×512 sensors and crop (8,8,496,496). Their neutral picture rectangle is (96,96,320,320): a two-axis signal ramp from 256 to 2048, with the second frame's picture signal multiplied by 3/4. A 32-pixel transition joins each picture to a broad neutral film-base plateau of 3000. The recipe uses integer arithmetic and the same camera basis as the other fixtures.
 
-[Framework Analyze cases](../../../docs/development.md#roll-analysis) fit the plateau and ramp through the production sampling path. Corrected cases use the correction pair and a temporary second copy of the illuminated negative to meet roll sample minimums. Working-view cases use `roll-0.dng`'s 496×496 frame to exercise native-pixel navigation with a bounded viewport. The neutral ramp supplies known statistics, not photographic tonal-colour fitting or material identity.
+[Framework Analyze cases](../../../crates/editor/src/editor/kittest_tests/analyze.rs) fit the plateau and ramp through the production sampling path. Corrected cases use the correction pair and a temporary second copy of the illuminated negative to meet roll sample minimums. Working-view cases use `roll-0.dng`'s 496×496 frame to exercise native-pixel navigation with a bounded viewport. The neutral ramp supplies known statistics, not photographic tonal-colour fitting or material identity.
 
 ## Embedded preview
 
@@ -78,7 +78,7 @@ Ordinary tests read the repository binaries; they never generate or download the
 
 Sensor-white acceptance and unusable-black rejection tests edit isolated temporary copies, never the repository data. Numerical gates and sample-adequacy checks live in the tests.
 
-The `ocio-reference` comparisons share GPU-developed light with the production path. See [export checks](../../../docs/development.md#export-checks) for serialization and the [ImageIO diagnostic](../../../docs/diagnostics.md#preflight-and-independent-reopening) for independent TIFF reopening.
+The `ocio-reference` comparisons share GPU-developed light with the production path. See [export checks](../../../crates/core/tests/gpu_export.rs) for serialization and the [ImageIO diagnostic](../../../crates/core/tests/raw_dng.rs) for independent TIFF reopening.
 
 ## Limits
 
