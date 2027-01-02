@@ -206,8 +206,9 @@ fn exposure_precision_drag_owns_the_cursor_over_the_repair_canvas() {
         let role = egui::accesskit::Role::Slider;
         if h.query_by_role_and_label(role, "Exposure").is_none() {
             let button = egui::accesskit::Role::Button;
-            scroll_to_control(&mut h, button, "Exposure");
-            h.get_by_role_and_label(button, "Exposure").click();
+            scroll_to_control(&mut h, button, "Tone");
+            h.get_by_role_and_label(button, "Tone").click();
+            h.step();
         }
         scroll_to_control(&mut h, role, "Exposure");
         wait_for(&mut h, |editor| {
@@ -408,7 +409,7 @@ fn manual_repair_keeps_healing_and_source_routing_coherent_through_edits() {
             }
         });
         h.update(|editor| editor.set_test_photo_settings(|photo| photo.exposure = 0.7));
-        h.update(|editor| editor.set_test_photo_settings(|photo| photo.tone.contrast = 1.1));
+        h.update(|editor| editor.set_test_photo_settings(|photo| photo.contrast.amount = 1.1));
         h.update(|editor| editor.set_test_photo_settings(|photo| photo.saturation.amount = 0.8));
         h.step();
         wait_for_repairs(&mut h, 1);

@@ -131,8 +131,9 @@ fn cost_and_retirement(with_underlay: bool) {
                         } else {
                             Balance::default()
                         },
-                        tone: crate::grade::ToneSettings {
-                            contrast: if case == "nonlinear" { 1.2 } else { 1. },
+                        dynamic_range: Default::default(),
+                        contrast: crate::grade::ContrastSettings {
+                            amount: if case == "nonlinear" { 1.2 } else { 1. },
                             ..Default::default()
                         },
                         saturation: crate::grade::SaturationSettings {

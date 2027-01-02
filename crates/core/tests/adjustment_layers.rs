@@ -181,12 +181,16 @@ fn weighted_controls_retain_auxiliary_values_and_exact_endpoints() {
             warmth: 0.8,
             tint: -0.4,
         },
-        tone: antitone::grade::ToneSettings {
-            contrast: 1.6,
+        dynamic_range: antitone::grade::DynamicRange {
+            shadows: 0.75,
+            highlights: -0.375,
+        },
+        contrast: antitone::grade::ContrastSettings {
+            amount: 1.6,
             pivot: 0.11,
+            toe: 0.8,
+            shoulder: -0.25,
             preserve_colour: 0.7,
-            shadows: 1.5,
-            highlights: -1.,
         },
         saturation: antitone::grade::SaturationSettings {
             amount: 0.,
@@ -203,19 +207,24 @@ fn weighted_controls_retain_auxiliary_values_and_exact_endpoints() {
             tint: -0.2
         }
     );
-    assert_eq!(half.tone.contrast, 1.3);
-    assert_eq!(half.tone.shadows, 0.75);
-    assert_eq!(half.tone.highlights, -0.5);
+    assert_eq!(half.dynamic_range.shadows, 0.375);
+    assert_eq!(half.dynamic_range.highlights, -0.1875);
+    assert_eq!(half.contrast.amount, 1.3);
+    assert_eq!(half.contrast.toe, 0.4);
+    assert_eq!(half.contrast.shoulder, -0.125);
     assert_eq!(half.saturation.amount, 0.5);
-    assert_eq!(half.tone.pivot, photo.tone.pivot);
-    assert_eq!(half.tone.preserve_colour, photo.tone.preserve_colour);
+    assert_eq!(half.contrast.pivot, photo.contrast.pivot);
+    assert_eq!(
+        half.contrast.preserve_colour,
+        photo.contrast.preserve_colour
+    );
     assert_eq!(half.saturation.vibrance, 0.5 * photo.saturation.vibrance);
     assert_eq!(
         weighted_settings(photo, 0.).unwrap(),
         GradeSettings {
-            tone: antitone::grade::ToneSettings {
-                pivot: photo.tone.pivot,
-                preserve_colour: photo.tone.preserve_colour,
+            contrast: antitone::grade::ContrastSettings {
+                pivot: photo.contrast.pivot,
+                preserve_colour: photo.contrast.preserve_colour,
                 ..Default::default()
             },
             ..GradeSettings::default()
@@ -223,9 +232,9 @@ fn weighted_controls_retain_auxiliary_values_and_exact_endpoints() {
     );
     for contrast in [0.4, 2.] {
         let photo = GradeSettings {
-            tone: antitone::grade::ToneSettings {
-                contrast,
-                ..photo.tone
+            contrast: antitone::grade::ContrastSettings {
+                amount: contrast,
+                ..photo.contrast
             },
             ..photo
         };
@@ -295,7 +304,7 @@ fn empty_disabled_zero_strength_zero_coverage_and_identity_stages_bypass_exactly
         ..GradeSettings::default()
     });
     let identity = adjustment(GradeSettings {
-        tone: antitone::grade::ToneSettings {
+        contrast: antitone::grade::ContrastSettings {
             pivot: 1.,
             preserve_colour: 1.,
             ..Default::default()
@@ -343,8 +352,9 @@ fn full_weight_matches_existing_photographic_operators() {
             warmth: 0.2,
             tint: -0.1,
         },
-        tone: antitone::grade::ToneSettings {
-            contrast: 0.4,
+        dynamic_range: Default::default(),
+        contrast: antitone::grade::ContrastSettings {
+            amount: 0.4,
             pivot: 0.11,
             preserve_colour: 0.7,
             ..Default::default()
@@ -377,8 +387,9 @@ fn fractional_signed_hdr_stages_match_independent_control_space_reference() {
                         warmth: 0.6,
                         tint: -0.2,
                     },
-                    tone: antitone::grade::ToneSettings {
-                        contrast,
+                    dynamic_range: Default::default(),
+                    contrast: antitone::grade::ContrastSettings {
+                        amount: contrast,
                         pivot: 0.11,
                         preserve_colour: blend,
                         ..Default::default()
@@ -455,8 +466,8 @@ fn exposure_and_contrast_stages_obey_list_order() {
         ..GradeSettings::default()
     });
     let contrast = adjustment(GradeSettings {
-        tone: antitone::grade::ToneSettings {
-            contrast: 1.4,
+        contrast: antitone::grade::ContrastSettings {
+            amount: 1.4,
             ..Default::default()
         },
         ..GradeSettings::default()
@@ -479,8 +490,8 @@ fn locals_follow_unchanged_global_pipeline_and_preserve_floor_flags() {
     };
     let photo = GradeSettings {
         exposure: 1.,
-        tone: antitone::grade::ToneSettings {
-            contrast: 1.3,
+        contrast: antitone::grade::ContrastSettings {
+            amount: 1.3,
             ..Default::default()
         },
         ..GradeSettings::default()
@@ -689,8 +700,8 @@ fn invalid_geometry_settings_and_strength_are_rejected_even_when_disabled() {
         );
     }
     let invalid = GradeSettings {
-        tone: antitone::grade::ToneSettings {
-            contrast: 2_f64.next_up(),
+        contrast: antitone::grade::ContrastSettings {
+            amount: 2_f64.next_up(),
             ..Default::default()
         },
         ..GradeSettings::default()
@@ -753,8 +764,8 @@ fn whole_image_contrast_can_finish_a_gradient_or_precede_it_without_a_special_ba
         ..GradeSettings::default()
     });
     let finish = AdjustmentLayer::global(GradeSettings {
-        tone: antitone::grade::ToneSettings {
-            contrast: 0.7,
+        contrast: antitone::grade::ContrastSettings {
+            amount: 0.7,
             ..Default::default()
         },
         ..GradeSettings::default()

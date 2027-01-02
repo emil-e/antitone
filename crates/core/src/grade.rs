@@ -13,29 +13,50 @@ use crate::{
 pub struct GradeSettings {
     pub exposure: f64,
     pub wb: Balance,
-    pub tone: ToneSettings,
+    #[cfg_attr(
+        feature = "project",
+        serde(default, skip_serializing_if = "DynamicRange::is_neutral")
+    )]
+    pub dynamic_range: DynamicRange,
+    pub contrast: ContrastSettings,
     pub saturation: SaturationSettings,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[cfg_attr(feature = "project", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "project", serde(deny_unknown_fields))]
-pub struct ToneSettings {
-    pub contrast: f64,
+pub struct ContrastSettings {
+    pub amount: f64,
     pub pivot: f64,
+    /// Signed strengths after Contrast: positive brightens, negative darkens.
+    #[cfg_attr(feature = "project", serde(default, skip_serializing_if = "zero_bend"))]
+    pub toe: f64,
+    #[cfg_attr(feature = "project", serde(default, skip_serializing_if = "zero_bend"))]
+    pub shoulder: f64,
     pub preserve_colour: f64,
-    pub shadows: f64,
-    pub highlights: f64,
 }
 
-impl Default for ToneSettings {
+#[cfg(feature = "project")]
+fn zero_bend(value: &f64) -> bool {
+    *value == 0.
+}
+
+impl ContrastSettings {
+    pub const BEND_RANGE: std::ops::RangeInclusive<f64> = -1.0..=1.0;
+
+    pub(crate) fn is_identity(self) -> bool {
+        self.amount == 1. && self.toe == 0. && self.shoulder == 0.
+    }
+}
+
+impl Default for ContrastSettings {
     fn default() -> Self {
         Self {
-            contrast: 1.,
+            amount: 1.,
             pivot: 0.18,
+            toe: 0.,
+            shoulder: 0.,
             preserve_colour: 0.,
-            shadows: 0.,
-            highlights: 0.,
         }
     }
 }
@@ -60,13 +81,14 @@ impl Default for SaturationSettings {
 impl std::hash::Hash for GradeSettings {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         self.wb.hash(state);
+        self.dynamic_range.hash(state);
         for value in [
             self.exposure,
-            self.tone.contrast,
-            self.tone.pivot,
-            self.tone.preserve_colour,
-            self.tone.shadows,
-            self.tone.highlights,
+            self.contrast.amount,
+            self.contrast.pivot,
+            self.contrast.toe,
+            self.contrast.shoulder,
+            self.contrast.preserve_colour,
             self.saturation.amount,
             self.saturation.vibrance,
         ] {
@@ -88,14 +110,38 @@ impl GradeSettings {
         *self == Self::default()
     }
 
-    /// Pivot and Preserve are authored settings even when there is no tone change.
+    /// Pivot and Preserve are authored settings even at neutral contrast.
     pub(crate) fn is_identity(self) -> bool {
         self.exposure == 0.
             && self.wb == Balance::default()
-            && self.tone.contrast == 1.
-            && self.tone.shadows == 0.
-            && self.tone.highlights == 0.
+            && self.dynamic_range.is_neutral()
+            && self.contrast.is_identity()
             && self.saturation == SaturationSettings::default()
+    }
+}
+
+/// Unitless strengths for spatial exposure compensation.
+/// Positive values brighten the selected regions; negative values darken them.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "project", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "project", serde(deny_unknown_fields))]
+pub struct DynamicRange {
+    pub shadows: f64,
+    pub highlights: f64,
+}
+
+impl DynamicRange {
+    pub const STRENGTH_RANGE: std::ops::RangeInclusive<f64> = -1.0..=1.0;
+
+    pub fn is_neutral(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+impl std::hash::Hash for DynamicRange {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        crate::float_hash::f64(self.shadows, state);
+        crate::float_hash::f64(self.highlights, state);
     }
 }
 

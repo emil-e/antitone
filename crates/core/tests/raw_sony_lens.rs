@@ -521,8 +521,8 @@ fn corrected_tiff_and_ap0_exr_match_scalar_original_samples_with_and_without_fla
         let grade = GradingSnapshot::new(
             std::iter::once(antitone::adjustment_layers::AdjustmentLayer::global(
                 GradeSettings {
-                    tone: antitone::grade::ToneSettings {
-                        contrast: 1.1,
+                    contrast: antitone::grade::ContrastSettings {
+                        amount: 1.1,
                         ..Default::default()
                     },
                     ..Default::default()

@@ -52,8 +52,8 @@ fn snapshot(scan: &LoadedCapture, local: bool, edit: u32) -> Result<GradingSnaps
                         } else {
                             -0.125
                         },
-                        tone: crate::grade::ToneSettings {
-                            contrast: if i == 0 { 1.01 } else { 1. },
+                        contrast: crate::grade::ContrastSettings {
+                            amount: if i == 0 { 1.01 } else { 1. },
                             ..Default::default()
                         },
                         saturation: crate::grade::SaturationSettings {

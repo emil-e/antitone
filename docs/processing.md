@@ -36,8 +36,16 @@ Antitone’s default curve places metered grey at 0.18 in linear working RGB. Th
 
 Suppose a grey wall looks neutral in the sun but blue in the shade. A white balance adjustment moves both colours together. **Gamma Balance** changes how the channels respond to density, so it can correct a cast that varies with exposure. **Hold midtone colour** compensates with white balance to keep one reference grey steady while the shadows and highlights change.
 
+## Grading the positive
+
+Inversion gives us a positive in linear working RGB. Digital RAWs start on this side of the process. The [Photo layers](../guide/grading.md#adjustment-layers) apply first, then the shared Project grade.
+
+Within a layer, **Dynamic Range** sees the picture after Exposure and White balance but before Contrast. It compares neighbourhoods at several scales so it can darken a bright sky without flattening the texture in the clouds. A mask limits where the correction applies, not which neighbours inform it. Neither a crop nor an export tile defines a new edge of the photograph.
+
+**Toe** and **Shoulder** in the Tone panel work on individual pixels after Contrast. Unlike the bends in the film curve, they shape the positive around middle grey without changing the model used to invert the negative.
+
 ## Output
 
-Inversion gives us a positive in linear working RGB. Digital RAWs start on this side of the process. The Photo adjustments come before the shared Project grade, then film texture, a creative LUT and Reproduction. With no simulated negative selected, [colour printing](../assets/spektrafilm/README.md#positive-input-records) and [Frontier](../assets/frontier/README.md#positive-input) use the default curve to estimate the densities of a reference negative from the graded positive.
+Film texture, a creative LUT and Reproduction follow the grade. With no simulated negative selected, [colour printing](../assets/spektrafilm/README.md#positive-input-records) and [Frontier](../assets/frontier/README.md#positive-input) use the default curve to estimate the densities of a reference negative from the graded positive.
 
 Those choices belong to the photograph, even in a scene-linear EXR. For display or a JPEG or TIFF, the [ACES output transform](../assets/ocio/README.md) also renders the photograph for the chosen gamut and brightness. The operating system handles the final conversion to the monitor.

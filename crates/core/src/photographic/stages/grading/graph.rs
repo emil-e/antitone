@@ -1,8 +1,9 @@
 //! Captured photographic functions over neutral AP1, independent of raster acquisition.
 
-use super::Grading;
+use super::{Grading, dynamic_range, operation::LayerRun};
 use crate::Error;
 use crate::evaluation::*;
+use crate::grade::DynamicRange;
 
 fn grading_context(
     parameters: &crate::photographic::parameters::ProcessingParameters,
@@ -24,10 +25,12 @@ impl Grading {
             .count()
     }
 
-    fn layers_function(&self) -> Function {
+    fn layers_function(&self, run: &LayerRun) -> Function {
+        let mut context = self.context;
+        context.layer_count = run.layers.len() as u32;
         Function::new(Grading::shader(), "evaluation_adjustments")
-            .with_storage(6, self.layers.clone())
-            .with_uniform(7, &self.context)
+            .with_storage(6, run.parameters.clone())
+            .with_uniform(7, &context)
             .with_uniform(8, &grading_context(&self.parameters, self.coverage))
     }
 }
@@ -41,7 +44,7 @@ struct Grade {
 enum GradeDefinition {
     Baseline(crate::processing::FilmBaseline, u32),
     Layers {
-        layers: crate::grade::GradingSnapshot,
+        layers: std::sync::Arc<[crate::adjustment_layers::AdjustmentLayer]>,
         area: crate::geometry::SourceRegion,
         coverage: u32,
         coordinates: Option<crate::photographic::camera::SourceGeometry>,
@@ -49,6 +52,16 @@ enum GradeDefinition {
 }
 
 impl Grade {
+    fn range(&self) -> Option<DynamicRange> {
+        match &self.definition {
+            GradeDefinition::Layers { layers, .. } => {
+                let range = layers[0].grade.dynamic_range;
+                (!range.is_neutral()).then_some(range)
+            }
+            GradeDefinition::Baseline(..) => None,
+        }
+    }
+
     fn coordinates(&self) -> Option<crate::photographic::camera::SourceGeometry> {
         match self.definition {
             GradeDefinition::Layers { coordinates, .. } => coordinates,
@@ -66,7 +79,11 @@ impl Operation for Grade {
         &self,
         region: CellRegion,
     ) -> Result<Vec<crate::evaluation::Read>, crate::evaluation::Error> {
-        Ok(vec![crate::evaluation::Read::new(0, region)])
+        let mut reads = vec![crate::evaluation::Read::new(0, region)];
+        if self.range().is_some() {
+            reads.push(crate::evaluation::Read::new(1, region));
+        }
+        Ok(reads)
     }
 
     fn calculation(
@@ -76,15 +93,36 @@ impl Operation for Grade {
         output: CellRegion,
         _budget: crate::evaluation::Tiling,
     ) -> Result<Option<crate::evaluation::value::Calculation>, crate::evaluation::Error> {
-        let inputs = crate::evaluation::value::Calculation::references(inputs);
-        let operation = if let Some(geometry) = self.coordinates() {
-            let code = Grading::camera_shader(&self.function.code);
-            let function =
-                crate::photographic::camera::coordinates::bind(self.function.clone(), geometry);
+        let inputs = value::Calculation::references(inputs)
+            .into_iter()
+            .map(|input| input.request(output))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut function = self.function.clone();
+        let camera = self.coordinates();
+        if let Some(geometry) = camera {
+            function.code = Grading::camera_shader(&function.code).into();
+            function = crate::photographic::camera::coordinates::bind(function, geometry);
+        }
+        let operation = if let Some(range) = self.range() {
+            let entry = if camera.is_some() {
+                "camera_dynamic_range"
+            } else {
+                "evaluation_dynamic_range"
+            };
+            value::Operation::new(
+                "photographic dynamic range v1",
+                self.definition.clone(),
+                function.code,
+                entry,
+                value::Access::Pointwise,
+            )
+            .with_bindings(function.bindings)
+            .with_uniform("vec4f", &dynamic_range::exposure_scales(range))
+        } else if camera.is_some() {
             value::Operation::new(
                 "camera-coordinate grading v1",
                 self.definition.clone(),
-                code,
+                function.code,
                 "camera_adjustments",
                 value::Access::Pointwise,
             )
@@ -93,11 +131,10 @@ impl Operation for Grade {
             value::Operation::pointwise_function(
                 "photographic grading v1",
                 self.definition.clone(),
-                self.function.clone(),
+                function,
             )
         };
-        value::Calculation::new(domain, output, vec![inputs[0].request(output)?], operation)
-            .map(Some)
+        value::Calculation::new(domain, output, inputs, operation).map(Some)
     }
 }
 
@@ -110,7 +147,12 @@ impl Grading {
         let grade = Self::new(
             &device.limits(),
             Default::default(),
-            crate::grade::GradingSnapshot::new(vec![])?,
+            crate::grade::GradingSnapshot::new(vec![
+                crate::adjustment_layers::AdjustmentLayer::global(crate::grade::GradeSettings {
+                    exposure: 1.,
+                    ..Default::default()
+                }),
+            ])?,
             [0, 0, 1, 1].into(),
         )?;
         let mut images = Vec::new();
@@ -121,16 +163,12 @@ impl Grading {
                 [1, 1],
             )?),
         ] {
-            for active_layers in [false, true] {
-                let mut grading = grade
-                    .for_grid(domain.grid.coverage)
-                    .with_camera_coordinates(coordinates);
-                grading.active_layers = active_layers;
-                images.push(grading.compose(borrowed_input(domain))?);
-                if active_layers {
-                    images.push(grading.layers(borrowed_input(domain))?);
-                }
-            }
+            let grading = grade
+                .for_grid(domain.grid.coverage)
+                .with_camera_coordinates(coordinates);
+            images.push(grading.baseline(borrowed_input(domain)));
+            images.push(grading.compose(borrowed_input(domain))?);
+            images.push(grading.layers(borrowed_input(domain))?);
         }
         Ok(images)
     }
@@ -200,24 +238,29 @@ impl Grading {
         )
     }
 
-    pub fn layers(&self, input: Value) -> Result<Value, Error> {
-        Ok(if self.active_layers {
-            Value::from_operation(
-                input.domain(),
-                Some(input),
-                Grade {
-                    definition: GradeDefinition::Layers {
-                        layers: self.snapshot.clone(),
-                        area: self.area,
-                        coverage: self.coverage,
-                        coordinates: self.coordinates,
-                    },
-                    function: self.layers_function(),
+    pub fn layers(&self, mut input: Value) -> Result<Value, Error> {
+        let domain = input.domain();
+        for run in self.runs.iter() {
+            let grade = Grade {
+                definition: GradeDefinition::Layers {
+                    layers: run.layers.clone(),
+                    area: self.area,
+                    coverage: self.coverage,
+                    coordinates: self.coordinates,
                 },
-            )
-        } else {
-            input
-        })
+                function: self.layers_function(run),
+            };
+            input = if grade.range().is_some() {
+                // Both the analysis and application consume the same exposed pixels.
+                // Neither strengths nor downstream contrast enter the analysis key.
+                let input = input.for_reuse();
+                let fields = dynamic_range::responses(input.clone(), self.binding_bytes)?;
+                Value::from_operation(domain, [input, fields], grade)
+            } else {
+                Value::from_operation(domain, [input], grade)
+            };
+        }
+        Ok(input)
     }
 
     pub fn compose(&self, input: Value) -> Result<Value, Error> {

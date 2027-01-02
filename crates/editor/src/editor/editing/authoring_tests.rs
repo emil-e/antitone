@@ -67,7 +67,7 @@ fn author_supported_controls(editor: &mut Editor) {
     let accepted = editor.document.accepted().project.clone();
     editor.photo_control(
         ui::ControlResponse::action(egui::Id::new("invalid-layer"), true),
-        |layer| layer.grade.tone.contrast = f64::NAN,
+        |layer| layer.grade.contrast.amount = f64::NAN,
     );
     assert_eq!(editor.document.accepted().project, accepted);
 }

@@ -282,7 +282,7 @@ fn list_actions_keep_identity_and_reject_candidates_without_mutating_accepted_re
         assert!(
             editor
                 .edit_adjustment_layers(|layers| {
-                    layers.edit(order[0], |layer| layer.grade.tone.contrast = f64::NAN)
+                    layers.edit(order[0], |layer| layer.grade.contrast.amount = f64::NAN)
                 })
                 .is_err()
         );
@@ -792,7 +792,7 @@ fn malformed_mask_edit_preserves_grade_view_revision_and_allocator() {
         let result = editor.edit_adjustment_layers(|layers| {
             let mut adjustment = layers.records()[0].adjustment;
             adjustment.grade.exposure = 16.;
-            adjustment.grade.tone.contrast = 1.6;
+            adjustment.grade.contrast.amount = 1.6;
             adjustment.strength = 1.;
             for _ in 0..16 {
                 layers.add("Exposure".into(), adjustment)?;
@@ -836,8 +836,8 @@ fn deep_stack_reorder_and_reenable_preserve_selection_allocator_and_viewport() {
             let photos = if reorder {
                 let mut photos = vec![
                     GradeSettings {
-                        tone: crate::grade::ToneSettings {
-                            contrast: 1.4,
+                        contrast: crate::grade::ContrastSettings {
+                            amount: 1.4,
                             ..Default::default()
                         },
                         ..Default::default()

@@ -271,7 +271,11 @@ fn numeric_save(route: SaveInput) {
         .unwrap();
     let id = editor.document.view().id().unwrap();
     editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
-    for section in ["photo-white-balance", "photo-contrast", "photo-saturation"] {
+    for section in [
+        "photo-white-balance",
+        "photo-saturation",
+        "photo-dynamic-range",
+    ] {
         editor.preferences.sections.insert(section.into(), false);
     }
     let context = egui::Context::default();
@@ -853,8 +857,8 @@ fn orientation_is_source_owned_and_restored_without_changing_grade_on_load() {
             let id = editor.document.view().id().unwrap();
             editor.set_test_photo_settings(|photo| {
                 *photo = GradeSettings {
-                    tone: crate::grade::ToneSettings {
-                        contrast: 0.4,
+                    contrast: crate::grade::ContrastSettings {
+                        amount: 0.4,
                         pivot: 0.25,
                         preserve_colour: 0.75,
                         ..Default::default()
@@ -921,8 +925,8 @@ fn orientation_is_source_owned_and_restored_without_changing_grade_on_load() {
             layers
                 .edit(layers.records()[0].id, |layer| {
                     layer.grade = GradeSettings {
-                        tone: crate::grade::ToneSettings {
-                            contrast: 1.6,
+                        contrast: crate::grade::ContrastSettings {
+                            amount: 1.6,
                             preserve_colour: 0.25,
                             ..Default::default()
                         },
@@ -1045,11 +1049,16 @@ fn save_snapshot_flushes_current_photo_and_retains_other_source_settings() {
     editor.set_test_photo_settings(|photo| {
         *photo = GradeSettings {
             exposure: 7.123456789012345,
-            tone: crate::grade::ToneSettings {
-                contrast: 1.6,
+            dynamic_range: crate::grade::DynamicRange {
+                shadows: 0.3125,
+                highlights: -0.21875,
+            },
+            contrast: crate::grade::ContrastSettings {
+                amount: 1.6,
                 pivot: 0.25,
+                toe: 0.1875,
+                shoulder: -0.12375,
                 preserve_colour: 0.75,
-                ..Default::default()
             },
             saturation: crate::grade::SaturationSettings {
                 amount: 1.3,

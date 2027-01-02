@@ -24,8 +24,8 @@ pub fn settings(area: CellRegion) -> (FilmBaseline, GradingSnapshot) {
     };
     let mut local = AdjustmentLayer::global(GradeSettings {
         exposure: -0.2,
-        tone: crate::grade::ToneSettings {
-            contrast: 1.3,
+        contrast: crate::grade::ContrastSettings {
+            amount: 1.3,
             ..Default::default()
         },
         saturation: crate::grade::SaturationSettings {
@@ -40,8 +40,8 @@ pub fn settings(area: CellRegion) -> (FilmBaseline, GradingSnapshot) {
     };
     let snapshot = GradingSnapshot::new(vec![
         AdjustmentLayer::global(GradeSettings {
-            tone: crate::grade::ToneSettings {
-                contrast: 1.15,
+            contrast: crate::grade::ContrastSettings {
+                amount: 1.15,
                 ..Default::default()
             },
             saturation: crate::grade::SaturationSettings {

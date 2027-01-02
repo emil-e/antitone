@@ -593,15 +593,7 @@ fn scan_correction_is_shared_upstream_of_positive_and_inspection() {
     ))]
     {
         let frame = crate::frame_raster::FrameRaster::full(recipe.composition).unwrap();
-        assert!(
-            view_grading(
-                &device.limits(),
-                &recipe,
-                frame,
-                positive.domain().grid.coverage
-            )
-            .is_ok()
-        );
+        assert!(view_grading(&device.limits(), &recipe, frame).is_ok());
     }
     for branch in [positive, inspection] {
         assert!(
@@ -651,8 +643,8 @@ fn recipe_quality_preserves_the_direct_operations_and_pixels_for_original_and_ph
     source.adjustment_layers = Some(
         crate::project::AdjustmentLayers::with_global(GradeSettings {
             exposure: 0.1,
-            tone: crate::grade::ToneSettings {
-                contrast: 1.15,
+            contrast: crate::grade::ContrastSettings {
+                amount: 1.15,
                 ..Default::default()
             },
             saturation: crate::grade::SaturationSettings {
@@ -936,29 +928,11 @@ fn display_grid_grading_preserves_the_photographs_mask_extent() {
     layers.add("Radial".into(), layer).unwrap();
     project.photo_mut(id).unwrap().adjustment_layers = Some(layers);
     let recipe = fixture_recipe(&project, id);
-    let light = evaluation::source(Arc::new(CameraLight));
-    let neutral = original_unrepaired(light, None, &recipe).unwrap();
     let full = crate::frame_raster::FrameRaster::full(recipe.composition).unwrap();
-    assert!(
-        view_grading(
-            &device.limits(),
-            &recipe,
-            full,
-            neutral.domain().grid.coverage
-        )
-        .is_ok()
-    );
+    assert!(view_grading(&device.limits(), &recipe, full).is_ok());
     let other_extent = crate::frame_raster::FrameRaster::full(
         Composition::new([1, 0, 1, 1].into(), Default::default(), Default::default()).unwrap(),
     )
     .unwrap();
-    assert!(
-        view_grading(
-            &device.limits(),
-            &recipe,
-            other_extent,
-            neutral.domain().grid.coverage
-        )
-        .is_err()
-    );
+    assert!(view_grading(&device.limits(), &recipe, other_extent).is_err());
 }

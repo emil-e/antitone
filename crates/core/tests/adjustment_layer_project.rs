@@ -16,8 +16,8 @@ fn adjustment() -> AdjustmentLayer {
         },
         grade: GradeSettings {
             exposure: 1.123456789012345,
-            tone: antitone::grade::ToneSettings {
-                contrast: 1.2,
+            contrast: antitone::grade::ContrastSettings {
+                amount: 1.2,
                 ..Default::default()
             },
             ..GradeSettings::default()
@@ -235,7 +235,7 @@ fn malformed_layer_records_fail_to_parse() {
             serde_json::json!(-0.1),
         ),
         (
-            "/photos/0/adjustment_layers/0/adjustment/grade/tone/contrast",
+            "/photos/0/adjustment_layers/0/adjustment/grade/contrast/amount",
             serde_json::json!(2.1),
         ),
         (

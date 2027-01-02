@@ -319,7 +319,7 @@ fn grade_test(@builtin(global_invocation_id) id: vec3u) {
     if id.x >= arrayLength(&grade_input) { return; }
     let input = grade_input[id.x];
     let rgb = colour_apply(array<f32, 3>(input.x, input.y, input.z),
-        0.0, primitive.amounts.x, primitive.amounts.y, primitive.amounts.z, primitive.amounts.w, primitive.vibrance.x);
+        primitive.amounts.x, primitive.amounts.y, vec2f(0.0), primitive.amounts.z, primitive.amounts.w, primitive.vibrance.x);
     grade_output[id.x] = vec4f(rgb[0], rgb[1], rgb[2], 0.0);
 }
 "#.to_owned(),
@@ -434,8 +434,8 @@ fn grade_test(@builtin(global_invocation_id) id: vec3u) {
                 {
                     for saturation in [0., 1., 2.] {
                         let photo = GradeSettings {
-                            tone: crate::grade::ToneSettings {
-                                contrast,
+                            contrast: crate::grade::ContrastSettings {
+                                amount: contrast,
                                 pivot,
                                 preserve_colour: mix,
                                 ..Default::default()
@@ -449,9 +449,9 @@ fn grade_test(@builtin(global_invocation_id) id: vec3u) {
                         let prepared = antitone::photographic::Grade::new(photo).unwrap();
                         let parameters = [
                             Vec4::new(
-                                (photo.tone.contrast - 1.) as f32,
+                                (photo.contrast.amount - 1.) as f32,
                                 prepared.qp as f32,
-                                photo.tone.preserve_colour as f32,
+                                photo.contrast.preserve_colour as f32,
                                 (photo.saturation.amount - 1.) as f32,
                             ),
                             Vec4::new(photo.saturation.vibrance as f32, 0., 0., 0.),
@@ -623,8 +623,8 @@ fn valid_creative_controls_do_not_require_a_conservative_range_proof() {
         .is_ok()
     );
     let extreme_grade = GradingSnapshot::new(vec![AdjustmentLayer::global(GradeSettings {
-        tone: crate::grade::ToneSettings {
-            contrast: 1.5,
+        contrast: crate::grade::ContrastSettings {
+            amount: 1.5,
             ..Default::default()
         },
         ..Default::default()

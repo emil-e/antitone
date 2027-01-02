@@ -201,9 +201,14 @@ fn local_reference(mut rgb: DVec3, layers: &[AdjustmentLayer], point: [f64; 2]) 
             let cones = BRADFORD * AP1_TO_XYZ;
             rgb = (cones.inverse() * DMat3::from_diagonal(gains) * cones) * rgb;
         }
-        let c = 1. + w * (a.grade.tone.contrast - 1.);
-        rgb = reference::contrast_mix(rgb, c, a.grade.tone.pivot, a.grade.tone.preserve_colour)
-            .unwrap();
+        let c = 1. + w * (a.grade.contrast.amount - 1.);
+        rgb = reference::contrast_mix(
+            rgb,
+            c,
+            a.grade.contrast.pivot,
+            a.grade.contrast.preserve_colour,
+        )
+        .unwrap();
         let s = 1. + w * (a.grade.saturation.amount - 1.);
         rgb = reference::saturation(rgb, s, w * a.grade.saturation.vibrance).unwrap();
     }
@@ -293,8 +298,9 @@ fn analytic_linear_radial_and_ordered_weighted_controls_match_independent_refere
                     warmth: [-1., 0., 1.][case / 3 % 3],
                     tint: [1., -0.123456789, -1.][case % 3],
                 },
-                tone: antitone::grade::ToneSettings {
-                    contrast: [0.4, 0.71234567, 1.6][case / 2 % 3],
+                dynamic_range: Default::default(),
+                contrast: antitone::grade::ContrastSettings {
+                    amount: [0.4, 0.71234567, 1.6][case / 2 % 3],
                     pivot: [0.01, 0.18, 1.][case / 6 % 3],
                     preserve_colour: [0., 0.432156, 1.][case % 3],
                     ..Default::default()
@@ -316,8 +322,8 @@ fn analytic_linear_radial_and_ordered_weighted_controls_match_independent_refere
                     },
                     GradeSettings {
                         exposure: -0.7,
-                        tone: antitone::grade::ToneSettings {
-                            contrast: 1.6,
+                        contrast: antitone::grade::ContrastSettings {
+                            amount: 1.6,
                             ..Default::default()
                         },
                         saturation: antitone::grade::SaturationSettings {
@@ -336,8 +342,8 @@ fn analytic_linear_radial_and_ordered_weighted_controls_match_independent_refere
             let snapshot = GradingSnapshot::new(
                 std::iter::once(antitone::adjustment_layers::AdjustmentLayer::global(
                     GradeSettings {
-                        tone: antitone::grade::ToneSettings {
-                            contrast: 1.21,
+                        contrast: antitone::grade::ContrastSettings {
+                            amount: 1.21,
                             ..Default::default()
                         },
                         saturation: antitone::grade::SaturationSettings {
@@ -393,8 +399,8 @@ fn roll_and_photo_wb_precede_local_grading_at_the_current_default_gamma() {
                 warmth: -0.11,
                 tint: 0.07,
             },
-            tone: antitone::grade::ToneSettings {
-                contrast: 1.03,
+            contrast: antitone::grade::ContrastSettings {
+                amount: 1.03,
                 ..Default::default()
             },
             ..Default::default()
@@ -410,8 +416,9 @@ fn roll_and_photo_wb_precede_local_grading_at_the_current_default_gamma() {
                     warmth: 0.13,
                     tint: 0.09,
                 },
-                tone: antitone::grade::ToneSettings {
-                    contrast: 1.02,
+                dynamic_range: Default::default(),
+                contrast: antitone::grade::ContrastSettings {
+                    amount: 1.02,
                     ..Default::default()
                 },
                 saturation: antitone::grade::SaturationSettings {
@@ -455,8 +462,8 @@ fn tightened_global_local_bounds_admit_photographic_stacks_with_independent_pixe
                 gamma,
                 GradeSettings {
                     exposure: -2.,
-                    tone: antitone::grade::ToneSettings {
-                        contrast: 1.05,
+                    contrast: antitone::grade::ContrastSettings {
+                        amount: 1.05,
                         ..Default::default()
                     },
                     saturation: antitone::grade::SaturationSettings {
@@ -494,8 +501,9 @@ fn tightened_global_local_bounds_admit_photographic_stacks_with_independent_pixe
                         warmth: 0.005,
                         tint: -0.003,
                     },
-                    tone: antitone::grade::ToneSettings {
-                        contrast: 1.01,
+                    dynamic_range: Default::default(),
+                    contrast: antitone::grade::ContrastSettings {
+                        amount: 1.01,
                         preserve_colour: 0.25,
                         ..Default::default()
                     },
@@ -615,8 +623,8 @@ fn default_response_ordered_locals_preserve_corrected_noisy_shadows() {
                 },
                 GradeSettings {
                     exposure: -0.25,
-                    tone: antitone::grade::ToneSettings {
-                        contrast: 1.05,
+                    contrast: antitone::grade::ContrastSettings {
+                        amount: 1.05,
                         ..Default::default()
                     },
                     saturation: antitone::grade::SaturationSettings {
@@ -693,8 +701,8 @@ fn local_bypasses_preserve_bits_and_only_active_masks_require_geometry() {
     let pixels = pixels(SourceRaster::new(area, [8, 8]).unwrap());
     let source = ProcessingSource::new(&device, &pixels, matrix(), None).unwrap();
     let global = GradeSettings {
-        tone: antitone::grade::ToneSettings {
-            contrast: 0.71,
+        contrast: antitone::grade::ContrastSettings {
+            amount: 0.71,
             ..Default::default()
         },
         saturation: antitone::grade::SaturationSettings {
@@ -750,7 +758,7 @@ fn local_bypasses_preserve_bits_and_only_active_masks_require_geometry() {
             1 => a.strength = 0.,
             2 => {
                 a.grade = GradeSettings {
-                    tone: antitone::grade::ToneSettings {
+                    contrast: antitone::grade::ContrastSettings {
                         pivot: 1.,
                         preserve_colour: 1.,
                         ..Default::default()
@@ -859,8 +867,8 @@ fn proxy_and_padded_tiles_agree_with_same_full_source_pixels() {
     let snapshot = GradingSnapshot::new(vec![
         antitone::adjustment_layers::AdjustmentLayer::global(GradeSettings {
             exposure: 0.7,
-            tone: antitone::grade::ToneSettings {
-                contrast: 1.13,
+            contrast: antitone::grade::ContrastSettings {
+                amount: 1.13,
                 ..Default::default()
             },
             ..Default::default()
@@ -876,8 +884,9 @@ fn proxy_and_padded_tiles_agree_with_same_full_source_pixels() {
                     warmth: 0.31,
                     tint: -0.67,
                 },
-                tone: antitone::grade::ToneSettings {
-                    contrast: 0.41,
+                dynamic_range: Default::default(),
+                contrast: antitone::grade::ContrastSettings {
+                    amount: 0.41,
                     ..Default::default()
                 },
                 saturation: antitone::grade::SaturationSettings {
@@ -894,8 +903,8 @@ fn proxy_and_padded_tiles_agree_with_same_full_source_pixels() {
                 feather: 0.73,
             },
             GradeSettings {
-                tone: antitone::grade::ToneSettings {
-                    contrast: 1.41,
+                contrast: antitone::grade::ContrastSettings {
+                    amount: 1.41,
                     ..Default::default()
                 },
                 saturation: antitone::grade::SaturationSettings {
@@ -980,8 +989,8 @@ fn full_and_fractional_weights_apply_exposure_contrast_and_saturation() {
         for contrast in [0.4, 1., 1.6] {
             let photo = GradeSettings {
                 exposure,
-                tone: antitone::grade::ToneSettings {
-                    contrast,
+                contrast: antitone::grade::ContrastSettings {
+                    amount: contrast,
                     pivot: 0.03,
                     preserve_colour: 1.,
                     ..Default::default()
@@ -1149,8 +1158,8 @@ fn extreme_stacks_render_but_mismatched_camera_basis_rejects() {
         },
         GradeSettings {
             exposure: 16.,
-            tone: antitone::grade::ToneSettings {
-                contrast: 1.6,
+            contrast: antitone::grade::ContrastSettings {
+                amount: 1.6,
                 ..Default::default()
             },
             ..Default::default()
@@ -1160,9 +1169,9 @@ fn extreme_stacks_render_but_mismatched_camera_basis_rejects() {
     for preserve in [0., 0.5, 1.] {
         let layer = AdjustmentLayer {
             grade: GradeSettings {
-                tone: antitone::grade::ToneSettings {
+                contrast: antitone::grade::ContrastSettings {
                     preserve_colour: preserve,
-                    ..active.grade.tone
+                    ..active.grade.contrast
                 },
                 ..active.grade
             },

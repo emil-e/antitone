@@ -82,7 +82,7 @@ mod tests {
             });
 
         let before = editing.accepted();
-        h.get_by_label("Reset Exposure").click();
+        h.get_by_label("Reset Tone").click();
         h.step();
         let selected = layers.selected().unwrap();
         assert_eq!(selected.id, id);

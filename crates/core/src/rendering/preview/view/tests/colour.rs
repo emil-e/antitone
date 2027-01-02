@@ -83,8 +83,9 @@ fn photo() -> GradeSettings {
             warmth: 0.005,
             tint: -0.003,
         },
-        tone: crate::grade::ToneSettings {
-            contrast: 1.01,
+        dynamic_range: Default::default(),
+        contrast: crate::grade::ContrastSettings {
+            amount: 1.01,
             preserve_colour: 0.25,
             ..Default::default()
         },

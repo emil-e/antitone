@@ -264,8 +264,9 @@ fn reusable_gpu_viewer_matches_cpu_targets_and_extended_srgb_presentation() {
                 tint: 0.2,
             },
             exposure: 0.5,
-            tone: antitone::grade::ToneSettings {
-                contrast: 1.2,
+            dynamic_range: Default::default(),
+            contrast: antitone::grade::ContrastSettings {
+                amount: 1.2,
                 ..Default::default()
             },
             saturation: antitone::grade::SaturationSettings {

@@ -460,7 +460,7 @@ fn clicking_another_number_discards_the_first_fields_text_in_both_paint_orders()
                 } else {
                     (0., 1.4)
                 };
-                assert_eq!((grade.exposure, grade.tone.contrast), expected);
+                assert_eq!((grade.exposure, grade.contrast.amount), expected);
             });
             shortcut(&mut h, false);
             h.read(|editor| assert_eq!(editor.document.accepted().project, original));
@@ -504,9 +504,9 @@ fn pressing_another_track_discards_text_and_only_commits_the_slider_in_both_pain
                 assert!(!editor.editing());
                 if field == "Exposure" {
                     assert_eq!(grade.exposure, 0.);
-                    assert_ne!(grade.tone.contrast, 1.);
+                    assert_ne!(grade.contrast.amount, 1.);
                 } else {
-                    assert_eq!(grade.tone.contrast, 1.);
+                    assert_eq!(grade.contrast.amount, 1.);
                     assert_ne!(grade.exposure, 0.);
                 }
             });
@@ -590,7 +590,7 @@ fn narrow_controls_keep_grouped_undo_and_release_workspace_commands() {
         let start = egui::pos2(track.left() + 0.6 * track.width(), track.center().y);
         drag(&mut h, start, start + egui::vec2(10., 0.));
         h.read(|editor| {
-            assert_ne!(editor.photo_settings().tone.contrast, 1.);
+            assert_ne!(editor.photo_settings().contrast.amount, 1.);
             assert!(!editor.editing());
             assert!(editor.document_command_available());
         });
@@ -1046,7 +1046,7 @@ fn completed_numeric_edits_and_section_resets_have_independent_undo() {
             h.step();
             wait_for(&mut h, |editor| !editor.editing());
             let reset = h
-                .get_all_by_role_and_label(egui::accesskit::Role::Button, "Reset Exposure")
+                .get_all_by_role_and_label(egui::accesskit::Role::Button, "Reset Tone")
                 .last()
                 .unwrap();
             reset.click();

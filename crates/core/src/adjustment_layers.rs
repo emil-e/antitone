@@ -3,7 +3,7 @@ use crate::{
     Error,
     color::{Balance, wb_matrix},
     geometry::SourcePoint,
-    grade::{GradeSettings, GradingSnapshot, SaturationSettings, ToneSettings},
+    grade::{ContrastSettings, DynamicRange, GradeSettings, GradingSnapshot, SaturationSettings},
     photographic::stages::grading::Grade,
     processing::{FilmBaseline, InputPipeline, InvertedPixel, exposure_multiplier},
 };
@@ -175,11 +175,15 @@ fn weighted(grade: GradeSettings, weight: f64) -> GradeSettings {
             warmth: weight * grade.wb.warmth,
             tint: weight * grade.wb.tint,
         },
-        tone: ToneSettings {
-            contrast: 1. + weight * (grade.tone.contrast - 1.),
-            shadows: weight * grade.tone.shadows,
-            highlights: weight * grade.tone.highlights,
-            ..grade.tone
+        dynamic_range: DynamicRange {
+            shadows: weight * grade.dynamic_range.shadows,
+            highlights: weight * grade.dynamic_range.highlights,
+        },
+        contrast: ContrastSettings {
+            amount: 1. + weight * (grade.contrast.amount - 1.),
+            toe: weight * grade.contrast.toe,
+            shoulder: weight * grade.contrast.shoulder,
+            ..grade.contrast
         },
         saturation: SaturationSettings {
             amount: 1. + weight * (grade.saturation.amount - 1.),
@@ -221,7 +225,10 @@ impl AdjustmentLayer {
     }
 
     pub(crate) fn is_active(self) -> bool {
-        self.enabled && self.strength != 0. && !self.grade.is_identity()
+        self.enabled
+            && self.strength != 0.
+            && !(self.invert && matches!(self.mask, AdjustmentLayerCoverage::Global {}))
+            && !self.grade.is_identity()
     }
 
     pub fn weight(self, point: SourcePoint) -> Result<f64, Error> {

@@ -283,8 +283,8 @@ fn regional_original_grade_gaussian_and_display_precede_rotated_reconstruction_a
         ..Default::default()
     };
     let layers = GradingSnapshot::new(vec![AdjustmentLayer::global(GradeSettings {
-        tone: crate::grade::ToneSettings {
-            contrast: 1.4,
+        contrast: crate::grade::ContrastSettings {
+            amount: 1.4,
             ..Default::default()
         },
         saturation: crate::grade::SaturationSettings {

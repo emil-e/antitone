@@ -184,9 +184,9 @@ fn state() -> Editor {
             tint: -0.2,
         }
     });
-    editor.set_test_photo_settings(|photo| photo.tone.contrast = 0.8);
-    editor.set_test_photo_settings(|photo| photo.tone.pivot = 0.3);
-    editor.set_test_photo_settings(|photo| photo.tone.preserve_colour = 0.4);
+    editor.set_test_photo_settings(|photo| photo.contrast.amount = 0.8);
+    editor.set_test_photo_settings(|photo| photo.contrast.pivot = 0.3);
+    editor.set_test_photo_settings(|photo| photo.contrast.preserve_colour = 0.4);
     editor.set_test_photo_settings(|photo| photo.saturation.amount = 1.2);
     editor.set_test_photo_settings(|photo| photo.saturation.vibrance = 0.6);
     editor
@@ -858,7 +858,11 @@ fn analysis_area_preparation_captures_accepted_photo_exposure() {
     let metadata = analysis::testing::AuthoredRebate::Roll.metadata(&editor.document.capture());
     let hold = crate::background::testing::pause();
     editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
-    for section in ["photo-white-balance", "photo-contrast", "photo-saturation"] {
+    for section in [
+        "photo-white-balance",
+        "photo-saturation",
+        "photo-dynamic-range",
+    ] {
         editor.preferences.sections.insert(section.into(), false);
     }
     let ctx = egui::Context::default();
@@ -953,7 +957,7 @@ fn analysis_area_preparation_captures_accepted_photo_exposure() {
 #[test]
 fn escape_cancels_preparation_without_changing_grade_or_entering_review() {
     let mut editor = ready_state();
-    editor.set_test_photo_settings(|photo| photo.tone.contrast = 1.2);
+    editor.set_test_photo_settings(|photo| photo.contrast.amount = 1.2);
     editor.document.view().set_source(false);
     editor.activities.freeze_time();
     let (reply, receive) = futures_channel::oneshot::channel();

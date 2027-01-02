@@ -25,7 +25,7 @@ fn colour_balance(
     return matrix_product(adjustment_layer_context.bradford_to_ap1.columns, cones);
 }
 
-fn colour_adjustment_layers(input: array<f32, 3>, source: vec2f) -> array<f32, 3> {
+fn colour_adjustment_layers(input: array<f32, 3>, source: vec2f, first_ev: f32) -> array<f32, 3> {
     let count = adjustment_layer_context.layer_count;
     if count == 0u {
         return input;
@@ -51,14 +51,24 @@ fn colour_adjustment_layers(input: array<f32, 3>, source: vec2f) -> array<f32, 3
                 rgb[c] = photographic_finite(rgb[c] * gain);
             }
         }
+        // A spatial response starts a new pointwise run after that layer's balance.
+        if stage == 0u && first_ev != 0.0 {
+            let gain = photographic_exp2(weight * first_ev);
+            for(var c = 0u; c < 3u; c++) {
+                rgb[c] = photographic_finite(rgb[c] * gain);
+            }
+        }
         let da = weight * (layer.contrast - 1.0);
+        // Apply the expansion boost to the weighted controls, as in contrast::tone.
+        let linear = weight * layer.bends;
+        let outward = max(vec2f(-linear.x, linear.y), vec2f(0.0)) / 0.8;
+        let bends = linear * (vec2f(1.0) + outward * outward);
         let ds = weight * (layer.saturation - 1.0);
         let vibrance = weight * layer.vibrance;
-        let tonal_ev = weight * tonal_exposure(rgb, layer.shadows_ev, layer.highlights_ev);
-        if tonal_ev == 0.0 && da == 0.0 && ds == 0.0 && vibrance == 0.0 {
+        if da == 0.0 && all(bends == vec2f(0.0)) && ds == 0.0 && vibrance == 0.0 {
             continue;
         }
-        rgb = colour_apply(rgb, tonal_ev, da, layer.encoded_pivot, layer.preserve, ds, vibrance);
+        rgb = colour_apply(rgb, da, layer.encoded_pivot, bends, layer.preserve, ds, vibrance);
     }
     return rgb;
 }

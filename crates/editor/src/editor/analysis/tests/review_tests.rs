@@ -454,7 +454,7 @@ fn valid_sampling_exceptions_have_no_inspect_badge_or_extra_photo_warning() {
 fn composed_review_has_one_analyze_or_cancel_action_without_a_replacement_warning() {
     for accept in [false, true] {
         let mut editor = ready_state();
-        editor.set_test_photo_settings(|photo| photo.tone.pivot = 0.3);
+        editor.set_test_photo_settings(|photo| photo.contrast.pivot = 0.3);
         let ctx = egui::Context::default();
         crate::application::test_support::with_application(editor, |app| {
             app.enter(prepared);

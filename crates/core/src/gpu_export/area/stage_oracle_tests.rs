@@ -59,8 +59,9 @@ fn production_repairs_grades_look_and_area_match_independent_scalar_ocio_in_line
                 warmth: 0.04,
                 tint: -0.03,
             },
-            tone: crate::grade::ToneSettings {
-                contrast: 0.8,
+            dynamic_range: Default::default(),
+            contrast: crate::grade::ContrastSettings {
+                amount: 0.8,
                 ..Default::default()
             },
             saturation: crate::grade::SaturationSettings {

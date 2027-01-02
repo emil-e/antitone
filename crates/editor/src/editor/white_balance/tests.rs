@@ -212,10 +212,14 @@ fn layer_white_balance_pick_neutralizes_the_captured_input_after_preceding_layer
                 tint: 0.3,
             },
             exposure: 0.5,
-            tone: crate::grade::ToneSettings {
-                contrast: 1.5,
-                shadows: 1.,
-                highlights: -0.75,
+            dynamic_range: crate::grade::DynamicRange {
+                shadows: 0.25,
+                highlights: -0.1875,
+            },
+            contrast: crate::grade::ContrastSettings {
+                amount: 1.5,
+                toe: 0.2,
+                shoulder: -0.1,
                 ..Default::default()
             },
             saturation: crate::grade::SaturationSettings {
@@ -834,8 +838,8 @@ fn photo_wb_pick_uses_its_captured_baseline_before_upstream_contrast() {
     // contrast commutes with exposure scaling and cannot distinguish that error.
     let mut layers = crate::project::AdjustmentLayers::with_global(GradeSettings {
         exposure: -12.,
-        tone: crate::grade::ToneSettings {
-            contrast: 0.6,
+        contrast: crate::grade::ContrastSettings {
+            amount: 0.6,
             ..Default::default()
         },
         ..Default::default()

@@ -197,12 +197,16 @@ fn layer_and_project_grades_roundtrip_independently() {
         .adjustment
         .grade;
     let photo = GradeSettings {
-        tone: antitone::grade::ToneSettings {
-            contrast: 1.923456789012345,
+        dynamic_range: antitone::grade::DynamicRange {
+            shadows: 1.,
+            highlights: -0.40625,
+        },
+        contrast: antitone::grade::ContrastSettings {
+            amount: 1.923456789012345,
             pivot: 0.23456789012345,
+            toe: -0.1575,
+            shoulder: 1.,
             preserve_colour: 0.3456789012345,
-            shadows: 2.56789012345,
-            highlights: -2.6789012345,
         },
         saturation: antitone::grade::SaturationSettings {
             amount: 1.23456789012345,
@@ -238,21 +242,44 @@ fn layer_and_project_grades_roundtrip_independently() {
     assert!(json.get("grade").is_none());
     let saved = &json["photos"][0]["adjustment_layers"][0]["adjustment"]["grade"];
     assert_eq!(saved, &serde_json::to_value(photo).unwrap());
+    assert!(saved.get("tone").is_none());
+    assert_eq!(saved["contrast"]["amount"], photo.contrast.amount);
+    assert_eq!(saved["dynamic_range"]["shadows"], 1.);
+    assert_eq!(saved["dynamic_range"]["highlights"], -0.40625);
 
-    project.grade.tone.pivot = 0.3;
+    project.grade.contrast.pivot = 0.3;
     let pivot_only = serde_json::to_value(&project).unwrap();
-    assert_eq!(pivot_only["grade"]["tone"]["pivot"], 0.3);
+    assert_eq!(pivot_only["grade"]["contrast"]["pivot"], 0.3);
+    assert!(pivot_only["grade"].get("dynamic_range").is_none());
+    assert!(pivot_only["grade"]["contrast"].get("toe").is_none());
+    assert!(pivot_only["grade"]["contrast"].get("shoulder").is_none());
+    assert_eq!(
+        serde_json::from_value::<Project>(pivot_only).unwrap().grade,
+        project.grade
+    );
+    project.grade.dynamic_range = antitone::grade::DynamicRange {
+        shadows: -0.21875,
+        highlights: 0.5625,
+    };
+    project.grade.contrast.toe = 0.375;
+    project.grade.contrast.shoulder = -1.;
     project.grade.saturation.vibrance = -0.75;
     project.grade.exposure = 0.125;
     let graded = directory.path().join("project-grade.antitone");
     project.save(&graded, Save::New).unwrap();
     assert_eq!(Project::load(&graded).unwrap(), project);
     let mut malformed = serde_json::to_value(&project).unwrap();
-    malformed["grade"]["tone"]["contrast"] = 2.1.into();
+    assert_eq!(malformed["grade"]["dynamic_range"]["shadows"], -0.21875);
+    assert_eq!(malformed["grade"]["dynamic_range"]["highlights"], 0.5625);
+    malformed["grade"]["dynamic_range"]["highlights"] = 1_f64.next_up().into();
+    std::fs::write(&graded, serde_json::to_vec(&malformed).unwrap()).unwrap();
+    assert!(Project::load(&graded).is_err());
+    let mut malformed = serde_json::to_value(&project).unwrap();
+    malformed["grade"]["contrast"]["amount"] = 2.1.into();
     std::fs::write(&graded, serde_json::to_vec(&malformed).unwrap()).unwrap();
     assert!(Project::load(&graded).is_err());
     let mut unknown = serde_json::to_value(&project).unwrap();
-    unknown["grade"]["tone"]["other"] = 1.into();
+    unknown["grade"]["contrast"]["shadows"] = 1.into();
     assert!(serde_json::from_value::<Project>(unknown).is_err());
     let layers = project
         .photo_mut(id)
@@ -262,8 +289,9 @@ fn layer_and_project_grades_roundtrip_independently() {
         .unwrap();
     assert!(
         layers
-            .edit(layers.records()[0].id, |layer| layer.grade.tone.contrast =
-                2_f64.next_up())
+            .edit(layers.records()[0].id, |layer| {
+                layer.grade.contrast.amount = 2_f64.next_up();
+            })
             .is_err()
     );
 }
@@ -797,7 +825,7 @@ fn dmin_is_rgb_only_and_survives_removal_of_all_source_records() {
     let calibration = project.calibration().unwrap().unwrap();
     let dmin = calibration.dmin.to_array();
     let mut value = serde_json::to_value(&project).unwrap();
-    assert_eq!(value["schema"], 57);
+    assert_eq!(value["schema"], 58);
     assert!(value["photos"][0].get("fingerprint").is_none());
     assert_eq!(
         value["input"]["interpretation"]["dmin"],

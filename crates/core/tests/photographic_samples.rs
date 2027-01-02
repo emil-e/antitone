@@ -250,8 +250,9 @@ fn photographic_tiff_pairs() {
                             warmth: 0.15,
                             tint: -0.1,
                         },
-                        tone: antitone::grade::ToneSettings {
-                            contrast: 0.8,
+                        dynamic_range: Default::default(),
+                        contrast: antitone::grade::ContrastSettings {
+                            amount: 0.8,
                             preserve_colour: colour,
                             ..Default::default()
                         },
@@ -278,8 +279,9 @@ fn photographic_tiff_pairs() {
                                 warmth: -0.1,
                                 tint: 0.05,
                             },
-                            tone: antitone::grade::ToneSettings {
-                                contrast: 1.1,
+                            dynamic_range: Default::default(),
+                            contrast: antitone::grade::ContrastSettings {
+                                amount: 1.1,
                                 preserve_colour: colour,
                                 ..Default::default()
                             },

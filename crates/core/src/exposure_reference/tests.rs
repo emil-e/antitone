@@ -21,8 +21,8 @@ fn normalized_ap1_precedes_repairs_and_is_not_normalized_again_by_grading() {
         &input,
         FilmBaseline::default(),
         GradingSnapshot::new(vec![AdjustmentLayer::global(GradeSettings {
-            tone: crate::grade::ToneSettings {
-                contrast: 1.5,
+            contrast: crate::grade::ContrastSettings {
+                amount: 1.5,
                 pivot: 0.18,
                 ..Default::default()
             },

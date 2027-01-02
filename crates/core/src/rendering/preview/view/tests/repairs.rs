@@ -549,8 +549,8 @@ fn neutral_repairs_filter_before_grading_preserve_known_pixels_and_reuse_gpu_con
             };
             let photo = GradeSettings {
                 exposure: 0.4,
-                tone: crate::grade::ToneSettings {
-                    contrast: 1.1,
+                contrast: crate::grade::ContrastSettings {
+                    amount: 1.1,
                     ..Default::default()
                 },
                 saturation: crate::grade::SaturationSettings {
@@ -831,8 +831,8 @@ fn original_reference_repairs_are_pre_grade_and_leave_other_rendered_pixels_bit_
         };
         let photo = GradeSettings {
             exposure: 0.3,
-            tone: crate::grade::ToneSettings {
-                contrast: 1.15,
+            contrast: crate::grade::ContrastSettings {
+                amount: 1.15,
                 ..Default::default()
             },
             saturation: crate::grade::SaturationSettings {

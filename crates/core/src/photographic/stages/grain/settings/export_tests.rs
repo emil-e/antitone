@@ -202,8 +202,8 @@ fn original_reference_film_matches_authoritative_tiff_at_native_scale() {
             },
             grade: crate::grade::GradeSettings {
                 exposure: 0.7,
-                tone: crate::grade::ToneSettings {
-                    contrast: 0.85,
+                contrast: crate::grade::ContrastSettings {
+                    amount: 0.85,
                     ..Default::default()
                 },
                 ..Default::default()
@@ -213,8 +213,8 @@ fn original_reference_film_matches_authoritative_tiff_at_native_scale() {
             strength: 0.8,
         },
         crate::adjustment_layers::AdjustmentLayer::global(crate::grade::GradeSettings {
-            tone: crate::grade::ToneSettings {
-                contrast: 1.15,
+            contrast: crate::grade::ContrastSettings {
+                amount: 1.15,
                 ..Default::default()
             },
             saturation: crate::grade::SaturationSettings {

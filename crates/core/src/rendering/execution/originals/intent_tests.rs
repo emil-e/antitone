@@ -76,8 +76,8 @@ fn request(
         baseline: Default::default(),
         grade: GradingSnapshot::new(vec![AdjustmentLayer::global(GradeSettings {
             exposure: 0.7,
-            tone: crate::grade::ToneSettings {
-                contrast: 1.25,
+            contrast: crate::grade::ContrastSettings {
+                amount: 1.25,
                 ..Default::default()
             },
             saturation: crate::grade::SaturationSettings {

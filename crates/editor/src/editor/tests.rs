@@ -2521,12 +2521,12 @@ fn section_expansion_is_scope_specific_and_does_not_change_project_state() {
     let roll = controls_frame(&mut editor, &context, 315., vec![]);
     assert!(roll.iter().any(|(label, _)| label.trim() == "EV"));
     editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
-    click_section_header(&mut editor, &context, "Exposure");
+    click_section_header(&mut editor, &context, "Tone");
     let photo = controls_frame(&mut editor, &context, 315., vec![]);
     assert!(
         photo
             .iter()
-            .any(|(label, _)| label == "Adjusted · -2.35 EV")
+            .any(|(label, _)| label.starts_with("Adjusted · -2.35 EV"))
     );
     editor.inspector_tab = crate::editor::ui::InspectorTab::Conversion;
     assert!(
@@ -2719,7 +2719,7 @@ fn section_and_color_resets_preserve_other_edit_scopes() {
     assert_eq!(editor.photo_settings().wb, Balance::default());
     assert_eq!(editor.photo_settings().exposure, -1.);
 
-    click_section_reset(&mut editor, &context, "Exposure");
+    click_section_reset(&mut editor, &context, "Tone");
     assert_eq!(editor.photo_settings().exposure, 0.);
     assert_eq!(
         editor.document.accepted().project.input.film_baseline(),
@@ -2738,7 +2738,7 @@ fn photographic_section_resets_are_scoped_and_disabled_while_busy() {
         .viewer
         .reset(editor.document.accepted().project.photo_ids().next());
     editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
-    for section in ["photo-composition", "photo-white-balance", "photo-exposure"] {
+    for section in ["photo-composition", "photo-white-balance", "photo-contrast"] {
         editor.preferences.sections.insert(section.into(), false);
     }
     editor.set_test_photo_settings(|photo| {
@@ -2748,12 +2748,16 @@ fn photographic_section_resets_are_scoped_and_disabled_while_busy() {
                 warmth: 0.2,
                 tint: -0.1,
             },
-            tone: crate::grade::ToneSettings {
-                contrast: 1.2,
+            dynamic_range: crate::grade::DynamicRange {
+                shadows: 0.25,
+                highlights: 0.125,
+            },
+            contrast: crate::grade::ContrastSettings {
+                amount: 1.2,
                 pivot: 0.25,
+                toe: 0.2,
+                shoulder: -0.15,
                 preserve_colour: 1.,
-                shadows: 1.,
-                highlights: -0.5,
             },
             saturation: crate::grade::SaturationSettings {
                 amount: 1.3,
@@ -2773,7 +2777,18 @@ fn photographic_section_resets_are_scoped_and_disabled_while_busy() {
     assert_eq!(
         editor.photo_settings(),
         GradeSettings {
-            tone: defaults.tone,
+            exposure: defaults.exposure,
+            contrast: defaults.contrast,
+            ..photo
+        }
+    );
+    click_section_reset(&mut editor, &context, "Dynamic Range");
+    assert_eq!(
+        editor.photo_settings(),
+        GradeSettings {
+            exposure: defaults.exposure,
+            dynamic_range: defaults.dynamic_range,
+            contrast: defaults.contrast,
             ..photo
         }
     );
@@ -2781,7 +2796,6 @@ fn photographic_section_resets_are_scoped_and_disabled_while_busy() {
     assert_eq!(
         editor.photo_settings(),
         GradeSettings {
-            exposure: photo.exposure,
             wb: photo.wb,
             ..defaults
         }

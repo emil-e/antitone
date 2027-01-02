@@ -107,8 +107,8 @@ fn complete_negative_correction_repairs_mtf_grain_and_look_preserve_original_pro
     };
     let grade = GradingSnapshot::new(vec![
         AdjustmentLayer::global(GradeSettings {
-            tone: crate::grade::ToneSettings {
-                contrast: 1.15,
+            contrast: crate::grade::ContrastSettings {
+                amount: 1.15,
                 ..Default::default()
             },
             saturation: crate::grade::SaturationSettings {

@@ -59,8 +59,8 @@ fn layers() -> Vec<AdjustmentLayer> {
             },
             grade: GradeSettings {
                 exposure: 0.7,
-                tone: antitone::grade::ToneSettings {
-                    contrast: 1.2,
+                contrast: antitone::grade::ContrastSettings {
+                    amount: 1.2,
                     preserve_colour: 0.3,
                     ..Default::default()
                 },
@@ -598,7 +598,7 @@ fn independent_traces_match_each_grades_local_layers_and_survive_reordering() {
             SourceGeometry::new([AREA.x, AREA.y, AREA.width, AREA.height], [7, 5]).unwrap();
         let image = Arc::new(image(&renderer, geometry, [7, 5], OutputTarget::Srgb));
         let mut layers = layers();
-        layers[0].grade.tone.contrast = 1.6;
+        layers[0].grade.contrast.amount = 1.6;
         layers[0].grade.exposure = 2.;
         layers[1].grade.exposure = -2.;
         layers[1].grade.wb.warmth = 0.5;

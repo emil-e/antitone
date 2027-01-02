@@ -366,7 +366,7 @@ fn section_scope_and_filmstrip_preferences_restore_in_a_fresh_context_without_pr
     click_section_header(&mut editor, &context, "Calibration");
     editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     click_section_header(&mut editor, &context, "White balance");
-    click_section_header(&mut editor, &context, "Exposure");
+    click_section_header(&mut editor, &context, "Tone");
     editor.scopes.visible = false;
     editor.scopes.height_ratio = 1.125;
     editor.preferences.filmstrip_height = 210.;
@@ -380,7 +380,7 @@ fn section_scope_and_filmstrip_preferences_restore_in_a_fresh_context_without_pr
     host::App::on_exit(&mut editor);
     let (store, restored) = preferences::Store::open(path, defaults).unwrap();
     assert_eq!(restored, editor.preferences);
-    assert!(!restored.sections["photo-exposure"]);
+    assert!(!restored.sections["photo-contrast"]);
     assert!(!restored.sections["photo-white-balance"]);
     let mut reopened = fixture();
     with_registered_photo(&mut reopened);
@@ -412,12 +412,11 @@ fn section_scope_and_filmstrip_preferences_restore_in_a_fresh_context_without_pr
     assert_eq!(reopened.document.view().viewing().exposure, 0.);
     reopened.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     let photo = controls_frame(&mut reopened, &fresh, 315., vec![]);
-    assert_eq!(
-        photo
+    assert!(photo.iter().any(|(label, _)| label == "Tone"));
+    assert!(
+        !photo
             .iter()
-            .filter(|(label, _)| label == "Exposure")
-            .count(),
-        1
+            .any(|(label, _)| label == "Exposure" || label == "Contrast")
     );
     assert!(!photo.iter().any(|(label, _)| label == "Warmth"));
     assert!(!photo.iter().any(|(s, _)| s == "Calibration"));
@@ -455,8 +454,8 @@ fn all_stage_controls_are_reachable_at_normal_and_narrow_inspector_sizes() {
                 "roll-exposure",
                 "photo-composition",
                 "photo-white-balance",
-                "photo-exposure",
                 "photo-contrast",
+                "photo-dynamic-range",
                 "photo-saturation",
                 "rendering-target",
             ] {

@@ -28,8 +28,8 @@ fn layers() -> AdjustmentLayers {
             },
             GradeSettings {
                 exposure: 0.25,
-                tone: crate::grade::ToneSettings {
-                    contrast: 1.01,
+                contrast: crate::grade::ContrastSettings {
+                    amount: 1.01,
                     ..Default::default()
                 },
                 ..Default::default()

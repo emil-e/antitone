@@ -1,18 +1,18 @@
-use super::{Grade, TONAL_WIDTH, encoded_grey};
+use super::Grade;
 use crate::{
     Error,
     adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage},
-    color::{AP1_TO_XYZ, Balance, ap1_to_cones, oklab},
+    color::{Balance, ap1_to_cones, oklab},
     geometry::SourceRegion,
-    grade::GradingSnapshot,
+    grade::{GradeSettings, GradingSnapshot},
     processing::FilmBaseline,
 };
 use crate::{
     photographic::camera::SourceGeometry,
     photographic::parameters::{CameraMatrix, ProcessingParameters},
 };
-use bytemuck::Zeroable;
 use glam::{DVec2, Vec2, Vec3};
+use std::sync::Arc;
 
 // Host layouts for grading/bindings.wgsl; shader layout tests check the member offsets.
 #[repr(C, align(16))]
@@ -28,11 +28,10 @@ pub(crate) struct AdjustmentLayerParameters {
     strength: f32,
     contrast: f32,
     encoded_pivot: f32,
+    bends: Vec2,
     preserve: f32,
     saturation: f32,
     vibrance: f32,
-    shadows_ev: f32,
-    highlights_ev: f32,
     mask_kind: u32,
     invert_mask: u32,
     has_wb: u32,
@@ -46,13 +45,26 @@ pub(crate) struct AdjustmentLayerContext {
     ap1_to_oklab_lms: CameraMatrix,
     oklab_lms_to_ap1: CameraMatrix,
     oklab_lightness: Vec3,
-    inverse_tonal_width: f32,
-    ap1_luminance: Vec3,
-    encoded_middle_grey: f32,
+    pub(super) layer_count: u32,
     source_origin: [u32; 2],
     source_extent: [u32; 2],
-    layer_count: u32,
-    _padding: [u32; 3],
+}
+
+/// One pointwise run. A spatial correction, when present, applies to the first
+/// layer only; that layer's exposure and WB are already in the preceding run.
+pub(super) struct LayerRun {
+    pub layers: Arc<[AdjustmentLayer]>,
+    pub parameters: Arc<[u8]>,
+}
+
+impl LayerRun {
+    fn take(pending: &mut Vec<(AdjustmentLayer, AdjustmentLayerParameters)>) -> Self {
+        let (layers, packed): (Vec<_>, Vec<_>) = pending.drain(..).unzip();
+        Self {
+            layers: layers.into(),
+            parameters: bytemuck::cast_slice(&packed).into(),
+        }
+    }
 }
 
 /// Prepared Baseline/layer controls and image operations, independent of source interpretation.
@@ -61,13 +73,13 @@ pub struct Grading {
     pub(super) parameters: ProcessingParameters,
     pub(super) baseline: FilmBaseline,
     pub(super) snapshot: GradingSnapshot,
-    pub(super) layers: std::sync::Arc<[u8]>,
+    pub(super) runs: Arc<[LayerRun]>,
     pub(super) context: AdjustmentLayerContext,
     pub(super) area: SourceRegion,
     pub(super) spatial: bool,
+    pub(super) binding_bytes: u64,
     pub(super) coverage: u32,
     pub(super) coordinates: Option<SourceGeometry>,
-    pub(super) active_layers: bool,
 }
 
 impl Grading {
@@ -83,40 +95,67 @@ impl Grading {
             .max_buffer_size
             .min(limits.max_storage_buffer_binding_size);
         let capacity = available / std::mem::size_of::<AdjustmentLayerParameters>() as u64;
+        let mut runs = Vec::new();
         let mut packed = Vec::new();
-        for layer in snapshot.active_adjustments() {
-            if let Some(parameters) = AdjustmentLayerParameters::new(layer, area)? {
-                if packed.len() as u64 >= capacity {
-                    return Err(Error::Gpu(
-                        "adjustment layers exceed GPU buffer limits".into(),
-                    ));
-                }
-                packed.push(parameters);
+        let mut spatial = false;
+        let mut active = 0u32;
+        for mut layer in snapshot.active_adjustments() {
+            let spatial_grade = !layer.grade.dynamic_range.is_neutral();
+            let balance = GradeSettings {
+                exposure: layer.grade.exposure,
+                wb: layer.grade.wb,
+                ..Default::default()
+            };
+            if spatial_grade {
+                layer.grade.exposure = 0.;
+                layer.grade.wb = Balance::default();
             }
+            let Some(parameters) = AdjustmentLayerParameters::new(layer, area)? else {
+                continue;
+            };
+            if u64::from(active) >= capacity {
+                return Err(Error::Gpu(
+                    "adjustment layers exceed GPU buffer limits".into(),
+                ));
+            }
+            active = active
+                .checked_add(1)
+                .ok_or_else(|| Error::Gpu("too many adjustment layers".into()))?;
+            spatial |= parameters.mask_kind != 0;
+            if spatial_grade {
+                if !balance.is_identity() {
+                    let before = AdjustmentLayer {
+                        grade: balance,
+                        ..layer
+                    };
+                    if let Some(parameters) = AdjustmentLayerParameters::new(before, area)? {
+                        packed.push((before, parameters));
+                    }
+                }
+                if !packed.is_empty() {
+                    runs.push(LayerRun::take(&mut packed));
+                }
+            }
+            packed.push((layer, parameters));
         }
-
-        let active = u32::try_from(packed.len())
-            .map_err(|_| Error::Gpu("too many adjustment layers".into()))?;
-        let spatial = packed.iter().any(|parameters| parameters.mask_kind != 0);
-        if packed.is_empty() {
-            packed.push(AdjustmentLayerParameters::zeroed());
+        if !packed.is_empty() {
+            runs.push(LayerRun::take(&mut packed));
         }
         if spatial {
             SourceGeometry::new([area.x, area.y, area.width, area.height], [1, 1])?;
         }
-        let layers = bytemuck::cast_slice(&packed).into();
         let context = context_parameters(active, area)?;
         Ok(Self {
             parameters,
             baseline,
             snapshot,
-            layers,
+            runs: runs.into(),
             context,
             area,
             spatial,
+            binding_bytes: available,
             coverage: 0,
             coordinates: None,
-            active_layers: active != 0,
         })
     }
 
@@ -129,8 +168,18 @@ impl Grading {
         &self.snapshot
     }
 
+    pub(crate) fn has_dynamic_range(&self) -> bool {
+        self.runs
+            .iter()
+            .any(|run| !run.layers[0].grade.dynamic_range.is_neutral())
+    }
+
     pub fn byte_len(&self) -> u64 {
-        self.layers.len() as u64 + std::mem::size_of::<AdjustmentLayerContext>() as u64
+        self.runs
+            .iter()
+            .map(|run| run.parameters.len() as u64)
+            .sum::<u64>()
+            + std::mem::size_of::<AdjustmentLayerContext>() as u64
     }
 
     pub(crate) fn area(&self) -> SourceRegion {
@@ -143,7 +192,7 @@ impl Grading {
     }
 
     pub(crate) fn require_extent(&self, area: SourceRegion) -> Result<(), Error> {
-        if self.spatial && self.area != area {
+        if (self.spatial || self.has_dynamic_range()) && self.area != area {
             return Err(Error::Gpu(
                 "photographic grade and input coordinate extents differ".into(),
             ));
@@ -152,6 +201,13 @@ impl Grading {
     }
 
     pub(crate) fn require_geometry(&self, geometry: Option<SourceGeometry>) -> Result<(), Error> {
+        if self.has_dynamic_range()
+            && geometry.is_none_or(|geometry| geometry.is_pair() || geometry.region() != self.area)
+        {
+            return Err(Error::InvalidParameter(
+                "Dynamic Range requires a contiguous photograph",
+            ));
+        }
         if self.spatial {
             let geometry = geometry.ok_or_else(|| {
                 Error::Gpu("adjustment layer grade requires original-source geometry".into())
@@ -239,13 +295,14 @@ impl AdjustmentLayerParameters {
             log_exposure_gain: (settings.exposure * std::f64::consts::LN_2) as f32,
             mask_feather: feather as f32,
             strength: adjustment.strength as f32,
-            contrast: settings.tone.contrast as f32,
+            contrast: settings.contrast.amount as f32,
             encoded_pivot: grade.qp as f32,
-            preserve: settings.tone.preserve_colour as f32,
+            bends: Vec2::from_array(
+                super::contrast::linear_bends(settings.contrast).map(|v| v as f32),
+            ),
+            preserve: settings.contrast.preserve_colour as f32,
             saturation: settings.saturation.amount as f32,
             vibrance: settings.saturation.vibrance as f32,
-            shadows_ev: settings.tone.shadows as f32,
-            highlights_ev: settings.tone.highlights as f32,
             mask_kind: kind,
             invert_mask: u32::from(adjustment.invert),
             has_wb: u32::from(settings.wb != Balance::default()),
@@ -264,13 +321,9 @@ fn context_parameters(
         ap1_to_oklab_lms: CameraMatrix::new(*oklab::AP1_TO_LMS)?,
         oklab_lms_to_ap1: CameraMatrix::new(*oklab::LMS_TO_AP1)?,
         oklab_lightness: oklab::LIGHTNESS.as_vec3(),
-        inverse_tonal_width: 1. / TONAL_WIDTH as f32,
-        ap1_luminance: AP1_TO_XYZ.row(1).as_vec3(),
-        encoded_middle_grey: encoded_grey() as f32,
+        layer_count,
         source_origin: [area.x, area.y],
         source_extent: [area.width, area.height],
-        layer_count,
-        _padding: [0; 3],
     })
 }
 
@@ -321,7 +374,7 @@ mod layout_tests {
         assert_eq!(grading.context.layer_count, 1);
         assert!(!grading.spatial);
         let grading = pack(vec![tiny]).unwrap();
-        assert!(!grading.active_layers);
+        assert!(grading.runs.is_empty());
         assert!(
             matches!(pack(vec![global, global]), Err(Error::Gpu(message))
             if message.contains("GPU buffer limits"))
@@ -390,11 +443,10 @@ mod layout_tests {
             strength,
             contrast,
             encoded_pivot,
+            bends,
             preserve,
             saturation,
             vibrance,
-            shadows_ev,
-            highlights_ev,
             mask_kind,
             invert_mask,
             has_wb,
@@ -406,12 +458,9 @@ mod layout_tests {
             ap1_to_oklab_lms,
             oklab_lms_to_ap1,
             oklab_lightness,
-            inverse_tonal_width,
-            ap1_luminance,
-            encoded_middle_grey,
+            layer_count,
             source_origin,
             source_extent,
-            layer_count,
         );
     }
 }
