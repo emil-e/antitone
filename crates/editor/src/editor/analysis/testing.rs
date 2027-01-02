@@ -252,6 +252,22 @@ impl DocumentScope {
 }
 
 impl Editor {
+    pub(in crate::editor) fn request_analysis(&self, cx: &UiContext<'_, Self>) {
+        self.document
+            ._analysis
+            .request(Mode::Automatic, &self.context(cx));
+    }
+
+    pub(in crate::editor) fn request_manual_analysis(&self, cx: &UiContext<'_, Self>) {
+        self.document
+            ._analysis
+            .request(Mode::Manual, &self.context(cx));
+    }
+
+    pub(in crate::editor) fn analysis_inputs(&self) -> Inputs {
+        self.document._analysis.services.capture()
+    }
+
     pub(in crate::editor) fn analysis_preparing(&self) -> bool {
         self.document
             .active_analysis()
@@ -287,7 +303,7 @@ impl Editor {
     }
 
     pub(in crate::editor) fn analysis_request(&self) -> Option<Document> {
-        (!self.interaction_blocked() && self.document._analysis.available().is_some())
+        (!self.interaction_blocked() && self.document._analysis.available())
             .then(|| self.document.capture())
     }
 
@@ -345,10 +361,6 @@ impl Editor {
         analyze
             .install(operation, &context, async move |_| Some(confirmed))
             .unwrap();
-    }
-
-    pub(in crate::editor) fn analysis_replaces_photos(&self) -> bool {
-        replaces_photos(&self.document.accepted())
     }
 
     pub(in crate::editor) fn accept_analysis(

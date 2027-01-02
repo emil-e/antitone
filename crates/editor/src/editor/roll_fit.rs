@@ -482,7 +482,6 @@ impl Fit {
     ) -> Result<bool, Error> {
         verify(&self.capture.request)?;
         fit::check_proposal(
-            &self.capture.evaluation,
             self.capture.correction.as_deref(),
             self.capture.frames.iter().map(frame_domain),
             proposal,

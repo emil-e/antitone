@@ -124,7 +124,7 @@ fn one_manual_picture_area_survives_browsing_and_fits_the_roll_in_one_edit() {
         assert!(metadata.matches_inputs(&before.project, &before.spatial_inputs()));
         let initial = tools.presentation().unwrap();
         assert!(!initial.actions.primary().unwrap().enabled);
-        assert!(initial.warning.is_some());
+        assert!(initial.warning.is_none());
         assert!(tools.roll_preview().outlines.is_empty());
 
         let ctx = egui::Context::default();
@@ -215,16 +215,7 @@ fn one_manual_picture_area_survives_browsing_and_fits_the_roll_in_one_edit() {
             accepted.project.input.film_baseline(),
             before.project.input.film_baseline()
         );
-        for id in [first, second] {
-            let photo = accepted.project.photo(id).unwrap();
-            assert!(
-                photo
-                    .adjustment_layers
-                    .as_ref()
-                    .unwrap()
-                    .is_default_global()
-            );
-        }
+        assert_eq!(accepted.project.photos, before.project.photos);
         assert!(editing.restore(Undo).unwrap().is_some());
         assert_eq!(editing.accepted().project, before.project);
         assert_eq!(editing.label(Undo), None);

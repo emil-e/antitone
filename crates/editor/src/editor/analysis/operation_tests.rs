@@ -170,18 +170,8 @@ fn missing_review_entry_rejects_confirmation_but_partial_windows_can_grade_the_r
                 editor.status
             );
             let project = &editor.document.accepted().project;
-            assert_eq!(
-                project.photo_ids().collect::<Vec<_>>(),
-                before.photo_ids().collect::<Vec<_>>()
-            );
+            assert_eq!(project.photos, before.photos);
             assert_ne!(project.dmin(), before.dmin());
-            let layers = project
-                .photo(first)
-                .unwrap()
-                .adjustment_layers
-                .as_ref()
-                .unwrap();
-            assert_eq!(layers.records()[0].adjustment.grade.exposure, 0.);
             assert!(editor.document.analysis_review().is_none());
             assert!(editor.history_label(Direction::Undo).is_some());
         });

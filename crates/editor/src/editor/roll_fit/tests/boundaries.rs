@@ -35,7 +35,6 @@ fn proposal(fit: &Fit) -> roll_analysis::Proposal {
             .negative_input()
             .unwrap(),
         baseline: Default::default(),
-        photos: vec![Default::default(); fit.capture.frames.len()],
         frames: fit
             .owned
             .iter()
@@ -80,7 +79,7 @@ fn malformed_proposals_fail_at_the_fitting_boundary_without_modifying_captured_s
     let (fit, _directory, loader) = sampled();
     let before = fit.capture.request.document.project.clone();
     assert!(fit.check_proposal(&proposal(&fit), &|| false).unwrap());
-    for case in 0..6 {
+    for case in 0..4 {
         let mut proposal = proposal(&fit);
         match case {
             0 => proposal.negative.set_gamma_balance(crate::color::Balance {
@@ -89,15 +88,9 @@ fn malformed_proposals_fail_at_the_fitting_boundary_without_modifying_captured_s
             }),
             1 => proposal.negative.calibration.dmin = DVec3::ZERO,
             2 => {
-                proposal.photos.pop();
-            }
-            3 => {
                 proposal.frames.pop();
             }
-            4 => {
-                proposal.photos.last_mut().unwrap().contrast.amount = f64::NAN;
-            }
-            5 => proposal.negative.calibration.dmin = DVec3::splat(f64::NAN),
+            3 => proposal.negative.calibration.dmin = DVec3::splat(f64::NAN),
             _ => unreachable!(),
         }
         assert!(
@@ -127,7 +120,6 @@ fn proposed_domain_checks_use_the_captured_matrix_instead_of_the_registered_conv
     fit.capture.frames[1].scan_basis = matrix.into();
     let mut proposed = proposal(&fit);
     proposed.baseline.exposure = 16.;
-    proposed.photos.last_mut().unwrap().exposure = 16.;
     let candidate = proposed_document(&fit.capture.request.document, proposed.clone()).unwrap();
     serde_json::to_value(&candidate.project).unwrap();
     let last = candidate.project.photo_ids().next_back().unwrap();
@@ -152,7 +144,7 @@ fn proposed_domain_checks_use_the_captured_matrix_instead_of_the_registered_conv
 }
 
 #[test]
-fn actual_fit_and_acceptance_ignore_unrelated_look_capacity_and_replace_old_grades_cold_or_warm() {
+fn actual_fit_and_acceptance_preserve_the_look_and_existing_grades_cold_or_warm() {
     let (request, directory, _, _) = request();
     let paths: Vec<_> = request
         .document
@@ -285,15 +277,7 @@ fn actual_fit_and_acceptance_ignore_unrelated_look_capacity_and_replace_old_grad
                         .iter()
                         .all(|v| (v - 3000. / 4031.).abs() <= 2. / 65535.)
                 );
-                assert!(
-                    editor.document.accepted().project.photos.iter().all(|s| s
-                        .adjustment_layers
-                        .as_ref()
-                        .unwrap()
-                        .records()
-                        .len()
-                        == 1)
-                );
+                assert_eq!(editor.document.accepted().project.photos, before.photos);
                 editor.document.accepted().project.clone()
             });
             if let Some(previous) = &previous {

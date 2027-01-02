@@ -19,7 +19,7 @@ fn a_photo_without_picture_samples_still_receives_the_roll_baseline() {
     let proposal = analyze(&positives);
     let reference = analyze(&[picture]);
     assert_eq!(proposal.baseline, reference.baseline);
-    assert_eq!(proposal.photos.len(), positives.len());
+    assert_eq!(proposal.frames.len(), positives.len());
     assert_eq!(proposal.frames[1].exposure_samples, 512);
     for index in [0, 2] {
         assert_eq!(proposal.frames[index].balance_samples, 0);
@@ -174,7 +174,6 @@ fn final_exposure_meters_each_frame_once_under_the_accepted_white_balance() {
             .collect::<Vec<_>>(),
         [1, 0, 1, 40]
     );
-    assert!(proposal.photos.iter().all(|photo| photo.exposure == 0.));
     assert!(
         baseline(&pictures, negative(), Some(wb), &|| true)
             .unwrap()
