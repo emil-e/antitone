@@ -7,9 +7,12 @@ use std::collections::{HashMap, VecDeque};
 const SHARED_BYTES: u64 = 96 << 20;
 const PRODUCER_BYTES: u64 = 1 << 30;
 
-pub(in crate::evaluation) struct Group {
-    pub producers: Vec<(Plan, SuppliedImage)>,
-    pub deliveries: VecDeque<Plan>,
+pub(in crate::evaluation) enum Window {
+    Independent(Plan),
+    Shared {
+        producers: Vec<(Plan, SuppliedImage)>,
+        deliveries: VecDeque<Plan>,
+    },
 }
 
 fn cells(region: Rect) -> u64 {
@@ -53,17 +56,46 @@ impl Job {
         Some(plan)
     }
 
-    pub(in crate::evaluation) fn coalesce(
+    pub(in crate::evaluation) fn plan_window(
         &self,
         regions: &[Rect],
         combined: Rect,
         mut reserve: impl FnMut(&Value, Rect) -> Option<SuppliedImage>,
-    ) -> Option<Group> {
+    ) -> Option<Window> {
         let input = self.root.unary_input()?;
         if cells(combined) < 512 * 512 || input.source().is_some() {
             return None;
         }
         let demands = self.overlap(regions, combined)?;
+        // Leave already-served deliveries alone, even if several stored
+        // pieces could be gathered into a larger raster. A deeper hit can
+        // still leave expensive deferred work. Only group that case if the
+        // same operand is available for the combined demand too.
+        let mut probed = std::collections::HashSet::new();
+        for demand in demands.values().filter(|d| d.value.source().is_none()) {
+            let stored = |r| {
+                Stored::find(self.materializations(), &[], &demand.value, r)
+                    .ok()
+                    .map(|result| result.is_some())
+            };
+            for &(region, read) in &demand.separate {
+                if !stored(read)? {
+                    continue;
+                }
+                if demand.value.same_capture(&self.root) || !stored(demand.region)? {
+                    return None;
+                }
+                if probed.insert(region) {
+                    let plan = self.probe(region).ok()?;
+                    if plan.deferred_work()? != Deferred::IncludesSingleUnit {
+                        // Only the next delivery can use this probe immediately.
+                        // Don't pin later cache entries across independent blocks.
+                        return (region == regions[0]).then_some(Window::Independent(plan));
+                    }
+                }
+            }
+        }
+
         let coverage = |v: &Value| demands.get(&v.pointer()).map(|d| d.region);
         let region = coverage(input)?;
         let plan = self.producer(input, region)?;
@@ -72,7 +104,8 @@ impl Job {
         // moving the cut before a join. Its two inputs can share the same operand
         // over different extents, e.g. a neighbourhood and the original pixels.
         let mut producers = Vec::new();
-        if plan.defers_calculation()? {
+        let deferred = plan.deferred_work()?;
+        if deferred == Deferred::IncludesSingleUnit {
             let (field, operand) = input.inputs().iter().find_map(|field| {
                 let operand = field.unary_input()?;
                 input
@@ -99,6 +132,17 @@ impl Job {
             producers.push((first, pixels));
             producers.push((second, reserve(field, result)?));
         } else {
+            // Acquire partitioned inputs incrementally for the first window
+            // instead of front-loading all their submissions. Only try this
+            // when the cache could hold those pixels between deliveries;
+            // otherwise the overlap would have to be recomputed.
+            if let Deferred::Partitioned(bytes) = deferred
+                && combined.x == self.region.x
+                && combined.y == self.region.y
+                && self.materializations()?.allows_retention(bytes)
+            {
+                return None;
+            }
             producers.push((plan, reserve(input, region)?));
         }
 
@@ -114,7 +158,7 @@ impl Job {
             }
             deliveries.push_back(plan);
         }
-        Some(Group {
+        Some(Window::Shared {
             producers,
             deliveries,
         })
@@ -165,29 +209,6 @@ impl Job {
             return None;
         }
 
-        // Leave already-served deliveries alone, even if several stored
-        // pieces could be gathered into a larger raster. A deeper hit can
-        // still leave expensive deferred work. Only group that case if the
-        // same operand is available for the combined demand too.
-        let mut deferred = std::collections::HashSet::new();
-        for demand in demands.values().filter(|d| d.value.source().is_none()) {
-            let stored = |r| {
-                Stored::find(self.materializations(), &[], &demand.value, r)
-                    .ok()
-                    .map(|result| result.is_some())
-            };
-            for &(region, read) in &demand.separate {
-                if !stored(read)? {
-                    continue;
-                }
-                if demand.value.same_capture(&self.root) || !stored(demand.region)? {
-                    return None;
-                }
-                if deferred.insert(region) && !self.probe(region).ok()?.defers_calculation()? {
-                    return None;
-                }
-            }
-        }
         Some(demands)
     }
 }
@@ -198,17 +219,31 @@ struct Coverage {
     separate: Vec<(Rect, Rect)>,
 }
 
+#[derive(PartialEq)]
+enum Deferred {
+    None,
+    Partitioned(u64),
+    IncludesSingleUnit,
+}
+
 impl Plan {
-    fn defers_calculation(&self) -> Option<bool> {
+    fn deferred_work(&self) -> Option<Deferred> {
+        let mut bytes = 0u64;
         for work in self.tiles.iter().flat_map(|t| &t.fragment.work) {
             if let Work::Produce { image, output } = work
                 && image.source().is_none()
-                && unit::single_unit(image, output.region, Tiling::for_input(output.region)).ok()?
             {
-                return Some(true);
+                if unit::single_unit(image, output.region, Tiling::for_input(output.region)).ok()? {
+                    return Some(Deferred::IncludesSingleUnit);
+                }
+                bytes = bytes.checked_add(cells(output.region).checked_mul(16)?)?;
             }
         }
-        Some(false)
+        Some(if bytes == 0 {
+            Deferred::None
+        } else {
+            Deferred::Partitioned(bytes)
+        })
     }
 
     fn uses(&self, supplied: &Arc<ImageValue>) -> bool {

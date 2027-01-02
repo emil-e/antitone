@@ -350,6 +350,51 @@ fn shared_work_survives_without_retention_and_stops_at_the_group_boundary() {
 }
 
 #[test]
+fn partitioned_inputs_start_incrementally_then_share_later_windows() {
+    let (device, queue) = crate::evaluation::test_device();
+    let context =
+        Context::new(&device, CachePolicy { generated_bytes: 0 }).with_source_texture_limit(0);
+    let bounds = CellRegion::new([0, 0], [2048, 1024]);
+    let input = bounds.expanded([512, 0], None).unwrap();
+    let source = value::source(Arc::new(Indexed(input)));
+    let identity = value::pointwise(
+        source,
+        value::Operation::new(
+            "identity",
+            (),
+            "fn pixel(p: vec2i, g: vec2f, a: vec4f) -> vec4f { return a; }",
+            "pixel",
+            value::Access::Pointwise,
+        ),
+    )
+    .unwrap();
+    let units = crate::evaluation::test_support::partitioned(identity, [512; 2]);
+    let request = taps_request(&context, bounds, units);
+    for limit in [0, (2048 * 1024 * 16) - 1] {
+        context.set_retention_limit(limit);
+        let mut traversal = context
+            .scanlines(&queue, request.clone(), 1024, || Ok(()))
+            .unwrap();
+        deliver(&mut traversal, CellRegion::new([0, 0], [512; 2])).unwrap();
+        assert!(
+            traversal.shared.is_some(),
+            "share immediately without space for the input"
+        );
+    }
+    context.evict_optional();
+    context.set_retention_limit(128 << 20);
+    let mut traversal = context.scanlines(&queue, request, 1024, || Ok(())).unwrap();
+    let first = deliver(&mut traversal, CellRegion::new([0, 0], [512; 2])).unwrap();
+    assert_eq!(first.source_cells, 1536 * 512);
+    for origin in [[512, 0], [0, 512], [512, 512], [1024, 0]] {
+        deliver(&mut traversal, CellRegion::new(origin, [512; 2])).unwrap();
+    }
+    assert!(traversal.shared.is_some());
+    let next = deliver(&mut traversal, CellRegion::new([1536, 0], [512; 2])).unwrap();
+    assert_eq!(next.source_cells, 0);
+}
+
+#[test]
 fn cached_deliveries_are_not_recomputed_to_enlarge_a_request() {
     let (device, queue) = crate::evaluation::test_device();
     let context =
@@ -395,7 +440,16 @@ fn cached_deliveries_are_not_recomputed_to_enlarge_a_request() {
     let _other = prime(a);
     let mut traversal = context.scanlines(&queue, request, 512, || Ok(())).unwrap();
     for region in [a, b] {
-        let counts = deliver(&mut traversal, region).unwrap();
+        let (counts, measurements) =
+            diagnostics::record(|| deliver(&mut traversal, region).unwrap());
+        let (_, planning) = measurements
+            .phases()
+            .find(|(phase, _)| matches!(phase, diagnostics::Phase::Plan))
+            .unwrap();
+        assert_eq!(
+            planning.calls, 1,
+            "reuse the independent plan that ruled out sharing"
+        );
         assert_eq!(counts.source_cells, 0);
         assert_eq!(counts.submissions, 1);
     }

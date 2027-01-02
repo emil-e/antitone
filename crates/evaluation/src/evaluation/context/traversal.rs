@@ -132,29 +132,101 @@ impl<C: Fn() -> Result<(), Error>> Scanlines<'_, C> {
     ) -> Result<WorkCounts, Error> {
         self.run.stop.check()?;
         let mut total = WorkCounts::default();
-        if self.blocks.is_empty() {
-            let window = self
-                .windows
-                .next()
-                .ok_or(Error::InvalidParameter("scanline stream is complete"))?;
-            self.blocks.extend(tiled_units(window, self.capacity())?);
-            self.shared = self
-                .run
-                .prepare_group(
-                    self.blocks.make_contiguous(),
-                    window,
-                    &mut layouts,
-                    &mut total,
-                )
-                .inspect_err(|error| self.run.stop.fail(error))?;
-        }
+        let first = if self.blocks.is_empty() {
+            self.begin_window(&mut layouts, &mut total)
+                .inspect_err(|error| self.run.stop.fail(error))?
+        } else {
+            None
+        };
         let region = self.blocks.pop_front().expect("nonempty scanline window");
         let work = self
             .run
-            .execute(region, &mut self.shared, layouts, submit)
+            .execute(region, first, &mut self.shared, layouts, submit)
             .inspect_err(|error| self.run.stop.fail(error))?;
         total.include(work);
         Ok(total)
+    }
+
+    fn begin_window(
+        &mut self,
+        layouts: &mut Option<&mut InputLayoutChanges>,
+        counts: &mut WorkCounts,
+    ) -> Result<Option<Plan>, Error> {
+        use super::super::plan::coalescing::Window;
+
+        let combined = self
+            .windows
+            .next()
+            .ok_or(Error::InvalidParameter("scanline stream is complete"))?;
+        self.blocks.extend(tiled_units(combined, self.capacity())?);
+        let regions = self.blocks.make_contiguous();
+        let run = &self.run;
+        let job = &run.evaluation.job;
+        if regions.len() < 2 || !job.consider_groups() {
+            return Ok(None);
+        }
+        let mut reusable = Vec::new();
+        let group = diagnostics::measure(diagnostics::Phase::Plan, || {
+            job.plan_window(regions, combined, |value, region| {
+                // These private bindings are visible only to the planner
+                // until every producer has submitted successfully.
+                let pixels = prepared::output_buffer(run.context, region).ok()?;
+                diagnostics::work_buffer_created(pixels.size());
+                counts.buffers_allocated(1);
+                let buffer = BufferImage::recorded(value, region, pixels).ok()?;
+                if value.reuse
+                    && let BufferImage::Produced(image) = &buffer
+                {
+                    reusable.push(image.clone());
+                }
+                SuppliedImage::from_buffer(value.clone(), region, buffer).ok()
+            })
+        });
+
+        let (producers, deliveries) = match group {
+            Some(Window::Shared {
+                producers,
+                deliveries,
+            }) => (producers, deliveries),
+            Some(Window::Independent(plan)) => return Ok(Some(plan)),
+            None => return Ok(None),
+        };
+        let worker = Worker {
+            context: run.context,
+            queue: run.queue,
+            scope: &run.executor.materializations(),
+            working: &run.executor.working,
+            cancelled: &|| run.stop.requested(),
+            progress: &|| {},
+        };
+        for (plan, output) in producers {
+            if let Some(layouts) = layouts {
+                layouts.observe(&plan);
+            }
+            let production = Production {
+                worker,
+                layout: output.layout(),
+                pixels: output.pixels(),
+            };
+            let result = production.deliver(&mut worker.executor(), plan);
+            run.stop.check()?;
+            match result {
+                Ok(mut work) => {
+                    work.produced(output.image);
+                    counts.include(work);
+                }
+                Err(Error::EvaluationLimit(_) | Error::GpuOutOfMemory(_)) => {
+                    worker.working.finish_gpu()?;
+                    return Ok(None);
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        self.shared = Some(SharedPlans {
+            deliveries,
+            reusable,
+        });
+        Ok(None)
     }
 }
 
@@ -189,6 +261,7 @@ impl<C: Fn() -> Result<(), Error>> Traversal<'_, C> {
         let mut sink = by_region(sink);
         self.execute(
             region,
+            None,
             &mut None,
             probe.input_layouts,
             |run, plan, started| {
@@ -203,75 +276,6 @@ impl<C: Fn() -> Result<(), Error>> Traversal<'_, C> {
                 )
             },
         )
-    }
-
-    fn prepare_group(
-        &self,
-        regions: &[CellRegion],
-        combined: CellRegion,
-        layouts: &mut Option<&mut InputLayoutChanges>,
-        counts: &mut WorkCounts,
-    ) -> Result<Option<SharedPlans>, Error> {
-        let job = &self.evaluation.job;
-        if regions.len() < 2 || !job.consider_groups() {
-            return Ok(None);
-        }
-        let mut reusable = Vec::new();
-        let group = diagnostics::measure(diagnostics::Phase::Plan, || {
-            job.coalesce(regions, combined, |value, region| {
-                // These private bindings are visible only to the planner
-                // until every producer has submitted successfully.
-                let pixels = prepared::output_buffer(self.context, region).ok()?;
-                diagnostics::work_buffer_created(pixels.size());
-                counts.buffers_allocated(1);
-                let buffer = BufferImage::recorded(value, region, pixels).ok()?;
-                if value.reuse
-                    && let BufferImage::Produced(image) = &buffer
-                {
-                    reusable.push(image.clone());
-                }
-                SuppliedImage::from_buffer(value.clone(), region, buffer).ok()
-            })
-        });
-
-        let Some(group) = group else {
-            return Ok(None);
-        };
-        let worker = Worker {
-            context: self.context,
-            queue: self.queue,
-            scope: &self.executor.materializations(),
-            working: &self.executor.working,
-            cancelled: &|| self.stop.requested(),
-            progress: &|| {},
-        };
-        for (plan, output) in group.producers {
-            if let Some(layouts) = layouts {
-                layouts.observe(&plan);
-            }
-            let production = Production {
-                worker,
-                layout: output.layout(),
-                pixels: output.pixels(),
-            };
-            let result = production.deliver(&mut worker.executor(), plan);
-            self.stop.check()?;
-            match result {
-                Ok(mut work) => {
-                    work.produced(output.image);
-                    counts.include(work);
-                }
-                Err(Error::EvaluationLimit(_) | Error::GpuOutOfMemory(_)) => {
-                    worker.working.finish_gpu()?;
-                    return Ok(None);
-                }
-                Err(error) => return Err(error),
-            }
-        }
-        Ok(Some(SharedPlans {
-            deliveries: group.deliveries,
-            reusable,
-        }))
     }
 
     /// Encode the consumer's private output in the image submission. Arm readback
@@ -311,6 +315,7 @@ impl<C: Fn() -> Result<(), Error>> Traversal<'_, C> {
     fn execute(
         &mut self,
         region: CellRegion,
+        first: Option<Plan>,
         shared_plans: &mut Option<SharedPlans>,
         layouts: Option<&mut InputLayoutChanges>,
         mut submit: impl FnMut(&mut Self, &Plan, &mut bool) -> Result<Option<WorkCounts>, Error>,
@@ -326,12 +331,10 @@ impl<C: Fn() -> Result<(), Error>> Traversal<'_, C> {
             ));
         }
         let mut total = WorkCounts::default();
-        let mut shared = shared_plans
-            .as_mut()
-            .and_then(|plans| plans.deliveries.pop_front());
+        let mut prepared = first.or_else(|| shared_plans.as_mut()?.deliveries.pop_front());
         loop {
-            let grouped = shared.is_some();
-            let plan = match shared.take() {
+            let grouped = shared_plans.is_some();
+            let plan = match prepared.take() {
                 Some(plan) => plan,
                 None => diagnostics::measure(diagnostics::Phase::Plan, || {
                     self.evaluation.job.probe(region)
