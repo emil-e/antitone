@@ -348,7 +348,7 @@ pub(crate) struct TimestampStats {
 impl TimestampStats {
     pub fn report(&self) {
         println!(
-            "export_gpu_timestamp phase=Processing gpu_seconds={:.9} calls={} extra_collection_submissions={} note=calibrated_pass_interval_not_exclusive_alu",
+            "export_gpu_timestamp phase=Processing gpu_seconds={:.9} calls={} extra_collection_submissions={} scope=delivery_submission_only note=calibrated_pass_interval_not_exclusive_alu",
             self.processing, self.calls, self.collection_submissions
         );
         println!(

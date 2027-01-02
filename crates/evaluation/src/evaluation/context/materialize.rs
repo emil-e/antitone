@@ -240,7 +240,7 @@ impl Context {
         &self,
         queue: &antitone_gpu::submission::Queue,
         scope: &Materializations,
-        evaluation: Evaluation,
+        evaluation: Demand,
         format: ImageFormat,
         backing: ImageBacking,
     ) -> Result<ImageFuture<ImageLayout>, Error> {
@@ -254,7 +254,7 @@ impl Context {
                 "materializations belong to a different evaluation context",
             ));
         }
-        let evaluation = evaluation.with_materializations(scope.clone());
+        let evaluation = self.bind(evaluation).with_materializations(scope.clone());
         let image = evaluation.job.image();
         let key = image
             .output(evaluation.job.region())?

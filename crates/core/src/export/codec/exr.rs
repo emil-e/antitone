@@ -2,9 +2,8 @@
 use super::{MAX_WORKSPACE, workspace};
 use crate::{
     export::{
-        BlockOrder, CALLBACK_BLOCK, ExrPrecision, FileFormat, FloatPrecision, ImageSize, Overwrite,
-        Plan, RenderTarget, Result, Scanlines, SceneEncoding, failure, scanlines::Sample,
-        write_tiles,
+        CALLBACK_BLOCK, ExrPrecision, FileFormat, FloatPrecision, ImageSize, Overwrite, Plan,
+        RenderTarget, Result, Scanlines, SceneEncoding, failure, scanlines::Sample, write_callback,
     },
     export_timing::timed,
 };
@@ -264,11 +263,11 @@ pub(crate) fn exr_blocks_checked(
     before_publish: impl FnOnce() -> Result<()>,
 ) -> Result<()> {
     let encoding = SceneEncoding::new(precision);
-    write_tiles(
+    write_callback(
         Plan::new(RenderTarget::SceneLinearAp0, FileFormat::Exr(precision))?,
         (path, overwrite),
         size,
-        (BlockOrder::RowMajor, CALLBACK_BLOCK),
+        CALLBACK_BLOCK,
         |origin, extent| encoding.pack(block(origin, extent)?.into_iter().map(Ok)),
         before_publish,
     )
@@ -343,7 +342,7 @@ mod tests {
         };
         let stop = CHUNK_ROWS * (MAX_BATCH_CHUNKS as u32 + 1) + 3;
         let mut row = 0;
-        let result = write_tiles(
+        let result = write_callback(
             Plan::new(
                 RenderTarget::SceneLinearAp0,
                 FileFormat::Exr(FloatPrecision::Full),
@@ -351,7 +350,7 @@ mod tests {
             .unwrap(),
             (&path, Overwrite::Confirmed),
             size,
-            (BlockOrder::RowMajor, [size.width, 1]),
+            [size.width, 1],
             |_, _| {
                 if row == stop {
                     return Err(Error::Cancelled);

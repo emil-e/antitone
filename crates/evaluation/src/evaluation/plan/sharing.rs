@@ -2,13 +2,24 @@
 use super::*;
 use std::collections::{HashMap, HashSet, VecDeque};
 
-struct Demand {
-    value: Value,
+pub(super) struct Demand {
+    pub(super) value: Value,
     regions: Vec<Rect>,
     consumers: HashSet<(usize, usize)>,
 }
 
-fn containing_reads(root: &Value, region: Rect) -> Option<Vec<(Value, Rect)>> {
+impl Demand {
+    // Don't infer a read from the bounding box of disjoint or overlapping pieces.
+    pub(super) fn containing(&self) -> Option<Rect> {
+        self.regions.iter().copied().find(|region| {
+            self.regions
+                .iter()
+                .all(|read| region.contains_region(*read))
+        })
+    }
+}
+
+pub(super) fn demands(root: &Value, region: Rect) -> Option<Vec<Demand>> {
     let mut by_value = HashMap::new();
     let mut demands: Vec<Demand> = Vec::new();
     let mut pending = vec![(root.clone(), region, None)];
@@ -38,6 +49,11 @@ fn containing_reads(root: &Value, region: Rect) -> Option<Vec<(Value, Rect)>> {
             pending.push((input.clone(), read.region, Some((index, read.input))));
         }
     }
+    Some(demands)
+}
+
+fn containing_reads(root: &Value, region: Rect) -> Option<Vec<(Value, Rect)>> {
+    let demands = demands(root, region)?;
     let mut dependencies = vec![0usize; demands.len()];
     for demand in &demands {
         for &(parent, _) in &demand.consumers {
@@ -66,14 +82,7 @@ fn containing_reads(root: &Value, region: Rect) -> Option<Vec<(Value, Rect)>> {
         {
             continue;
         }
-        // The containing rectangle must itself be a declared read, not the bounding
-        // box of disjoint or partially overlapping reads.
-        if let Some(region) = demand.regions.iter().copied().find(|region| {
-            demand
-                .regions
-                .iter()
-                .all(|read| region.contains_region(*read))
-        }) {
+        if let Some(region) = demand.containing() {
             shared.push((demand.value.clone(), region));
         }
     }

@@ -90,10 +90,10 @@ fn authored_area(
 
 fn encode_with_checked(
     composition: Composition,
-    tiles: (export::BlockOrder, [u32; 2]),
+    band_height: u32,
     plan: Plan,
     destination: (&Path, Overwrite),
-    mut build: impl FnMut([u32; 2], [u32; 2]) -> Result<OutputBlock, Error>,
+    mut next: impl FnMut() -> Result<Option<(evaluation::CellRegion, OutputBlock)>, Error>,
     before_publish: impl FnOnce() -> Result<(), Error>,
 ) -> Result<(), Error> {
     let [width, height] = composition.size();
@@ -103,9 +103,10 @@ fn encode_with_checked(
         Layout::Rgb8 | Layout::Rgb16 => None,
     };
     let size = ImageSize { width, height };
-    let tile = |origin, extent| {
-        let block = build(origin, extent)?;
-        match (plan.target(), layout, block) {
+    let block = || {
+        let (region, block) = next()?.ok_or(Error::InvalidParameter("incomplete export band"))?;
+        let [x, y, width, height]: [u32; 4] = region.try_into()?;
+        let samples = match (plan.target(), layout, block) {
             (
                 RenderTarget::Display(target),
                 Layout::Rgb8,
@@ -127,9 +128,14 @@ fn encode_with_checked(
                 timed!(WorkingPack, scene.pack(pixels.iter().map(linear_readback)))
             }
             _ => Err(Error::Gpu("unexpected output representation".into())),
-        }
+        }?;
+        Ok(export::Block {
+            origin: [x, y],
+            extent: [width, height],
+            samples,
+        })
     };
-    export::write_tiles(plan, destination, size, tiles, tile, before_publish)
+    export::write_blocks(plan, destination, size, band_height, block, before_publish)
 }
 
 fn linear_readback(pixel: &[f32; 4]) -> Result<DVec3, Error> {

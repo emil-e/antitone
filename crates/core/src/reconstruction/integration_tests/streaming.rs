@@ -30,7 +30,7 @@ pub(crate) fn materialize(root: Value, tile: [u32; 2]) -> Vec<[f32; 4]> {
 fn produce_batch(
     context: &Context,
     queue: &crate::gpu::submission::Queue,
-    evaluations: Vec<Evaluation>,
+    evaluations: Vec<Demand>,
 ) -> Vec<SuppliedImage> {
     let mut work = Box::pin(context.request_images(queue, evaluations.clone()));
     assert!(futures_util::FutureExt::now_or_never(work.as_mut()).is_none());
@@ -39,11 +39,7 @@ fn produce_batch(
     images
         .iter()
         .zip(&evaluations)
-        .map(|(image, request)| {
-            image
-                .supplied(request.image(), request.region().bounds)
-                .unwrap()
-        })
+        .map(|(image, request)| image.supplied(request.image(), request.bounds()).unwrap())
         .collect()
 }
 
@@ -290,7 +286,7 @@ fn large_aperture_bounds_source_reads_and_applies_upstream_math_before_averaging
                         &evaluation,
                         || false,
                         |region, pixels| {
-                            assert_eq!(region, evaluation.region().bounds);
+                            assert_eq!(region, evaluation.bounds());
                             actual.extend_from_slice(pixels);
                             Ok(())
                         },
@@ -317,7 +313,7 @@ fn large_aperture_bounds_source_reads_and_applies_upstream_math_before_averaging
                             encode: |encoder: &mut wgpu::CommandEncoder,
                                      image: PlannedImage,
                                      input: &wgpu::Buffer| {
-                                assert_eq!(image.region, evaluation.region().bounds);
+                                assert_eq!(image.region, evaluation.bounds());
                                 encoder.copy_buffer_to_buffer(input, 0, &pixels, 0, 16);
                                 deliveries.set(deliveries.get() + 1);
                                 Ok(())

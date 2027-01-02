@@ -4,14 +4,14 @@ use crate::{
     Error,
     coverage::Coverage,
     editor::GpuHandles,
-    evaluation::{Grid, Region, Tiling, Value},
+    evaluation::{CellRegion, Demand, Grid, Value},
     source_recipe::SourceRecipe,
 };
 use glam::DVec3;
 
 pub(in crate::editor) struct Samples<'a> {
     gpu: &'a GpuHandles,
-    region: Region,
+    bounds: CellRegion,
     coverage: Coverage,
 }
 
@@ -26,15 +26,9 @@ impl<'a> Samples<'a> {
             return Err(Error::Cancelled);
         }
 
-        let bounds = coverage.bounds(source.area())?;
-        let region = Region {
-            bounds: crate::geometry::cell_region(bounds)?,
-            grid: Grid::axis_aligned([0.; 2], [1.; 2]),
-        };
-
         Ok(Self {
             gpu,
-            region,
+            bounds: crate::geometry::cell_region(coverage.bounds(source.area())?)?,
             coverage,
         })
     }
@@ -45,30 +39,30 @@ impl<'a> Samples<'a> {
         cancelled: &dyn Fn() -> bool,
         mut consume: impl FnMut([u32; 2], [f32; 4], f64) -> Result<(), Error>,
     ) -> Result<(), Error> {
-        let evaluation =
+        if image.domain().grid != Grid::axis_aligned([0.; 2], [1.; 2]) {
+            return Err(Error::InvalidParameter(
+                "measurement requires original camera cells",
+            ));
+        }
+        let demand = Demand::region(image, self.bounds)?;
+
+        let result =
             self.gpu
                 .evaluation
-                .request(image, self.region, Tiling { tile: [512, 128] })?;
-
-        let result = self.gpu.evaluation.read(
-            &self.gpu.queue,
-            &evaluation,
-            cancelled,
-            |region, pixels| {
-                let region = crate::geometry::source_region(region)?;
-                for (index, pixel) in pixels.iter().enumerate() {
-                    let point = [
-                        region.x + index as u32 % region.width,
-                        region.y + index as u32 / region.width,
-                    ];
-                    let area = self.coverage.weight(point);
-                    if area > 0. {
-                        consume(point, *pixel, area)?;
+                .read(&self.gpu.queue, &demand, cancelled, |region, pixels| {
+                    let region = crate::geometry::source_region(region)?;
+                    for (index, pixel) in pixels.iter().enumerate() {
+                        let point = [
+                            region.x + index as u32 % region.width,
+                            region.y + index as u32 / region.width,
+                        ];
+                        let area = self.coverage.weight(point);
+                        if area > 0. {
+                            consume(point, *pixel, area)?;
+                        }
                     }
-                }
-                Ok(())
-            },
-        )?;
+                    Ok(())
+                })?;
         result.ok_or(Error::Cancelled)?;
 
         Ok(())
@@ -115,7 +109,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn camera_measurements_accept_native_white_through_the_production_query() {
+    fn camera_measurements_accept_native_white_and_reject_a_shifted_grid() {
         let file = crate::raw_fixture::bayer_dng_with_rgb([65535; 3]);
         let editor = crate::editor::tests::authored_fixture(&[file.path().to_str().unwrap()]);
         let gpu = editor.gpu.as_ref().unwrap();
@@ -124,6 +118,16 @@ mod tests {
         let coverage = Coverage::rectangle(source.area());
         let samples = Samples::new(gpu, &source, coverage, &|| false).unwrap();
         let light = source.original(&pixels, None).unwrap();
+        let shifted = crate::evaluation::borrowed_input(crate::evaluation::Domain {
+            grid: Grid::axis_aligned([0.5; 2], [1.; 2]),
+            ..light.domain()
+        });
+        assert!(matches!(
+            samples.mean(shifted, &|| false),
+            Err(Error::InvalidParameter(
+                "measurement requires original camera cells"
+            ))
+        ));
         assert_eq!(samples.mean(light, &|| false).unwrap(), DVec3::ONE);
     }
 }

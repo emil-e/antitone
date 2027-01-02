@@ -208,7 +208,7 @@ fn root(events: &Arc<Mutex<Vec<Event>>>, max_cells: u64, gain: f32, invalid: boo
         },
     )
 }
-fn query(context: &Context, root: Value) -> Evaluation {
+fn query(context: &Context, root: Value) -> Demand {
     let domain = root.domain();
     context
         .request(

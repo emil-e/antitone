@@ -101,7 +101,6 @@ fn repair_inputs_share_corrected_signed_hdr_and_negative_values_across_blocks_an
             .map(|map| Arc::new(GpuFlatField::new(&device, map).unwrap()));
         let mut source =
             Source::from_recipe(gpu_field, renderer.evaluation(), &queue, &scan, &recipe).unwrap();
-        source.budget.tile = [3, 2];
         let pixels = source
             .read(region, Some(&needed), &|| false)
             .unwrap()
@@ -160,14 +159,17 @@ fn repair_inputs_share_corrected_signed_hdr_and_negative_values_across_blocks_an
                 .unwrap(),
             pixels
         );
-        source.budget.tile = [5, 3];
-        assert_eq!(
-            source
-                .read(region, Some(&needed), &|| false)
-                .unwrap()
-                .unwrap(),
-            pixels
-        );
+        for tile in [[3, 2], [5, 3]] {
+            let blocks = crate::photographic::test_support::block_readback::read(
+                source.context,
+                &queue,
+                source.image().clone(),
+                crate::geometry::cell_region(region).unwrap(),
+                tile,
+            );
+            let rgb = blocks.into_iter().map(|[r, g, b, _]| [r, g, b]).collect();
+            assert_eq!(select(rgb, Some(&needed)).unwrap(), pixels);
+        }
         source.context = &no_cache;
         assert_eq!(
             source

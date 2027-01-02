@@ -10,7 +10,7 @@ impl Context {
     pub(super) fn acquire_source<'a>(
         &self,
         queue: &antitone_gpu::submission::Queue,
-        mut evaluations: impl Iterator<Item = &'a Evaluation> + Clone,
+        mut evaluations: impl Iterator<Item = &'a Demand> + Clone,
         retain: bool,
         cancelled: &dyn Fn() -> bool,
     ) -> Option<Image<ImageLayout>> {
@@ -30,7 +30,10 @@ impl Context {
             source,
             |layout| {
                 evaluations.any(|evaluation| {
-                    let demand = evaluation.region();
+                    let demand = Region {
+                        bounds: evaluation.bounds(),
+                        grid: evaluation.image().domain().grid,
+                    };
                     admitted(layout, demand, self.source_texture_limit)
                         && needs_source(&scope, evaluation.image(), demand.bounds, layout)
                 })

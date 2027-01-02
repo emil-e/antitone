@@ -22,11 +22,11 @@ impl Source for Pixels {
             .collect())
     }
 }
-fn request(context: &Context, root: Value) -> Evaluation {
+fn request(context: &Context, root: Value) -> Demand {
     retained_request(context, root).without_retention()
 }
 
-fn retained_request(context: &Context, root: Value) -> Evaluation {
+fn retained_request(context: &Context, root: Value) -> Demand {
     let domain = root.domain();
     context
         .request(
@@ -395,16 +395,15 @@ fn pending_batch_does_not_start_early_or_submit_only_the_resident_member() {
         .request_image_on_worker(request(&context, warm.clone()), &queue, || false)
         .unwrap();
     let warm = request(&context, shifted(warm, 3.));
-    let cold = request(&context, shifted(cold, 7.)).with_texture(mapped_alpha(5));
+    let cold = request(&context, shifted(cold, 7.));
     use futures_util::FutureExt;
     let mut first = Box::pin(context.request_images(&queue, vec![warm.clone()]));
     let before = context.programs.len();
     assert!(first.as_mut().now_or_never().is_none());
     assert_eq!(context.programs.len(), before);
-    let mut resident = Box::pin(context.request_resident_images(&queue, vec![warm.clone()]));
-    assert!(resident.as_mut().now_or_never().is_none());
-    let (recorded, concurrent) = pollster::block_on(futures_util::future::join(first, resident));
-    for batch in [recorded.unwrap(), concurrent.unwrap().unwrap()] {
+    let concurrent = context.request_images(&queue, vec![warm.clone()]);
+    let (recorded, concurrent) = pollster::block_on(futures_util::future::join(first, concurrent));
+    for batch in [recorded.unwrap(), concurrent.unwrap()] {
         let pixels = read_buffer(&device, &queue, batch[0].buffer());
         assert_eq!(pixels[0], [3., 0., -2., 8.]);
     }
@@ -421,20 +420,26 @@ fn pending_batch_does_not_start_early_or_submit_only_the_resident_member() {
     drop(control);
 
     let no_partial_submission = queue.observe_submissions(|| panic!("submitted a partial batch"));
-    let pending = || {
-        let mut batch = Box::pin(context.request_images(&queue, vec![warm.clone(), cold.clone()]));
+    let mapped = cold.clone().with_texture(mapped_alpha(5));
+    // Exercise both a production miss with warm programs and a cold attachment.
+    for missing in [cold, mapped.clone()] {
+        let _hold = worker::testing::pause();
+        let before = context.materializations().len();
+        let programs = context.compiled_program_count();
+        let mut batch = Box::pin(context.request_images(&queue, vec![warm.clone(), missing]));
         assert!(batch.as_mut().now_or_never().is_none());
-        batch
-    };
-    drop(context.request_images(&queue, vec![warm.clone(), cold.clone()]));
-    drop(pending());
-    let resident = context.request_resident_images(&queue, vec![warm.clone(), cold.clone()]);
-    assert!(pollster::block_on(resident).unwrap().is_none());
+        assert_eq!(
+            context.materializations().len(),
+            before,
+            "reserved a missing image"
+        );
+        assert_eq!(context.compiled_program_count(), programs);
+    }
     assert_eq!(warm_reads.load(Ordering::SeqCst), 1);
     assert_eq!(cold_reads.load(Ordering::SeqCst), 0);
     drop(no_partial_submission);
 
-    let images = pollster::block_on(pending()).unwrap();
+    let images = pollster::block_on(context.request_images(&queue, vec![warm, mapped])).unwrap();
     assert_eq!(images.len(), 2);
     assert!(images[0].texture().is_none());
     assert_eq!(first_texel(&device, &queue, &images[1]), [7., 0., -2., 5.]);
@@ -444,6 +449,39 @@ fn pending_batch_does_not_start_early_or_submit_only_the_resident_member() {
     }
     assert_eq!(warm_reads.load(Ordering::SeqCst), 1);
     assert_eq!(cold_reads.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn abandoning_a_partial_batch_does_not_promote_live_pixels_into_the_cache() {
+    use futures_util::FutureExt;
+    let (device, queue) = crate::evaluation::test_device();
+    let context = Context::new(&device, CachePolicy::default());
+    let source = |identity| {
+        super::source(Arc::new(SeparatePixels {
+            reads: Arc::default(),
+            identity,
+        }))
+    };
+    let warm = source(0);
+    let _live = context
+        .request_image_on_worker(request(&context, warm.clone()), &queue, || false)
+        .unwrap();
+    let before = context.retained_bytes();
+    let demand = Demand::full(warm).unwrap();
+    let missing = Demand::full(source(1)).unwrap();
+    assert!(
+        context
+            .request_images(&queue, vec![demand.clone(), missing])
+            .now_or_never()
+            .is_none()
+    );
+    assert_eq!(context.retained_bytes(), before);
+    context
+        .request_images(&queue, vec![demand])
+        .now_or_never()
+        .unwrap()
+        .unwrap();
+    assert!(context.retained_bytes() > before);
 }
 
 fn mapped_alpha(parameter: u32) -> TextureWrite {
@@ -535,10 +573,9 @@ fn texture_delivery_defers_cold_shaders_and_submits_warm_processing_and_mapping_
 
     let warm = shifted_request(3.);
     let second = context
-        .request_resident_images(&queue, vec![warm.clone().with_texture(mapped_alpha(2))])
+        .request_images(&queue, vec![warm.clone().with_texture(mapped_alpha(2))])
         .now_or_never()
         .expect("warm draw deferred")
-        .unwrap()
         .unwrap()
         .remove(0);
     assert_eq!(submissions.load(Ordering::SeqCst), 2);
@@ -590,8 +627,12 @@ fn cold_production_delivers_requested_textures_after_admission_and_completion_ou
         context.request_image_on_worker(evaluation.clone(), &queue, || true),
         Err(Error::Cancelled)
     ));
-    let miss = context.request_resident_images(&queue, vec![evaluation.clone()]);
-    assert!(pollster::block_on(miss).unwrap().is_none());
+    assert!(
+        context
+            .request_images(&queue, vec![evaluation.clone()])
+            .now_or_never()
+            .is_none()
+    );
     assert_eq!(reads.load(Ordering::SeqCst), 0);
 
     let image = pollster::block_on(context.request_images(&queue, vec![evaluation]))
@@ -670,7 +711,20 @@ fn shifted(source: Value, delta: f32) -> Value {
 }
 
 #[test]
-fn resident_images_defer_cold_processing_and_attachment_programs_but_not_warm_draws() {
+fn first_poll_yields_before_dispatching_cold_processing_and_attachment_programs() {
+    use std::{
+        sync::atomic::AtomicBool,
+        task::{Wake, Waker},
+    };
+
+    #[derive(Default)]
+    struct Reschedule(AtomicBool);
+    impl Wake for Reschedule {
+        fn wake(self: Arc<Self>) {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+
     use futures_util::FutureExt;
     let (device, queue) = crate::evaluation::test_device();
     let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
@@ -687,22 +741,34 @@ fn resident_images_defer_cold_processing_and_attachment_programs_but_not_warm_dr
             } else {
                 evaluation
             };
-            context.request_resident_images(&queue, vec![evaluation])
+            context.request_images(&queue, vec![evaluation])
         };
         let before = context.compiled_program_count();
+        {
+            // A worker wait cannot wake while paused. A cooperative yield must
+            // schedule its own second poll before it reaches dispatch.
+            let _hold = worker::testing::pause();
+            let _watch = queue.observe_submissions(|| panic!("submitted before compilation"));
+            let wakes = Arc::new(Reschedule::default());
+            let waker = Waker::from(wakes.clone());
+            let mut work = Box::pin(draw(3.));
+            assert!(
+                work.as_mut()
+                    .poll(&mut std::task::Context::from_waker(&waker))
+                    .is_pending()
+            );
+            assert!(wakes.0.load(Ordering::SeqCst));
+            assert_eq!(context.compiled_program_count(), before);
+        }
         let mut pending = Box::pin(draw(3.));
         assert!(pending.as_mut().now_or_never().is_none());
-        assert_eq!(context.compiled_program_count(), before);
-        pollster::block_on(pending)
-            .unwrap()
-            .expect("resident input");
+        pollster::block_on(pending).unwrap();
         assert!(context.compiled_program_count() > before);
         // A different uniform value needs a fresh result, not a cached buffer.
         draw(4.)
             .now_or_never()
             .expect("warm draw dispatched a worker")
-            .unwrap()
-            .expect("resident input");
+            .unwrap();
     }
 }
 

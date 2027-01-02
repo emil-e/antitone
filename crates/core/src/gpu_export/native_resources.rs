@@ -84,7 +84,7 @@ fn native_output_resources() {
                 use crate::rendering::execution;
                 let plan = format.plan();
                 let encoding = super::area::sample_encoding(plan);
-                let layout = super::area::render_tiles(&device.limits(), composition)?;
+                let max_rows = plan.format().layout().max_rows(composition.size()[0])?;
                 let photograph =
                     crate::photographic::graph::authoring::PhotographTaps::authored_original(
                         crate::photographic::camera::camera_source(&scan)?,
@@ -113,7 +113,7 @@ fn native_output_resources() {
                     }
                     RenderTarget::SceneLinearAp0 => photograph.processed,
                 };
-                return execution::execute_blocks(
+                return execution::execute_scanlines(
                     renderer.evaluation(),
                     &queue,
                     execution::Request {
@@ -121,13 +121,10 @@ fn native_output_resources() {
                         composition,
                         encoding,
                     },
-                    layout.1,
-                    |render, complete| {
-                        let [width, height] = composition.size();
-                        for (origin, extent) in
-                            export::ordered_blocks(ImageSize { width, height }, layout)
-                        {
-                            std::hint::black_box(render(origin, extent)?);
+                    max_rows,
+                    |_, next, complete| {
+                        while let Some(block) = next()? {
+                            std::hint::black_box(block);
                         }
                         complete()
                     },

@@ -118,7 +118,7 @@ impl Preparation {
 impl Context {
     pub fn record(
         &self,
-        evaluation: Evaluation,
+        evaluation: Demand,
         scope: Materializations,
         supplied: Vec<SuppliedImage>,
     ) -> Result<Recorded, Error> {
@@ -127,7 +127,7 @@ impl Context {
 
     pub fn record_to_texture(
         &self,
-        evaluation: Evaluation,
+        evaluation: Demand,
         scope: Materializations,
         supplied: Vec<SuppliedImage>,
         texture: &wgpu::Texture,
@@ -138,7 +138,7 @@ impl Context {
 
     fn recording(
         &self,
-        evaluation: Evaluation,
+        evaluation: Demand,
         scope: Materializations,
         supplied: Vec<SuppliedImage>,
         attachment: Option<(&wgpu::Texture, TextureWrite)>,
@@ -148,7 +148,8 @@ impl Context {
                 "materializations belong to a different evaluation context",
             ));
         }
-        let job = evaluation
+        let job = self
+            .bind(evaluation)
             .job
             .with_supplied(supplied.into())
             .with_materializations(scope.clone());
@@ -199,7 +200,7 @@ impl Context {
     /// A request needing acquisition or CPU work is rejected; arguments are local to the recording.
     pub fn record_image(
         &self,
-        mut evaluation: Evaluation,
+        mut evaluation: Demand,
         supplied: Vec<SuppliedImage>,
     ) -> Result<RecordedImage, Error> {
         evaluation.job = evaluation.job.with_supplied(supplied.into());

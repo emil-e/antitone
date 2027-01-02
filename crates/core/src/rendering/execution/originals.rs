@@ -18,11 +18,26 @@ macro_rules! timed {
     };
 }
 
-// Bounded execution granularity, independent of file codec tile layout.
+// Independent region oracle for partition and reconstruction tests.
 #[cfg(test)]
 pub(crate) const TILE: [u32; 2] = [128; 2];
 
+#[cfg(test)]
 pub(crate) type RenderBlock<'a> = dyn FnMut([u32; 2], [u32; 2]) -> Result<OutputBlock, Error> + 'a;
+
+#[cfg(feature = "export")]
+pub(crate) type NextBlock<'a> =
+    dyn FnMut() -> Result<Option<(evaluation::CellRegion, OutputBlock)>, Error> + 'a;
+
+#[cfg(all(test, target_os = "macos", feature = "export"))]
+type Timestamps = std::cell::RefCell<Option<crate::gpu::timestamp_ledger::TimestampProbe>>;
+
+type Encode<'a> = dyn FnMut(
+        &mut wgpu::CommandEncoder,
+        evaluation::CellRegion,
+        &wgpu::Buffer,
+    ) -> Result<(), evaluation::Error>
+    + 'a;
 
 pub(crate) type Complete<'a> = dyn FnMut() -> Result<(), Error> + 'a;
 
@@ -236,6 +251,46 @@ impl Reconstructor {
         self.mapped_output(extent, rx)
     }
 
+    fn deliver(
+        &self,
+        device: &wgpu::Device,
+        extent: [u32; 2],
+        #[cfg(all(test, target_os = "macos", feature = "export"))] timestamps: &Timestamps,
+        deliver: impl FnOnce(
+            evaluation::Sink<&mut Encode<'_>, &mut dyn FnMut()>,
+        ) -> Result<evaluation::WorkCounts, evaluation::Error>,
+    ) -> Result<(OutputBlock, evaluation::WorkCounts), Error> {
+        let mut receiver = None;
+        let counts = deliver(evaluation::Sink {
+            encode: &mut |encoder, image, pixels| {
+                self.encode_pixels(device, encoder, pixels, image.width * image.height)?;
+                #[cfg(all(test, target_os = "macos", feature = "export"))]
+                if let Some(probe) = timestamps.borrow_mut().as_mut() {
+                    probe.resolve(encoder);
+                    probe.submitting();
+                }
+                Ok(())
+            },
+            submitted: &mut || {
+                receiver = Some(self.arm(extent));
+                #[cfg(all(test, target_os = "macos", feature = "export"))]
+                if let Some(probe) = timestamps.borrow_mut().as_mut() {
+                    probe.arm();
+                }
+            },
+        })?;
+        let pixels = timed!(
+            TileAccess,
+            self.mapped_output(extent, receiver.expect("submitted destination readback"))
+        )?;
+        pixels.validate()?;
+        #[cfg(all(test, target_os = "macos", feature = "export"))]
+        if let Some(probe) = timestamps.borrow_mut().as_mut() {
+            probe.complete(device)?;
+        }
+        Ok((pixels, counts))
+    }
+
     fn arm(
         &self,
         extent: [u32; 2],
@@ -287,7 +342,7 @@ impl Reconstructor {
     }
 }
 
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(all(feature = "export", test, target_os = "macos"))]
 #[derive(Default)]
 pub(crate) struct Stats {
     pub source_pixels: u64,
@@ -300,30 +355,11 @@ pub(crate) struct Stats {
     pub look_payload_bytes: u64,
 }
 
-#[cfg(not(all(test, target_os = "macos")))]
+#[cfg(all(feature = "export", not(all(test, target_os = "macos"))))]
 #[derive(Default)]
 pub(crate) struct Stats {}
 
-#[cfg(test)]
-pub(crate) fn execute(
-    context: &evaluation::Context,
-    queue: &crate::gpu::submission::Queue,
-    request: Request,
-    sink: impl FnOnce(&mut RenderBlock<'_>, &mut Complete<'_>) -> Result<(), Error>,
-    check: impl FnMut() -> Result<(), Error>,
-) -> Result<Stats, Error> {
-    execute_blocks(context, queue, request, TILE, sink, check)
-}
-
-pub(crate) fn execute_blocks(
-    context: &evaluation::Context,
-    queue: &crate::gpu::submission::Queue,
-    request: Request,
-    block: [u32; 2],
-    sink: impl FnOnce(&mut RenderBlock<'_>, &mut Complete<'_>) -> Result<(), Error>,
-    mut check: impl FnMut() -> Result<(), Error>,
-) -> Result<Stats, Error> {
-    check()?;
+fn demand(request: Request) -> Result<evaluation::Demand, Error> {
     if crate::geometry::source_region(request.definition.domain().finite()?)?
         != request.composition.area()
         || request.definition.domain().grid != evaluation::Grid::axis_aligned([0.; 2], [1.; 2])
@@ -332,19 +368,6 @@ pub(crate) fn execute_blocks(
             "original calculation and output source grid differ",
         ));
     }
-    let device = context.device();
-    let checks = std::cell::RefCell::new(check);
-    let check = || (checks.borrow_mut())();
-    #[cfg(all(test, target_os = "macos"))]
-    let look_payload_bytes = crate::photographic::stages::look::applied_luts(&request.definition)
-        .iter()
-        .map(|lut| lut.byte_len())
-        .sum();
-    let original = request.definition;
-    let reconstruction = timed!(
-        Setup,
-        Reconstructor::new_output(device, request.encoding, block)
-    )?;
     let size = request.composition.size();
     let domain = evaluation::Domain {
         bounds: Some(crate::evaluation::CellRegion::new([0, 0], size)),
@@ -353,16 +376,83 @@ pub(crate) fn execute_blocks(
             ..evaluation::Grid::from(crate::frame_raster::FrameRaster::full(request.composition)?)
         },
     };
-    let root = crate::reconstruction::reconstruct_complete(original, domain)?;
-    let evaluation = context.request(
-        root,
-        evaluation::Region {
-            bounds: domain.finite()?,
-            grid: domain.grid,
+    let root = crate::reconstruction::reconstruct_complete(request.definition, domain)?;
+    Ok(evaluation::Demand::full(root)?)
+}
+
+#[cfg(test)]
+pub(crate) fn execute(
+    context: &evaluation::Context,
+    queue: &crate::gpu::submission::Queue,
+    request: Request,
+    sink: impl FnOnce(&mut RenderBlock<'_>, &mut Complete<'_>) -> Result<(), Error>,
+    check: impl FnMut() -> Result<(), Error>,
+) -> Result<(), Error> {
+    execute_blocks(context, queue, request, TILE, sink, check)
+}
+
+#[cfg(test)]
+pub(crate) fn execute_blocks(
+    context: &evaluation::Context,
+    queue: &crate::gpu::submission::Queue,
+    request: Request,
+    capacity: [u32; 2],
+    sink: impl FnOnce(&mut RenderBlock<'_>, &mut Complete<'_>) -> Result<(), Error>,
+    mut check: impl FnMut() -> Result<(), Error>,
+) -> Result<(), Error> {
+    check()?;
+    let checks = std::cell::RefCell::new(check);
+    let check = || (checks.borrow_mut())();
+    let encoding = request.encoding;
+    let mut traversal = context.test_traversal(queue, demand(request)?, capacity, || {
+        check().map_err(Into::into)
+    })?;
+    let device = context.device();
+    let reconstruction = Reconstructor::new_output(device, encoding, capacity)?;
+    let mut complete = check;
+    sink(
+        &mut |origin, extent| {
+            let region = [origin[0], origin[1], extent[0], extent[1]].try_into()?;
+            let (pixels, _) = reconstruction.deliver(
+                device,
+                extent,
+                #[cfg(all(target_os = "macos", feature = "export"))]
+                &Default::default(),
+                |sink| traversal.deliver(region, sink, Default::default()),
+            )?;
+            check()?;
+            Ok(pixels)
         },
-        evaluation::Tiling { tile: block },
+        &mut complete,
+    )
+}
+
+#[cfg(feature = "export")]
+pub(crate) fn execute_scanlines(
+    context: &evaluation::Context,
+    queue: &crate::gpu::submission::Queue,
+    request: Request,
+    max_rows: u32,
+    sink: impl FnOnce(u32, &mut NextBlock<'_>, &mut Complete<'_>) -> Result<(), Error>,
+    mut check: impl FnMut() -> Result<(), Error>,
+) -> Result<Stats, Error> {
+    check()?;
+    let device = context.device();
+    let checks = std::cell::RefCell::new(check);
+    let check = || (checks.borrow_mut())();
+    #[cfg(all(test, target_os = "macos"))]
+    let look_payload_bytes = crate::photographic::stages::look::applied_luts(&request.definition)
+        .iter()
+        .map(|lut| lut.byte_len())
+        .sum();
+    let encoding = request.encoding;
+    let mut stream = context.scanlines(queue, demand(request)?, max_rows, || {
+        check().map_err(Into::into)
+    })?;
+    let reconstruction = timed!(
+        Setup,
+        Reconstructor::new_output(device, encoding, stream.capacity())
     )?;
-    let mut traversal = context.traversal(queue, evaluation, || check().map_err(Into::into))?;
     #[cfg(all(test, target_os = "macos"))]
     let mut stats = Stats {
         look_payload_bytes,
@@ -372,27 +462,25 @@ pub(crate) fn execute_blocks(
     let stats = Stats::default();
     #[cfg(all(test, target_os = "macos"))]
     let mut input_layouts = evaluation::InputLayoutChanges::default();
-    #[cfg(all(test, target_os = "macos", feature = "export"))]
+    #[cfg(all(test, target_os = "macos"))]
     let clock = crate::gpu_export::observation_clock::timebase();
-    #[cfg(all(test, target_os = "macos", feature = "export"))]
+    #[cfg(all(test, target_os = "macos"))]
     let timestamps = std::cell::RefCell::new(
         clock
             .clone()
             .map(|clock| crate::gpu::timestamp_ledger::TimestampProbe::new(device, clock)),
     );
     sink(
-        &mut |origin, extent| {
-            let region = [origin[0], origin[1], extent[0], extent[1]].try_into()?;
+        stream.band_height(),
+        &mut || {
+            let Some(region) = stream.next_region() else {
+                return Ok(None);
+            };
+            let extent = [region.width, region.height];
+            #[cfg(not(all(test, target_os = "macos")))]
             let probe = evaluation::BlockProbe::default();
             #[cfg(all(test, target_os = "macos"))]
-            let probe = evaluation::BlockProbe {
-                input_layouts: Some(&mut input_layouts),
-                ..probe
-            };
-            #[cfg(all(test, target_os = "macos", feature = "export"))]
-            let timing = std::cell::RefCell::new(timestamps.borrow_mut());
-            #[cfg(all(test, target_os = "macos", feature = "export"))]
-            let queries = timing
+            let queries = timestamps
                 .borrow()
                 .as_ref()
                 .map(|p| {
@@ -400,61 +488,24 @@ pub(crate) fn execute_blocks(
                         .map(|(set, begin)| (set.clone(), begin))
                 })
                 .transpose()?;
-            #[cfg(all(test, target_os = "macos", feature = "export"))]
+            #[cfg(all(test, target_os = "macos"))]
             let probe = evaluation::BlockProbe {
+                input_layouts: Some(&mut input_layouts),
                 timestamps: queries.as_ref().map(|(queries, begin)| {
                     evaluation::ComputeTimestamps {
                         queries,
                         begin: *begin,
                     }
                 }),
-                ..probe
             };
 
-            let receiver = std::cell::RefCell::new(None);
-            let _executed = traversal.deliver(
-                region,
-                evaluation::Sink {
-                    encode: |encoder: &mut wgpu::CommandEncoder,
-                             image: evaluation::CellRegion,
-                             pixels: &wgpu::Buffer| {
-                        reconstruction.encode_pixels(
-                            device,
-                            encoder,
-                            pixels,
-                            image.width * image.height,
-                        )?;
-                        #[cfg(all(test, target_os = "macos", feature = "export"))]
-                        if let Some(probe) = timing.borrow_mut().as_mut() {
-                            probe.resolve(encoder);
-                            probe.submitting();
-                        }
-                        Ok(())
-                    },
-                    submitted: || {
-                        *receiver.borrow_mut() = Some(reconstruction.arm(extent));
-                        #[cfg(all(test, target_os = "macos", feature = "export"))]
-                        if let Some(probe) = timing.borrow_mut().as_mut() {
-                            probe.arm();
-                        }
-                    },
-                },
-                probe,
+            let (pixels, _executed) = reconstruction.deliver(
+                device,
+                extent,
+                #[cfg(all(test, target_os = "macos"))]
+                &timestamps,
+                |sink| stream.deliver(sink, probe),
             )?;
-            let pixels = timed!(
-                TileAccess,
-                reconstruction.mapped_output(
-                    extent,
-                    receiver
-                        .into_inner()
-                        .expect("submitted destination readback")
-                )
-            )?;
-            pixels.validate()?;
-            #[cfg(all(test, target_os = "macos", feature = "export"))]
-            if let Some(probe) = timing.borrow_mut().as_mut() {
-                probe.complete(device)?;
-            }
             check()?;
             #[cfg(all(test, target_os = "macos"))]
             {
@@ -467,10 +518,10 @@ pub(crate) fn execute_blocks(
                 stats.readback_bytes +=
                     u64::from(extent[0]) * u64::from(extent[1]) * reconstruction.bytes_per_pixel();
             }
-            Ok(pixels)
+            Ok(Some((region, pixels)))
         },
         &mut || {
-            #[cfg(all(test, target_os = "macos", feature = "export"))]
+            #[cfg(all(test, target_os = "macos"))]
             {
                 if let Some(probe) = timestamps.borrow_mut().as_mut() {
                     probe.flush(device, queue)?;
@@ -484,7 +535,6 @@ pub(crate) fn execute_blocks(
     )?;
     #[cfg(all(test, target_os = "macos"))]
     {
-        #[cfg(feature = "export")]
         if let Some(probe) = timestamps.borrow().as_ref() {
             probe.stats.report();
         }

@@ -39,6 +39,7 @@ pub(super) fn materialize(
 #[test]
 fn changed_looks_request_a_new_photograph_but_reuse_the_upstream_gpu_product() {
     use crate::colour_treatments::{Lut3D, LutAsset};
+    use futures_util::FutureExt;
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let (mut project, id) = project(crate::processing::InputSettings::Digital {});
     let plain_recipe = Arc::new(super::fixture_recipe(&project, id));
@@ -63,8 +64,8 @@ fn changed_looks_request_a_new_photograph_but_reuse_the_upstream_gpu_product() {
     assert!(Arc::ptr_eq(&first.image, &upstream.image));
 
     let target = crate::rendering::OutputTarget::Srgb;
-    let display = |recipe| {
-        let scene = pollster::block_on(photograph(
+    let display = async |recipe: &ImageRecipe| {
+        let scene = photograph(
             &device.limits(),
             Measurements::Original(light.clone()),
             None,
@@ -72,12 +73,24 @@ fn changed_looks_request_a_new_photograph_but_reuse_the_upstream_gpu_product() {
             Finish::SampleGrid,
             renderer.looks(),
             Fidelity::AllowOmissions,
-        ))
+        )
+        .await
         .unwrap();
         renderer.drt(target).apply(scene).unwrap()
     };
-    let plain_output = display(&plain_recipe);
-    let looked_output = display(&looked_recipe);
+    let plain_output = display(&plain_recipe).now_or_never().unwrap();
+    assert!(display(&looked_recipe).now_or_never().is_none());
+    assert_eq!(
+        renderer.looks().uploads(),
+        0,
+        "discarded graph uploaded a LUT"
+    );
+    let looked_output = pollster::block_on(display(&looked_recipe));
+    let warm = display(&looked_recipe)
+        .now_or_never()
+        .expect("live LUT deferred");
+    assert!(warm.same_definition(&looked_output));
+    assert_eq!(renderer.looks().uploads(), 1);
     assert!(!plain_output.same_definition(&looked_output));
     assert_ne!(
         read(&renderer, &queue, plain_output),

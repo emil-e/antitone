@@ -222,16 +222,7 @@ fn suspended_support_refresh_resumes_without_another_paint_and_keeps_previous_pi
 fn rapid_resident_edits_submit_only_after_the_previous_pair_completes() {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    // With a private device no other test can advance the completion callbacks.
-    let (device, queue) = pollster::block_on(async {
-        let adapter = crate::gpu::instance()
-            .request_adapter(&Default::default())
-            .await
-            .unwrap();
-        crate::gpu::submission::request_device(&adapter, &Default::default())
-            .await
-            .unwrap()
-    });
+    let (device, queue) = private_gpu();
     let editor = Editor::new(&device, &queue);
     editor
         .display

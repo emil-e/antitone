@@ -24,7 +24,7 @@ impl<'a> std::ops::Deref for Production<'a> {
 }
 
 pub(super) fn admitted_plans<'a>(
-    evaluation: Evaluation,
+    evaluation: Demand,
     region: CellRegion,
     budget: Tiling,
     limits: wgpu::Limits,
@@ -36,22 +36,30 @@ pub(super) fn admitted_plans<'a>(
             return Err(Error::Cancelled);
         }
         let plan = evaluation.job.probe(region)?;
-        if plan.requires_production(evaluation.job.image())? {
-            super::super::unit::plan_with_limits(
-                evaluation.job.image(),
-                region,
-                budget,
-                Some(&limits),
-            )?
-            .admit_for(&limits)?;
-        }
-        Executor::admit(&limits, &plan)?;
+        admit_plan(&evaluation, &plan, &limits)?;
         Ok(plan)
     }))
 }
 
+pub(super) fn admit_plan(
+    evaluation: &Demand,
+    plan: &Plan,
+    limits: &wgpu::Limits,
+) -> Result<(), Error> {
+    if plan.requires_production(evaluation.job.image())? {
+        super::super::unit::plan_with_limits(
+            evaluation.job.image(),
+            plan.region,
+            evaluation.job.tiling(),
+            Some(limits),
+        )?
+        .admit_for(limits)?;
+    }
+    Executor::admit(limits, plan)
+}
+
 impl Production<'_> {
-    pub(crate) fn produce(&self, evaluation: &Evaluation) -> Result<WorkCounts, Error> {
+    pub(crate) fn produce(&self, evaluation: &Demand) -> Result<WorkCounts, Error> {
         let evaluation = evaluation.clone().with_materializations(self.scope.clone());
         let node = evaluation.job.image();
         let tiling = evaluation.job.tiling();
@@ -104,7 +112,7 @@ impl Production<'_> {
         self.evaluate(&evaluation)
     }
 
-    pub(super) fn evaluate(&self, evaluation: &Evaluation) -> Result<WorkCounts, Error> {
+    pub(super) fn evaluate(&self, evaluation: &Demand) -> Result<WorkCounts, Error> {
         let mut executor = self.executor();
         let mut stats = WorkCounts::default();
         for plan in admitted_plans(
@@ -252,17 +260,12 @@ impl Worker<'_> {
         output: PlannedImage,
         pixels: &wgpu::Buffer,
     ) -> Result<WorkCounts, Error> {
-        let evaluation = self
-            .context
-            .request(
-                image.clone(),
-                Region {
-                    bounds: output.region,
-                    grid: output.domain.grid,
-                },
-                Tiling::for_input(output.region),
-            )?
-            .with_materializations(self.scope.clone());
+        if image.domain().grid != output.domain.grid {
+            return Err(Error::InvalidParameter(
+                "requested grid differs from composed image",
+            ));
+        }
+        let evaluation = self.query(image.clone(), output.region)?;
         let mut counts = WorkCounts::default();
         if let Some((region, host)) = self.host_image(image, output.region, &mut counts)? {
             let values = host.as_host().expect("host image dependency");
@@ -303,16 +306,17 @@ impl Context {
     pub fn produce_into(
         &self,
         queue: &antitone_gpu::submission::Queue,
-        evaluation: &Evaluation,
+        evaluation: &Demand,
         pixels: &wgpu::Buffer,
         cancelled: impl Fn() -> bool,
     ) -> Result<Option<WorkCounts>, Error> {
         if cancelled() {
             return Ok(None);
         }
+        let evaluation = &self.bind(evaluation.clone());
         let layout = ImageLayout {
             domain: evaluation.image().domain(),
-            region: evaluation.region().bounds,
+            region: evaluation.bounds(),
             format: ImageFormat::Rgba32Float,
             backing: ImageBacking::Buffer,
         };

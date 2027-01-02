@@ -191,7 +191,14 @@ impl Resources {
     pub async fn acquire(self) -> PreparedCorrection {
         match self.preparation {
             Preparation::Ready(result) => result,
-            Preparation::Pending(preparation) => preparation.await,
+            Preparation::Pending(preparation) => {
+                // Yield per waiter: a speculative first poll must not drive a
+                // shared upload, even if another waiter already polled it.
+                if preparation.peek().is_none() {
+                    futures_lite::future::yield_now().await;
+                }
+                preparation.await
+            }
         }
     }
 }
@@ -212,6 +219,10 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(Arc::ptr_eq(&field, observer.prepared().unwrap()));
+        assert!(
+            observer.clone().acquire().now_or_never().is_some(),
+            "a shared completed upload is ready on first poll"
+        );
         drop(observer);
         assert!(Arc::ptr_eq(
             &field,
@@ -235,7 +246,7 @@ mod tests {
             .unwrap(),
         );
         let cache = Arc::new(Cache::new(&device));
-        let (started, observed) = futures_channel::oneshot::channel();
+        let (started, mut observed) = futures_channel::oneshot::channel();
         let (release, resume) = futures_channel::oneshot::channel();
         let resources = cache.prepare(Some(&map)).after(async move {
             started.send(()).unwrap();
@@ -244,14 +255,16 @@ mod tests {
 
         pollster::block_on(async {
             let mut retired = Box::pin(resources.clone().acquire());
-            assert!(
-                futures_lite::future::poll_once(&mut retired)
-                    .await
-                    .is_none()
-            );
-            observed.await.unwrap();
+            assert!(retired.as_mut().now_or_never().is_none());
             let mut kept = Box::pin(resources.clone().acquire());
-            assert!(futures_lite::future::poll_once(&mut kept).await.is_none());
+            assert!(kept.as_mut().now_or_never().is_none());
+            assert_eq!(
+                observed.try_recv().unwrap(),
+                None,
+                "both first polls are speculative"
+            );
+            assert!(retired.as_mut().now_or_never().is_none());
+            assert_eq!(observed.try_recv().unwrap(), Some(()));
             drop(retired);
             assert!(resources.pending());
 

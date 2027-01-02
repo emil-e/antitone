@@ -1,6 +1,6 @@
 use antitone_evaluation::evaluation::{
-    CachePolicy, CellRegion, Context, DependencyFailure, Domain, Error, Function, Grid, Region,
-    RetainedKey, Source, Tiling, Value, pointwise, source,
+    CachePolicy, CellRegion, Context, Demand, DependencyFailure, Domain, Error, Function, Grid,
+    RetainedKey, Source, Value, pointwise, source,
 };
 use std::sync::{Arc, Mutex};
 
@@ -68,37 +68,32 @@ fn a_foreign_consumer_gets_bounded_pixels_from_its_declared_operation() {
         fail: false,
     });
     let bounds = CellRegion::new([4, 6], [3, 2]);
-    let grid = input.domain().grid;
-    let evaluation = context
-        .request(
-            twice(source(input.clone())),
-            Region { bounds, grid },
-            Tiling { tile: [2, 1] },
-        )
-        .unwrap();
+    let demand = Demand::region(twice(source(input.clone())), bounds).unwrap();
 
-    let mut total = 0;
+    let mut visits = [0; 6];
     context
         .read(
             &queue,
-            &evaluation,
+            &demand,
             || false,
             |region, actual| {
                 assert!(bounds.contains_region(region));
-                let expected = (region.y..region.bottom())
-                    .flat_map(|y| {
-                        (region.x..region.right())
-                            .map(move |x| [2. * x as f32, -2. * y as f32, 1., 1.])
-                    })
-                    .collect::<Vec<_>>();
-                assert_eq!(actual, expected);
-                total += actual.len();
+                assert_eq!(actual.len(), (region.width * region.height) as usize);
+                for y in region.y..region.bottom() {
+                    for x in region.x..region.right() {
+                        assert_eq!(
+                            actual[region.index([x, y])],
+                            [2. * x as f32, -2. * y as f32, 1., 1.]
+                        );
+                        visits[bounds.index([x, y])] += 1;
+                    }
+                }
                 Ok(())
             },
         )
         .unwrap()
         .unwrap();
-    assert_eq!(total, 6);
+    assert_eq!(visits, [1; 6]);
     let calls = input.calls.lock().unwrap();
     assert!(!calls.is_empty());
     assert!(calls.iter().all(|region| bounds.contains_region(*region)));
@@ -115,19 +110,12 @@ fn cancellation_precedes_acquisition_and_foreign_failure_stays_typed() {
         fail: true,
     });
     let bounds = CellRegion::new([4, 6], [2, 1]);
-    let grid = input.domain().grid;
-    let evaluation = context
-        .request(
-            twice(source(input.clone())),
-            Region { bounds, grid },
-            Tiling { tile: [2, 1] },
-        )
-        .unwrap();
+    let demand = Demand::region(twice(source(input.clone())), bounds).unwrap();
 
     let read = |cancelled| {
         context.read(
             &queue,
-            &evaluation,
+            &demand,
             || cancelled,
             |_, _| panic!("a stopped or failed acquisition cannot deliver pixels"),
         )

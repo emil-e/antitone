@@ -41,15 +41,14 @@ fn invalid_linear_readback_preserves_existing_destination_for_both_exr_precision
         let mut published = false;
         let result = encode_with_checked(
             composition,
-            (export::BlockOrder::RowMajor, [2, 1]),
+            1,
             plan,
             (&path, Overwrite::Confirmed),
-            |_, extent| {
-                assert_eq!(extent, [2, 1]);
-                Ok(OutputBlock::Linear(vec![
-                    [0.25, 0.5, 0.75, 0.],
-                    [0.25, 0.5, 0.75, -1.],
-                ]))
+            || {
+                Ok(Some((
+                    evaluation::CellRegion::new([0; 2], [2, 1]),
+                    OutputBlock::Linear(vec![[0.25, 0.5, 0.75, 0.], [0.25, 0.5, 0.75, -1.]]),
+                )))
             },
             || {
                 published = true;
@@ -82,28 +81,36 @@ fn late_display_target_mismatch_preserves_destination_and_removes_temporary() {
         let mut blocks = 0;
         let result = encode_with_checked(
             composition,
-            (export::BlockOrder::RowMajor, [2, 1]),
+            1,
             Plan::new(target, format).unwrap(),
             (&path, Overwrite::Confirmed),
-            |origin, extent| {
+            || {
+                let region = if blocks == 0 {
+                    evaluation::CellRegion::new([0; 2], [2, 1])
+                } else {
+                    evaluation::CellRegion::new([2, 0], [1, 1])
+                };
                 blocks += 1;
-                let target = if origin[0] == 0 {
+                let target = if region.x == 0 {
                     OutputTarget::Srgb
                 } else {
                     OutputTarget::DisplayP3
                 };
-                let cells = (extent[0] * extent[1]) as usize;
-                Ok(match format.layout() {
-                    Layout::Rgb8 => OutputBlock::Rgb8 {
-                        target,
-                        pixels: vec![[0; 3]; cells],
+                let cells = region.width as usize;
+                Ok(Some((
+                    region,
+                    match format.layout() {
+                        Layout::Rgb8 => OutputBlock::Rgb8 {
+                            target,
+                            pixels: vec![[0; 3]; cells],
+                        },
+                        Layout::Rgb16 => OutputBlock::Rgb16 {
+                            target,
+                            pixels: vec![[0; 3]; cells],
+                        },
+                        Layout::Float(_) => unreachable!(),
                     },
-                    Layout::Rgb16 => OutputBlock::Rgb16 {
-                        target,
-                        pixels: vec![[0; 3]; cells],
-                    },
-                    Layout::Float(_) => unreachable!(),
-                })
+                )))
             },
             || panic!("mismatched output cannot reach publication"),
         );

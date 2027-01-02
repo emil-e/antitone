@@ -126,9 +126,15 @@ fn warm_physical_view_underlay_keeps_navigation_covered_during_blocked_acquisiti
         wait_settled(&mut harness);
         harness.update(|editor| editor.document.view().viewport_mut().zoom = Some(4.));
         harness.step();
-        wait_for(&mut harness, |e| {
-            e.document.view().preview().working.support_ready()
-        });
+        wait_settled(&mut harness);
+        // Prime both target programs on the retained grid. While acquisition is
+        // blocked an edit can reuse a warm shader, but cannot wait for a cold one.
+        stage(&mut harness, "Rendering");
+        for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
+            select_target(&mut harness, target);
+            wait_settled(&mut harness);
+        }
+        stage(&mut harness, "Photo");
         harness.render().unwrap();
         wait_for(&mut harness, |e| e.document.view().preview().working.idle());
         let retained = harness.read(|editor| {
@@ -180,6 +186,8 @@ fn warm_physical_view_underlay_keeps_navigation_covered_during_blocked_acquisiti
                 stage(&mut harness, "Rendering");
                 select_target(&mut harness, OutputTarget::Srgb);
                 stage(&mut harness, "Photo");
+                // Finish the target regrade before the next opportunistic edit.
+                harness.render().unwrap();
             }
             // Exercise the actual exposure widget without waiting for acquisition to become idle.
             let role = egui::accesskit::Role::SpinButton;

@@ -13,8 +13,6 @@ mod tests;
 
 // Camera samples and their pointwise responses share an index grid, not a
 // reconstructed image. Physical support is selected before gathering the sites.
-pub(super) const BUDGET: evaluation::Tiling = evaluation::Tiling { tile: [1, 8192] };
-
 pub(super) fn site_domain(count: usize) -> Result<evaluation::Domain, Error> {
     let count = u32::try_from(count)
         .ok()
@@ -112,23 +110,14 @@ impl<'a> ResponseModel<'a> {
         image: evaluation::Value,
         cancelled: &mut impl FnMut() -> bool,
     ) -> Result<Option<Vec<DVec3>>, Error> {
-        let domain = image.domain();
-        let bounds = domain.finite()?;
-        let count = bounds.height as usize;
-        let request = self.context.request(
-            image,
-            evaluation::Region {
-                bounds,
-                grid: domain.grid,
-            },
-            BUDGET,
-        )?;
+        let demand = evaluation::Demand::full(image)?;
+        let count = demand.bounds().height as usize;
         let cancelled = RefCell::new(cancelled);
         let interrupted = Cell::new(false);
         let mut output = Vec::with_capacity(count);
         let result = self.context.read(
             self.queue,
-            &request,
+            &demand,
             || interrupted.get() || (**cancelled.borrow_mut())(),
             |block, pixels| {
                 let block = crate::geometry::source_region(block)?;

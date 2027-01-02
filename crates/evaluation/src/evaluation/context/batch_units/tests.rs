@@ -349,7 +349,7 @@ fn related_declared_units_share_containing_reads_and_release_them_after_completi
         let targets = evaluations
             .iter()
             .map(|evaluation| {
-                let region = evaluation.region().bounds;
+                let region = evaluation.bounds();
                 let domain = evaluation.job.image().domain();
                 let unit = sum_unit(vec![input.clone()], domain, region)
                     .admit_for(&device.limits())

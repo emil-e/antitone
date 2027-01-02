@@ -12,7 +12,7 @@ fn execute(
     request: Request<'_>,
     sink: impl FnOnce(&mut RenderBlock<'_>, &mut Complete<'_>) -> Result<(), Error>,
     mut check: impl FnMut() -> Result<(), Error>,
-) -> Result<Stats, Error> {
+) -> Result<(), Error> {
     check()?;
     super::execute(
         renderer.evaluation(),

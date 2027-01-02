@@ -49,3 +49,9 @@ Within a layer, **Dynamic Range** sees the picture after Exposure and White bala
 Film texture, a creative LUT and Reproduction follow the grade. With no simulated negative selected, [colour printing](../assets/spektrafilm/README.md#positive-input-records) and [Frontier](../assets/frontier/README.md#positive-input) use the default curve to estimate the densities of a reference negative from the graded positive.
 
 Those choices belong to the photograph, even in a scene-linear EXR. For display or a JPEG or TIFF, the [ACES output transform](../assets/ocio/README.md) also renders the photograph for the chosen gamut and brightness. The operating system handles the final conversion to the monitor.
+
+## Requesting pixels
+
+Describe the image on the grid where you need it, then request the whole image or a region with [`Demand`](../crates/evaluation/src/evaluation/context.rs). Give the evaluator related requests together, such as a viewport and its Fit underlay. The evaluator chooses how to divide the work. For example, two adjacent export blocks may need many of the same neighbours. The evaluator can compute a shared input once while still delivering bounded blocks in complete row bands.
+
+Choose delivery according to what the consumer can use. Measurements can reduce blocks as they arrive. A codec needs ordered scanlines and has a limit on the rows it can assemble at once. The viewer needs GPU images. It awaits the requested view, but polls a refresh of the previous view only once: if that batch would have to wait, it can be dropped without starting production or submitting a partial frame.

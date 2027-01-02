@@ -6,8 +6,10 @@ mod originals;
 #[cfg(feature = "raw")]
 mod request;
 
+#[cfg(all(feature = "raw", feature = "export", test, target_os = "macos"))]
+pub(crate) use originals::execute_blocks;
 #[cfg(all(feature = "raw", feature = "export"))]
-pub(crate) use originals::{Stats, execute_blocks};
+pub(crate) use originals::{Stats, execute_scanlines};
 #[cfg(all(feature = "raw", test))]
 pub(crate) use originals::{TILE, execute};
 #[cfg(feature = "raw")]

@@ -7,7 +7,7 @@ use super::{
 use crate::{
     Error,
     application::{Executor, Task},
-    evaluation::{Completion, GpuImage},
+    evaluation::{self, Completion, GpuImage},
     gpu_scopes::{Accumulation, trace},
     rendering::{
         OutputTarget,
@@ -41,10 +41,10 @@ impl Request {
                 Err(_) => (trace, true),
             },
         };
-        let evaluation = renderer.evaluation();
-        let job = evaluation.request_full(trace)?.without_retention();
-        let mut images = evaluation
-            .request_images(renderer.queue(), vec![job])
+        let demand = evaluation::Demand::full(trace)?;
+        let mut images = renderer
+            .evaluation()
+            .request_images(renderer.queue(), vec![demand])
             .await?;
         Ok(Submitted {
             image: images.pop().expect("one scope trace"),

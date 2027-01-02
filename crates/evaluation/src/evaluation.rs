@@ -43,11 +43,13 @@ pub(crate) use cache::RetainedBuffer;
 pub use cache::RetainedKey;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use context::RecordedImage;
-pub use context::{BlockProbe, InputLayoutChanges, Traversal};
-pub use context::{CachePolicy, Context, Evaluation, Region};
+pub use context::{BlockProbe, InputLayoutChanges, Scanlines};
+pub use context::{CachePolicy, Context, Demand};
 pub use context::{Completion, GpuImage};
 #[cfg(test)]
 pub(crate) use context::{Production, Worker};
+#[cfg(any(test, feature = "test-fixtures"))]
+pub use context::{Region, Traversal};
 pub use execute::{Sink, WorkCounts};
 pub use plan::Tiling;
 

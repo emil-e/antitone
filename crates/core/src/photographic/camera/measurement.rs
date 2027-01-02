@@ -2,7 +2,7 @@
 
 use crate::{
     Error,
-    evaluation::{CellRegion, Context, Domain, Grid, Region, Tiling, Value},
+    evaluation::{CellRegion, Context, Demand, Domain, Grid, Value},
     geometry::{SourceRegion, cell_region},
     gpu::submission::Queue,
     reconstruction::reconstruct_tiled,
@@ -41,8 +41,9 @@ pub fn read_grid(
     cancelled: impl Fn() -> bool,
 ) -> Result<Vec<[f32; 4]>, Error> {
     let domain = light.domain();
+    let original = cell_region(area)?;
     if domain.grid != Grid::axis_aligned([0.; 2], [1.; 2])
-        || !domain.finite()?.contains_region(cell_region(area)?)
+        || !domain.finite()?.contains_region(original)
     {
         return Err(Error::InvalidParameter(
             "measurement requires original camera cells",
@@ -51,8 +52,8 @@ pub fn read_grid(
     if width == 0 || height == 0 || width > area.width || height > area.height {
         return Err(Error::InvalidParameter("invalid measurement grid"));
     }
-    let (means, bounds, grid) = if [width, height] == [area.width, area.height] {
-        (light, cell_region(area)?, domain.grid)
+    let demand = if [width, height] == [area.width, area.height] {
+        Demand::region(light, original)?
     } else {
         let bounds = CellRegion::new([0; 2], [width, height]);
         let grid = Grid::axis_aligned(
@@ -69,18 +70,13 @@ pub fn read_grid(
                 grid,
             },
         )?;
-        (means, bounds, grid)
+        Demand::full(means)?
     };
-    // Bound the *input* to each readback block. A small output grid can still
-    // span a full sensor, forcing thousands of partial contributions per block.
-    let tile = grid
-        .pitch
-        .map(|pitch| (crate::reconstruction::COALESCED_SPAN / pitch).max(1.) as u32);
-    let query = context.request(means, Region { bounds, grid }, Tiling { tile })?;
+    let bounds = demand.bounds();
     let count = width.checked_mul(height).ok_or(Error::NumericalOverflow)?;
     let mut samples = vec![[0.; 4]; count as usize];
     context
-        .read(queue, &query, cancelled, |part, block| {
+        .read(queue, &demand, cancelled, |part, block| {
             for (row, pixels) in block.chunks_exact(part.width as usize).enumerate() {
                 let at = bounds.index([part.x, part.y + row as i32]);
                 samples[at..at + pixels.len()].copy_from_slice(pixels);

@@ -119,67 +119,87 @@ fn assert_display_capture(view: &DisplayFrame, wanted: &Demand) {
     assert_eq!(view.target(), wanted.target);
 }
 
+// Only this test can advance the completion callbacks or submit to this queue.
+fn private_gpu() -> (wgpu::Device, crate::gpu::submission::Queue) {
+    pollster::block_on(async {
+        let adapter = crate::gpu::instance()
+            .request_adapter(&Default::default())
+            .await
+            .unwrap();
+        crate::gpu::submission::request_device(&adapter, &Default::default())
+            .await
+            .unwrap()
+    })
+}
+
 #[test]
-fn a_cold_target_regrades_one_prior_pair_across_pans_and_superseding_edits() {
-    let (editor, base) = fixture();
+fn only_ready_edits_regrade_the_prior_pair_while_the_viewport_is_pending() {
+    let (device, queue) = private_gpu();
+    let editor = Editor::new(&device, &queue);
+    let renderer = editor.display.renderer.clone().unwrap();
+    renderer.evaluation().set_retention_limit(8 << 20);
+    let base = partial_view();
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.request_working(base.clone(), cx));
-        app.run_until(Duration::from_secs(15), |e| {
-            e.document.view().preview().working.support_ready()
-        });
+        drive_to_latest(app);
         app.read(finish_current);
 
-        let hold = crate::background::testing::pause();
+        let (mut entered, release) = app.read(park_production);
         let mut next = base.clone();
         next.frame.min.0[0] += 12.;
         next.frame.max.0[0] += 12.;
-        next.target = OutputTarget::DisplayP3;
-        // No executor turns yet: the first cold draw is still waiting when the
-        // next edit arrives. A further pan must keep the replacement alive.
-        app.enter(|e, cx| {
+        app.enter(|e, cx| e.request_working(next.clone(), cx));
+        assert_eq!(entered.try_recv().unwrap(), Some(()));
+
+        next.capture = inspection(1.);
+        let warm = app.enter(|e, cx| {
             e.request_working(next.clone(), cx);
-            assert!(e.document.view().preview().working.regrade.is_some());
-            next.capture = inspection(1.);
-            e.request_working(next.clone(), cx);
-            next.frame.min.0[0] += 16.;
-            next.frame.max.0[0] += 16.;
-            e.request_working(next.clone(), cx);
-        });
-        app.run_until(Duration::from_secs(15), |e| {
-            e.document
-                .view()
-                .preview()
-                .working
-                .regrade
-                .as_ref()
-                .unwrap()
-                .is_finished()
-        });
-        app.enter(|e, cx| {
-            e.request_working(next.clone(), cx);
-            let working = &mut e.document.view().preview_mut().working;
-            assert!(!working.support_ready() && working.preparing());
+            let working = &e.document.view().preview().working;
+            assert!(working.preparing() && !working.support_ready());
             let pair = working.prepared().unwrap();
             assert_eq!(pair.images.detail.frame(), base.frame);
             assert!(pair.images.underlay.is_some());
             for image in pair.images() {
                 assert_display_capture(image, &next);
             }
+            assert!(pair.in_flight());
+            pair.clone()
         });
-        drop(hold);
-        app.run_until(Duration::from_secs(15), |e| {
-            e.document.view().preview().working.support_ready()
+
+        let no_draw = queue.observe_submissions(|| panic!("unexpected speculative submission"));
+        // A busy pair is skipped, not queued for a later regrade.
+        next.capture = inspection(1.25);
+        app.enter(|e, cx| e.request_working(next.clone(), cx));
+        app.read(finish_current);
+        app.pump();
+        next.frame.min.0[0] += 16.;
+        next.frame.max.0[0] += 16.;
+        app.enter(|e, cx| e.request_working(next.clone(), cx));
+
+        let before = renderer.evaluation().compiled_program_count();
+        next.target = OutputTarget::DisplayP3;
+        app.enter(|e, cx| e.request_working(next.clone(), cx));
+        app.pump();
+        app.enter(|e, cx| {
+            e.request_working(next.clone(), cx);
+            let working = &e.document.view().preview().working;
+            assert!(working.preparing() && !working.support_ready());
+            assert!(working.error().is_none());
+            assert!(Arc::ptr_eq(working.prepared().unwrap(), &warm));
         });
+        assert_eq!(renderer.evaluation().compiled_program_count(), before);
+        drop(no_draw);
+
+        release.send(()).unwrap();
+        drive_to_latest(app);
+        assert!(renderer.evaluation().compiled_program_count() > before);
         app.read(|e| {
-            assert!(
-                e.document
-                    .view()
-                    .preview()
-                    .working
-                    .prepared()
-                    .unwrap()
-                    .satisfies(&next)
-            )
+            let view = &e.document.view().preview().working;
+            let pair = view.prepared().unwrap();
+            assert!(pair.satisfies(&next));
+            for image in pair.images() {
+                assert_display_capture(image, &next);
+            }
         });
     });
 }

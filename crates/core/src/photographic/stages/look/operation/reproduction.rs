@@ -65,6 +65,9 @@ impl Looks {
                 work
             })
         };
+        // A first poll can be speculative. Defer driving even an existing bake
+        // until this caller commits to waiting for it.
+        futures_lite::future::yield_now().await;
         // Keep the shared result joinable until it is visible in the cache.
         let result = flight.clone().await;
         let mut cache = self.reproductions.lock().unwrap();
@@ -144,6 +147,35 @@ mod tests {
         assert_eq!(looks.live_resources(), 0);
         drop(acquire(0.3));
         assert_eq!(looks.live_resources(), 1);
+    }
+
+    #[test]
+    fn joining_a_cold_bake_does_not_drive_it_on_the_first_poll() {
+        let (device, _queue) = crate::gpu::test_device();
+        let looks = Looks::new(&device);
+        let selection = Selection::BlackAndWhitePrint(
+            crate::colour_treatments::monochrome::Paper::default().into(),
+        );
+        let (started, mut observed) = futures_channel::oneshot::channel();
+        let bake: Bake = async move {
+            started.send(()).unwrap();
+            Err(Error::Cancelled)
+        }
+        .boxed();
+        let shared = bake.shared();
+        looks
+            .reproductions
+            .lock()
+            .unwrap()
+            .entries
+            .push((selection, Entry::Baking(shared.downgrade().unwrap())));
+        assert!(looks.reproduction(selection).now_or_never().is_none());
+        assert_eq!(observed.try_recv().unwrap(), None);
+        assert!(matches!(
+            pollster::block_on(looks.reproduction(selection)),
+            Err(Error::Cancelled)
+        ));
+        assert_eq!(observed.try_recv().unwrap(), Some(()));
     }
 
     #[test]

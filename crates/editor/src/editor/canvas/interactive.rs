@@ -5,7 +5,9 @@ use crate::{
     frame_raster::FrameRaster,
     rendering::{
         OutputTarget,
-        preview::{DisplayFrame, PhotographRequest, PreviewRenderer, ViewCompositor, ViewImages},
+        preview::{
+            DisplayFrame, PhotographRequest, PreviewRenderer, ViewCompositor, ViewImages, ViewWork,
+        },
     },
     source_recipe::LoadedSource,
 };
@@ -67,6 +69,22 @@ impl Demand {
                 && self.same_layout(other)
                 && self.capture == other.capture
                 && self.target == other.target
+    }
+
+    async fn describe(&self, renderer: &PreviewRenderer) -> Result<ViewWork, Error> {
+        #[cfg(test)]
+        if let Some(gate) = &self.graph_gate {
+            gate.clone().await?;
+        }
+        renderer
+            .working_view(
+                &self.pixels,
+                &self.capture,
+                self.frame,
+                self.target,
+                self.fit_output,
+            )
+            .await
     }
 
     fn same_layout(&self, other: &Self) -> bool {
@@ -134,7 +152,6 @@ pub(in crate::editor) struct WorkingView {
     mailbox: Arc<Mailbox>,
     pub(in crate::editor) compositor: Option<Arc<ViewCompositor>>,
     frame: Option<Arc<Frame>>,
-    regrade: Option<Task<Option<Arc<Frame>>>>,
     wanted: Option<Arc<Demand>>,
     navigation: Navigation,
     pub displayed: Option<Arc<DisplayFrame>>,
@@ -274,7 +291,6 @@ impl WorkingView {
         mailbox.progress = None;
 
         self.frame = None;
-        self.regrade = None;
         self.wanted = None;
         self.navigation = Navigation::default();
         self.displayed = None;
@@ -349,7 +365,7 @@ impl WorkingView {
         if self.preparing()
             && let Some(sequence) = regrade
         {
-            self.regrade_previous(sequence, cx);
+            self.regrade_previous(sequence);
         }
     }
 
@@ -372,18 +388,6 @@ impl WorkingView {
                 Err(error) => self.error = Some(error.clone()),
             }
             self.task = None;
-            self.regrade = None;
-        }
-        if let Some(result) = self.regrade.as_ref().and_then(|task| task.get()) {
-            if let Some(frame) = result
-                && self
-                    .frame
-                    .as_ref()
-                    .is_none_or(|current| current.sequence < frame.sequence)
-            {
-                self.frame = Some(frame.clone());
-            }
-            self.regrade = None;
         }
         let mut state = self.mailbox.0.lock().unwrap();
         if let Some(frame) = state.progress.take()
@@ -414,14 +418,6 @@ impl WorkingView {
             .demand
             .as_ref()
             .is_some_and(|old| old.capture != demand.capture || old.target != demand.target);
-        if regrade
-            || state.demand.as_ref().is_none_or(|old| {
-                old.frame.composition != demand.frame.composition
-                    || old.fit_output != demand.fit_output
-            })
-        {
-            self.regrade = None;
-        }
         state.demand = Some(demand);
         let sequence = state.sequence;
         drop(state);
@@ -473,53 +469,32 @@ impl WorkingView {
         self.error = Some(error);
     }
 
-    // The new viewport may be waiting for source pixels while an edit on the
-    // previous grid only needs a shader. A miss here is not a viewport error.
-    fn regrade_previous(&mut self, sequence: u64, cx: &Executor<'_>) {
-        let Some(previous) = self.frame.clone() else {
+    // A prior grid is only worth refreshing if both images can submit in this
+    // paint. Never wait for its GPU work or compete with the requested viewport.
+    fn regrade_previous(&mut self, sequence: u64) {
+        let Some(previous) = &self.frame else {
             return;
         };
         let wanted = self.wanted.as_ref().unwrap();
         let frame = previous.images.detail.frame();
-        if frame == wanted.frame || frame.composition != wanted.frame.composition {
+        if frame == wanted.frame
+            || frame.composition != wanted.frame.composition
+            || previous.in_flight()
+        {
             return;
         }
-        let renderer = self.renderer.clone().unwrap();
-        let request = Arc::new(Demand {
+        let request = Demand {
             frame,
             ..(**wanted).clone()
-        });
-        let mut work = Box::pin(async move {
-            previous.completed().await;
-            let images = renderer
-                .regrade_view(
-                    &request.pixels,
-                    &request.capture,
-                    frame,
-                    request.target,
-                    request.fit_output,
-                )
-                .await
-                .ok()??;
-            Some(Arc::new(Frame {
-                request,
+        };
+        let renderer = self.renderer.as_ref().unwrap();
+        let work = async { request.describe(renderer).await?.await };
+        if let Some(Ok(images)) = work.now_or_never() {
+            self.frame = Some(Arc::new(Frame {
+                request: Arc::new(request),
                 sequence,
                 images,
-            }))
-        });
-        if let Some(result) = work.as_mut().now_or_never() {
-            if let Some(frame) = result {
-                self.frame = Some(frame);
-            }
-        } else {
-            let repaint = cx.clone();
-            self.regrade = cx.spawn(async move {
-                let frame = work.await;
-                if frame.is_some() {
-                    repaint.request_repaint();
-                }
-                frame
-            });
+            }));
         }
     }
 
@@ -589,21 +564,7 @@ async fn prepare_images(
         }
         // A superseded graph need not finish acquiring inputs. Once production starts,
         // same-layout captures can still complete while newer controls coalesce.
-        let describe = async {
-            #[cfg(test)]
-            if let Some(gate) = &demand.graph_gate {
-                gate.clone().await?;
-            }
-            renderer
-                .working_view(
-                    &demand.pixels,
-                    &demand.capture,
-                    demand.frame,
-                    demand.target,
-                    demand.fit_output,
-                )
-                .await
-        };
+        let describe = demand.describe(renderer);
         let Some(rendering) = futures_lite::future::or(
             async {
                 changed.await;
@@ -735,7 +696,6 @@ impl WorkingView {
             // Moving a slider back to the held image withdraws the queued edit.
             if self.support_ready() {
                 self.task = None;
-                self.regrade = None;
             }
             return;
         }
@@ -770,7 +730,6 @@ impl WorkingView {
                 Ok(pair) => self.frame = pair,
                 Err(error) => self.error = Some(error),
             }
-            self.regrade = None;
             return;
         }
         let repaint = cx.clone();

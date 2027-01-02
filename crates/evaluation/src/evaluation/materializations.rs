@@ -602,14 +602,16 @@ impl Materializations {
         sweep(&mut entries);
     }
 
-    fn reserve(&self, entries: &mut Entries, bytes: u64, fresh: bool) -> Option<Arc<cache::Lease>> {
-        if !self
-            .0
+    pub(super) fn allows_retention(&self, bytes: u64) -> bool {
+        self.0
             .retention_enabled
             .load(std::sync::atomic::Ordering::Acquire)
-            || bytes == 0
-            || bytes > self.0.retention.limit()
-        {
+            && bytes != 0
+            && bytes <= self.0.retention.limit()
+    }
+
+    fn reserve(&self, entries: &mut Entries, bytes: u64, fresh: bool) -> Option<Arc<cache::Lease>> {
+        if !self.allows_retention(bytes) {
             return None;
         }
         let retention = &self.0.retention;

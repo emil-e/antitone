@@ -5,22 +5,20 @@ use tempfile::NamedTempFile;
 mod codec;
 pub use codec::{FileFormat, JpegQuality, exr, tiff_encoded};
 #[cfg(all(test, target_os = "macos"))]
-use codec::{exr_blocks, exr_blocks_checked, tiff_encoded_checked, tiff_encoded_ordered};
+use codec::{exr_blocks, exr_blocks_checked, tiff_encoded_checked};
 mod samples;
 mod scanlines;
-#[cfg(any(test, all(feature = "gpu", feature = "raw")))]
-pub(crate) use samples::Layout;
 pub use samples::{FloatPrecision, FloatPrecision as ExrPrecision};
-pub(crate) use samples::{Samples, SceneEncoding};
-#[cfg(all(test, target_os = "macos"))]
-pub(crate) use scanlines::ordered_blocks;
-pub(crate) use scanlines::{BlockOrder, Scanlines, tile_bands};
+pub(crate) use samples::{Layout, Samples, SceneEncoding};
+pub(crate) use scanlines::{Block, Scanlines};
 #[cfg(all(test, target_os = "macos"))]
 mod publication_tests;
 #[cfg(all(test, target_os = "macos"))]
 mod tests;
 
 type Result<T> = std::result::Result<T, Error>;
+
+const MAX_WORKSPACE: u64 = 1 << 30;
 
 #[derive(Debug, Clone, Copy)]
 pub struct ImageSize {
@@ -77,21 +75,27 @@ impl Plan {
     }
 }
 
-pub(crate) fn write_tiles(
+pub(crate) fn write_blocks(
     Plan { target, format }: Plan,
     (path, overwrite): (&Path, Overwrite),
     size: ImageSize,
-    layout: (BlockOrder, [u32; 2]),
-    tile: impl FnMut([u32; 2], [u32; 2]) -> Result<Samples>,
+    band_height: u32,
+    next: impl FnMut() -> Result<Block>,
     before_publish: impl FnOnce() -> Result<()>,
 ) -> Result<()> {
     size.count()?;
-    let mut band = tile_bands(size, layout, tile);
+    let layout = format.layout();
+    if band_height.min(size.height) > layout.max_rows(size.width)? {
+        return Err(Error::Export(
+            "scanline band exceeds the export workspace budget".into(),
+        ));
+    }
+    let mut band = scanlines::assemble(size, layout, band_height, next);
     let mut rows = Scanlines::new(size, &mut band);
     #[cfg(test)]
     let before_publish = {
         let mut before_publish = Some(before_publish);
-        if let (RenderTarget::Display(target), Layout::Rgb16) = (target, format.layout())
+        if let (RenderTarget::Display(target), Layout::Rgb16) = (target, layout)
             && let Some(result) =
                 crate::export_timing::pixels::intercept(size, target, &mut rows, || {
                     before_publish.take().expect("one completion check")()
@@ -151,5 +155,34 @@ fn atomic_file(
     })
 }
 
-// Direct CPU block callbacks use small units; GPU evaluation has its own policy.
+// The direct CPU encoders expose a bounded row-major callback, not an evaluator.
 const CALLBACK_BLOCK: [u32; 2] = [128; 2];
+
+fn write_callback(
+    plan: Plan,
+    destination: (&Path, Overwrite),
+    size: ImageSize,
+    [width, height]: [u32; 2],
+    mut read: impl FnMut([u32; 2], [u32; 2]) -> Result<Samples>,
+    before_publish: impl FnOnce() -> Result<()>,
+) -> Result<()> {
+    let mut origins = (0..size.height)
+        .step_by(height as usize)
+        .flat_map(|y| (0..size.width).step_by(width as usize).map(move |x| [x, y]));
+    write_blocks(
+        plan,
+        destination,
+        size,
+        height,
+        || {
+            let [x, y] = origins.next().expect("nonempty callback demand");
+            let extent = [width.min(size.width - x), height.min(size.height - y)];
+            Ok(Block {
+                origin: [x, y],
+                extent,
+                samples: read([x, y], extent)?,
+            })
+        },
+        before_publish,
+    )
+}

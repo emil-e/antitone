@@ -53,7 +53,7 @@ fn square(input: Value) -> Value {
 fn extend(input: Value, output: Domain) -> Value {
     shift_cells(input, output, [0; 2])
 }
-fn request(context: &Context, root: Value) -> Evaluation {
+fn request(context: &Context, root: Value) -> Demand {
     let domain = root.domain();
     context
         .request(
