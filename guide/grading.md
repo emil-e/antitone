@@ -1,21 +1,17 @@
 # Photo and Project controls
 
-**Photo** contains adjustment layers for the active photograph. The photo toolbar at
-the right of the viewer bar is available on every tab. Use its **Turn left / right** and
-**Flip horizontal / vertical** to change one photograph, or
-[Scan geometry](conversion.md#scan-geometry) to orient all film scans together.
+## Photo or Project?
 
-## Grading controls
+Use **Photo** to adjust one photograph. You start with a **Global** layer
+covering the whole image. When you [add layers](#adjustment-layers), the
+controls below affect the selected layer.
 
-In **Photo**, the controls below edit the selected layer. The **Layers** header shows
-which one is selected even when collapsed. New photos start with one **Global** layer.
+Use **Project** for a shared grade after the individual adjustments. If your
+chosen [paper](rendering-and-export.md#reproduction) makes the whole roll
+too contrasty, try lowering **Project → Tone → Contrast** and compare several
+frames in Lightbox.
 
-In **Project**, the same controls apply to every photograph after its layers and before
-[Rendering](rendering-and-export.md). For example, if a paper look makes the whole roll
-too contrasty, lower **Project → Tone → Contrast** and compare several frames in Lightbox.
-
-Hold **Shift** for finer adjustments. Double-click a control's name to reset it, or
-use the section reset to restore that group of controls.
+Hold **Shift** for finer adjustments. Double-click a control’s name to reset it.
 
 ### Tone
 
@@ -24,14 +20,13 @@ use the section reset to restore that group of controls.
   to the shared exposure set in Conversion.
 - **Contrast** separates tones around the **Pivot**. Lower it to bring them closer.
   Set Pivot to the brightness you want Contrast to hold steady.
-- **Toe** adjusts tones below middle grey and **Shoulder** those above it, after
-  Contrast. Pivot doesn't move this dividing line. Both sliders run from −1 to +1
-  (strength, not stops). Positive values brighten; negative values darken.
-  They change the spacing between tones rather than setting black or white points.
-  For example, lower Shoulder to bring bright tones closer together.
-- **Preserve** restores colour affected by Contrast, Toe and Shoulder while keeping
-  the adjusted lightness. Try raising it if lifting the shadows with Toe washes out
-  the colours.
+- **Toe** shapes tones below middle grey and **Shoulder** those above it.
+  Positive values brighten and negative values darken. Try lowering Shoulder
+  to bring bright tones closer together. Both work after Contrast and use
+  middle grey regardless of Pivot.
+- **Preserve** reduces colour shifts from Contrast, Toe and Shoulder. If
+  increasing **Contrast** makes colours too intense, raise Preserve to bring
+  them closer to their original appearance without losing the contrast.
 
 ### White balance
 
@@ -39,72 +34,75 @@ use the section reset to restore that group of controls.
 The **White balance wheel** lets you adjust both at once.
 
 In **Photo**, use the **eyedropper** on an area that should be neutral grey, even
-outside the selected layer’s mask. It measures the average colour after the layers
-below, before any adjustments on the selected layer. It sets the white balance
-that would neutralize that colour at full strength. The mask and **Strength**
-still control where and how much of the correction you see.
+outside the mask. It measures the image with the layers below applied, but
+before the selected layer’s adjustments. If the result still has a cast,
+check the mask and layer **Strength**: the pick assumes full coverage and
+strength.
 
 ### Saturation
 
-- **Saturation** scales colour strength in OKLab without changing lightness or hue.
-  Zero makes the image grey; one leaves colour strength unchanged.
-- **Vibrance** boosts or reduces weaker colours more than strong ones. Zero leaves
-  them unchanged.
+- **Saturation** changes colour strength without changing lightness or hue.
+  Set it to zero for a greyscale image.
+- **Vibrance** affects muted colours more than strong ones. Try it when you
+  want to bring out muted foliage without pushing a vivid sky much further.
 
 ### Dynamic Range
 
-Raise **Shadows** to lighten dark areas or lower **Highlights** to darken bright
-areas. Unlike Toe and Shoulder, these adjustments use neighbouring pixels to
-retain local detail. For example, try lowering Highlights to darken a bright sky
-while keeping the texture in the clouds.
-
-Both sliders run from −1 to +1. Zero leaves the image unchanged. The numbers
-indicate strength, not stops of exposure.
+Raise **Shadows** to open up dark areas or lower **Highlights** to darken
+bright ones. Unlike Toe and Shoulder, these controls take neighbouring
+tones into account. Try Highlights to darken a bright sky while keeping
+the texture in the clouds. The values measure strength, not stops.
 
 ## Adjustment layers
 
-Use **Add global** for the whole image, **Add linear** for a straight fade, or
-**Add radial** for an elliptical fade. Draw the gradient on the image and use its
-handles to shape it. For a radial gradient, start at the centre and draw outwards.
-Use the layer's **pencil** to return to its handles. All layers have the same grading
-controls; the mask sets where and how strongly they apply.
+Each layer has the same grading controls. Choose **Add global** for the whole
+photograph, **Add linear** for a straight fade or **Add radial** for an
+elliptical fade. For a radial gradient, drag outwards from the centre.
 
-- Select a row to edit it, double-click to rename, and use **Delete / Backspace**
-  to remove it. The **power** button bypasses the layer without removing it.
-- Layers apply **bottom to top**. Drag rows to reorder them; for example, put a
-  global contrast layer above a sky gradient to adjust contrast after the gradient.
-- **Strength** reduces the effect without changing the grade. **Invert mask**
-  switches the covered and uncovered areas. **Feather** sets the width of the radial
-  fade. **Mask overlay** shows coverage while editing.
-- **Done** or the active pencil exits mask editing. **Escape** cancels an unfinished
-  refinement, or exits the tool if there is no draft.
+To darken a sky, choose **Add linear** and drag from the sky down across the
+horizon. The adjustment is strongest where you start and fades to nothing
+where you release. Turn on **Mask overlay** to check the coverage, then
+turn it off and lower **Exposure** on that layer.
+
+![A linear gradient fading from the sky into the valley, with the mask overlay on](../assets/docs/sky-mask.png)
+
+- Click the **pencil** to adjust a gradient’s handles. **Invert mask** swaps
+  the covered and uncovered areas. **Feather** sets the width of a radial fade.
+- Use **Strength** to dial back a layer or the **power** button to compare
+  the photograph with and without it.
+- Layers apply **bottom to top**. Drag a global contrast layer above the sky
+  gradient to adjust contrast after darkening the sky.
+- Double-click a layer to rename it. **Delete / Backspace** removes it.
 
 ## Crop and straighten
 
-Open **Crop & straighten** from the toolbar. Drag an edge or corner to
-resize, inside to reframe, or outside to straighten. Hold **Shift** to keep the
-current aspect ratio and **Option / Alt** to resize from the centre.
+Use the toolbar below the photograph to turn or flip one frame. To orient
+a roll, use [Scan geometry](conversion.md#scan-geometry).
 
-- **Aspect** can be **Free**, **Current**, **Original** or a fixed ratio.
-  **Swap portrait / landscape** inverts the ratio.
-- **Angle** sets the straightening angle. **Reset straighten** clears just the
-  angle; **Reset draft** clears the crop and angle.
-- Check **Show thirds guides** for a composition grid. **Fit crop** fits the
-  current crop in the viewer.
-- In the drawer above the inspector tabs, **Apply** accepts the crop and **Cancel**
-  discards the draft.
+Open **Crop & straighten**. Drag an edge or corner to resize, inside to
+reframe or outside to straighten. Hold **Shift** to keep the aspect ratio
+or **Option / Alt** to resize from the centre.
+
+- Choose **Aspect** to constrain the crop. **Swap portrait / landscape**
+  inverts the ratio.
+- Use **Angle** for precise straightening. To start over without losing the
+  crop, use **Reset straighten** rather than **Reset draft**.
+- Use **Show thirds guides** to check composition and **Fit crop** to inspect
+  the result before clicking **Apply**.
 
 ### Auto-crop
 
-Use **Auto-crop** in **Crop & straighten** to propose a crop and angle for one film
-frame. Check the draft, adjust if needed, then click **Apply**. It uses detected frame edges, independently of
-any picture area you draw for Analyze.
+Auto-crop looks for the edges of the film frame, independently of any
+[picture area](analyze.md#choose-a-picture-area) you drew for Analyze.
 
-For a whole roll, use **Auto-crop roll** in **Conversion → Scan geometry**. In the review,
-change **Margin** or drag the outline inwards to trim the same margin from the
-proposed crops. Use **Show crop outline** to toggle the preview outline, or hold
-**H** to hide it temporarily. **Apply** accepts the proposals; **Cancel** leaves
-the existing crops.
+- For one frame, click **Auto-crop** in **Crop & straighten**, then refine
+  the crop and angle by hand if needed.
+- For the roll, use **Conversion → Scan geometry → Auto-crop roll**. Adjust
+  **Margin** or drag the outline inwards to trim the same margin from every
+  proposed crop. Hold **H** to hide the outline temporarily or turn off
+  **Show crop outline**. Check several frames before clicking **Apply**.
+
+![The proposed crop just inside the film border, before applying it](../assets/docs/auto-crop.png)
 
 ## Find dust
 
@@ -113,27 +111,34 @@ the toolbar to look for specks and hairs in the current crop. The search uses th
 scan before inversion or grading. It can mistake fine detail for dust, so review
 the suggestions before creating repairs.
 
-1. Start at the default **Sensitivity** of 50. Raise it to include weaker suggestions
-   or lower it to see only the strongest. This filters the list without searching
-   again; suggestions you uncheck stay unchecked.
-2. Click a colour patch to inspect that spot at **100%**. Each patch adjusts
-   brightness locally and skips added film texture to make specks easier to see.
-   Rings show where to look, not the area that will be healed. Hold **H** to hide
-   them while inspecting.
-3. Uncheck anything you want to keep. Click **Create N repairs** in the drawer header
-   to repair the checked suggestions currently shown. **Cancel** leaves the photo
-   unchanged. If a location can't be repaired, the status message tells you.
+1. Start at **Sensitivity** 50. Raise it to include weaker suggestions or
+   lower it to see only the strongest.
+2. Click a patch to inspect the spot at **100%**. The patches adjust brightness
+   locally to make specks easier to see. Rings show where to look, not the
+   area to be healed. Hold **H** to hide them or turn off **Show location outlines**.
+3. In the viewer, click a ring to select the suggestion and reveal its patch.
+   **Option-click** (macOS) or **Alt-click** (Windows) the ring to uncheck it.
+   To accept just a few suggestions, use **Uncheck all** and tick the ones
+   you want.
+4. **Create N repairs** acts only on checked suggestions visible at the
+   current sensitivity.
 
-Use [Repair](#repair) to adjust an individual result or paint over a
-missed speck or hair. To remove the whole batch at once, use **Undo** immediately
-after creating it.
+![Find dust at 100% with the first speck selected and its inspection patch highlighted](../assets/docs/find-dust.png)
+
+Use [Repair](#repair) to adjust the results or paint over a missed speck.
+To remove the whole batch, use **Undo** immediately after creating it.
 
 ## Repair
 
-Use **Repair** on film or digital photos. Click a speck or paint over a scratch.
-When you release the brush, Antitone finds a **donor**: an area of the photo it
-uses to fill the mark. Check the result and drag the donor outline if a different
-area would blend in better. Repairs are saved in the project and applied before grading.
+Choose **Repair** on the toolbar, then click a speck or paint over a scratch.
+When you release the brush, Antitone finds a **donor**: the area it samples
+to fill the mark. Drag the donor outline if a different area would blend
+in better.
+
+On the left, **Find dust** marks the location. On the right, the white outline
+shows the actual repair and the cyan outline shows its donor.
+
+![The same speck before and after repair, enlarged to show both outlines](../assets/docs/repair.png)
 
 - **Brush size** is measured in source pixels. Use the wheel while the tool is
   active to change it.
@@ -141,4 +146,4 @@ area would blend in better. Repairs are saved in the project and applied before 
   to subtract. **Delete / Backspace** removes the selected repair.
 - **Show repair outlines** shows the marks; hold **H** to hide them temporarily.
 - **Reset all repairs** removes every repair on this photo, including those created
-  with **Find dust**. **Done** keeps completed repairs and discards unfinished strokes.
+  with **Find dust**.

@@ -5,44 +5,55 @@ This walkthrough takes one roll of RAW scans from import to a JPEG.
 
 ## 1. Add your scans
 
-Use the exposed frames from one roll, with consistent scan setup and exposure settings.
-Leave some clear film around the picture for measuring the film base if possible. Leave out the
-leader and blank frames.
+Start with one roll scanned under consistent lighting and exposure. Include
+some clear film around each picture if possible, but leave out blank frames
+and the leader.
 
-Drag RAW files from Finder or File Explorer into the Antitone window, or choose
-**Add Scans…** on the Welcome screen or in an empty viewer. The scans appear in the
-filmstrip. You can also add more with **+** in the filmstrip toolbar or **File → Add Scans…**.
-Choose **File → Save** to create an Antitone project alongside your scans. The project
-stores your edits; the RAW files stay separate and unchanged.
+Drag the RAW files into Antitone. Choose **File → Save** to create a
+[project](projects.md) for your edits. The originals stay untouched.
 
 ## 2. Check the scan setup
 
 In **Conversion** (the film-frame tab), select **Film negative**, then **Colour** or
-**B&W**. For colour, set [Capture Setup](conversion.md#capture-setup) to match the device and light you used.
-Expand **Scan geometry** and use its turn and flip buttons to orient the scans.
-If you photographed a bare-light reference to correct uneven lighting, set up
-[Flat-field correction](conversion.md#flat-field-correction) before calibrating.
+**B&W**. For colour, set [Capture Setup](conversion.md#capture-setup) to match
+the device and light you used. If the whole roll is sideways or mirrored,
+turn or flip it in **Scan geometry**.
 
 ![An upright source negative and the filmstrip before calibration](../assets/docs/getting-started-filmstrip.png)
 
 ## 3. Analyze the roll
 
-In **Calibration**, click **Analyze roll…** to develop the positives. If Antitone
-can't locate the picture, [draw one picture area for the roll](analyze.md#choose-a-picture-area).
+In **Calibration**, click **Analyze roll…**. The negatives turn into positives.
+If Antitone can't locate the picture, [draw one picture area for the roll](analyze.md#choose-a-picture-area).
 
-## 4. Adjust a photograph
+To trim the film borders, open **Scan geometry → Auto-crop roll…**. Check the
+[outlines](grading.md#auto-crop) on a few frames, then click **Apply**.
 
-Select a frame in the filmstrip and open **Photo**. Try **Exposure** on that frame,
-or use [Crop & straighten](grading.md#crop-and-straighten) if you want to trim the border.
-Use **Conversion** to adjust the roll's exposure or, for colour, white balance.
-For a shared look after individual edits, try **Contrast** and **Saturation** in
-[Project](grading.md#grading-controls). Save the project when you're happy with the grade.
+## 4. Choose a print
 
-![The Photo panel with a cropped and graded valley frame](../assets/docs/grading-photo.png)
+The initial ACES rendering is a starting point. Choose a print in
+**Rendering → Reproduction** now so you can judge each edit with the
+paper’s colour and contrast.
 
-## 5. Export a JPEG
+For this roll, set **Process** to **Colour print** and **Paper** to
+**Kodak Professional Supra Endura**. Leave **Simulated negative** at **None**.
+For a black-and-white roll, try **Black & white print** instead.
+Your choice applies to the whole roll.
 
-With that frame selected, choose **File → Export…**. Choose **Selected photos**, a folder,
-**JPEG** and **sRGB**. Click **Export** and open the JPEG from that folder.
+## 5. Adjust a photograph
 
-For more options, see [Rendering and export](rendering-and-export.md).
+Select a frame in the filmstrip and open **Photo → Tone**. Move **Exposure**
+to brighten or darken just that photograph. Here, a quarter of a stop (+0.25 EV)
+brings out the sunlit valley without losing the clouds.
+
+Choose **File → Save** to keep your edits.
+
+![The cropped valley in Photo with Supra Endura selected and Exposure raised a quarter of a stop](../assets/docs/grading-photo.png)
+
+## 6. Export a JPEG
+
+With that frame selected, open **File → Export…**. Choose **Selected photos**,
+a destination folder, **JPEG** and **sRGB**, then click **Export**.
+
+To go further, [refine the roll](analyze.md#refine-the-result), [grade a photograph](grading.md)
+or [compare different looks](rendering-and-export.md#reproduction).

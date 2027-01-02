@@ -14,9 +14,8 @@ then click **Add**.
   Select `Antitone.lrplugin` and click **Add Plug-in**.
 - **Windows:** Select the `Antitone.lrplugin` folder beside `antitone.exe`.
 
-Leave the plug-in in place so it can find Antitone. To update both, quit Lightroom
-and replace the app or the entire Windows folder at the same path. If you move
-the installation, add the plug-in again from its new location.
+Keep the plug-in with Antitone. If you move the installation, add the plug-in
+again from its new location.
 
 ## 2. Open and edit one set of originals
 
@@ -25,31 +24,32 @@ Edit in Antitone**. For film scans, choose originals from one roll. If Lightroom
 an existing linked project, open it to continue that edit or choose **Create New Project**
 to start again.
 
-In a new project, follow the [film negative setup](getting-started.md#2-check-the-scan-setup)
-or [Digital RAW grading](digital-raw.md#2-grade-the-photograph) steps, then return here
-to send TIFFs. If you reopened a project, continue from its existing grade.
+For a new project, follow the [film](getting-started.md#2-check-the-scan-setup)
+or [digital RAW](digital-raw.md#2-set-up-the-photograph) walkthrough from step 2
+through grading. Return here instead of exporting.
 
-Finish any active tool edit before sending. Choose **File → Save** to keep an editable
-project. If you started a new project from already-linked originals, save to a different
-file to keep the old project intact.
+Use **File → Save** to keep an editable project. If you started over, save to
+a different file to keep the previous edit.
 
 ## 3. Send TIFFs back to the catalog
 
-Click **Send to Lightroom** in Antitone's header instead of using **File → Export…**.
-Antitone writes a TIFF beside each requested RAW using the project's **Rendering**
-target. Lightroom imports the TIFFs while Antitone stays open. The photographs sent
-are the ones selected in Lightroom at the start of the session, regardless of which
-frames you browse in Antitone. Sending again creates new TIFF versions; it doesn't save
-the Antitone project.
+Finish any active edit, then click **Send to Lightroom** in Antitone’s header.
+This sends the photographs you originally selected in Lightroom, regardless of
+the current filmstrip selection.
+
+Antitone writes a TIFF beside each RAW using the project’s [rendering target](rendering-and-export.md#target).
+Lightroom imports the TIFFs automatically. Sending again creates new TIFFs;
+it doesn’t save the project.
 
 ## Continue an edit later
 
-After you save and close Antitone, **Edit in Antitone** on an original or returned TIFF
-offers its linked project. It opens the saved Antitone edit, which can differ from the
-version in the TIFF. For an unlinked original, choose **Open Saved Antitone Project…**;
-the project must already contain every selected original. If the linked project moved,
-choose **Locate Saved Project** to keep its edits. **Save As** copies a project without
-changing an established Lightroom link.
+Choose **Edit in Antitone** on an original or returned TIFF to reopen the
+linked project. You’ll get the last saved edit, which may differ from the TIFF.
+
+- If you moved the project, choose **Locate Saved Project**.
+- For unlinked originals, choose **Open Saved Antitone Project…**. The project
+  must contain every selected original.
+- **Save As** creates a copy but leaves Lightroom linked to the earlier project.
 
 If a return fails, retry **Send to Lightroom** or import completed TIFFs manually. Use
 **Show Log** in the failure dialog if you need to report the problem.
