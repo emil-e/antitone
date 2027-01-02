@@ -551,6 +551,56 @@ fn oversized_producer_allocation_falls_back_to_independent_reads() {
 }
 
 #[test]
+fn independent_retry_drains_the_resident_producer_before_allocating_again() {
+    let (device, queue) = crate::evaluation::test_device();
+    let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
+    let request = overlapping(&context, CellRegion::new([512, 0], [2048, 1024]));
+    let mut traversal = context.scanlines(&queue, request, 512, || Ok(())).unwrap();
+    let mut counts = WorkCounts::default();
+    let first = traversal.begin_window(&mut None, &mut counts).unwrap();
+    let region = traversal.blocks.pop_front().unwrap();
+    let output = traversal.shared.as_ref().unwrap().reusable[0].image.clone();
+    let working = traversal.run.executor.working.clone();
+    assert!(working.submitted_owns(&output));
+
+    let mut attempts = 0;
+    traversal
+        .run
+        .execute(
+            region,
+            first,
+            &mut traversal.shared,
+            None,
+            |run, plan, started| {
+                attempts += 1;
+                if attempts == 1 {
+                    return Err(Error::GpuOutOfMemory("consumer scratch".into()));
+                }
+                assert!(
+                    !working.submitted_owns(&output),
+                    "retry still owns the producer submission"
+                );
+                run.submit(
+                    plan,
+                    started,
+                    Sink {
+                        encode: |_: &mut wgpu::CommandEncoder,
+                                 image: PlannedImage,
+                                 _: &wgpu::Buffer| {
+                            assert_eq!(image.region, region);
+                            Ok(())
+                        },
+                        submitted: || {},
+                    },
+                    None,
+                )
+            },
+        )
+        .unwrap();
+    assert_eq!(attempts, 2);
+}
+
+#[test]
 fn a_consumer_allocation_error_does_not_replay_the_sink() {
     let (device, queue) = crate::evaluation::test_device();
     let context =

@@ -355,6 +355,11 @@ impl<C: Fn() -> Result<(), Error>> Traversal<'_, C> {
                         Err(Error::GpuOutOfMemory(_) | Error::EvaluationLimit(_))
                     )
                 {
+                    // A submitted producer still owns its buffers even after
+                    // the group is dropped. Reclaim them before allocating again.
+                    drop(plan);
+                    self.executor.working.finish_gpu()?;
+                    self.stop.check()?;
                     continue;
                 }
             }
