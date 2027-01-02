@@ -47,7 +47,7 @@ impl Editor {
         let Some(photo) = self.capture_ready_export_photo(path)? else {
             return Ok(None);
         };
-        let Input::Ready(input) = &photo.input else {
+        let Some(input) = photo.input.lease() else {
             return Ok(None);
         };
         let recipe = photo.test_recipe()?;
@@ -732,7 +732,7 @@ fn a_shared_write_preparation_failure_stops_tiff_before_acquiring_later_photos()
     settings.scope = Scope::All;
     settings.kind = Kind::Tiff;
     let request = editor.capture_export(&settings).unwrap();
-    assert!(matches!(request.photos[1].input, Input::Acquire(_)));
+    assert!(request.photos[1].input.lease().is_none());
     let mut services = editor.output_services().unwrap();
     let acquisitions = Arc::new(AtomicUsize::new(0));
     let observed = acquisitions.clone();

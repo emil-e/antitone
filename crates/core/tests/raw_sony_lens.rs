@@ -444,16 +444,16 @@ fn save_open_preserves_the_grade_and_uses_current_lens_development() {
         recipe,
         project.image_recipe_for_capture(id, &scan, None).unwrap()
     );
-    recipe.neutral.source.require_capture(&scan).unwrap();
-    assert!(recipe.neutral.source.require_capture(&other).is_err());
+    recipe.neutral.source.require_source(&scan).unwrap();
+    assert!(recipe.neutral.source.require_source(&other).is_err());
 
-    let mut info = scan.info().clone();
+    let mut info = scan.info();
     info.transforms.unity *= 2.;
-    let different = antitone::source_recipe::SourceRecipe::capture(
-        antitone::source_recipe::CaptureBinding::from_file(info, file.path()),
-        recipe.neutral.source.correction().cloned(),
+    let mut different = antitone::source_recipe::SourceRecipe::from_key(
+        &antitone::capture::CaptureKey::from_file(scan.file().clone(), info).into(),
     );
-    assert!(different.require_capture(&scan).is_err());
+    different.set_correction(recipe.neutral.source.correction().cloned());
+    assert!(different.require_source(&scan).is_err());
 }
 
 #[cfg(all(feature = "gpu", feature = "export", feature = "ocio-reference"))]

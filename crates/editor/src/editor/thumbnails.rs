@@ -142,8 +142,7 @@ impl ThumbnailImages {
 
     #[cfg(test)]
     pub fn seed(&mut self, info: &crate::capture::CaptureInfo, file: FileKey, proxy: Arc<Proxy>) {
-        let path = file.path().to_path_buf();
-        let key = crate::capture::CaptureKey::for_load(&path, file, info);
+        let key = crate::capture::CaptureKey::from_file(file, info.clone());
         self.seed_proxy(key, proxy);
     }
 
@@ -452,7 +451,7 @@ impl Roll {
 
     fn key(&self, photo: &Photo, preview: &Preview) -> ImageKey {
         let key = ThumbnailSourceKey::for_document(photo, &self.document);
-        let version = if key.facts.info().is_err() {
+        let version = if key.facts.known_key().is_err() {
             // Acquire the camera proxy before binding edits to a raster.
             Version::Camera
         } else {
@@ -502,7 +501,7 @@ impl Roll {
         let preview = key
             .source
             .facts
-            .uncorrected_source()
+            .known_key()
             .map(|source| source.transforms().viewing())
             .unwrap_or_default();
         viewing
@@ -773,11 +772,11 @@ impl Pass<'_> {
     pub(super) fn lookup(&mut self, photo: &Photo) -> CardImage<'_> {
         let images = self.owner.images.borrow();
         let key = self.roll.key(photo, &images.preview);
-        let composition = key
-            .source
-            .facts
-            .uncorrected_source()
-            .and_then(|source| images.preview.composition(&self.roll, photo, source.area()));
+        let composition = key.source.facts.known_key().and_then(|source| {
+            images
+                .preview
+                .composition(&self.roll, photo, source.area().into())
+        });
         let camera_preview = images
             .embedded
             .get(&key.source)
@@ -966,18 +965,9 @@ impl Thumbnails {
         executor: &Executor<'_>,
         output: &DisplayTarget,
     ) {
-        let Ok(document) = self.reader.accepted() else {
-            return;
-        };
-        let locator = document
-            .capture_path(key.source.id)
-            .expect("thumbnail locator");
         let mut images = self.images.borrow_mut();
         let acquisition = images.acquisition.clone();
-        let Some((request, task)) =
-            images
-                .processed
-                .request(key, locator, render, priority, acquisition)
+        let Some((request, task)) = images.processed.request(key, render, priority, acquisition)
         else {
             return;
         };

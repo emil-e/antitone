@@ -721,8 +721,8 @@ fn export_replace_decision_dispatches_the_staged_format_and_current_accepted_gra
             .unwrap()
             .unwrap();
         assert!(Arc::ptr_eq(
-            &expected.source,
-            &editor.document.view().loaded().unwrap()
+            expected.source.inputs().first(),
+            editor.document.view().loaded().unwrap().inputs().first()
         ));
         assert_eq!(
             expected.recipe.neutral.input().calibration().unwrap(),

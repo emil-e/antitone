@@ -286,10 +286,10 @@ fn adding_photos_does_not_retire_a_selected_source_request() {
     let first = copy_photo(directory.path(), "first.dng");
     let second = copy_photo(directory.path(), "second.dng");
     let mut e = authored_fixture(&[]);
-    let target = first.clone();
+    let target = capture_loading::FileKey::new(&first);
     let (provider, held) =
         ProviderFixture::holding(e.capture_backend.clone().unwrap(), move |key, priority| {
-            key.path() == target && priority == capture_loading::Priority::Foreground
+            key.file() == &target && priority == capture_loading::Priority::Foreground
         });
     e.set_capture_backend(Some(provider), None);
     e.document
@@ -376,7 +376,7 @@ fn loading_completion_before_import_publication_keeps_matching_viewing_metadata(
     let ready = e.document.view().take_loaded().unwrap();
     let id = e.document.view().id().unwrap();
     let white = crate::raw::SourceWhiteBalance::AsShot;
-    let expected = ready.info().transforms.viewing().transform(white);
+    let expected = ready.transforms().viewing().transform(white);
     assert_ne!(
         expected,
         glam::DMat3::IDENTITY,

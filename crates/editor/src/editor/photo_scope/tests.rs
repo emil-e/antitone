@@ -230,13 +230,13 @@ fn successful_source_revisit_cannot_restore_departed_measurement_results() {
                 "control: an actual measurement must be waiting before departure"
             )
         });
-        let (view, current, path, project) = app.read(|editor| {
+        let (view, current, file, project) = app.read(|editor| {
             let current = editor.document.view().id().unwrap();
             let document = editor.document.accepted();
             (
                 editor.visit_lifetime(),
                 current,
-                document.capture_path(current).unwrap(),
+                document.source_key(current).unwrap().file().clone(),
                 document.project.clone(),
             )
         });
@@ -255,7 +255,7 @@ fn successful_source_revisit_cannot_restore_departed_measurement_results() {
                 let ready = editor.document.view().loaded().unwrap_or_else(|| {
                     panic!("revisit did not produce a source: {}", editor.status)
                 });
-                assert_eq!(ready.key().path(), path);
+                assert_eq!(ready.key().file(), &file);
             }
         });
         drop(hold);
@@ -270,8 +270,8 @@ fn successful_source_revisit_cannot_restore_departed_measurement_results() {
                     .loaded()
                     .unwrap_or_else(|| panic!("revisit failed: {}", editor.status))
                     .key()
-                    .path(),
-                path
+                    .file(),
+                &file
             );
             assert!(!editor.measurement_pending());
             assert_eq!(editor.document.accepted().project, project);

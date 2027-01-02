@@ -194,7 +194,7 @@ fn fitting_uses_each_acquired_camera_mapping_across_capture_whites_and_correctio
             ))
             .unwrap()
             .unwrap();
-            assert_eq!(samples.key.info(), photo.info());
+            assert_eq!(&samples.key, photo.key());
             assert_eq!(basis, samples.scan_basis);
             acquired_bases.push(basis);
             assert_eq!(&samples.key, &document.source_key(id).unwrap());

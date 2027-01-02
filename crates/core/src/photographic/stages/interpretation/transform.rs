@@ -223,7 +223,7 @@ impl InputTransform {
         reference_ev: Option<f64>,
     ) -> Result<Self, Error> {
         let input = input.into();
-        let basis = crate::source_recipe::SourceRecipe::from_capture(source, None)
+        let basis = crate::source_recipe::SourceRecipe::from_pixels(source, None)
             .input_basis(input, reference_ev)?;
         Self::new(input, basis)
     }

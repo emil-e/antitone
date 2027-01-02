@@ -5,13 +5,10 @@ use super::{Document, Editor, UiContext, capture_loading, viewer::Navigation};
 use crate::scan::LoadedCapture;
 use crate::{
     Error,
-    photo_acquisition::Photos,
-    source_recipe::{Inputs, LoadedSource},
+    photo_acquisition::{PhotoFacts, Photos},
+    source_recipe::LoadedSource,
 };
-use futures_util::{
-    FutureExt,
-    future::{Either, LocalBoxFuture, Shared},
-};
+use futures_util::{FutureExt, future::Either};
 #[cfg(test)]
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -88,23 +85,19 @@ impl Access {
         let correction = self.correction.resolve(project.input.flat_field())?;
         let id = self.viewer.id().ok_or("No selected photo")?;
         let document = self.reader.accepted().map_err(|error| error.to_string())?;
-        let (source, facts) = match self.viewer.loaded() {
-            Some(ready) => {
-                let photo = document
-                    .project
-                    .photo(id)
-                    .map_err(|error| error.to_string())?;
-                (
-                    Either::Left(std::future::ready(Ok(ready))),
-                    document.photo_facts(photo),
-                )
-            }
+        let photo = document
+            .project
+            .photo(id)
+            .map_err(|error| error.to_string())?;
+        let facts = document.photo_facts(photo);
+        let source = match self.viewer.loaded() {
+            Some(ready) => Either::Left(std::future::ready(Ok(ready))),
             None => {
                 let provider = self.provider.clone().ok_or("Source services unavailable")?;
-                let request = Request::new(&document, id, provider, None)
-                    .map_err(|error| error.to_string())?;
-                let facts = request.facts.clone();
-                (Either::Right(request.prepare(self.viewer.gpu())), facts)
+                Either::Right(
+                    acquire_originals(&document, id, provider, self.viewer.gpu())
+                        .map_err(|error| error.to_string())?,
+                )
             }
         };
 
@@ -171,79 +164,42 @@ pub(super) fn acquire(
     id: crate::project::PhotoId,
     captures: Arc<dyn capture_loading::CaptureProvider>,
 ) -> Result<impl Future<Output = Result<Arc<LoadedSource>, Error>> + use<>, Error> {
-    let photo = document.project.photo(id)?;
-    Ok(Photos { captures }.acquire(
-        document.capture_path(id)?,
-        document.photo_facts(photo),
-        &document.project.input,
-        photo.orientation,
-        super::tests::fixture_evaluation(),
-        &super::tests::fixture_gpu().1,
-    ))
+    acquire_originals(
+        document,
+        id,
+        captures,
+        Some(super::GpuHandles {
+            evaluation: super::tests::fixture_evaluation().clone(),
+            queue: super::tests::fixture_gpu().1.clone(),
+        }),
+    )
 }
 
-// Interpretation changes retire the view, not the source load. Only an
-// interested visit drives this future; abandoning the last one withdraws it.
-type SourceLoad = Shared<LocalBoxFuture<'static, Result<Arc<LoadedSource>, Error>>>;
-
-struct Request {
-    load: SourceLoad,
-    photos: Photos,
-    facts: Arc<crate::photo_acquisition::PhotoFacts>,
-    digital: bool,
-}
-
-impl Request {
-    fn new(
-        document: &Document,
-        id: super::PhotoId,
-        captures: Arc<dyn capture_loading::CaptureProvider>,
-        previous: Option<&State>,
-    ) -> Result<Self, Error> {
-        let photo = document.project.photo(id)?;
-        let facts = document.photo_facts(photo);
-        let photos = Photos { captures };
-        let load = match previous.and_then(|state| state.reuse(facts.files())) {
-            Some(load) => load,
-            None => photos
-                .load_source(document.capture_path(id)?, facts.clone(), photo.orientation)
-                .boxed_local()
-                .shared(),
-        };
-        Ok(Self {
-            load,
-            photos,
-            facts,
-            digital: !document.project.input.is_negative(),
-        })
-    }
-
-    async fn prepare(self, gpu: Option<super::GpuHandles>) -> Result<Arc<LoadedSource>, Error> {
-        let source = self.load.await?;
-        if self.digital && self.facts.reference.get().is_none() {
-            let gpu =
-                gpu.ok_or_else(|| Error::Gpu("Digital exposure services unavailable".into()))?;
-            self.photos
-                .ensure_reference(&source, self.facts, &gpu.evaluation, &gpu.queue)
-                .await?;
-        }
-        Ok(source)
-    }
+fn acquire_originals(
+    document: &Document,
+    id: super::PhotoId,
+    captures: Arc<dyn capture_loading::CaptureProvider>,
+    gpu: Option<super::GpuHandles>,
+) -> Result<impl Future<Output = Result<Arc<LoadedSource>, Error>> + use<>, Error> {
+    let request = document.originals(id)?;
+    Ok(async move {
+        Photos { captures }
+            .acquire(
+                &request,
+                gpu.as_ref().map(|gpu| (&gpu.evaluation, &gpu.queue)),
+            )
+            .await
+    })
 }
 
 #[derive(Default)]
 pub(super) struct State {
-    files: Option<Inputs<capture_loading::FileKey>>,
-    load: Option<SourceLoad>,
+    registration: Option<Arc<PhotoFacts>>,
     task: Option<crate::application::Task<Option<Arc<LoadedSource>>>>,
 }
 
-fn registered_files(
-    document: &Document,
-    id: super::PhotoId,
-) -> Option<Inputs<capture_loading::FileKey>> {
-    let photo = document.project.photo(id).ok()?;
-    Some(document.photo_facts(photo).files().clone())
+fn registration(document: &Document, id: super::PhotoId) -> Option<Arc<PhotoFacts>> {
+    Some(document.photo_facts(document.project.photo(id).ok()?))
 }
 
 impl State {
@@ -256,25 +212,17 @@ impl State {
     }
 
     pub(super) fn matches(&self, document: &Document, id: super::PhotoId) -> bool {
-        self.files == registered_files(document, id)
-    }
-
-    fn reuse(&self, files: &Inputs<capture_loading::FileKey>) -> Option<SourceLoad> {
-        if self.files.as_ref()? != files {
-            return None;
-        }
-        // A failed request holds no lease and must not prevent a later retry.
-        self.load
+        self.registration
             .as_ref()
-            .filter(|load| !matches!(load.peek(), Some(Err(_))))
-            .cloned()
+            .zip(registration(document, id))
+            .is_some_and(|(previous, current)| Arc::ptr_eq(previous, &current))
     }
 
     pub(super) fn start<'scope>(
-        previous: Option<&Self>,
         document: &Document,
         id: super::PhotoId,
         provider: Option<Arc<dyn capture_loading::CaptureProvider>>,
+        continuing: bool,
         gpu: Option<super::GpuHandles>,
         executor: &crate::application::Executor<'scope>,
         complete: impl FnOnce(Completion<'_>) + 'scope,
@@ -282,18 +230,23 @@ impl State {
         let request = provider
             .ok_or_else(|| "Source services unavailable".to_owned())
             .and_then(|provider| {
-                Request::new(document, id, provider, previous).map_err(|error| error.to_string())
+                acquire_originals(document, id, provider, gpu).map_err(|error| error.to_string())
             });
-        let load = request.as_ref().ok().map(|request| request.load.clone());
+        let started = std::time::Instant::now();
+        let mut load =
+            async move { request?.await.map_err(|error| error.to_string()) }.boxed_local();
+        // On reinterpretation, join the capture demand before the outgoing
+        // visit drops its last lease. New selections stay lazy until scheduled.
+        let admitted = if continuing {
+            load.as_mut().now_or_never()
+        } else {
+            None
+        };
         let repaint = executor.clone();
         let task = executor.spawn(async move {
-            let started = std::time::Instant::now();
-            let result = match request {
-                Ok(request) => request
-                    .prepare(gpu)
-                    .await
-                    .map_err(|error| error.to_string()),
-                Err(error) => Err(error),
+            let result = match admitted {
+                Some(result) => result,
+                None => load.await,
             };
             log::debug!(acquisition_seconds = started.elapsed().as_secs_f64(); "selected_source");
             let source = match result {
@@ -310,8 +263,7 @@ impl State {
             source
         });
         Ok(Self {
-            files: registered_files(document, id),
-            load,
+            registration: registration(document, id),
             task: Some(task.ok_or(Error::Cancelled)?),
         })
     }
@@ -320,11 +272,10 @@ impl State {
 #[cfg(test)]
 impl State {
     pub(super) fn requested_file(&self) -> Option<&capture_loading::FileKey> {
-        self.files.as_ref().map(Inputs::first)
+        Some(self.registration.as_ref()?.files().first())
     }
 
     pub(super) fn install(&mut self, source: Option<Arc<LoadedSource>>) {
-        self.load = None;
         self.task = source.map(|source| crate::application::Task::completed(Some(source)));
     }
 
@@ -333,7 +284,6 @@ impl State {
     }
 
     pub(super) fn take_loaded(&mut self) -> Option<Arc<LoadedSource>> {
-        self.load = None;
         self.task.take()?.get_mut()?.take()
     }
 }

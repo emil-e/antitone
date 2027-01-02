@@ -25,21 +25,21 @@ fn cold_uninspected_recipe_requires_header_orientation_unless_an_edit_supplies_i
     let photos = crate::photo_acquisition::Photos {
         captures: crate::capture::CaptureLoader::new().provider(None),
     };
-    let key = pollster::block_on(photos.source_key(raw.path(), &facts)).unwrap();
-    let area = crate::geometry::SourceRegion::from(key.info().area);
+    let key = pollster::block_on(photos.source_key(&facts)).unwrap();
+    let area = crate::geometry::SourceRegion::from(key.area());
     opened.photo_mut(id).unwrap().crop = Some(crate::crop::Crop::from_region(
         [area.x + 8, area.y + 8, 24, 16].into(),
     ));
     assert!(matches!(
-        opened.image_recipe(id, facts.binding().unwrap()),
+        opened.image_recipe(id, facts.uncorrected_source().unwrap()),
         Err(Error::UnusableSample(
             "photo orientation has not been acquired"
         ))
     ));
     let composition = opened
-        .image_recipe_with_reference(
+        .image_recipe_from_source(
             opened.photo(id).unwrap(),
-            facts.binding().unwrap(),
+            facts.uncorrected_source().unwrap(),
             None,
             facts.initial_orientation(),
         )
@@ -48,7 +48,9 @@ fn cold_uninspected_recipe_requires_header_orientation_unless_an_edit_supplies_i
     assert_eq!(composition.size(), [16, 24]);
 
     opened.photo_mut(id).unwrap().orientation = Some(Default::default());
-    let recipe = opened.image_recipe(id, facts.binding().unwrap()).unwrap();
+    let recipe = opened
+        .image_recipe(id, facts.uncorrected_source().unwrap())
+        .unwrap();
     assert_eq!(recipe.composition.size(), [24, 16]);
 }
 
@@ -112,7 +114,7 @@ fn cold_digital_reopen_uses_current_as_shot_wb_and_keeps_authored_wb() {
     );
     let loader = capture_loading::CaptureLoader::new();
     let scan = crate::editor::prepare_photo(&opened, id, &loader, None);
-    assert_eq!(scan.info(), current_default.info());
+    assert_eq!(*scan.key().capture_info().unwrap(), current_default.info());
     assert_eq!(
         camera_cells(scan.inputs().first()),
         camera_cells(&current_default)
@@ -154,7 +156,7 @@ fn alternate_wb_resolves_again_from_raw_on_reopen_without_remetering_digital() {
             .capture_balance(),
         Some([2., 1., 3.])
     );
-    let original_matrix = first.info().transforms.as_shot.unwrap();
+    let original_matrix = first.transforms().as_shot.unwrap();
     assert_eq!(first.key(), &scope.accepted().source_key(id).unwrap());
 
     let path = directory.path().join("roll.antitone");
@@ -180,7 +182,7 @@ fn alternate_wb_resolves_again_from_raw_on_reopen_without_remetering_digital() {
             .capture_balance(),
         Some([4., 1., 2.])
     );
-    assert_ne!(second.info().transforms.as_shot.unwrap(), original_matrix);
+    assert_ne!(second.transforms().as_shot.unwrap(), original_matrix);
     assert_eq!(
         reopened.accepted().exposure_slot(id).get(),
         Some(&ReferenceExposure::Recorded(ev))
@@ -189,7 +191,7 @@ fn alternate_wb_resolves_again_from_raw_on_reopen_without_remetering_digital() {
     let (_, matrix) = recipe.neutral.processing_transform().unwrap();
     assert_eq!(
         matrix.matrix(),
-        second.info().transforms.as_shot.unwrap() * ev.exp2()
+        second.transforms().as_shot.unwrap() * ev.exp2()
     );
     assert!(!reopened.dirty());
     loader.close();
@@ -231,7 +233,7 @@ fn cold_acquisition_uses_the_current_dng_matrix_for_preview_and_export() {
     let loader = capture_loading::CaptureLoader::new();
     let acquired = crate::editor::prepare_photo(&reopened.accepted(), id, &loader, None);
     let preview = reopened.accepted().image_recipe(id).unwrap();
-    let current_matrix = acquired.info().transforms.as_shot.unwrap();
+    let current_matrix = acquired.transforms().as_shot.unwrap();
     assert_ne!(original_matrix, current_matrix);
     assert_eq!(
         preview.neutral.processing_transform().unwrap().1.matrix(),
@@ -401,7 +403,7 @@ fn cold_preparation_and_export_acquire_captures_on_both_backends() {
                 reference: opened.accepted().exposure_slot(id).get().cloned(),
                 correction,
             };
-            assert_eq!(context.pixels.info(), &expected);
+            assert_eq!(context.pixels.key().capture_info().unwrap(), &expected);
             if digital {
                 assert_eq!(
                     context.reference,

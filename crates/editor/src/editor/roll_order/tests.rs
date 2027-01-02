@@ -195,7 +195,6 @@ fn capture_sort_includes_a_cold_date_without_an_as_shot_white_for_digital() {
 
 #[test]
 fn file_dates_from_inspection_are_reused_across_input_modes_without_orientation() {
-    use crate::capture::InspectionRequest;
     let directory = tempfile::tempdir().unwrap();
     let older = crate::raw_fixture::bayer_dng_with_exif_date(36867, b"2025:01:01 09:00:00\0");
     let newer = crate::raw_fixture::bayer_dng_with_exif_date(36867, b"2025:01:02 09:00:00\0");
@@ -211,9 +210,8 @@ fn file_dates_from_inspection_are_reused_across_input_modes_without_orientation(
         let document = editor.document.accepted();
         let source = document.project.photo(id).unwrap();
         let file = document.file_key(&path);
-        let request = InspectionRequest::new(path.clone(), file);
         let provider = editor.capture_provider().unwrap();
-        pollster::block_on(provider.inspect(request)).unwrap();
+        pollster::block_on(provider.inspect(file)).unwrap();
         assert!(document.photo_facts(source).initial_orientation().is_none());
         std::fs::remove_file(path).unwrap();
         id

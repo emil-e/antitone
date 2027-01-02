@@ -32,7 +32,7 @@ pub struct CameraReference<'a> {
 impl<'a> CameraReference<'a> {
     pub fn new(source: &impl SourcePixels, context: &'a Context, queue: &'a Queue) -> Result<Self> {
         Ok(Self {
-            area: source.source_key().info().area.into(),
+            area: source.source_key().area().into(),
             light: SourceRecipe::from_pixels(source, None).original(source, None)?,
             context,
             queue,

@@ -409,7 +409,10 @@ mod tests {
             DMat3::from_diagonal(DVec3::new(0.9, 1.1, 1.2)).to_cols_array_2d(),
         );
         let recipe = project
-            .image_recipe(source.id, development.clone().into())
+            .image_recipe(
+                source.id,
+                crate::source_recipe::SourceRecipe::supplied_capture(development.clone(), None),
+            )
             .unwrap();
         let captured = AuthoredPhotograph::from_recipe(&wgpu::Limits::default(), &recipe).unwrap();
         assert_eq!(
@@ -448,7 +451,12 @@ mod tests {
         assert!(
             AuthoredPhotograph::from_recipe(
                 &wgpu::Limits::default(),
-                &project.image_recipe(id, development.into()).unwrap(),
+                &project
+                    .image_recipe(
+                        id,
+                        crate::source_recipe::SourceRecipe::supplied_capture(development, None)
+                    )
+                    .unwrap(),
             )
             .unwrap()
             .definition()

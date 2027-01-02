@@ -1,7 +1,7 @@
 #![cfg(feature = "dng-sdk")]
 
 use antitone_capture::{
-    CaptureLoader, CaptureProxies, CaptureProxy, FileKey, InspectionRequest, PixelCache, Priority,
+    CaptureLoader, CaptureProxies, CaptureProxy, FileKey, PixelCache, Priority,
     capture_proxies::disk::DiskCache,
 };
 use futures_lite::future::block_on;
@@ -15,7 +15,7 @@ fn a_source_only_consumer_can_warm_and_reopen_a_source_proxy() {
     let loader = CaptureLoader::new();
     let cache = Arc::new(PixelCache::new(8 << 20));
     let sources = cache.provider(Arc::new(loader.clone()));
-    let key = block_on(sources.inspect(InspectionRequest::new(path.clone(), FileKey::new(&path))))
+    let key = block_on(sources.inspect(FileKey::new(&path)))
         .unwrap()
         .into_key();
     let proxies = CaptureProxies::new(sources, cache.clone(), disk());

@@ -47,7 +47,8 @@ fn add_review_photo(editor: &mut Editor, photo: Photo) -> PhotoId {
         .loaded()
         .unwrap()
         .key()
-        .info()
+        .capture_info()
+        .unwrap()
         .clone();
     editor
         .document
@@ -203,7 +204,8 @@ fn unavailable_analysis_device_tears_down_review_and_restore_working_photo() {
                 .loaded()
                 .unwrap()
                 .key()
-                .info()
+                .capture_info()
+                .unwrap()
                 .clone();
             let other = editor
                 .document

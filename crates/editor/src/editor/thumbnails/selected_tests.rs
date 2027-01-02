@@ -743,14 +743,14 @@ fn local_snapshots_reach_pending_previews_without_rebuilding_camera_sources() {
                     let display = renderers.renderer(&queue);
                     editor.initialize_viewer(display.clone());
                     let path = directory.path().join("local.ARW");
-                    let id = add_photo(editor, path.clone());
+                    let id = add_photo(editor, path);
 
                     let document = editor.document.accepted();
                     let capture_key = ThumbnailSourceKey::for_document(
                         document.project.photo(id).unwrap(),
                         &document,
                     );
-                    let key = capture_key.store_key_at(&path).unwrap();
+                    let key = capture_key.store_key().unwrap();
                     let retained = editor.thumbnail_images().captures.get_proxy(&key).unwrap();
 
                     let mut layers = AdjustmentLayers::default();
@@ -799,8 +799,6 @@ fn local_snapshots_reach_pending_previews_without_rebuilding_camera_sources() {
                         crate::editor::source::testing::pending(editor, cx),
                     )
                 });
-            let path = directory.path().join("local.ARW");
-
             let context = egui::Context::default();
             let mut renderer = egui_wgpu::Renderer::new(
                 &device,
@@ -911,7 +909,7 @@ fn local_snapshots_reach_pending_previews_without_rebuilding_camera_sources() {
                         &editor
                             .thumbnail_images()
                             .captures
-                            .get_proxy(&capture_key.store_key_at(&path).unwrap())
+                            .get_proxy(&capture_key.store_key().unwrap())
                             .unwrap(),
                         &retained
                     ));

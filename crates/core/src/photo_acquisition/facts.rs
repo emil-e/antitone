@@ -4,12 +4,9 @@ use crate::{
     capture::{CaptureInfo, CaptureKey, FileKey},
     exposure_reference::ReferenceExposure,
     geometry::Orientation,
-    source_recipe::{CaptureBinding, Inputs, SourceKey, SourceRecipe},
+    source_recipe::{Inputs, SourceKey, SourceRecipe},
 };
-use std::{
-    path::Path,
-    sync::{Mutex, OnceLock},
-};
+use std::sync::{Mutex, OnceLock};
 
 #[derive(Clone, Debug)]
 struct Inspection {
@@ -63,45 +60,19 @@ impl PhotoFacts {
         &self.files
     }
 
-    fn inspected(&self) -> Result<&SourceKey, Error> {
+    pub fn known_key(&self) -> Result<&SourceKey, Error> {
         self.inspection
             .get()
             .map(|inspection| &inspection.key)
             .ok_or(Error::UnusableSample("source has not been inspected"))
     }
 
-    pub fn info(&self) -> Result<&CaptureInfo, Error> {
-        Ok(self.inspected()?.info())
-    }
-
     pub fn matches_key(&self, key: &SourceKey) -> bool {
-        self.inspected().is_ok_and(|known| known == key)
-    }
-
-    pub fn known_key(&self, locator: &Path) -> Result<SourceKey, Error> {
-        let key = self.inspected()?;
-        if let Inputs::Capture(capture) = key.inputs()
-            && capture.path() != locator
-        {
-            return Ok(
-                CaptureKey::for_load(locator, capture.file().clone(), capture.info()).into(),
-            );
-        }
-        Ok(key.clone())
-    }
-
-    pub fn binding(&self) -> Result<CaptureBinding, Error> {
-        let Inputs::Capture(capture) = self.inspected()?.inputs() else {
-            return Err(Error::InvalidParameter("expected a single capture"));
-        };
-        Ok(CaptureBinding::from_file(
-            capture.info().clone(),
-            capture.file().path(),
-        ))
+        self.known_key().is_ok_and(|known| known == key)
     }
 
     pub fn uncorrected_source(&self) -> Result<SourceRecipe, Error> {
-        Ok(SourceRecipe::from_key(self.inspected()?))
+        Ok(SourceRecipe::from_key(self.known_key()?))
     }
 
     pub fn initial_orientation(&self) -> Option<Orientation> {
@@ -110,8 +81,7 @@ impl PhotoFacts {
 
     pub fn bind(&self, info: CaptureInfo) -> Result<(), Error> {
         self.bind_inspection(
-            CaptureKey::for_load(self.files.first().path(), self.files.first().clone(), &info)
-                .into(),
+            CaptureKey::from_file(self.files.first().clone(), info).into(),
             None,
         )
     }

@@ -1,4 +1,4 @@
-use crate::{CaptureInfo, Error, FileKey};
+use crate::{CaptureInfo, CaptureKey, Error, FileKey};
 use antitone_raw::{
     Rect,
     capture::{self, Capture},
@@ -25,8 +25,6 @@ pub struct LoadedCapture {
     raw: Arc<Capture>,
     proxy: Mutex<Sampling>,
     file: FileKey,
-    camera_model: String,
-    info: CaptureInfo,
 }
 
 type Sample = BoxFuture<'static, Result<Arc<CaptureProxy>>>;
@@ -42,22 +40,27 @@ enum Sampling {
 
 impl LoadedCapture {
     pub fn open(path: &Path) -> Result<Arc<Self>> {
-        Self::new(FileKey::new(path), capture::decode(path)?)
+        let file = FileKey::new(path);
+        let pixels = capture::decode(file.path())?;
+        CaptureInfo::for_registration(pixels.header())?;
+        Ok(Self::new(file, pixels))
     }
 
-    pub(crate) fn new(file: FileKey, capture: Capture) -> Result<Arc<Self>> {
-        let header = capture.header();
-        let info = CaptureInfo::for_registration(header)?;
-        let camera_model = format!("{} {}", header.make, header.model)
-            .trim()
-            .to_owned();
-        Ok(Arc::new(Self {
+    pub(crate) fn from_inspection(key: &CaptureKey, capture: Capture) -> Result<Arc<Self>> {
+        if &CaptureInfo::for_registration(capture.header())? != key.info() {
+            return Err(Error::Acquisition(
+                "decoded RAW differs from its inspected header".into(),
+            ));
+        }
+        Ok(Self::new(key.file().clone(), capture))
+    }
+
+    fn new(file: FileKey, capture: Capture) -> Arc<Self> {
+        Arc::new(Self {
             file,
             raw: Arc::new(capture),
             proxy: Mutex::default(),
-            camera_model,
-            info,
-        }))
+        })
     }
 
     pub fn file(&self) -> &FileKey {
@@ -76,16 +79,19 @@ impl LoadedCapture {
         Ok(self.raw.header().capture_flip()?)
     }
 
-    pub fn info(&self) -> &CaptureInfo {
-        &self.info
+    pub fn info(&self) -> CaptureInfo {
+        CaptureInfo::from(self.raw.header())
     }
 
-    pub fn camera_model(&self) -> &str {
-        &self.camera_model
+    pub fn camera_model(&self) -> String {
+        let header = self.raw.header();
+        format!("{} {}", header.make, header.model)
+            .trim()
+            .to_owned()
     }
 
     pub fn area(&self) -> Rect {
-        self.info.area.into()
+        self.raw.header().developed_area()
     }
 
     pub fn validate_area(&self, area: Rect) -> Result<()> {
@@ -98,9 +104,7 @@ impl LoadedCapture {
     }
 
     pub fn retained_bytes(&self) -> u64 {
-        self.raw.retained_bytes()
-            + (size_of::<Self>() + self.camera_model.capacity() + self.file.retained_path_bytes())
-                as u64
+        self.raw.retained_bytes() + (size_of::<Self>() + self.file.retained_path_bytes()) as u64
     }
 
     /// Only consumers retain the shared wait. Leaving the last wait requests
@@ -193,8 +197,8 @@ impl PartialEq for ProxyStorageIdentity {
 }
 
 impl ProxyStorageIdentity {
-    pub fn file(&self) -> Option<&Path> {
-        self.file.as_ref().map(crate::FileKey::path)
+    pub fn file(&self) -> Option<&FileKey> {
+        self.file.as_ref()
     }
 }
 
@@ -310,9 +314,7 @@ impl CaptureProxy {
     /// A reduced raster cannot reveal the original frame's extent or offset.
     pub fn matches_provenance(&self, file: &crate::FileKey, info: &CaptureInfo) -> bool {
         match &self.origin {
-            Origin::Sampled(identity) => {
-                identity.file() == file.path() && identity.matches_info(info)
-            }
+            Origin::Sampled(identity) => identity.file() == file && identity.matches_info(info),
             Origin::Restored { file: cached, area } => {
                 cached == file && *area == info.area && self.matrix == info.transforms.unity
             }

@@ -104,7 +104,7 @@ fn digital_source_scale_import_save_open_and_inspection_keep_zero_exposure_contr
             );
             assert_eq!(editor.photo_settings().exposure, 0.);
             let ready = editor.document.view().loaded().unwrap();
-            let transforms = ready.key().info().transforms;
+            let transforms = ready.transforms();
             assert_eq!(
                 transforms.as_shot.unwrap(),
                 transforms.unity * glam::DMat3::from_diagonal(DVec3::new(4., 1., 2.))
@@ -129,15 +129,8 @@ fn digital_source_scale_import_save_open_and_inspection_keep_zero_exposure_contr
         h.read(|editor| {
             assert!(editor.document.view().showing_source());
             // The inspected frame uses the same as-shot transform, without the starting EV.
-            let info = editor
-                .document
-                .view()
-                .loaded()
-                .unwrap()
-                .key()
-                .info()
-                .clone();
-            let adjustment = info.transforms.as_shot.unwrap() * info.transforms.unity.inverse();
+            let transforms = *editor.document.view().loaded().unwrap().transforms();
+            let adjustment = transforms.as_shot.unwrap() * transforms.unity.inverse();
             assert_eq!(
                 bytemuck::bytes_of(&editor.source_parameters(0.).unwrap()),
                 bytemuck::bytes_of(&ProcessingParameters::source_preview(0., adjustment).unwrap())
@@ -232,6 +225,8 @@ fn negative_viewing_white_and_exposure_update_canvas_and_source_card_without_red
                 .click();
             h.step();
             workflow::wait_settled(&mut h);
+            // The camera samples can be ready before the card has drawn this viewing.
+            wait_for(&mut h, |e| !e.document.thumbnails.drawing_visible_cards());
             h.render().unwrap();
             let canvas = h.read(|editor| editor.canvas_layout().unwrap().0.image.center());
             // The authored frame is spatially uniform. The card's centre is an
@@ -416,10 +411,10 @@ fn selected_native_pixels_and_primary_view_do_not_wait_for_the_canvas_proxy() {
             let photo = editor
                 .capture_output_photo(selected, PathBuf::from("unused.exr"))
                 .unwrap();
-            let output::Input::Ready(pixels) = photo.input else {
+            let Some(pixels) = photo.input.lease().cloned() else {
                 panic!("output should use the acquired lease while the canvas proxy is pending");
             };
-            assert!(Arc::ptr_eq(&pixels, &ready));
+            assert!(Arc::ptr_eq(pixels.inputs().first(), ready.inputs().first()));
             pixels
         });
 
@@ -446,7 +441,10 @@ fn selected_native_pixels_and_primary_view_do_not_wait_for_the_canvas_proxy() {
             let source = editor
                 .source_context()
                 .expect("proxy failure did not retire the source");
-            assert!(Arc::ptr_eq(&source.pixels, &native));
+            assert!(Arc::ptr_eq(
+                source.pixels.inputs().first(),
+                native.inputs().first()
+            ));
             assert!(editor.displayed_frame().is_some());
             assert!(editor.preview_failure_status().is_none());
         });

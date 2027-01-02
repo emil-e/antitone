@@ -75,7 +75,7 @@ fn preview_paths_reject_a_different_file_with_the_same_camera_facts() {
 
     let restored = CaptureProxy::from_verified_cache(
         FileKey::new(other.path()),
-        different.info(),
+        &different.info(),
         sampled.encoded().to_vec(),
     )
     .unwrap();
@@ -257,7 +257,7 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
             .image_recipe_for_capture(id, &raw, exposure.clone())
             .unwrap(),
     );
-    recipe.neutral.source.require_capture(&raw).unwrap();
+    recipe.neutral.source.require_source(&raw).unwrap();
     let baseline = renderer
         .render_thumbnail(
             pollster::block_on(renderer.thumbnail(proxy.clone(), recipe, target)).unwrap(),
@@ -282,7 +282,7 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
             .image_recipe_for_capture(id, &raw, exposure.clone())
             .unwrap(),
     );
-    recipe.neutral.source.require_capture(&raw).unwrap();
+    recipe.neutral.source.require_source(&raw).unwrap();
     evaluation.set_retention_limit(0);
     let changed = renderer
         .render_thumbnail(

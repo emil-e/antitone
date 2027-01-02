@@ -11,6 +11,8 @@ use std::{path::PathBuf, sync::atomic::AtomicUsize, time::Duration};
 fn path(name: &str) -> PathBuf {
     PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
         .join("tests/fixtures/raw")
+        .canonicalize()
+        .unwrap()
         .join(name)
 }
 

@@ -39,7 +39,7 @@ impl SourceGrid {
         queue: &Queue,
         cancelled: impl Fn() -> bool,
     ) -> Result<Option<Self>, Error> {
-        let recipe = SourceRecipe::from_capture(source, None);
+        let recipe = SourceRecipe::from_pixels(source, None);
         Self::from_source(&recipe, source, context, queue, cancelled)
     }
 

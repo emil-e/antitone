@@ -201,7 +201,8 @@ fn film_seed_routing_uses_source_identity_not_visit_identity() {
             .loaded()
             .unwrap()
             .key()
-            .info()
+            .capture_info()
+            .unwrap()
             .clone();
         let other = editor
             .document

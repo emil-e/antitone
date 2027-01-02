@@ -15,8 +15,6 @@ pub mod raw;
 
 #[cfg(feature = "metadata")]
 mod identity;
-#[cfg(feature = "native")]
-pub use identity::CaptureFile;
 #[cfg(feature = "metadata")]
 pub use identity::FileKey;
 
@@ -68,7 +66,7 @@ pub use cache::{Charges, PixelCache};
 #[cfg(feature = "native")]
 pub use capture_proxies::CaptureProxies;
 #[cfg(feature = "native")]
-pub use header::{InspectedHeader, InspectionRequest};
+pub use header::InspectedHeader;
 #[cfg(feature = "native")]
 pub use key::CaptureKey;
 #[cfg(feature = "native")]
@@ -103,11 +101,8 @@ pub struct ProxyLoad {
 /// [CaptureProxies] acquires sampled camera RGB separately from these capture leases.
 #[cfg(feature = "native")]
 pub trait CaptureProvider: Send + Sync {
-    fn inspect(
-        &self,
-        request: InspectionRequest,
-    ) -> BoxFuture<'_, Result<InspectedHeader, crate::Error>> {
-        Box::pin(header::read(request))
+    fn inspect(&self, file: FileKey) -> BoxFuture<'_, Result<InspectedHeader, crate::Error>> {
+        Box::pin(header::read(file))
     }
 
     fn load_capture(&self, key: CaptureKey, priority: Priority) -> CaptureFuture<'_>;

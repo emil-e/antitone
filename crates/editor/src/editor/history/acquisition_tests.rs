@@ -180,8 +180,17 @@ fn undoing_the_input_mode_retires_the_visit_but_shares_the_pending_capture() {
 
         app.enter(|editor, cx| editor.restore_history(Direction::Undo, cx));
         assert!(!visit.is_live());
-        assert!(digital.resume(), "the capture remains in demand");
-        assert!(held.take().is_none());
+        let film = held
+            .take()
+            .expect("Film joins before the Digital visit retires");
+        assert!(
+            digital
+                .acquired
+                .as_ref()
+                .unwrap()
+                .ptr_eq(film.acquired.as_ref().unwrap())
+        );
+        assert!(film.resume());
         app.run_until(Duration::from_secs(15), |editor| {
             !editor.document.view().loading()
         });
@@ -190,6 +199,7 @@ fn undoing_the_input_mode_retires_the_visit_but_shares_the_pending_capture() {
             assert!(editor.document.accepted().project.input.is_negative());
             let ready = editor.document.view().loaded().unwrap();
             assert_eq!(ready.key(), &expected);
+            assert!(digital.is_retired());
             assert!(
                 editor.document.accepted().exposure_slot(id).get().is_none(),
                 "Film did not meter a Digital reference"
@@ -225,11 +235,16 @@ fn history_replaces_the_visit_when_the_same_photo_points_to_another_file() {
         app.run_until(Duration::from_secs(15), |editor| {
             !editor.document.view().loading()
         });
-        app.read(|editor| assert_eq!(editor.document.view().loaded().unwrap().key().path(), copy));
+        app.read(|editor| {
+            assert_eq!(
+                editor.document.view().loaded().unwrap().key().path(),
+                copy.canonicalize().unwrap()
+            )
+        });
 
         app.enter(|editor, cx| editor.restore_history(Direction::Undo, cx));
         let restored = held.wait_in(app, Duration::from_secs(15));
-        assert_eq!(restored.key.path(), original);
+        assert_eq!(restored.key.path(), original.canonicalize().unwrap());
         assert!(!visit.is_live());
         assert!(restored.resume());
         app.run_until(Duration::from_secs(15), |editor| {
@@ -239,7 +254,7 @@ fn history_replaces_the_visit_when_the_same_photo_points_to_another_file() {
             assert_eq!(editor.document.view().id(), Some(id));
             assert_eq!(
                 editor.document.view().loaded().unwrap().key().path(),
-                original
+                original.canonicalize().unwrap()
             );
         });
     });

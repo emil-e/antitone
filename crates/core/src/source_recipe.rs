@@ -1,17 +1,19 @@
 //! Resolved source inputs. No pixel lease or device resources are needed to
 //! describe the source grid and the camera properties available to interpretation.
-#[cfg(feature = "raw")]
-use crate::{Error, scan::LoadedCapture};
+#[cfg(all(
+    feature = "raw",
+    feature = "gpu",
+    feature = "render",
+    feature = "project"
+))]
+use crate::Error;
 use crate::{
     capture::{CaptureInfo, camera_basis::CameraTransforms},
     flat_field::FlatField,
     geometry::SourceRegion,
     processing::InputBasis,
 };
-use std::{
-    path::{Path, PathBuf},
-    sync::Arc,
-};
+use std::sync::Arc;
 
 mod inputs;
 pub use inputs::Inputs;
@@ -31,83 +33,72 @@ static RGB_VIEW: std::sync::LazyLock<CameraTransforms> = std::sync::LazyLock::ne
     }
 });
 
-/// Immutable decoder facts for a recipe. Supplied pixels do not need a file identity.
+fn scan_basis(capture: Option<&CaptureInfo>) -> InputBasis {
+    match capture {
+        Some(info) => InputBasis::Capture {
+            matrix: info.transforms.unity,
+            acquisition: info.acquisition,
+        },
+        None => InputBasis::SummedRgb,
+    }
+}
+
+/// A file-backed recipe shares the inspected inputs with acquisition.
+/// Supplied camera samples have colour and framing but no file identity.
 #[derive(Clone, Debug, PartialEq)]
-pub struct CaptureBinding {
-    info: CaptureInfo,
-    file: Option<PathBuf>,
-}
-
-impl CaptureBinding {
-    pub fn from_file(info: CaptureInfo, file: &Path) -> Self {
-        Self {
-            info,
-            file: Some(file.to_owned()),
-        }
-    }
-
+enum Source {
     #[cfg(feature = "raw")]
-    fn matches_file(&self, path: &Path) -> bool {
-        self.file.as_deref().is_none_or(|file| file == path)
-    }
-}
-
-impl From<CaptureInfo> for CaptureBinding {
-    fn from(info: CaptureInfo) -> Self {
-        Self { info, file: None }
-    }
+    Original(SourceKey),
+    Supplied(Arc<Inputs<CaptureInfo>>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct SourceRecipe {
-    binding: Inputs<CaptureBinding>,
+    source: Source,
     correction: Option<Arc<FlatField>>,
 }
 
 impl SourceRecipe {
-    pub fn from_bindings(binding: Inputs<CaptureBinding>) -> Result<Self, crate::Error> {
-        binding.require_frame(|capture| capture.info.area)?;
+    pub fn supplied(inputs: Inputs<CaptureInfo>) -> Result<Self, crate::Error> {
+        inputs.require_frame(|info| info.area)?;
         Ok(Self {
-            binding,
+            source: Source::Supplied(Arc::new(inputs)),
             correction: None,
         })
     }
 
-    pub fn capture(binding: CaptureBinding, correction: Option<Arc<FlatField>>) -> Self {
+    pub fn supplied_capture(info: CaptureInfo, correction: Option<Arc<FlatField>>) -> Self {
         Self {
-            binding: Inputs::Capture(binding),
+            source: Source::Supplied(Arc::new(Inputs::Capture(info))),
             correction,
         }
     }
 
-    #[cfg(feature = "raw")]
-    pub fn from_capture(capture: &LoadedCapture, correction: Option<Arc<FlatField>>) -> Self {
-        Self::capture(
-            CaptureBinding::from_file(capture.info().clone(), capture.path()),
-            correction,
-        )
-    }
-
     pub fn area(&self) -> SourceRegion {
-        self.binding.first().info.area.into()
+        match &self.source {
+            #[cfg(feature = "raw")]
+            Source::Original(key) => key.area().into(),
+            Source::Supplied(inputs) => inputs.first().area.into(),
+        }
     }
 
-    /// Nominal camera-light envelope after source construction, before correction.
     #[cfg(all(
         feature = "gpu",
         any(feature = "raw", all(test, feature = "render", feature = "project"))
     ))]
     pub(crate) fn source_gain(&self) -> f64 {
-        self.binding.source_gain()
+        match &self.source {
+            #[cfg(feature = "raw")]
+            Source::Original(key) => key.inputs().source_gain(),
+            Source::Supplied(inputs) => inputs.source_gain(),
+        }
     }
 
     pub fn scan_basis(&self) -> InputBasis {
-        match &self.binding {
-            Inputs::Capture(binding) => InputBasis::Capture {
-                matrix: binding.info.transforms.unity,
-                acquisition: binding.info.acquisition,
-            },
-            Inputs::Rgb(_) => InputBasis::SummedRgb,
+        match &self.source {
+            #[cfg(feature = "raw")]
+            Source::Original(key) => key.scan_basis(),
+            Source::Supplied(inputs) => scan_basis(inputs.single()),
         }
     }
 
@@ -125,9 +116,10 @@ impl SourceRecipe {
     }
 
     pub fn transforms(&self) -> &CameraTransforms {
-        match &self.binding {
-            Inputs::Capture(binding) => &binding.info.transforms,
-            Inputs::Rgb(_) => &RGB_VIEW,
+        match &self.source {
+            #[cfg(feature = "raw")]
+            Source::Original(key) => key.transforms(),
+            Source::Supplied(inputs) => inputs.single().map_or(&*RGB_VIEW, |info| &info.transforms),
         }
     }
 
@@ -144,10 +136,13 @@ impl SourceRecipe {
         &self,
         source: &crate::project::Source,
     ) -> Result<(), crate::Error> {
-        if !self
-            .binding
-            .corresponds(&source.inputs(|_| ()), |_, _| true)
-        {
+        let layout = source.inputs(|_| ());
+        let matches = match &self.source {
+            #[cfg(feature = "raw")]
+            Source::Original(key) => key.inputs().corresponds(&layout, |_, _| true),
+            Source::Supplied(inputs) => inputs.corresponds(&layout, |_, _| true),
+        };
+        if !matches {
             return Err(crate::Error::InvalidParameter(
                 "source construction differs from photo",
             ));
@@ -157,12 +152,11 @@ impl SourceRecipe {
 
     #[cfg(feature = "project")]
     pub(crate) fn is_file_bound(&self) -> bool {
-        self.binding.first().file.is_some()
-    }
-
-    #[cfg(feature = "raw")]
-    pub fn require_capture(&self, capture: &LoadedCapture) -> Result<(), Error> {
-        self.require_source(capture)
+        match self.source {
+            #[cfg(feature = "raw")]
+            Source::Original(_) => true,
+            Source::Supplied(_) => false,
+        }
     }
 
     #[cfg(all(
@@ -181,18 +175,23 @@ impl SourceRecipe {
                 .then_some(())
                 .ok_or_else(|| Error::Raw("proxy belongs to a different source".into()));
         }
-        let Inputs::Capture(binding) = &self.binding else {
-            return Err(Error::Raw("expected a constructed RGB proxy".into()));
-        };
-        if identity
-            .file()
-            .is_some_and(|file| !binding.matches_file(file))
+        let (file, info) = match &self.source {
+            Source::Original(key) => key
+                .inputs()
+                .single()
+                .map(|capture| (Some(capture.file()), capture.info())),
+            Source::Supplied(inputs) => inputs.single().map(|info| (None, info)),
+        }
+        .ok_or_else(|| Error::Raw("expected a constructed RGB proxy".into()))?;
+        if file
+            .zip(identity.file())
+            .is_some_and(|(file, actual)| file != actual)
         {
             return Err(Error::Raw(
                 "captured recipe belongs to a different source file".into(),
             ));
         }
-        if !identity.matches_info(&binding.info) {
+        if !identity.matches_info(info) {
             return Err(Error::Raw(
                 "captured recipe differs from proxy source".into(),
             ));

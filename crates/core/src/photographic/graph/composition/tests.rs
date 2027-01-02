@@ -221,8 +221,8 @@ fn fixture_recipe_in(project: &Project, id: PhotoId, area: [u32; 4]) -> ImageRec
     let mut recipe = project.fixture_recipe(id, area.into()).unwrap();
     let matrix = DMat3::from_diagonal(DVec3::new(1.2, 0.8, 0.4));
     let development = crate::capture::CaptureInfo::synthetic(area, matrix.to_cols_array_2d());
-    recipe.neutral.source = crate::source_recipe::SourceRecipe::capture(
-        development.into(),
+    recipe.neutral.source = crate::source_recipe::SourceRecipe::supplied_capture(
+        development,
         recipe.neutral.source.correction().cloned(),
     );
     recipe
@@ -367,8 +367,8 @@ fn a_silver_proxy_needs_no_invertible_colour_basis_but_inspection_does() {
     let (project, id) = project(silver_negative());
     let mut recipe = fixture_recipe(&project, id);
     let area = [0, 0, 3, 1];
-    recipe.neutral.source = crate::source_recipe::SourceRecipe::capture(
-        crate::capture::CaptureInfo::synthetic(area, DMat3::ZERO.to_cols_array_2d()).into(),
+    recipe.neutral.source = crate::source_recipe::SourceRecipe::supplied_capture(
+        crate::capture::CaptureInfo::synthetic(area, DMat3::ZERO.to_cols_array_2d()),
         recipe.neutral.source.correction().cloned(),
     );
     let proxy = ProcessingSource::new_continuous(
@@ -423,12 +423,11 @@ fn matrix_range_is_required_only_for_paths_that_apply_it_to_camera_light() {
 
     let recipe = |project: &Project, gain: f64| {
         let mut recipe = project.fixture_recipe(id, [0, 0, 3, 1].into()).unwrap();
-        recipe.neutral.source = crate::source_recipe::SourceRecipe::capture(
+        recipe.neutral.source = crate::source_recipe::SourceRecipe::supplied_capture(
             crate::capture::CaptureInfo::synthetic(
                 [0, 0, 3, 1],
                 (DMat3::IDENTITY * gain).to_cols_array_2d(),
-            )
-            .into(),
+            ),
             recipe.neutral.source.correction().cloned(),
         );
         recipe

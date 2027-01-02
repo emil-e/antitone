@@ -105,7 +105,7 @@ fn captured_multisource_batch_finishes_without_paint_after_live_selection_change
         request
             .photos
             .iter()
-            .any(|photo| matches!(photo.input, Input::Acquire(_))),
+            .any(|photo| photo.input.lease().is_none()),
         "fixture must exercise offscreen acquisition"
     );
     let first = directory.path().join("roll-0.exr");

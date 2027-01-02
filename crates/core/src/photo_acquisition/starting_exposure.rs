@@ -89,7 +89,7 @@ pub(crate) fn digital_reference(
     context: &Context,
     queue: &Queue,
 ) -> ReferenceExposure {
-    let preview = crate::embedded_preview::read(source.path(), source.info());
+    let preview = crate::embedded_preview::read(source.path(), &source.info());
     meter(&OnceLock::new(), preview, |preview| {
         measure(source, preview, context, queue, || false)
     })
@@ -111,7 +111,7 @@ fn measure(
     queue: &Queue,
     cancelled: impl Fn() -> bool,
 ) -> Result<ReferenceExposure, Error> {
-    let recipe = crate::source_recipe::SourceRecipe::from_capture(source, None);
+    let recipe = crate::source_recipe::SourceRecipe::from_pixels(source, None);
     let matrix = recipe.transforms().as_shot.ok_or(Error::UnusableSample(
         "Digital requires an as-shot camera white",
     ))?;

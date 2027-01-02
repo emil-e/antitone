@@ -72,7 +72,7 @@ fn run_export(
             request
                 .photos
                 .iter()
-                .all(|photo| matches!(photo.input, Input::Acquire(_))),
+                .all(|photo| photo.input.lease().is_none()),
             "metadata-only fixture must exercise captured source acquisition"
         );
         editor.export_photos(request, cx);
@@ -106,7 +106,7 @@ fn failed_bayer_acquisition_preserves_the_destination_and_allows_cold_retry() {
     let mut settings = draft(directory.path());
     settings.collision = Collision::Replace;
     let request = editor.capture_export(&settings).unwrap();
-    assert!(matches!(request.photos[0].input, Input::Acquire(_)));
+    assert!(request.photos[0].input.lease().is_none());
     let destination = request.photos[0].path.clone();
     std::fs::write(&destination, b"original").unwrap();
 
@@ -261,7 +261,7 @@ fn cold_export_binds_captured_framing_and_flat_field_after_acquisition() {
     options.scope = Scope::Selected;
     options.precision = ExrPrecision::Full;
     let request = editor.capture_export(&options).unwrap();
-    assert!(matches!(request.photos[0].input, Input::Acquire(_)));
+    assert!(request.photos[0].input.lease().is_none());
     assert!(editor.document.accepted().known_info(id).is_err());
     assert!(reads.lock().unwrap().is_empty());
 
@@ -291,7 +291,7 @@ fn cold_export_binds_captured_framing_and_flat_field_after_acquisition() {
     let pipeline = Pipeline::new(
         input,
         roll,
-        crate::source_recipe::SourceRecipe::from_capture(&scan, None).scan_basis(),
+        crate::source_recipe::SourceRecipe::from_pixels(&scan, None).scan_basis(),
     )
     .unwrap();
     let composition = Composition::with_crop(
@@ -357,7 +357,13 @@ fn selected_cold_export_ignores_unselected_render_failure_and_all_scope_reports_
             }
             document.project.photos[1].id
         };
-        let expected_read = editor.document.accepted().capture_path(good).unwrap();
+        let expected_read = editor
+            .document
+            .accepted()
+            .capture_path(good)
+            .unwrap()
+            .canonicalize()
+            .unwrap();
         let before = editor.document.accepted().project.clone();
         let selected = editor.document.view().id();
         let mut selected_draft = draft(directory.path());

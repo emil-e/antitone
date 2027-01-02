@@ -275,7 +275,7 @@ fn digital_draft_reuses_the_negative_proxy_and_meters_only_for_a_grade() {
         pollster::block_on(async {
             let request = acquisition
                 .photos
-                .proxy(raw.path(), source.facts.clone(), Priority::Visible)
+                .proxy(source.facts.clone(), Priority::Visible)
                 .await
                 .unwrap();
             request
@@ -623,7 +623,7 @@ fn retiring_visible_gpu_demand_keeps_document_cpu_completion_and_disk_publicatio
     with_application(editor, |app| {
         app.enter(|editor, access| begin(editor, access, vec![first]));
         let held = control.wait_in(app, Duration::from_secs(10));
-        assert_eq!(held.key.path(), path);
+        assert_eq!(held.key.file(), &FileKey::new(&path));
         assert_eq!(held.priority, Priority::Visible);
         app.enter(|editor, access| {
             editor.thumbnail_pass(&egui::Context::default(), Default::default(), access);
@@ -678,14 +678,14 @@ fn document_replacement_retires_old_publication_without_stopping_the_shared_work
     with_application(editor, |app| {
         app.enter(|editor, access| begin(editor, access, Vec::new()));
         let old = control.wait_in(app, Duration::from_secs(10));
-        assert_eq!(old.key.path(), old_path);
+        assert_eq!(old.key.file(), &FileKey::new(&old_path));
         assert_eq!(old.priority, Priority::Eager);
         app.enter(|editor, access| {
             editor.document = editor.replacement(second);
             begin(editor, access, Vec::new());
         });
         let next = control.wait_in(app, Duration::from_secs(10));
-        assert_eq!(next.key.path(), next_path);
+        assert_eq!(next.key.file(), &FileKey::new(&next_path));
         assert_eq!(next.priority, Priority::Eager);
         assert!(old_store.upgrade().is_none());
         assert!(old.is_retired());
@@ -781,7 +781,7 @@ fn application_shutdown_retires_acquired_thumbnail_before_disk_publication() {
     with_application(editor, |app| {
         app.enter(|editor, access| begin(editor, access, Vec::new()));
         let held = control.wait_in(app, Duration::from_secs(10));
-        assert_eq!(held.key.path(), path);
+        assert_eq!(held.key.file(), &FileKey::new(&path));
         assert_eq!(held.priority, Priority::Eager);
         app.close_execution();
         assert!(held.is_retired());

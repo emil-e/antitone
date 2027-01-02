@@ -13,6 +13,8 @@ fn fixture(name: &str) -> std::path::PathBuf {
     std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
         .join("tests/fixtures/raw")
         .join(name)
+        .canonicalize()
+        .unwrap()
 }
 
 #[test]

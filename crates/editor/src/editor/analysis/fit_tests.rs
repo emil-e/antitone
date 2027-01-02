@@ -69,7 +69,7 @@ fn reviewed_fit_with_browsing(hold_source: bool) {
         });
         let held = hold_source.then(|| {
             let held = control.wait_in(app, LIMIT);
-            assert_eq!(held.key.path(), next_path);
+            assert_eq!(held.key.file(), &crate::capture::FileKey::new(&next_path));
             assert_eq!(held.priority, capture_loading::Priority::Foreground);
             held
         });

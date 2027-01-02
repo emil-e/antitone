@@ -210,7 +210,7 @@ fn an_effect_reaches_every_photograph_before_the_lut_without_changing_measuremen
         .unwrap(),
     );
     let recipe = project.image_recipe_for_capture(id, &scan, None).unwrap();
-    recipe.neutral.source.require_capture(&scan).unwrap();
+    recipe.neutral.source.require_source(&scan).unwrap();
     let recipe = Arc::new(recipe);
     let capture = PhotographRequest::Recipe(recipe.clone());
     let light = crate::photographic::camera::camera_source(&scan).unwrap();
@@ -582,8 +582,8 @@ fn reduced_negative_detail_denoises_after_reconstruction_and_export_before_it() 
     let light = evaluation::source(Arc::new(NoisyLight(area.try_into().unwrap())));
     let recipe = |project: &Project| {
         let mut recipe = project.fixture_recipe(id, area.into()).unwrap();
-        recipe.neutral.source = crate::source_recipe::SourceRecipe::capture(
-            crate::capture::CaptureInfo::synthetic(area, DMat3::IDENTITY.to_cols_array_2d()).into(),
+        recipe.neutral.source = crate::source_recipe::SourceRecipe::supplied_capture(
+            crate::capture::CaptureInfo::synthetic(area, DMat3::IDENTITY.to_cols_array_2d()),
             recipe.neutral.source.correction().cloned(),
         );
         recipe

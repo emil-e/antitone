@@ -153,14 +153,13 @@ mod tests {
             glam::DMat3::IDENTITY.to_cols_array_2d(),
         );
         use crate::source_recipe::{Inputs, SourceRecipe};
-        let capture = Inputs::Capture(binding.clone().into());
+        let capture = Inputs::Capture(binding.clone());
         let rgb = Inputs::Rgb(Box::new(std::array::from_fn(|_| capture.clone())));
-        let mut recipe = SourceRecipe::from_bindings(rgb.clone()).unwrap();
+        let mut recipe = SourceRecipe::supplied(rgb.clone()).unwrap();
         recipe.set_correction(Some(field.clone()));
-        let single = SourceRecipe::capture(binding.into(), Some(field));
+        let single = SourceRecipe::supplied_capture(binding, Some(field));
         let nested =
-            SourceRecipe::from_bindings(Inputs::Rgb(Box::new([rgb, capture.clone(), capture])))
-                .unwrap();
+            SourceRecipe::supplied(Inputs::Rgb(Box::new([rgb, capture.clone(), capture]))).unwrap();
         let nominal = crate::capture::MAX_SOURCE_GAIN;
         assert_eq!(single.source_gain(), nominal);
         assert_eq!(recipe.source_gain(), 3. * nominal);

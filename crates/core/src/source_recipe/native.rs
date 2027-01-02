@@ -1,8 +1,11 @@
 //! An inspected source and a lease on all the physical captures it needs.
-use super::{CaptureBinding, Inputs, SourceRecipe};
+use super::{Inputs, Source, SourceRecipe};
 use crate::{
     Error,
-    capture::{CaptureInfo, CaptureKey, CaptureProvider, FileKey, LoadedCapture, Priority},
+    capture::{
+        CaptureInfo, CaptureKey, CaptureProvider, FileKey, LoadedCapture, Priority,
+        camera_basis::CameraTransforms,
+    },
 };
 use std::{path::Path, sync::Arc};
 
@@ -18,38 +21,37 @@ impl<T> Inputs<T> {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct SourceKey(Arc<Inspected>);
-
-#[derive(Debug, PartialEq)]
-struct Inspected {
-    inputs: Inputs<CaptureKey>,
-    info: CaptureInfo,
-}
+pub struct SourceKey(Arc<Inputs<CaptureKey>>);
 
 impl SourceKey {
     pub fn new(inputs: Inputs<CaptureKey>) -> Result<Self, Error> {
         inputs.require_frame(|capture| capture.info().area)?;
-        let info = match &inputs {
-            Inputs::Capture(key) => key.info().clone(),
-            // The component profiles describe the cameras, not their channel sums.
-            Inputs::Rgb(_) => CaptureInfo {
-                area: inputs.first().info().area,
-                transforms: *super::RGB_VIEW,
-                acquisition: Default::default(),
-            },
-        };
-        Ok(Self(Arc::new(Inspected { inputs, info })))
+        Ok(Self(Arc::new(inputs)))
     }
 
     pub fn inputs(&self) -> &Inputs<CaptureKey> {
-        &self.0.inputs
+        &self.0
     }
 
-    pub fn info(&self) -> &CaptureInfo {
-        &self.0.info
+    pub fn area(&self) -> [u32; 4] {
+        self.inputs().first().info().area
     }
 
-    /// The representative locator is for naming, never a source identity.
+    /// A constructed RGB source has no camera characterization of its own.
+    pub fn capture_info(&self) -> Option<&CaptureInfo> {
+        self.inputs().single().map(CaptureKey::info)
+    }
+
+    pub fn transforms(&self) -> &CameraTransforms {
+        self.capture_info()
+            .map_or(&*super::RGB_VIEW, |info| &info.transforms)
+    }
+
+    pub fn scan_basis(&self) -> crate::processing::InputBasis {
+        super::scan_basis(self.capture_info())
+    }
+
+    /// The first physical input, not the identity of a constructed source.
     pub fn path(&self) -> &Path {
         self.inputs().first().path()
     }
@@ -61,6 +63,30 @@ impl SourceKey {
     pub fn matches(&self, source: &impl SourcePixels) -> bool {
         self.inputs()
             .corresponds(&source.source_inputs(), |key, capture| key.matches(capture))
+    }
+
+    #[cfg(all(feature = "gpu", feature = "project"))]
+    pub(crate) fn leased(&self, cache: &crate::capture::PixelCache) -> Option<Arc<LoadedSource>> {
+        fn lease(
+            inputs: &Inputs<CaptureKey>,
+            cache: &crate::capture::PixelCache,
+        ) -> Option<Inputs<Arc<LoadedCapture>>> {
+            Some(match inputs {
+                Inputs::Capture(key) => Inputs::Capture(cache.leased(key)?),
+                Inputs::Rgb(inputs) => {
+                    let [r, g, b] = inputs.as_ref();
+                    Inputs::Rgb(Box::new([
+                        lease(r, cache)?,
+                        lease(g, cache)?,
+                        lease(b, cache)?,
+                    ]))
+                }
+            })
+        }
+        Some(Arc::new(LoadedSource {
+            key: self.clone(),
+            inputs: lease(self.inputs(), cache)?,
+        }))
     }
 
     pub async fn load(
@@ -116,19 +142,37 @@ fn acquisition_evidence_identifies_the_capture_not_an_rgb_composite() {
     })));
     let rgb = SourceKey::new(inputs).unwrap();
     assert_eq!(rgb.inputs().first().info(), &info);
-    assert_eq!(rgb.info().acquisition, Default::default());
+    assert!(rgb.capture_info().is_none());
+    assert_eq!(rgb.transforms(), &*super::RGB_VIEW);
+    assert_eq!(rgb.scan_basis(), InputBasis::SummedRgb);
     assert_eq!(
         SourceRecipe::from_key(&rgb).scan_basis(),
         InputBasis::SummedRgb
     );
 }
 
+#[test]
+fn original_recipes_preserve_channel_identity_even_with_identical_camera_properties() {
+    let info = CaptureInfo::synthetic([2, 4, 16, 16], glam::DMat3::IDENTITY.to_cols_array_2d());
+    let keys = ["red", "green", "blue"]
+        .map(|name| Inputs::Capture(CaptureKey::new(Path::new(name), &info)));
+    let original = SourceKey::new(Inputs::Rgb(Box::new(keys.clone()))).unwrap();
+    let [red, green, blue] = keys;
+    let swapped = SourceKey::new(Inputs::Rgb(Box::new([red, blue, green]))).unwrap();
+    let recipe = SourceRecipe::from_key(&original);
+    assert!(recipe.matches_key(&original));
+    assert!(!recipe.matches_key(&swapped));
+
+    let supplied = SourceRecipe::supplied(original.inputs().map(|key| key.info().clone())).unwrap();
+    assert_eq!(recipe.area(), supplied.area());
+    assert_eq!(recipe.scan_basis(), supplied.scan_basis());
+    assert_eq!(recipe.transforms(), supplied.transforms());
+    assert_ne!(recipe, supplied);
+}
+
 impl From<CaptureKey> for SourceKey {
     fn from(key: CaptureKey) -> Self {
-        Self(Arc::new(Inspected {
-            info: key.info().clone(),
-            inputs: Inputs::Capture(key),
-        }))
+        Self(Arc::new(Inputs::Capture(key)))
     }
 }
 
@@ -146,12 +190,12 @@ impl LoadedSource {
         &self.key
     }
 
-    pub fn info(&self) -> &CaptureInfo {
-        self.key.info()
+    pub fn transforms(&self) -> &CameraTransforms {
+        self.key.transforms()
     }
 
     pub fn area(&self) -> crate::geometry::SourceRegion {
-        self.info().area.into()
+        self.key.area().into()
     }
 
     pub fn capture_flip(&self) -> Result<i32, crate::capture::Error> {
@@ -193,7 +237,7 @@ impl SourcePixels for LoadedCapture {
     }
 
     fn source_key(&self) -> SourceKey {
-        CaptureKey::for_load(self.path(), self.file().clone(), self.info()).into()
+        CaptureKey::from_file(self.file().clone(), self.info()).into()
     }
 }
 
@@ -219,11 +263,8 @@ impl<T: SourcePixels + Send> SourcePixels for Arc<T> {
 
 impl SourceRecipe {
     pub fn from_key(key: &SourceKey) -> Self {
-        let binding = key.inputs().map(|capture| {
-            CaptureBinding::from_file(capture.info().clone(), capture.file().path())
-        });
         Self {
-            binding,
+            source: Source::Original(key.clone()),
             correction: None,
         }
     }
@@ -232,30 +273,41 @@ impl SourceRecipe {
         pixels: &impl SourcePixels,
         correction: Option<Arc<crate::flat_field::FlatField>>,
     ) -> Self {
-        let mut recipe = Self::from_key(&pixels.source_key());
-        recipe.correction = correction;
-        recipe
+        Self {
+            source: Source::Original(pixels.source_key()),
+            correction,
+        }
     }
 
     pub fn matches_key(&self, key: &SourceKey) -> bool {
-        self.binding.corresponds(key.inputs(), |binding, capture| {
-            binding.matches_file(capture.file().path()) && &binding.info == capture.info()
-        })
+        match &self.source {
+            Source::Original(expected) => expected == key,
+            Source::Supplied(inputs) => {
+                inputs.corresponds(key.inputs(), |info, capture| info == capture.info())
+            }
+        }
     }
 
     pub fn require_source(&self, source: &impl SourcePixels) -> Result<(), Error> {
         let inputs = source.source_inputs();
-        if !self.binding.corresponds(&inputs, |binding, capture| {
-            binding.matches_file(capture.path())
-        }) {
-            return Err(Error::Raw(
-                "captured recipe belongs to a different source file".into(),
-            ));
-        }
-        if !self
-            .binding
-            .corresponds(&inputs, |binding, capture| &binding.info == capture.info())
-        {
+        let compatible = match &self.source {
+            Source::Original(key) => {
+                if !key
+                    .inputs()
+                    .corresponds(&inputs, |key, capture| key.file() == capture.file())
+                {
+                    return Err(Error::Raw(
+                        "captured recipe belongs to a different source file".into(),
+                    ));
+                }
+                key.inputs()
+                    .corresponds(&inputs, |key, capture| key.info() == &capture.info())
+            }
+            Source::Supplied(expected) => {
+                expected.corresponds(&inputs, |info, capture| info == &capture.info())
+            }
+        };
+        if !compatible {
             return Err(Error::Raw(
                 "captured recipe differs from captured source".into(),
             ));

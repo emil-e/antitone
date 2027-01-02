@@ -34,7 +34,7 @@ impl Default for NativeOnly {
 impl CaptureProvider for NativeOnly {
     fn inspect(
         &self,
-        request: capture::InspectionRequest,
+        request: capture::FileKey,
     ) -> BoxFuture<'_, Result<capture::InspectedHeader, capture::Error>> {
         self.inspections.fetch_add(1, Ordering::Relaxed);
         Box::pin(async move {
@@ -90,7 +90,7 @@ fn cold_grid_and_capture_pose_come_from_one_native_lease_without_a_metering_prev
             .unwrap()
     };
     let sample = acquire();
-    let transforms = &facts.info().unwrap().transforms;
+    let transforms = facts.known_key().unwrap().transforms();
     assert_ne!(transforms.as_shot.unwrap(), transforms.unity);
     assert_eq!(
         sample.scan_basis,
@@ -105,7 +105,7 @@ fn cold_grid_and_capture_pose_come_from_one_native_lease_without_a_metering_prev
             ..Default::default()
         })
     );
-    assert_eq!(sample.grid.area(), facts.info().unwrap().area.into());
+    assert_eq!(sample.grid.area(), facts.known_key().unwrap().area().into());
     assert_eq!(retained.retained_bytes(), sample.grid.retained_bytes());
     let reused = acquire();
     assert!(Arc::ptr_eq(&sample.grid, &reused.grid));
@@ -164,7 +164,7 @@ fn rgb_grid_samples_the_whole_source_and_reordering_a_nonfirst_input_retires_it(
     );
     assert_eq!(
         original.scan_basis.matrix(),
-        original.key.info().transforms.unity
+        original.key.transforms().unity
     );
     assert_eq!(provider.loads.load(Ordering::Relaxed), 3);
     let reused = acquire(&document);
@@ -229,15 +229,11 @@ fn a_cold_grid_ignores_the_roll_flat_field_and_survives_its_removal() {
 }
 
 #[test]
-fn a_matching_locator_cannot_substitute_for_the_registered_file() {
+fn matching_camera_info_cannot_substitute_for_the_registered_file() {
     let requested = crate::raw_fixture::bayer_dng();
     let other = crate::raw_fixture::bayer_dng();
     let native = LoadedCapture::open(other.path()).unwrap();
-    let key = CaptureKey::for_load(
-        native.path(),
-        capture::FileKey::new(requested.path()),
-        native.info(),
-    );
+    let key = CaptureKey::new(requested.path(), &native.info());
     let result = block_on(capture_grid(
         key.into(),
         LoadedSource::capture(native),
@@ -435,7 +431,7 @@ fn cacheless_waiters_share_acquisition_and_grid_when_one_cancels() {
 fn retiring_a_running_capture_keeps_the_native_lease_until_the_worker_stops() {
     let raw = crate::raw_fixture::bayer_dng();
     let native = LoadedCapture::open(raw.path()).unwrap();
-    let key = CaptureKey::capture(raw.path(), native.info()).unwrap();
+    let key = CaptureKey::new(raw.path(), &native.info());
     let weak = Arc::downgrade(&native);
     let (entered, started) = mpsc::channel();
     let (release, resume) = mpsc::channel();

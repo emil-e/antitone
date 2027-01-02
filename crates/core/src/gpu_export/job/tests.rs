@@ -458,13 +458,14 @@ fn immutable_worker_job_resolves_cold_repairs_skips_irrelevant_failures_and_hono
         assert_eq!(std::fs::read(&path).unwrap(), b"keep existing output");
         assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
     }
-    let mut wrong = scan.info().clone();
+    let mut wrong = scan.info();
     wrong.transforms.unity.x_axis *= 2.;
     let mut stale = project.image_recipe_for_capture(id, &scan, None).unwrap();
-    stale.neutral.source = crate::source_recipe::SourceRecipe::capture(
-        crate::source_recipe::CaptureBinding::from_file(wrong, scan.path()),
-        stale.neutral.source.correction().cloned(),
+    let correction = stale.neutral.source.correction().cloned();
+    stale.neutral.source = crate::source_recipe::SourceRecipe::from_key(
+        &crate::capture::CaptureKey::from_file(scan.file().clone(), wrong).into(),
     );
+    stale.neutral.source.set_correction(correction);
     assert!(
         write(
             &graph_renderer(&queue, &renderer),

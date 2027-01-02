@@ -39,7 +39,7 @@ impl Input {
             orientation: Some(Default::default()),
             ..Photo::from_capture(file.path().into())
         };
-        let key = CaptureKey::capture(file.path(), &info).unwrap();
+        let key = CaptureKey::new(file.path(), &info);
         Self { file, record, key }
     }
 
@@ -270,13 +270,13 @@ fn proxy_basis_rejection_does_not_replace_a_working_entry() {
         .unwrap();
     let mut expected = input.key.info().clone();
     expected.transforms.unity.x_axis.x += 0.01;
-    let wrong = CaptureKey::capture(input.file.path(), &expected).unwrap();
+    let wrong = CaptureKey::new(input.file.path(), &expected);
     assert!(store.publish_proxy(wrong, proxy.clone()).is_err());
     assert!(Arc::ptr_eq(&store.get_proxy(&input.key).unwrap(), &proxy));
 }
 
 #[test]
-fn exact_keys_follow_the_locator_and_frame_not_the_grade() {
+fn exact_keys_follow_the_file_and_frame_not_the_grade() {
     let mut input = Input::new();
     let before = input.key.clone();
     input.record.id = PhotoId(99);
@@ -285,10 +285,7 @@ fn exact_keys_follow_the_locator_and_frame_not_the_grade() {
         .edit(layers.records()[0].id, |layer| layer.grade.exposure = 2.0)
         .unwrap();
     assert_eq!(
-        {
-            CaptureKey::capture(&input.record.source.first_capture().path, input.key.info())
-                .unwrap()
-        },
+        CaptureKey::new(&input.record.source.first_capture().path, input.key.info()),
         before
     );
     let directory = tempfile::tempdir().unwrap();
@@ -300,10 +297,7 @@ fn exact_keys_follow_the_locator_and_frame_not_the_grade() {
     {
         let alias = directory.path().join("alias.dng");
         std::os::unix::fs::symlink(input.file.path(), &alias).unwrap();
-        assert_eq!(
-            CaptureKey::capture(&alias, input.key.info()).unwrap(),
-            before
-        );
+        assert_eq!(CaptureKey::new(&alias, input.key.info()), before);
     }
 }
 
@@ -582,12 +576,12 @@ fn alias_identity_is_captured_when_opened_not_reinterpreted_by_the_store() {
     let directory = tempfile::tempdir().unwrap();
     let alias = directory.path().join("alias.dng");
     std::os::unix::fs::symlink(a.file.path(), &alias).unwrap();
-    let captured = CaptureKey::capture(&alias, a.key.info()).unwrap();
+    let captured = CaptureKey::new(&alias, a.key.info());
     let source = a.source();
     let bytes = source.retained_bytes();
     std::fs::remove_file(&alias).unwrap();
     std::os::unix::fs::symlink(b.file.path(), &alias).unwrap();
-    let reopened = CaptureKey::capture(&alias, b.key.info()).unwrap();
+    let reopened = CaptureKey::new(&alias, b.key.info());
     assert_ne!(captured, reopened);
     let store = PixelCache::new(bytes);
     store

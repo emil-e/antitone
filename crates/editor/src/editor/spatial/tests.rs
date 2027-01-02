@@ -218,10 +218,11 @@ fn assert_once_per_source(counts: &CaptureStarts, document: &Document) {
     );
     for (path, count) in counts.iter() {
         assert!(
-            document
-                .project
-                .photo_ids()
-                .any(|id| document.capture_path(id).is_ok_and(|p| p == *path)),
+            document.project.photos.iter().any(|photo| document
+                .photo_facts(photo)
+                .files()
+                .leaves()
+                .any(|file| file.path() == path)),
             "unexpected source {}",
             path.display()
         );

@@ -104,7 +104,7 @@ pub(super) fn unprepared_fixture() -> (Editor, tempfile::TempDir) {
         .source = crate::project::Source::capture(path.clone());
     let info = {
         let mut ready = editor.document.view().loaded_mut().unwrap();
-        let info = ready.key().info().clone();
+        let info = ready.key().capture_info().unwrap().clone();
         *ready = ready.fixture_with_key(crate::capture::CaptureKey::new(&path, &info).into());
         info
     };
@@ -878,15 +878,10 @@ fn unavailable_photo_proposal_does_not_replace_a_manual_draft() {
     let viewport = e.document.view().viewport();
     {
         let mut ready = e.document.view().loaded_mut().unwrap();
-        let mut incompatible = ready.key().info().clone();
+        let mut incompatible = ready.key().capture_info().unwrap().clone();
         incompatible.transforms.unity.x_axis.x *= 1.01;
         *ready = ready.fixture_with_key(
-            crate::capture::CaptureKey::for_load(
-                ready.key().path(),
-                ready.key().file().clone(),
-                &incompatible,
-            )
-            .into(),
+            crate::capture::CaptureKey::from_file(ready.key().file().clone(), incompatible).into(),
         );
     }
     with_application(e, |app| {

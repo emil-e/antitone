@@ -14,7 +14,7 @@ pub fn reference(
     context: &Context,
     queue: &Queue,
 ) -> Result<DVec3, Error> {
-    if !Rect::from(source.source_key().info().area).contains_region(region) {
+    if !Rect::from(source.source_key().area()).contains_region(region) {
         return Err(Error::InvalidParameter(
             "view region is outside the photographic frame",
         ));
@@ -37,7 +37,7 @@ pub fn reference_coverage(
     context: &Context,
     queue: &Queue,
 ) -> Result<DVec3, Error> {
-    let area = source.source_key().info().area.into();
+    let area = source.source_key().area().into();
     if let Some(region) = coverage.exact_rectangle(area) {
         return reference(source, correction, region, context, queue);
     }

@@ -59,8 +59,8 @@ fn digital_batch_reuses_ready_exposure_and_resolves_an_unvisited_photo_with_froz
     let mut settings = draft(directory.path());
     settings.precision = ExrPrecision::Full;
     let request = editor.capture_export(&settings).unwrap();
-    assert!(matches!(request.photos[0].input, Input::Ready(_)));
-    assert!(matches!(request.photos[1].input, Input::Acquire(_)));
+    assert!(request.photos[0].input.lease().is_some());
+    assert!(request.photos[1].input.lease().is_none());
     let paths: Vec<_> = request
         .photos
         .iter()
@@ -114,10 +114,10 @@ fn digital_export_meters_an_existing_film_capture_without_reloading_it() {
     let mut settings = draft(directory.path());
     settings.precision = ExrPrecision::Full;
     let request = editor.capture_export(&settings).unwrap();
-    let Input::Ready(ready) = &request.photos[0].input else {
+    let Some(ready) = request.photos[0].input.lease() else {
         panic!("the loaded capture should survive a change of interpretation");
     };
-    assert!(Arc::ptr_eq(ready, &visit));
+    assert!(Arc::ptr_eq(ready.inputs().first(), visit.inputs().first()));
     let mut services = editor.output_services().unwrap();
     services.captures = ProviderFixture::observing(services.captures, |_, _| {
         panic!("metering should use the existing sensor data");
@@ -170,7 +170,7 @@ fn check_cold_batch(setup: crate::processing::CaptureSetup) {
             crate::scan::CameraReference::new(&scan, renderer.evaluation(), renderer.queue())
                 .unwrap();
         scans.push((
-            crate::source_recipe::SourceRecipe::from_capture(&scan, None).scan_basis(),
+            crate::source_recipe::SourceRecipe::from_pixels(&scan, None).scan_basis(),
             camera.sample([200, 200]).unwrap(),
         ));
     }

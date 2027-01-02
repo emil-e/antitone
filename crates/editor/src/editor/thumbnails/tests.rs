@@ -20,6 +20,10 @@ impl Thumbnails {
         self.images.borrow().ready_count(document, target)
     }
 
+    pub(in crate::editor) fn drawing_visible_cards(&self) -> bool {
+        !self.images.borrow().composing.borrow().is_empty()
+    }
+
     pub(super) fn finish_visible_draws(&self) {
         self.images.borrow().finish_visible_draws();
     }
@@ -96,9 +100,8 @@ fn controlled() -> (ThumbnailImages, mpsc::Receiver<Submission>) {
 pub(super) type ServiceResults = Vec<Result<Outcome, Stopped>>;
 
 // Standalone service input: no Editor command, continuation ownership or admission claim.
-pub(super) fn service_job(key: ImageKey, locator: PathBuf, render: bool) -> Job {
+pub(super) fn service_job(key: ImageKey, render: bool) -> Job {
     Job {
-        locator,
         cancelled: crate::cancellation::Cancellation::default(),
         ticket: Default::default(),
         key,
@@ -307,12 +310,12 @@ fn thumbnail_source_key_excludes_grading_but_checks_source_facts_for_pixel_reuse
         crate::project::Source::capture("moved.ARW".into());
     assert_ne!(key(&document, id), original);
     let mut candidate = original.clone();
-    let mut info = original.source.facts.info().unwrap().clone();
+    let mut info = original.source.store_key().unwrap().info().clone();
     info.transforms.unity.x_axis.x += 0.1;
     candidate.source.set_test_info(info);
     assert_ne!(candidate.source.store_key(), original.source.store_key());
     candidate = original.clone();
-    let mut info = original.source.facts.info().unwrap().clone();
+    let mut info = original.source.store_key().unwrap().info().clone();
     info.transforms.as_shot = None;
     candidate.source.set_test_info(info);
     assert_ne!(candidate.source.store_key(), original.source.store_key());
@@ -1021,8 +1024,7 @@ fn negative_source_preview_routes_libraw_and_sdk_viewing_white_to_canvas_and_car
             matches!(header.colour, crate::raw::capture::Colour::Profile(_)),
             uses_sdk
         );
-        let info = ready.info();
-        let transforms = info.transforms;
+        let transforms = ready.transforms();
         let balanced = transforms.as_shot.unwrap();
         // Both views start with the same camera light. Apply the display white
         // in AP1 and compare to the direct as-shot camera transform.
@@ -1035,10 +1037,7 @@ fn negative_source_preview_routes_libraw_and_sdk_viewing_white_to_canvas_and_car
             .project
             .photo(editor.document.view().id().unwrap())
             .unwrap();
-        let as_shot = info
-            .transforms
-            .viewing()
-            .transform(SourceWhiteBalance::AsShot);
+        let as_shot = transforms.viewing().transform(SourceWhiteBalance::AsShot);
         let actual = as_shot * unbalanced * display_gain;
         assert!(
             (actual - expected).abs().max_element() < 1e-12,
@@ -1350,7 +1349,7 @@ fn worker_completion_wakes_an_awaiting_service_consumer_without_frame_polling() 
         let mut thumbnails = ThumbnailImages::with_disk(device, queue, renderers, None);
         let document = fixture();
         let id = document.project.photos[0].id;
-        let job = service_job(key(&document, id), document.capture_path(id).unwrap(), true);
+        let job = service_job(key(&document, id), true);
         complete_service_request(&mut thumbnails, &document, job);
         assert!(thumbnails.processed.pending.is_none());
         assert!(matches!(
@@ -2290,7 +2289,7 @@ fn disk_worker_reuses_camera_pixels_for_resident_and_graded_cards() {
             renderers.clone(),
             Some(disk),
         );
-        let job = service_job(key(&document, id), path.clone(), true);
+        let job = service_job(key(&document, id), true);
         complete_service_request(&mut thumbnails, &document, job);
         assert_eq!(
             thumbnails.ready_count(&document, OutputTarget::DisplayP3),
@@ -2303,7 +2302,7 @@ fn disk_worker_reuses_camera_pixels_for_resident_and_graded_cards() {
             renderers.clone(),
             Some(disk::DiskCache::at(directory.path().join("cache"))),
         );
-        let job = service_job(key(&document, id), path.clone(), true);
+        let job = service_job(key(&document, id), true);
         complete_service_request(&mut positive, &document, job);
         assert!(
             positive

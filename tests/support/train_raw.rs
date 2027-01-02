@@ -10,7 +10,7 @@ pub fn load(context: &Context, queue: &Queue) -> (Arc<LoadedCapture>, Calibratio
         .unwrap_or_else(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../samples")));
     let dmin = LoadedCapture::open(&root.join("DSC04397.ARW")).unwrap();
     let matrix = dmin.info().transforms.unity;
-    let model = dmin.camera_model().to_owned();
+    let model = dmin.camera_model();
     let base = super::api::sampling::camera::reference(
         &dmin,
         None,

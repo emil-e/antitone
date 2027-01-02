@@ -65,7 +65,7 @@ fn mixed_import_preserves_negative_and_the_active_workspace() {
                     .unwrap()
                     .1
                     .matrix(),
-                source.info().transforms.unity
+                source.transforms().unity
             );
             assert_eq!(
                 editor.history_label(history::Direction::Undo),
@@ -94,7 +94,7 @@ fn mixed_import_preserves_negative_and_the_active_workspace() {
                     .unwrap()
                     .1
                     .matrix(),
-                source.info().transforms.unity
+                source.transforms().unity
             );
         });
     });
@@ -143,10 +143,7 @@ fn undo_and_reopen_restore_calibration_while_every_camera_can_acquire() {
         let negative_a = app
             .read(|editor| acquire(&editor.document, ids[0], &loader))
             .unwrap();
-        assert_ne!(
-            digital_b.info().transforms.unity,
-            negative_a.info().transforms.unity
-        );
+        assert_ne!(digital_b.transforms().unity, negative_a.transforms().unity);
         app.update(|editor| {
             let mut edit = editor.edit_project("Calibration fixture").unwrap();
             edit.update(|project| {

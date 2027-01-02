@@ -1021,7 +1021,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
                 editor.document.accepted().project.input.film_baseline(),
             )
         });
-        let basis = crate::source_recipe::SourceRecipe::from_capture(&scan, None).scan_basis();
+        let basis = crate::source_recipe::SourceRecipe::from_pixels(&scan, None).scan_basis();
         let (region, expected_ratios) = patches
             .iter()
             .find_map(|(region, rgb)| {

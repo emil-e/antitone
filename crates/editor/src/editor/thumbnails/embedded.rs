@@ -9,7 +9,6 @@ mod workflow_tests;
 
 struct Request {
     key: ThumbnailSourceKey,
-    locator: PathBuf,
     captures: Option<Arc<dyn crate::capture::CaptureProvider>>,
 }
 
@@ -35,17 +34,13 @@ async fn load_preview(request: Request, cancelled: Arc<AtomicBool>) -> Completio
     if cancelled.load(Ordering::Relaxed) {
         return Completion::Image(Ok(None));
     }
-    let Request {
-        key,
-        locator,
-        captures,
-    } = request;
+    let Request { key, captures } = request;
     let Some(captures) = captures else {
         return Completion::Stopped;
     };
 
     let photos = Photos { captures };
-    let source = match photos.source_key(&locator, &key.facts).await {
+    let source = match photos.source_key(&key.facts).await {
         Ok(native) => native,
         Err(error) => return Completion::Image(Err(error.to_string())),
     };
@@ -303,20 +298,12 @@ impl EmbeddedPreviews {
         })?;
 
         let key = ThumbnailSourceKey::for_document(document.project.photo(id).ok()?, document);
-        let locator = document.capture_path(id).ok()?;
         let cancelled = Arc::new(AtomicBool::new(false));
         self.pending = Some(Pending {
             cancelled: cancelled.clone(),
             _task: None,
         });
-        Some((
-            Request {
-                key,
-                locator,
-                captures,
-            },
-            cancelled,
-        ))
+        Some((Request { key, captures }, cancelled))
     }
 
     /// Consume a current completion, even if cancellation or changed inputs prevent publication.

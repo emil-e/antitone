@@ -538,7 +538,7 @@ fn working_pixel(harness: &Harness<'_, Editor>) -> DVec3 {
         input,
         roll,
         snapshot,
-        crate::source_recipe::SourceRecipe::from_capture(&scan, None).scan_basis(),
+        crate::source_recipe::SourceRecipe::from_pixels(&scan, None).scan_basis(),
     )
     .unwrap()
     .apply(pixel, point)
@@ -825,7 +825,7 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
         harness.read(|editor| assert_eq!(editor.document.view().id(), Some(ids[1])));
         harness.read(|editor| {
             let ready = editor.document.view().loaded().unwrap();
-            assert_eq!(ready.info(), scan.info());
+            assert_eq!(*ready.key().capture_info().unwrap(), scan.info());
             let document = editor.document.accepted();
             assert!(document.exposure_slot(ids[1]).get().is_none());
             let recipe = editor.document.view().photograph().unwrap();
@@ -1124,13 +1124,13 @@ fn switch_to_negative_after_file_removal(keep_active: bool) {
                     < 1e-6
             );
             assert_ne!(
-                ready.info().transforms.as_shot.unwrap(),
-                ready.info().transforms.unity
+                ready.transforms().as_shot.unwrap(),
+                ready.transforms().unity
             );
             (
                 editor.document.view().id(),
                 editor.document.accepted().project.photos.clone(),
-                Arc::downgrade(&ready),
+                Arc::downgrade(ready.inputs().first()),
             )
         });
         std::fs::remove_file(&path).unwrap();
@@ -1180,7 +1180,10 @@ fn switch_to_negative_after_file_removal(keep_active: bool) {
             assert_eq!(editor.document.view().id(), source);
             if keep_active {
                 let ready = editor.document.view().loaded().unwrap();
-                assert!(Arc::ptr_eq(&capture.upgrade().unwrap(), &ready));
+                assert!(Arc::ptr_eq(
+                    &capture.upgrade().unwrap(),
+                    ready.inputs().first()
+                ));
             } else {
                 assert!(editor.document.view().loaded().is_none());
             }

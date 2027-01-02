@@ -49,7 +49,10 @@ fn authored_capture_balance_is_per_source_across_input_stage_switches() {
                 scan.raw().header().colour.capture_balance(),
                 Some([balance[0] / balance[1], 1., balance[2] / balance[1]])
             );
-            assert_eq!(document.capture_key(source.id).unwrap().info(), scan.info());
+            assert_eq!(
+                document.capture_key(source.id).unwrap().info(),
+                &scan.info()
+            );
             let recipe = document.image_recipe(source.id).unwrap();
             let transforms = &scan.info().transforms;
             let expected = if input.is_negative() {

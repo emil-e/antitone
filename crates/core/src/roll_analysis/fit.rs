@@ -308,7 +308,7 @@ mod tests {
             picture: vec![base * DVec3::new(0.25, 0.38, 0.43); 512],
         };
         use crate::capture::acquisition::{AcquisitionIcc, IccSource};
-        let mut info = scan.info().clone();
+        let mut info = scan.info();
         info.acquisition.icc = Some(AcquisitionIcc {
             source: IccSource::SilverFastPreview,
             slopes: glam::DMat3::from_rows(
@@ -317,7 +317,7 @@ mod tests {
                 DVec3::new(0.2, -0.26, 1.06),
             ),
         });
-        let linked = crate::source_recipe::SourceRecipe::capture(info.into(), None).scan_basis();
+        let linked = crate::source_recipe::SourceRecipe::supplied_capture(info, None).scan_basis();
         for scan_basis in [
             linked,
             glam::DMat3::IDENTITY.into(),

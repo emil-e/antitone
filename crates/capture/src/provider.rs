@@ -1,6 +1,6 @@
 use super::{
-    CaptureFuture, CaptureKey, CaptureProvider, Error, InspectedHeader, InspectionRequest,
-    PixelCache, PreviewFuture, PreviewLoader, PreviewResult, Priority,
+    CaptureFuture, CaptureKey, CaptureProvider, Error, FileKey, InspectedHeader, PixelCache,
+    PreviewFuture, PreviewLoader, PreviewResult, Priority,
 };
 use futures_util::future::BoxFuture;
 use std::sync::Arc;
@@ -49,10 +49,10 @@ impl PixelCache {
 }
 
 impl CaptureProvider for CaptureCache {
-    fn inspect(&self, request: InspectionRequest) -> BoxFuture<'_, Result<InspectedHeader, Error>> {
-        Box::pin(self.headers.inspect(request, |request| {
+    fn inspect(&self, file: FileKey) -> BoxFuture<'_, Result<InspectedHeader, Error>> {
+        Box::pin(self.headers.inspect(file, |file| {
             let backend = self.backend.clone();
-            Box::pin(async move { backend.inspect(request).await })
+            Box::pin(async move { backend.inspect(file).await })
         }))
     }
 
@@ -125,7 +125,7 @@ mod tests {
     fn scoped_and_cacheless_providers_share_one_acquisition_contract_without_sharing_retention() {
         let file = crate::raw_fixture::bayer_dng();
         let scan = LoadedCapture::open(file.path()).unwrap();
-        let key = CaptureKey::capture(file.path(), scan.info()).unwrap();
+        let key = CaptureKey::new(file.path(), &scan.info());
         let backend = Arc::new(Backend {
             capture: scan.clone(),
             calls: AtomicUsize::new(0),

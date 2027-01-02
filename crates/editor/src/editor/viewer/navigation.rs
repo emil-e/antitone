@@ -40,9 +40,9 @@ impl Viewer {
                 stage_changed,
             } => {
                 self.selection.restore(roll, photo, previous_index);
-                if self.selection.active() == before
-                    && before.is_some()
-                    && (stage_changed || !self.view().matches_source())
+                if let Some(id) = before
+                    && self.selection.active() == before
+                    && (stage_changed || !self.view().matches_source(&document, id))
                 {
                     self.restart(cx);
                     return;
@@ -91,20 +91,16 @@ impl Viewer {
     }
 
     pub(in crate::editor) fn restart(&mut self, cx: &Context<'_>) {
-        // Keep the old lease through admission: releasing it first can evict
-        // the next resident hit. A new interpretation can reuse physical work.
-        let previous = self.replace_visit();
         if self.selection.active().is_none() {
+            self.replace_visit();
             return;
         }
         let activity = cx.activity(ActivityOptions::new("Loading photo…"));
         let status = cx.status_handle();
-        let result = self
-            .view()
-            .start(previous.view(), &cx.executor(), move |view, result| {
-                drop(activity);
-                view.source_arrived(result, &status);
-            });
+        let result = self.start(&cx.executor(), move |view, result| {
+            drop(activity);
+            view.source_arrived(result, &status);
+        });
         if result.is_err() {
             cx.status("Application stopped");
         }

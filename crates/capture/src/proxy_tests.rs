@@ -99,7 +99,7 @@ fn the_proxy_grid_preserves_aspect_without_upscaling_or_including_the_origin_off
 
 #[test]
 fn restored_proxy_identity_tracks_storage_without_retaining_samples() {
-    let file = crate::FileKey::from_locator(Path::new("source.ARW"));
+    let file = crate::FileKey::new(Path::new("source.ARW"));
     let info = CaptureInfo::synthetic([0, 0, 1, 1], DMat3::IDENTITY.to_cols_array_2d());
     let restore =
         || CaptureProxy::from_verified_cache(file.clone(), &info, vec![[0x3c00; 3]]).unwrap();
@@ -108,7 +108,7 @@ fn restored_proxy_identity_tracks_storage_without_retaining_samples() {
     let identity = first.storage_identity();
     assert!(identity == first.clone().storage_identity());
     assert!(identity != restore().storage_identity());
-    assert_eq!(identity.file(), Some(file.path()));
+    assert_eq!(identity.file(), Some(&file));
     drop(first);
     assert!(identity.pixels.upgrade().is_none());
 }
@@ -117,18 +117,18 @@ fn restored_proxy_identity_tracks_storage_without_retaining_samples() {
 fn proxy_provenance_checks_the_file_frame_and_unity_basis() {
     let scan = authored_scan();
     let file = scan.file().clone();
-    let other = FileKey::from_locator(&scan.path().with_file_name("another.dng"));
+    let other = FileKey::new(&scan.path().with_file_name("another.dng"));
     let proxy = fixture_proxy(scan.clone()).unwrap();
     let restored =
-        CaptureProxy::from_verified_cache(file.clone(), scan.info(), proxy.encoded().to_vec())
+        CaptureProxy::from_verified_cache(file.clone(), &scan.info(), proxy.encoded().to_vec())
             .unwrap();
     for pixels in [&proxy, &restored] {
-        assert!(pixels.matches_provenance(&file, scan.info()));
-        assert!(!pixels.matches_provenance(&other, scan.info()));
-        let mut different = scan.info().clone();
+        assert!(pixels.matches_provenance(&file, &scan.info()));
+        assert!(!pixels.matches_provenance(&other, &scan.info()));
+        let mut different = scan.info();
         different.area[0] += 1;
         assert!(!pixels.matches_provenance(&file, &different));
-        different = scan.info().clone();
+        different = scan.info();
         different.transforms.unity.x_axis.x *= 2.;
         assert!(!pixels.matches_provenance(&file, &different));
     }

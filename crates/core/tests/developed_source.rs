@@ -43,7 +43,7 @@ fn the_decoded_capture_matches_inspection_and_yields_unbalanced_camera_light() {
     let source = LoadedCapture::open(file.path()).unwrap();
     assert_eq!(header.geometry.raster, [fixture::SIDE; 2]);
     assert_eq!(source.raw().header().geometry, header.geometry);
-    assert_eq!(source.info(), &CaptureInfo::from(&header));
+    assert_eq!(source.info(), CaptureInfo::from(&header));
     assert_eq!(source.area(), header.developed_area());
     assert_eq!(
         source.camera_model(),

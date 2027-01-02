@@ -96,8 +96,11 @@ fn cancelling_cold_export_retires_acquisition_and_preserves_a_readers_correction
     assert!(resources.pending());
     let source = editor.capture_source_context().unwrap();
     editor.document.cache.set_budget(0);
-    editor.document.view().set_loaded(None);
-    let request = editor.capture_export(&draft(directory.path())).unwrap();
+    // The reader still leases the first photo. Request only the cold second photo.
+    let second = editor.document.accepted().project.photos[1].id;
+    let mut request = editor.capture_export(&draft(directory.path())).unwrap();
+    request.photos.retain(|photo| photo.id == second);
+    assert!(request.photos[0].input.lease().is_none());
     let mut services = editor.output_services().unwrap();
     let (provider, held) = ProviderFixture::holding(services.captures.clone(), |_, _| true);
     services.captures = provider;

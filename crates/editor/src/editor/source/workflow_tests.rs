@@ -233,6 +233,8 @@ fn cancelling_measurement_waiting_for_source_withdraws_only_its_acquisition() {
 fn path() -> PathBuf {
     PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
         .join("tests/fixtures/raw/patches.dng")
+        .canonicalize()
+        .unwrap()
 }
 
 fn editor(provider: Arc<dyn CaptureProvider>) -> Editor {

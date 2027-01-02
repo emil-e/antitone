@@ -284,7 +284,7 @@ mod tests {
 
     fn key_for(path: &str, info: &CaptureInfo) -> CaptureKey {
         let path = Path::new(path);
-        CaptureKey::for_load(path, FileKey::from_locator(path), info)
+        CaptureKey::new(path, info)
     }
 
     fn fixture() -> (CaptureKey, CaptureProxy) {
@@ -300,7 +300,7 @@ mod tests {
     }
 
     #[test]
-    fn restart_reuses_unbalanced_samples_across_locators_and_viewing_whites() {
+    fn restart_reuses_unbalanced_samples_across_viewing_whites() {
         let directory = tempfile::tempdir().unwrap();
         let cache = DiskCache::at(directory.path().into());
         let (key, proxy) = fixture();
@@ -308,15 +308,14 @@ mod tests {
 
         let mut info = key.info().clone();
         info.transforms.as_shot = None;
-        let locator = Path::new("/alias.ARW");
-        let alias = CaptureKey::for_load(locator, key.file().clone(), &info);
+        let unbalanced = CaptureKey::from_file(key.file().clone(), info.clone());
         let cache = DiskCache::at(directory.path().into());
-        let restored = cache.load(&alias).unwrap().unwrap();
+        let restored = cache.load(&unbalanced).unwrap().unwrap();
         assert_eq!(restored.encoded(), proxy.encoded());
-        assert_eq!(restored.storage_identity().file(), Some(key.file().path()));
+        assert_eq!(restored.storage_identity().file(), Some(key.file()));
 
         info.transforms.unity.x_axis.x = 2.;
-        let changed = CaptureKey::for_load(locator, key.file().clone(), &info);
+        let changed = CaptureKey::from_file(key.file().clone(), info.clone());
         assert!(cache.load(&changed).unwrap().is_none());
     }
 
@@ -353,7 +352,7 @@ mod tests {
         assert!(cache.load(&changed).unwrap().is_none());
         let mut info = key.info().clone();
         info.area = [1, 0, 2, 1];
-        let changed = CaptureKey::for_load(key.path(), key.file().clone(), &info);
+        let changed = CaptureKey::from_file(key.file().clone(), info.clone());
         assert!(cache.store(&changed, &restored).is_err());
         assert!(cache.load(&changed).unwrap().is_none());
         assert_eq!(
@@ -405,7 +404,7 @@ mod tests {
         cache.store(&key, &proxy).unwrap();
         let mut info = key.info().clone();
         info.transforms.unity.x_axis.x = 2.;
-        let other = CaptureKey::for_load(key.path(), key.file().clone(), &info);
+        let other = CaptureKey::from_file(key.file().clone(), info.clone());
         fs::copy(cache.path(&key).unwrap(), cache.path(&other).unwrap()).unwrap();
         assert!(cache.load(&other).is_err());
     }

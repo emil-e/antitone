@@ -207,7 +207,7 @@ fn explicit_digital_switch_prepares_reused_negative_pixels_before_ready() {
                 "changing interpretation must keep the original capture key"
             );
             assert!(
-                Arc::ptr_eq(&native, &ready),
+                Arc::ptr_eq(native.inputs().first(), ready.inputs().first()),
                 "Digital must meter the same selected capture"
             );
             let document = editor.document.accepted();

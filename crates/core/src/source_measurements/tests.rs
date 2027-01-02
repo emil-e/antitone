@@ -13,7 +13,7 @@ fn capture_owns_one_original_rgb_raster_without_a_native_lease() {
             .is_none()
     );
     let native = Arc::downgrade(&scan);
-    let source = SourceRecipe::from_capture(&scan, None);
+    let source = SourceRecipe::from_pixels(&scan, None);
     let input = SourceGrid::from_source(&source, &scan, &context, &queue, || false)
         .unwrap()
         .unwrap();
@@ -48,9 +48,9 @@ fn capture_owns_one_original_rgb_raster_without_a_native_lease() {
 fn original_measurements_require_matching_camera_properties() {
     let file = crate::raw::fixture::bayer_dng();
     let scan = LoadedCapture::open(file.path()).unwrap();
-    let mut info = scan.info().clone();
+    let mut info = scan.info();
     info.transforms.unity *= 2.;
-    let source = SourceRecipe::capture(info.into(), None);
+    let source = SourceRecipe::supplied_capture(info, None);
     assert!(matches!(source.original(&scan, None), Err(Error::Raw(_))));
 }
 
@@ -102,7 +102,7 @@ fn analysis_gathers_signed_sites_across_tiles_in_the_original_coordinate_system(
         [area.x, area.y, area.width, area.height],
         glam::DMat3::IDENTITY.to_cols_array_2d(),
     );
-    let source = SourceRecipe::capture(info.into(), None);
+    let source = SourceRecipe::supplied_capture(info, None);
     let stopped = SourceGrid::gather(&source, light.clone(), &context, &queue, || {
         ramp.reads.load(Ordering::Relaxed) != 0
     })
@@ -137,7 +137,7 @@ fn grid_keeps_original_source_positions() {
     let (device, queue) = crate::gpu::test_device();
     let context = Context::new(&device, Default::default());
     let scan = LoadedCapture::open(file.path()).unwrap();
-    let source = SourceRecipe::from_capture(&scan, None);
+    let source = SourceRecipe::from_pixels(&scan, None);
     let input = SourceGrid::from_source(&source, &scan, &context, &queue, || false)
         .unwrap()
         .unwrap();

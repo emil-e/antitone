@@ -6,8 +6,8 @@ use futures_channel::oneshot;
 pub(in crate::editor) fn capture_selected_demand(editor: &mut Editor) {
     let id = editor.document.view().id().expect("selected fixture photo");
     let document = editor.document.accepted();
-    editor.document.view().acquisition_mut().files =
-        Some(registered_files(&document, id).expect("registered fixture photo"));
+    editor.document.view().acquisition_mut().registration =
+        Some(registration(&document, id).expect("registered fixture photo"));
 }
 
 pub(in crate::editor) fn complete(editor: &mut Editor, result: Result<Arc<LoadedSource>, String>) {
