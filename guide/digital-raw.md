@@ -1,31 +1,30 @@
 # Edit a digital RAW photograph
 
-Use this walkthrough for a photograph taken with a digital camera, rather than a camera
-scan of a film negative. [Install Antitone](../README.md#download) before starting.
+For a camera scan of a negative, follow the [film walkthrough](getting-started.md) instead.
 
 ## 1. Add a RAW photograph
 
-Choose **File → Add Scans…** in a new project and select a camera RAW. Despite the menu
-name, it accepts digital photographs too. A Digital project can contain photographs
-from different cameras.
+In a new project, choose **File → Add Scans…** and select a digital RAW.
+You can mix photographs from different cameras in a Digital project.
 
-## 2. Grade the photograph
+## 2. Set up the photograph
 
-Open **Conversion** and select **Digital**. Antitone starts from the camera's as-shot white
-balance and uses the embedded preview as a brightness reference when available.
-Select the photograph in the filmstrip and open **Photo**. Start with **Exposure**,
-then try **Warmth** and **Tint** or the white balance eyedropper on an area that should
-be neutral.
+Choose **Conversion → Digital** to start with the camera’s as-shot white balance.
 
-To try a print, open **Rendering → Reproduction** and set **Process** to **Colour print**.
-Try different papers, or set **Process** back to **None** to bypass reproduction.
-Rendering choices apply to the entire project.
+In **Rendering → Reproduction**, choose **Colour print**. Start with the
+default paper and leave **Simulated negative** at **None**. Choose the paper
+before grading so you can judge your edits with its colour and contrast.
 
-## 3. Save and export
+## 3. Grade the photograph
 
-Choose **File → Save** to keep an editable project. To make a shareable image, select
-the photo and choose **File → Export… → Selected photos**. Choose a folder, **JPEG**
-and **sRGB**, then click **Export**.
+Open **Photo → Tone** and adjust **Exposure**. If the photograph looks too blue
+or too yellow, try **White balance → Warmth**.
 
-See [Photo controls](grading.md) for other adjustments and [Rendering and export](rendering-and-export.md)
-for other looks and file formats.
+## 4. Save and export
+
+Choose **File → Save** to keep an editable project. To share the photograph,
+open **File → Export…**, choose **Selected photos**, a folder, **JPEG** and
+**sRGB**, then click **Export**.
+
+To go further, [adjust part of the photograph](grading.md#adjustment-layers),
+[add grain](rendering-and-export.md#film-texture) or [compare different looks](rendering-and-export.md#reproduction).

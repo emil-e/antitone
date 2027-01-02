@@ -1,46 +1,57 @@
-# Documentation screenshots
+# Documentation photographs and screenshots
 
-The root README shows a finished photograph from the maintainer's Hasselblad roll. The
-user guide starts a fresh project from the same scans so readers can see what changes at
-each step. Keep the RAW scans and `.antitone` project private; publish only the captures
-and their `SOURCES.txt` record.
+The README shows a finished photograph from the maintainer’s Hasselblad roll. The
+walkthrough starts over with the same scans, light and orientation. It follows one
+valley frame from the source negative through Analyze and Auto-crop. The walkthrough
+selects Supra Endura before raising Photo exposure by 0.25 EV. The scope and local
+tool examples show that same grade with the paper active.
 
-## Regenerate
+## Capture the windows
 
-1. Use the finished project for the roll `DSC04285.ARW`–`DSC04297.ARW`, with all 13 scans
-   available. The project in the README capture is named `Autumn in the mountains.antitone`.
-   The harness reads the project’s scan list and shared orientation for the walkthrough,
-   then reopens the saved project separately for the hero. It never saves to either project.
-2. After [native setup](../../docs/build-and-run.md#build-and-run), run from the repository root:
+Keep the RAW files and project private. Use a copy of the finished project named
+`Autumn in the mountains.antitone` with all 13 scans (`DSC04285.ARW`–`DSC04297.ARW`)
+available. The harness imports the scans into a fresh project for the walkthrough,
+then opens the saved project separately for the README. It saves neither project.
 
-   ```sh
-   ANTITONE_DOC_PROJECT='/absolute/path/to/Autumn in the mountains.antitone' \
-   ANTITONE_DOC_HERO=DSC04294.ARW ANTITONE_DOC_GUIDE_PHOTO=DSC04293.ARW \
-   ANTITONE_UI_CAPTURE="$PWD/.cache/doc-shots" \
-     cargo test --locked --release -p antitone-editor --lib \
-     editor::kittest_tests::guide_shots::documented_states_render
-   ```
+After [native setup](../../docs/build-and-run.md#build-and-run), run from the repository root:
 
-3. Inspect the PNGs before replacing the files here. The test checks that the states are
-   reachable and the views are settled, not that the photographs look right. Captures are
-   1440×900 at 1× with an sRGB preview; check the README hero at GitHub width too.
-4. Copy the PNGs and `SOURCES.txt` here, then run `python3 scripts/check-docs.py`.
+```sh
+ANTITONE_DOC_PROJECT='/absolute/path/to/Autumn in the mountains.antitone' \
+ANTITONE_DOC_HERO=DSC04294.ARW ANTITONE_DOC_GUIDE_PHOTO=DSC04293.ARW \
+ANTITONE_UI_CAPTURE="$PWD/.cache/doc-shots" \
+  cargo test --locked --release -p antitone-editor --lib \
+  editor::kittest_tests::guide_shots::documented_states_render
+```
 
-Without `ANTITONE_DOC_PROJECT`, the harness exercises the walkthrough on synthetic RAW
-fixtures and omits the hero. Keep those test-pattern shots under `.cache/`.
+Without `ANTITONE_DOC_PROJECT`, the test uses synthetic RAW fixtures and skips the
+hero, roll crop and local tools. Keep test-pattern shots under `.cache/`.
 
-## What to inspect
+## Frame and inspect
 
-| Capture | State to show |
-| --- | --- |
-| `readme-hero` | Finished hiker-and-dog frame in Photo, with the saved crop and grade. |
-| `getting-started-filmstrip` | Oriented source negative with the imported scans and no calibration yet. |
-| `analyze-review` | Manual Analyze with the shared Picture outline on an uncropped source negative. |
-| `window-overview` | Analyzed, cropped positives in the viewer and filmstrip, with Conversion open. |
-| `grading-photo` | The valley frame with its exposure refined in Photo, before adding a paper look. |
-| `viewer-bar` | Viewer help open over the same photograph. |
-| `rendering-paper` | Colour print with Supra Endura paper and Simulated negative set to None. |
-| `export-dialog` | The export options, with counts matching the filmstrip and current selection. |
+Run [frame-guide.py](../../scripts/frame-guide.py) with Python 3 and Pillow on a
+fresh capture directory. It writes a `framed/` subdirectory for review.
 
-All shots should be upright, with no pointer, spinner, or fallback previews where the
-walkthrough shows finished positives. The offscreen window omits the OS menu bar.
+```sh
+python3 scripts/frame-guide.py .cache/doc-shots
+```
+
+Check the four full windows at GitHub reading width. The hero should show the
+hiker and dog with the saved crop and grade. The walkthrough should show the
+same valley before and after inversion. Look for loading indicators, fallback
+thumbnails and stale scopes. The 1440×900 captures use an sRGB preview and omit
+the OS menu bar.
+
+The script crops the reference details from those same window dimensions.
+If the layout or the first dust suggestion changes, adjust the framing there.
+Check that:
+
+- Both the Analyze and Auto-crop outlines are visible against the film border.
+- The sky gradient shows both handles and the selected layer.
+- The highlighted dust patch matches the speck in the viewer. The enlarged
+  comparison shows that same spot with the repair and donor outlines.
+- Each scope includes the active icon and the whole trace.
+- The three valley pictures have identical framing and grading. Only Reproduction
+  changes: None, Supra Endura and Frontier Standard, in that order.
+
+Copy only the reviewed PNGs and `SOURCES.txt` from `framed/` here, then run
+`python3 scripts/check-docs.py`.

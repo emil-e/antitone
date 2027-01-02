@@ -2,10 +2,11 @@
 
 | Action | macOS | Windows |
 | --- | --- | --- |
+| [Settings](projects.md#settings) | Command+, | Ctrl+, |
 | New project | Command+N | Ctrl+N |
 | Open project | Command+O | Ctrl+O |
 | Add Scans | Shift+Command+I | Ctrl+Shift+I |
-| Close project | Command+W | Ctrl+W |
+| Close Window | Command+W | Ctrl+W |
 | Save | Command+S | Ctrl+S |
 | Save As | Shift+Command+S | Ctrl+Shift+S |
 | Undo | Command+Z | Ctrl+Z |

@@ -164,6 +164,21 @@ fn digital_photos_allow_manual_repair_but_not_find_dust() {
     });
 }
 
+pub(super) fn wait_patch(h: &mut Harness<'_, Editor>, rank: usize) {
+    let until = std::time::Instant::now() + Duration::from_secs(30);
+    while h
+        .query_by_label(&format!("Inspect candidate {rank}"))
+        .is_none_or(|node| node.accesskit_node().description().is_some())
+    {
+        assert!(
+            std::time::Instant::now() < until,
+            "visible patch {rank} did not render"
+        );
+        h.step();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 #[test]
 #[ignore = "requires a private ANTITONE_DUST_TEST_RAW with several findings"]
 fn private_find_dust_review_and_repaired_canvas() {
@@ -251,20 +266,6 @@ fn private_find_dust_review_and_repaired_canvas() {
                 e.status.get() == "Review the suggested locations"
             },
         );
-        let wait_patch = |h: &mut Harness<'_, Editor>, rank: usize| {
-            let until = std::time::Instant::now() + Duration::from_secs(30);
-            while h
-                .query_by_label(&format!("Inspect candidate {rank}"))
-                .is_none_or(|node| node.accesskit_node().description().is_some())
-            {
-                assert!(
-                    std::time::Instant::now() < until,
-                    "visible patch {rank} did not render"
-                );
-                h.step();
-                std::thread::sleep(Duration::from_millis(10));
-            }
-        };
         h.step();
         wait_patch(&mut h, 1);
         save_capture(&h.render().unwrap(), "find-fit");

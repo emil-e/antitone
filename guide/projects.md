@@ -4,34 +4,36 @@ An `.antitone` project stores your edits and references the original RAW files.
 Antitone does not copy or modify the RAWs. Keep the originals with your project
 when backing it up.
 
-## File commands
+## Saving and exporting
 
-| Command | What it does |
-| --- | --- |
-| **New** | Start a new project. |
-| **Open…** | Open a saved project. |
-| **Add Scans…** | Add RAW originals by reference. |
-| **Save** | Save the current edits to the project. |
-| **Save As…** | Save a separate project with the current edits. |
-| **Export…** | Write photographs to disk. Export does not save edits to the project. |
+Use **File → Add Scans…** or **+** in the filmstrip to add more originals.
+Apply any unfinished crop or other edit you want to keep before saving.
 
-Antitone asks what to do when you close a project with unsaved edits or choose an
-existing file as a new save destination. Apply any tool draft you want to keep
-before saving. See [Shortcuts](shortcuts.md) for keys.
+- **Save** records your calibration, corrections, grades, crops, repairs and
+  [rendering choices](rendering-and-export.md). The project embeds the LUT,
+  so you don’t need to keep the original LUT file with it.
+- **Save As…** lets you explore another grade in a separate project.
+- [**Export…**](rendering-and-export.md#export) writes photographs without
+  saving your edits to the project.
 
-## What the project keeps
-
-The project records accepted calibration, corrections, grades, crops, repairs, and
-rendering choices. It saves the [reproduction process](rendering-and-export.md#reproduction)
-and its settings, and embeds the imported LUT so you don't need the original LUT file.
-Viewer zoom, selection and source-inspection settings are for the current session.
-
-Exported files are separate from the project. If you change a grade after exporting,
-export again to write the revised image.
+Zoom, selection and source inspection settings last only for the session.
 
 ## Remove photographs from the project
 
-Select the photographs in the filmstrip, then right-click a thumbnail and choose
-**Remove selected photos…**. This removes their project edits as well as their
-entries in the filmstrip. It does not delete the original files. Use **Undo** to
-restore the entries and edits.
+Select the photographs in the filmstrip, right-click a thumbnail and choose
+**Remove selected photos…**. This removes the photographs and their edits
+from the project but leaves the RAW files on disk.
+
+## Settings
+
+Open **Antitone → Settings…** on macOS or **File → Settings…** on Windows.
+These limits apply across projects. They control what Antitone keeps for reuse,
+not its total memory use.
+
+- **CPU cache** holds decoded sources and previews in memory.
+- **GPU cache** holds intermediate images while you edit.
+- **Disk cache** keeps camera previews between sessions. Lowering its limit
+  removes older previews.
+
+Limits are in MiB. Set a limit to **0** to disable that cache, or click
+**Reset cache limits** to restore the defaults.

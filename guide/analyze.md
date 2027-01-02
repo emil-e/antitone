@@ -1,48 +1,45 @@
 # Analyze
 
-**Analyze roll…** in **Conversion → Calibration** sets a starting grade for the roll.
-It estimates film base and exposure. For colour negatives it also fits gamma balance
-and white balance. Check [Capture Setup](conversion.md#capture-setup) first.
-The resulting calibration applies across the roll, so differences between frames remain.
+Use **Conversion → Calibration → Analyze roll…** to set a common starting
+point for the roll. Analyze estimates film base and exposure, plus gamma
+balance and white balance for colour negatives. It uses one exposure for
+the roll rather than trying to make every frame equally bright.
 
-If possible, include clear, unexposed film around the picture. When too little
-clear film is visible, Analyze estimates the film base from picture shadows.
-Check the darkest parts of the positives: if the original scene had no deep
-shadows, the estimate can leave too little shadow detail.
+Use one camera, format and film stock per roll. Keep the scanning exposure,
+channel gains and resolution or copy magnification consistent. For colour,
+check [Capture Setup](conversion.md#capture-setup) first.
 
-You can run Analyze again without losing your Photo layers or masks. The new
-roll settings change the starting point for those edits, so check the result
-on frames you’ve already graded. **Undo** restores the previous roll settings.
+Running Analyze again keeps your Photo layers and masks. Check frames you’ve
+already graded: the same edits can look different over a new calibration.
 
 ## Choose a picture area
 
-If Analyze can't locate the picture, it asks you to draw inside it. You can also
-click **Set picture area for roll** beside **Analyze roll…** to retry a poor result.
+If Analyze can’t locate the picture, draw a rectangle inside it on the uncropped
+scan. To try this after a poor result, click **Set picture area for roll**
+beside **Analyze roll…**.
 
-Draw one rectangle on the uncropped scan, keeping the holder, clear border and
-gaps outside it. Include as much of the picture as you can. The same relative
-area applies to every scan, even if you've turned or cropped a photo. Browse the
-filmstrip to check the fit. Drag inside the outline to move it or drag an edge
-or corner to resize it for the whole roll.
+Include as much of the picture as possible without the holder, clear border
+or gaps. Check several frames in the filmstrip: the same relative area must
+fit every scan, even if you’ve turned or cropped some photographs.
 
-Click **Analyze roll** to use this area once. It doesn't crop your photographs.
-**Cancel** leaves the grade unchanged.
+Click **Analyze roll** to use the area for this measurement. It won’t crop
+your photographs.
 
 ![Analyze review showing the editable Picture outline on an uncropped negative](../assets/docs/analyze-review.png)
 
 ## Refine the result
 
-- **The roll is too bright or dark:** adjust **Exposure** in Conversion for a shared correction,
-  or in Photo if only one frame needs it.
-- **The whole roll has a colour cast:** check whether a holder, blank frame or exposed
-  leader is influencing the measurements. If the film base is dirty or the border too
-  narrow, [pick Dmin manually](conversion.md#calibration) from a clean part of
-  the film base. Use Conversion white balance for a shared correction.
-- **One frame has a cast:** use Photo white balance. If the colour belongs to the scene
-  (stage lighting, for example), you don't need to neutralize it.
+- **Too bright or dark?** Adjust **Exposure** in Conversion for the whole roll
+  or in Photo for one frame.
+- **Missing shadow detail?** If there’s too little clear film, Analyze estimates
+  the film base from picture shadows. That can push dark tones to black in a
+  scene with no deep shadows. Try [picking Dmin](conversion.md#calibration)
+  on a clean strip of clear film.
+- **Colour cast across the roll?** Check for a holder, blank frame or exposed
+  leader influencing the measurements. Use Conversion white balance for a
+  shared correction.
+- **Cast on one frame?** Use Photo white balance. If the colour belongs to the
+  scene, as with stage lighting, you may want to keep it.
 
-Use film from one camera, format and stock per roll. Keep the **scanning** exposure,
-channel gains and resolution (or copy magnification) the same. Scan one frame
-per file. The scan sizes and amounts of visible border can vary.
-
-See [how Analyze estimates a grade](../docs/roll-analysis.md) for the calculation.
+See [why Analyze works across a roll](../docs/roll-analysis.md) for the reasoning
+behind these estimates.

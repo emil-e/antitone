@@ -1,13 +1,14 @@
 use super::*;
 use crate::{
-    colour_treatments::colour_film::Paper, geometry::QuarterTurns, platform::menu::Action,
+    colour_treatments::colour_film::Paper, geometry::QuarterTurns, processing::CaptureSetup,
+    scopes::Plot,
 };
 use std::path::Path;
 mod photochemical;
 
 const WAIT: Duration = Duration::from_secs(600);
 
-/// The walkthrough starts with just the scans and their shared orientation. Opening the
+/// The walkthrough starts with just the scans, light and orientation. Opening the
 /// finished project is a separate capture, so its grade cannot leak into the walkthrough.
 #[test]
 fn documented_states_render() {
@@ -35,19 +36,16 @@ fn documented_states_render() {
                     .is_none()
             );
         });
-        wait_for_with_timeout(&mut harness, WAIT, |e| {
-            !e.document.view().preview().working.updating
-                && e.displayed_frame().is_some_and(|painted| {
-                    painted.view().capture().is_inspection()
-                        && e.canvas_layout().is_some_and(|(layout, _)| {
-                            painted.view().frame().composition == layout.composition
-                        })
-                })
-        });
-        stage(&mut harness, "Conversion");
-        capture(&mut harness, "getting-started-filmstrip");
-
         visit(&mut harness, roll.guide_photo);
+        stage(&mut harness, "Conversion");
+        if roll.finished.is_some() {
+            click(&mut harness, "Capture Setup");
+            workflow::enter_numeric(&mut harness, "Temperature", &roll.temperature.to_string());
+            click(&mut harness, "Capture Setup");
+        }
+        settle_filmstrip(&mut harness);
+        settle_inspection(&mut harness);
+        capture(&mut harness, "getting-started-filmstrip");
         analyze(&mut harness, roll.finished.is_none());
 
         if roll.finished.is_some() {
@@ -57,6 +55,8 @@ fn documented_states_render() {
             wait_for_with_timeout(&mut harness, WAIT, |e| {
                 e.document.auto_crop.reviewing() && !e.document.spatial.preparing()
             });
+            settle_view(&mut harness);
+            capture(&mut harness, "auto-crop");
             click(&mut harness, "Apply");
             wait_for(&mut harness, |e| !e.document.auto_crop.reviewing());
             harness.read(|editor| assert!(editor.photo_crop().is_some(), "{}", editor.status));
@@ -69,6 +69,8 @@ fn documented_states_render() {
         capture(&mut harness, "window-overview");
 
         visit(&mut harness, roll.guide_photo);
+        stage(&mut harness, "Rendering");
+        select_paper(&mut harness, roll.paper());
         stage(&mut harness, "Photo");
         settle_view(&mut harness);
         let exposure = harness.read(|e| e.photo_settings().exposure);
@@ -78,23 +80,31 @@ fn documented_states_render() {
         settle_positive(&mut harness);
         capture(&mut harness, "grading-photo");
 
-        click(&mut harness, "Viewer help");
-        assert!(egui::Popup::is_any_open(&harness.ctx));
-        capture(&mut harness, "viewer-bar");
-        harness.event(escape());
-        frames(&mut harness);
-        assert!(!egui::Popup::is_any_open(&harness.ctx));
+        for (plot, name) in [
+            (Plot::Vector, "scope-display"),
+            (Plot::SceneVector, "scope-scene"),
+            (Plot::Balance, "scope-balance"),
+            (Plot::Luma, "scope-waveform"),
+        ] {
+            workflow::select_scope(&mut harness, plot);
+            scope_binding::wait_scope(&mut harness);
+            capture(&mut harness, name);
+        }
 
         stage(&mut harness, "Rendering");
-        select_paper(&mut harness, roll.paper());
+        select_process(&mut harness, "None");
         settle_positive(&mut harness);
-        capture(&mut harness, "rendering-paper");
+        capture(&mut harness, "rendering-none");
+        select_process(&mut harness, "Frontier");
+        settle_positive(&mut harness);
+        capture(&mut harness, "rendering-frontier");
 
-        harness.update(|editor| editor.preferences.export_folder = Some("/exports".into()));
-        native_file_action(&mut harness, Action::Export);
-        wait_for(&mut harness, |e| e.document.export.form.is_some());
-        frames(&mut harness);
-        capture(&mut harness, "export-dialog");
+        if roll.finished.is_some() {
+            select_paper(&mut harness, roll.paper());
+            stage(&mut harness, "Photo");
+            settle_positive(&mut harness);
+            local_tools(&mut harness);
+        }
     });
     if let Some((path, index)) = &roll.finished {
         editor_harness_with_gpu(true, |mut harness, _, _, _| {
@@ -114,6 +124,7 @@ fn documented_states_render() {
 struct CaptureRoll {
     scans: Vec<PathBuf>,
     orientation: Orientation,
+    temperature: u16,
     guide_photo: usize,
     finished: Option<(PathBuf, usize)>,
 }
@@ -127,6 +138,7 @@ impl CaptureRoll {
                     flip_vertical: true,
                     ..Default::default()
                 },
+                temperature: CaptureSetup::DEFAULT_TEMPERATURE,
                 guide_photo: 1,
                 finished: None,
             };
@@ -146,8 +158,12 @@ impl CaptureRoll {
         };
         let guide_photo = find("ANTITONE_DOC_GUIDE_PHOTO");
         let hero = find("ANTITONE_DOC_HERO");
+        let Some(CaptureSetup::CameraWhite { temperature }) = project.input.capture_setup() else {
+            panic!("the walkthrough uses camera scans under white light");
+        };
         Self {
             scans,
+            temperature,
             orientation: project.input.scan_orientation(),
             guide_photo,
             finished: Some((path, hero)),
@@ -232,7 +248,8 @@ fn analyze(harness: &mut Harness<'_, Editor>, authored_fixture: bool) {
     harness.read(|e| assert!(e.document.analysis_review().is_some(), "{}", e.status));
     settle_inspection(harness);
     let image = harness.read(|e| e.canvas_layout().unwrap().0.image);
-    let inset = image.size() * 0.2;
+    // The scan includes more holder above and below the square negative than at its sides.
+    let inset = image.size() * egui::vec2(0.065, 0.215);
     drag(harness, image.min + inset, image.max - inset);
     harness.read(|e| assert!(e.test_pick_region().is_some()));
     capture(harness, "analyze-review");
@@ -269,22 +286,33 @@ fn settle_inspection(harness: &mut Harness<'_, Editor>) {
 }
 
 fn settle_positive(harness: &mut Harness<'_, Editor>) {
+    settle_filmstrip(harness);
+    settle_view(harness);
+}
+
+fn settle_filmstrip(harness: &mut Harness<'_, Editor>) {
     wait_for_with_timeout(harness, WAIT, |e| {
         e.document
             .thumbnails
             .ready_count(&e.document.accepted(), e.preview_target())
             == e.document.accepted().project.photos.len()
     });
-    settle_view(harness);
 }
 
-fn select_paper(harness: &mut Harness<'_, Editor>, paper: Paper) {
+fn select_process(harness: &mut Harness<'_, Editor>, process: &str) {
     let role = egui::accesskit::Role::ComboBox;
     scroll_to_control(harness, role, "Process");
     harness.get_by_role_and_label(role, "Process").click();
     frames(harness);
-    harness.get_by_label("Colour print").click();
+    harness
+        .get_by_role_and_label(egui::accesskit::Role::Button, process)
+        .click();
     frames(harness);
+}
+
+fn select_paper(harness: &mut Harness<'_, Editor>, paper: Paper) {
+    select_process(harness, "Colour print");
+    let role = egui::accesskit::Role::ComboBox;
     scroll_to_control(harness, role, "Paper");
     harness.get_by_role_and_label(role, "Paper").click();
     frames(harness);
@@ -310,11 +338,12 @@ fn write_capture_sources(roll: &CaptureRoll) {
     };
     let input = if let Some((_, index)) = &roll.finished {
         format!(
-            "{} real scans, {} to {}\nREADME hero: {} (saved project)\nWalkthrough: fresh import and Analyze; Photo and Rendering on {}",
+            "{} real scans, {} to {}\nREADME hero: {} (saved project)\nWalkthrough: fresh import, Camera White at {} K, Analyze, Auto-crop, Supra Endura, then Photo +0.25 EV on {}\nComparison: None, Supra Endura and Frontier Standard, no simulated negative",
             roll.scans.len(),
             file_label(&roll.scans[0]),
             file_label(roll.scans.last().unwrap()),
             file_label(&roll.scans[*index]),
+            roll.temperature,
             file_label(&roll.scans[roll.guide_photo]),
         )
     } else {
@@ -361,8 +390,56 @@ fn file_label(path: &Path) -> String {
     path.file_name().unwrap().to_string_lossy().into_owned()
 }
 
-fn escape() -> egui::Event {
-    super::super::ui::test_support::key(egui::Key::Escape).remove(0)
+fn local_tools(h: &mut Harness<'_, Editor>) {
+    adjustment_layers::show_layers(h);
+    click(h, "Add linear");
+    let image = h.read(|e| e.canvas_layout().unwrap().0.image);
+    let at = |y| image.lerp_inside(egui::vec2(0.5, y));
+    drag(h, at(0.13), at(0.39));
+    frames(h);
+    h.read(|e| assert!(e.masking(), "{}", e.status));
+    if !h.read(|e| e.document.viewer.visit.panel.layers.show_coverage()) {
+        h.get_by_label("Mask overlay").click();
+        frames(h);
+    }
+    capture(h, "sky-mask");
+    click(h, "Done");
+
+    click(h, "Find dust");
+    wait_for_with_timeout(h, WAIT, |e| {
+        assert!(e.finding_dust(), "{}", e.status);
+        e.status.get() == "Review the suggested locations"
+    });
+    click(h, "Inspect candidate 1");
+    wait_for_with_timeout(h, WAIT, |e| {
+        e.document.view().viewport().zoom == Some(1.) && e.document.view().preview().working.idle()
+    });
+    // The two visible patches render independently of the 100% canvas.
+    find_dust::wait_patch(h, 1);
+    find_dust::wait_patch(h, 2);
+    capture(h, "find-dust");
+    click(h, "Uncheck all");
+    h.get_by_label("#1").click();
+    frames(h);
+    click(h, "Create 1 repair");
+    wait_for_with_timeout(h, WAIT, |e| !e.finding_dust());
+    wait_for_repairs(h, 1);
+
+    click(h, "Repair");
+    let [x, y] = h.read(|e| {
+        let document = e.document.accepted();
+        let mask = &document
+            .repairs(e.document.view().id().unwrap())
+            .unwrap()
+            .repairs()[0]
+            .mask;
+        mask.selected_points().next().unwrap()
+    });
+    let point = egui::pos2(x as f32 + 0.5, y as f32 + 0.5);
+    click_photo_at(h, point, egui::Modifiers::NONE);
+    frames(h);
+    h.read(|e| assert!(e.selected_repair().is_some()));
+    capture(h, "repair");
 }
 
 /// Paints a few frames without waiting for idle: full-resolution thumbnail work
