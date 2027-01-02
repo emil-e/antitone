@@ -211,7 +211,7 @@ pub(crate) async fn apply_treatments(
 ) -> Result<Value, Error> {
     use crate::photographic::stages::look::Looks;
     if let Some(asset) = &treatments.lut {
-        image = Looks::apply_lut(image, looks.resource(asset.lut())?);
+        image = Looks::apply_lut(image, looks.imported(asset.lut()).await?);
     }
     if let Some(record) = &treatments.reproduction {
         let result = match record.resolve() {

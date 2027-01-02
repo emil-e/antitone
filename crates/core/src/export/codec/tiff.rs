@@ -3,8 +3,8 @@ use super::workspace;
 use crate::{
     Error,
     export::{
-        BlockOrder, CALLBACK_BLOCK, FileFormat, ImageSize, Overwrite, Plan, RenderTarget, Result,
-        Samples, Scanlines, failure, write_tiles,
+        CALLBACK_BLOCK, FileFormat, ImageSize, Overwrite, Plan, RenderTarget, Result, Samples,
+        Scanlines, failure, write_callback,
     },
     export_timing::timed,
     profiles,
@@ -158,48 +158,21 @@ pub fn tiff_encoded(
     overwrite: Overwrite,
     block: impl FnMut([u32; 2], [u32; 2]) -> Result<Vec<[u16; 3]>>,
 ) -> Result<()> {
-    tiff_encoded_checked(
-        (path, overwrite),
-        size,
-        target,
-        (BlockOrder::RowMajor, CALLBACK_BLOCK),
-        block,
-        || Ok(()),
-    )
-}
-
-#[cfg(all(test, target_os = "macos"))]
-pub(crate) fn tiff_encoded_ordered(
-    path: &Path,
-    size: ImageSize,
-    target: OutputTarget,
-    overwrite: Overwrite,
-    order: BlockOrder,
-    block: impl FnMut([u32; 2], [u32; 2]) -> Result<Vec<[u16; 3]>>,
-) -> Result<()> {
-    tiff_encoded_checked(
-        (path, overwrite),
-        size,
-        target,
-        (order, CALLBACK_BLOCK),
-        block,
-        || Ok(()),
-    )
+    tiff_encoded_checked((path, overwrite), size, target, block, || Ok(()))
 }
 
 pub(crate) fn tiff_encoded_checked(
     (path, overwrite): (&Path, Overwrite),
     size: ImageSize,
     target: OutputTarget,
-    layout: (BlockOrder, [u32; 2]),
     mut block: impl FnMut([u32; 2], [u32; 2]) -> Result<Vec<[u16; 3]>>,
     before_publish: impl FnOnce() -> Result<()>,
 ) -> Result<()> {
-    write_tiles(
+    write_callback(
         Plan::new(RenderTarget::Display(target), FileFormat::Tiff)?,
         (path, overwrite),
         size,
-        layout,
+        CALLBACK_BLOCK,
         |origin, extent| block(origin, extent).map(Samples::Rgb16),
         before_publish,
     )

@@ -83,6 +83,22 @@ impl Looks {
         self.cache.lock().unwrap().live()
     }
 
+    #[cfg(feature = "project")]
+    pub(crate) async fn imported(&self, lut: &Lut3D) -> Result<Arc<Lut>, Error> {
+        // A speculative first poll must neither upload nor wait on another upload.
+        let ready = self
+            .cache
+            .try_lock()
+            .ok()
+            .and_then(|cache| cache.cached(lut.id()));
+        if let Some(value) = ready {
+            self.remember(&value);
+            return Ok(value);
+        }
+        futures_lite::future::yield_now().await;
+        self.resource(lut)
+    }
+
     pub(crate) fn resource(
         &self,
         lut: &crate::colour_treatments::Lut3D,

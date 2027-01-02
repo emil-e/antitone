@@ -282,25 +282,16 @@ fn gathered_work_reads_only_selected_cached_centres_after_the_original_is_releas
     assert!(weak.upgrade().is_none());
     let count = crate::roll_analysis::MAX_SAMPLES_PER_FRAME;
     let image = sampler.gathered(vec![0; count]).unwrap();
-    let request = renderer
-        .evaluation()
-        .request(
-            image.clone(),
-            evaluation::Region {
-                bounds: image.domain().finite().unwrap(),
-                grid: image.domain().grid,
-            },
-            crate::roll_analysis::response::BUDGET,
-        )
-        .unwrap();
+    let demand = evaluation::Demand::full(image).unwrap();
     let mut delivered = 0;
     let stats = renderer
         .evaluation()
         .read(
             &queue,
-            &request,
+            &demand,
             || false,
-            |_, pixels| {
+            |region, pixels| {
+                assert_eq!(region.y as usize, delivered);
                 delivered += pixels.len();
                 assert!(pixels.iter().all(|p| p[3] == 0.));
                 Ok(())

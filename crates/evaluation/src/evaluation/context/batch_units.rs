@@ -10,7 +10,7 @@ type UnitResult = Result<Arc<ImageValue>, Error>;
 mod tests;
 
 pub(super) struct Target<'a> {
-    pub(super) evaluation: &'a Evaluation,
+    pub(super) evaluation: &'a Demand,
     pub(super) layout: ImageLayout,
     pub(super) unit: Option<WorkUnit>,
 }
@@ -27,7 +27,7 @@ struct Running {
 impl Worker<'_> {
     pub(super) fn materialize_units_many(
         &self,
-        jobs: &[&(Evaluation, ImageLayout)],
+        jobs: &[&(Demand, ImageLayout)],
     ) -> Result<Option<Vec<Arc<ImageValue>>>, Error> {
         if jobs.len() < 2 {
             return Ok(None);

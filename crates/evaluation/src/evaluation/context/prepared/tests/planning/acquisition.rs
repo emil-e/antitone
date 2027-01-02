@@ -62,7 +62,7 @@ impl Operation for Strips {
     }
 }
 
-fn image_request(context: &Context, root: Value) -> Evaluation {
+fn image_request(context: &Context, root: Value) -> Demand {
     context
         .request(
             root.clone(),

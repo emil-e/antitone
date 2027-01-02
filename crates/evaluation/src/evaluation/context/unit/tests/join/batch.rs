@@ -84,7 +84,7 @@ fn retire_batch(independent_consumer: bool) {
             let image = evaluation.job.image();
             let layout = ImageLayout {
                 domain: image.domain(),
-                region: evaluation.region().bounds,
+                region: evaluation.bounds(),
                 format: ImageFormat::Rgba32Float,
                 backing: ImageBacking::Buffer,
             };
@@ -139,7 +139,7 @@ fn retire_batch(independent_consumer: bool) {
                 .iter_mut()
                 .map(|(evaluation, unit)| {
                     let node = evaluation.job.image();
-                    let region = evaluation.region().bounds;
+                    let region = evaluation.bounds();
                     let unit = unit
                         .take()
                         .unwrap()

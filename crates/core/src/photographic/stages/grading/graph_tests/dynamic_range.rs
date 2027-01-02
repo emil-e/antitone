@@ -171,18 +171,22 @@ fn a_layer_analyses_balanced_pixels_but_not_its_strengths_or_later_contrast() {
     }
 }
 
-struct Landscape;
+struct Landscape(CellRegion);
+
+fn small_landscape() -> Landscape {
+    Landscape([11, 17, 211, 159].into())
+}
 
 impl Source for Landscape {
     fn domain(&self) -> Domain {
         Domain {
-            bounds: Some([11, 17, 211, 159].into()),
+            bounds: Some(self.0),
             grid: Grid::axis_aligned([0.; 2], [1.; 2]),
         }
     }
 
     fn identity(&self) -> Option<RetainedKey> {
-        Some(RetainedKey::new("dynamic range landscape"))
+        Some(RetainedKey::new(("dynamic range landscape", self.0)))
     }
 
     fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, Error> {
@@ -225,6 +229,13 @@ fn stack(exposure: f64, shadows: f64, highlights: f64) -> GradingSnapshot {
         .unwrap()
 }
 
+fn place(pixels: &mut [[f32; 4]], bounds: CellRegion, region: CellRegion, block: &[[f32; 4]]) {
+    for (y, row) in (region.y..region.bottom()).zip(block.chunks_exact(region.width as usize)) {
+        let start = bounds.index([region.x, y]);
+        pixels[start..start + row.len()].copy_from_slice(row);
+    }
+}
+
 #[test]
 fn stacked_slider_edits_reuse_only_the_unchanged_response_fields() {
     let (device, queue) = crate::gpu::test_device();
@@ -234,33 +245,21 @@ fn stacked_slider_edits_reuse_only_the_unchanged_response_fields() {
             generated_bytes: 32 << 20,
         },
     );
-    let source = source(Arc::new(Landscape));
-    let domain = source.domain();
-    let bounds = domain.finite().unwrap();
+    let source = source(Arc::new(small_landscape()));
+    let bounds = source.domain().finite().unwrap();
     let render = |snapshot| {
         let image = grading(&device.limits(), snapshot, bounds)
             .compose(source.clone())
             .unwrap();
-        let request = ctx
-            .request(
-                image,
-                Region {
-                    bounds,
-                    grid: domain.grid,
-                },
-                Tiling {
-                    tile: [bounds.width, bounds.height],
-                },
-            )
-            .unwrap();
-        let mut pixels = Vec::new();
+        let request = Demand::full(image).unwrap();
+        let mut pixels = vec![[f32::NAN; 4]; (bounds.width * bounds.height) as usize];
         let (_, stats) = diagnostics::record(|| {
             ctx.read(
                 &queue,
                 &request,
                 || false,
-                |_, block| {
-                    pixels.extend_from_slice(block);
+                |region, block| {
+                    place(&mut pixels, bounds, region, block);
                     Ok(())
                 },
             )
@@ -292,63 +291,151 @@ fn stacked_slider_edits_reuse_only_the_unchanged_response_fields() {
 #[cfg(all(feature = "export", target_os = "macos"))]
 #[test]
 fn masked_photo_then_project_dynamic_range_is_independent_of_straightened_export_blocks() {
+    let size = [145, 103];
+    let mut tiled = Vec::new();
+    for y in (0..size[1]).step_by(47) {
+        for x in (0..size[0]).step_by(61) {
+            tiled.push(CellRegion::new(
+                [x as i32, y as i32],
+                [(size[0] - x).min(61), (size[1] - y).min(47)],
+            ));
+        }
+    }
+    let whole = [CellRegion::new([0, 0], size)];
+    compare_straightened(
+        small_landscape(),
+        stack(0.5, 0.3, -0.225),
+        size,
+        40,
+        &[&whole, &tiled],
+    );
+}
+
+#[cfg(all(feature = "export", target_os = "macos"))]
+#[test]
+fn stacked_neighbourhoods_share_work_across_straightened_deliveries_without_retention() {
+    let grade = GradeSettings {
+        exposure: 0.25,
+        dynamic_range: RANGE,
+        ..Default::default()
+    };
+    let stack = GradingSnapshot::new(vec![
+        AdjustmentLayer::global(grade),
+        AdjustmentLayer::global(grade),
+    ])
+    .unwrap()
+    .with_project_grade(grade)
+    .unwrap();
+    let landscape = Landscape(CellRegion::new([0, 0], [2304, 1280]));
+    let (together, separate) = compare_straightened(landscape, stack, [2048, 1024], 1024, &[]);
+    assert!(
+        together < separate,
+        "expected fewer passes: {together} vs {separate}"
+    );
+}
+
+#[cfg(all(feature = "export", target_os = "macos"))]
+fn compare_straightened(
+    landscape: Landscape,
+    snapshot: GradingSnapshot,
+    size: [u32; 2],
+    max_rows: u32,
+    forced: &[&[CellRegion]],
+) -> (u64, u64) {
     use crate::{
         geometry::Composition,
         rendering::execution::{self, OutputBlock, SampleEncoding},
     };
     let (device, queue) = crate::gpu::test_device();
     let ctx = Context::new(&device, CachePolicy { generated_bytes: 0 });
-    let input = source(Arc::new(Landscape));
+    let input = source(Arc::new(landscape));
     let area = input.domain().finite().unwrap();
-    let grade = grading(&device.limits(), stack(0.5, 0.3, -0.225), area);
+    let grade = grading(&device.limits(), snapshot, area);
     let definition = grade.compose(input).unwrap();
     let composition = Composition::with_crop(
         grade.area(),
         Default::default(),
         Default::default(),
         Some(crate::crop::Crop {
-            center: [116.5, 96.5],
-            size: [145, 103],
+            center: [
+                f64::from(area.x) + f64::from(area.width) / 2.,
+                f64::from(area.y) + f64::from(area.height) / 2.,
+            ],
+            size,
             angle: 0.053,
         }),
     )
     .unwrap();
+    let request = || execution::Request {
+        definition: definition.clone(),
+        composition,
+        encoding: SampleEncoding::LinearFloat,
+    };
     let [width, height] = composition.size();
-    let render = |block| {
-        let mut pixels = vec![[f32::NAN; 4]; (width * height) as usize];
-        execution::execute_blocks(
+    let bounds = CellRegion::new([0, 0], [width, height]);
+    let copy = |pixels: &mut [[f32; 4]], region, block| {
+        let OutputBlock::Linear(data) = block else {
+            unreachable!()
+        };
+        place(pixels, bounds, region, &data);
+    };
+    let mut output = vec![[f32::NAN; 4]; (width * height) as usize];
+    let mut regions = Vec::new();
+    let (_, shared) = diagnostics::record(|| {
+        execution::execute_scanlines(
             &ctx,
             &queue,
-            execution::Request {
-                definition: definition.clone(),
-                composition,
-                encoding: SampleEncoding::LinearFloat,
-            },
-            block,
-            |render, complete| {
-                for (origin, extent) in crate::export::ordered_blocks(
-                    crate::export::ImageSize { width, height },
-                    (crate::export::BlockOrder::Spatial2x2, block),
-                ) {
-                    let OutputBlock::Linear(data) = render(origin, extent)? else {
-                        unreachable!()
-                    };
-                    for (i, row) in data.chunks_exact(extent[0] as usize).enumerate() {
-                        let offset = (origin[1] as usize + i) * width as usize + origin[0] as usize;
-                        pixels[offset..offset + row.len()].copy_from_slice(row);
-                    }
+            request(),
+            max_rows,
+            |band_height, next, complete| {
+                assert!(band_height <= max_rows);
+                while let Some((region, block)) = next()? {
+                    regions.push(region);
+                    copy(&mut output, region, block);
                 }
                 complete()
             },
             || Ok(()),
         )
-        .unwrap();
-        pixels
+        .unwrap()
+    });
+    assert!(regions.len() > 1);
+    assert!(output.iter().flatten().all(|v| v.is_finite()));
+
+    // Replay the compiler's exact cuts and visit order, changing only sharing.
+    let independent = |regions: &[CellRegion]| {
+        let capacity = [
+            regions.iter().map(|r| r.width).max().unwrap(),
+            regions.iter().map(|r| r.height).max().unwrap(),
+        ];
+        let mut pixels = vec![[f32::NAN; 4]; output.len()];
+        let (_, stats) = diagnostics::record(|| {
+            execution::execute_blocks(
+                &ctx,
+                &queue,
+                request(),
+                capacity,
+                |render, complete| {
+                    for &region in regions {
+                        let [x, y, w, h] = region.packed();
+                        copy(&mut pixels, region, render([x, y], [w, h])?);
+                    }
+                    complete()
+                },
+                || Ok(()),
+            )
+            .unwrap()
+        });
+        for (i, (actual, expected)) in output.iter().zip(&pixels).enumerate() {
+            assert_eq!(actual, expected, "different reconstruction at pixel {i}");
+        }
+        stats.encoded_work().compute_passes
     };
-    let whole = render([width, height]);
-    let tiled = render([61, 47]);
-    assert!(whole.iter().all(|p| p[1].is_finite()));
-    assert!(whole == tiled);
+    let separate = independent(&regions);
+    for blocks in forced {
+        independent(blocks);
+    }
+    (shared.encoded_work().compute_passes, separate)
 }
 
 #[test]

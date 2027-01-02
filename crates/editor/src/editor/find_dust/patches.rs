@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    evaluation::{CellRegion, Region, Tiling, Value},
+    evaluation::{CellRegion, Demand},
     geometry::SourcePoint,
     image_recipe::ImageRecipe,
     photographic::stages::grading::Grading,
@@ -16,39 +16,46 @@ pub(super) struct Inputs {
     pub(super) recipe: Result<ImageRecipe, String>,
 }
 
-async fn read(
+async fn read_patches<T: Send + 'static>(
     renderer: &PreviewRenderer,
-    image: &Value,
-    bounds: CellRegion,
-) -> Result<Vec<[f32; 4]>, Error> {
+    demands: Vec<Demand>,
+    finish: impl Fn(Vec<[f32; 4]>) -> Result<T, Error> + Send + 'static,
+) -> Result<Vec<T>, Error> {
     let evaluation = renderer.evaluation().clone();
     let queue = renderer.queue().clone();
-    let image = image.clone();
     crate::background::run(move |cancel| {
-        let query = evaluation.request(
-            image.clone(),
-            Region {
-                bounds,
-                grid: image.domain().grid,
-            },
-            Tiling { tile: [256, 256] },
-        )?;
-        let mut output = vec![[0.; 4]; bounds.width as usize * bounds.height as usize];
+        let mut patches: Vec<_> = demands
+            .iter()
+            .map(|demand| {
+                let bounds = demand.bounds();
+                vec![[0.; 4]; bounds.width as usize * bounds.height as usize]
+            })
+            .collect();
         evaluation
-            .read(
+            .read_many(
                 &queue,
-                &query,
+                &demands,
                 || cancel.is_cancelled(),
-                |r, p| {
-                    for (row, samples) in p.chunks_exact(r.width as usize).enumerate() {
-                        let start = bounds.index([r.x, r.y + row as i32]);
-                        output[start..start + samples.len()].copy_from_slice(samples);
+                |index, block, pixels| {
+                    let bounds = demands[index].bounds();
+                    let patch = &mut patches[index];
+                    for (row, samples) in pixels.chunks_exact(block.width as usize).enumerate() {
+                        let start = bounds.index([block.x, block.y + row as i32]);
+                        patch[start..start + samples.len()].copy_from_slice(samples);
                     }
                     Ok(())
                 },
             )?
             .ok_or(Error::Cancelled)?;
-        Ok(output)
+        patches
+            .into_iter()
+            .map(|patch| {
+                if cancel.is_cancelled() {
+                    return Err(Error::Cancelled);
+                }
+                finish(patch)
+            })
+            .collect()
     })
     .await
     .map_err(|_| Error::Gpu("Dust patch worker failed".into()))?
@@ -107,33 +114,37 @@ pub(super) async fn render(
     renderer: &PreviewRenderer,
 ) -> Result<Vec<Vec<u8>>, Error> {
     let graded = renderer.graded_positive(source, recipe)?;
-    let target = OutputTarget::Srgb;
-    let mut graphs = std::collections::BTreeMap::new();
-    let area = recipe.neutral.source.area();
-    let mut output = Vec::new();
-    for [x, y] in proposals {
-        if x < area.x || y < area.y || x >= area.right() || y >= area.bottom() {
+    if proposals.is_empty() {
+        return Ok(Vec::new());
+    }
+    let area = crate::geometry::cell_region(recipe.neutral.source.area())?;
+    let mut regions = Vec::with_capacity(proposals.len());
+    for &[x, y] in &proposals {
+        let site = CellRegion::try_from([x, y, 1, 1])?;
+        if !area.contains_region(site) {
             return Err(Error::InvalidParameter("dust proposal outside photograph"));
         }
-        let region = |radius: u32| {
-            let a = x.saturating_sub(radius).max(area.x);
-            let b = y.saturating_sub(radius).max(area.y);
-            CellRegion::try_from([
-                a,
-                b,
-                (x + radius + 1).min(area.right()) - a,
-                (y + radius + 1).min(area.bottom()) - b,
-            ])
-        };
-        let mut luma = read(renderer, &graded, region(12)?)
-            .await?
+        regions.push(Demand::region(
+            graded.clone(),
+            site.expanded([12; 2], Some(area))?,
+        )?);
+    }
+    let exposures = read_patches(renderer, regions, |pixels| {
+        let mut luma = pixels
             .into_iter()
             .map(|[r, g, b, _]| 0.27223 * r + 0.67408 * g + 0.05369 * b)
             .collect::<Vec<_>>();
         let mid = luma.len() / 2;
         let median = *luma.select_nth_unstable_by(mid, f32::total_cmp).1;
         // A common gain keeps chromaticity; cap shadow lift so near-black grain does not set the viewing exposure.
-        let half_stops = ((0.18 / median.max(1e-6)).log2().clamp(-5., 3.) * 2.).round() as i32;
+        Ok(((0.18 / median.max(1e-6)).log2().clamp(-5., 3.) * 2.).round() as i32)
+    })
+    .await?;
+
+    let target = OutputTarget::Srgb;
+    let mut graphs = std::collections::BTreeMap::new();
+    let mut windows = Vec::with_capacity(proposals.len());
+    for ([x, y], half_stops) in proposals.into_iter().zip(exposures) {
         if let std::collections::btree_map::Entry::Vacant(slot) = graphs.entry(half_stops) {
             let normalized = Grading::baseline_image(
                 graded.clone(),
@@ -153,7 +164,9 @@ pub(super) async fn render(
             SourcePoint([f64::from(x) + 0.5, f64::from(y) + 0.5]),
             PATCH_SIZE,
         )?;
-        let pixels = read(renderer, &window, window.domain().finite()?).await?;
+        windows.push(Demand::full(window)?);
+    }
+    read_patches(renderer, windows, move |pixels| {
         let mut rgb = Vec::with_capacity(pixels.len() * 3);
         for [r, g, b, _] in pixels {
             for value in [r, g, b] {
@@ -161,7 +174,7 @@ pub(super) async fn render(
                 rgb.push((255. * code).round() as u8);
             }
         }
-        output.push(rgb);
-    }
-    Ok(output)
+        Ok(rgb)
+    })
+    .await
 }

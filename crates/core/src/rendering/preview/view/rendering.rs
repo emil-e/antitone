@@ -1,7 +1,7 @@
 //! Request the visible detail and its optional Fit underlay as one batch.
 use super::*;
 use crate::{
-    evaluation::{Context, Evaluation, GpuImage, Value},
+    evaluation::{Context, Demand, GpuImage, Value},
     gpu::submission::Queue,
     photographic::graph::composition::preview::Preview,
     rendering::attachment,
@@ -10,9 +10,9 @@ use crate::{
 #[cfg(all(test, feature = "render"))]
 mod tests;
 
-pub(crate) fn display_evaluation(context: &Context, value: Value) -> Result<Evaluation, Error> {
+pub(crate) fn display_demand(value: Value) -> Result<Demand, Error> {
     let grid = value.domain().grid;
-    let request = context.request_full(value)?;
+    let request = Demand::full(value)?;
     Ok(request.with_texture(attachment::pixels(grid)))
 }
 
@@ -69,7 +69,7 @@ impl Request {
         Ok(Self::new(context, capture.clone(), target, views))
     }
 
-    fn evaluations(&self) -> Result<Vec<Evaluation>, Error> {
+    fn demands(&self) -> Result<Vec<Demand>, Error> {
         self.views
             .iter()
             .map(|(spec, value)| {
@@ -79,7 +79,7 @@ impl Request {
                         "view image differs from requested output size",
                     ));
                 }
-                display_evaluation(&self.context, value.clone())
+                display_demand(value.clone())
             })
             .collect()
     }
@@ -94,22 +94,8 @@ impl Request {
             .collect()
     }
 
-    pub(crate) async fn resident_images(
-        self,
-        queue: &Queue,
-    ) -> Result<Option<Vec<Arc<DisplayFrame>>>, Error> {
-        let images = self
-            .context
-            .request_resident_images(queue, self.evaluations()?)
-            .await?;
-        Ok(images.map(|images| self.frames(images)))
-    }
-
     pub(crate) async fn images(self, queue: &Queue) -> Result<Vec<Arc<DisplayFrame>>, Error> {
-        let images = self
-            .context
-            .request_images(queue, self.evaluations()?)
-            .await?;
+        let images = self.context.request_images(queue, self.demands()?).await?;
         Ok(self.frames(images))
     }
 }

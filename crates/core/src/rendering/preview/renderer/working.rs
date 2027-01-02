@@ -67,30 +67,4 @@ impl PreviewRenderer {
         let queue = self.queue.clone();
         Ok(async move { request.images(&queue).await.map(ViewImages::new) }.boxed())
     }
-
-    /// A superseded viewport is useful only if it can be regraded without
-    /// acquiring or producing inputs for a second grid.
-    pub async fn regrade_view(
-        &self,
-        source: &impl SourcePixels,
-        capture: &PhotographRequest,
-        frame: FrameRaster,
-        target: OutputTarget,
-        fit_output: [u32; 2],
-    ) -> Result<Option<ViewImages>, Error> {
-        let request = rendering::Request::photograph(
-            self.evaluation.clone(),
-            source,
-            self.preview(PreviewEndpoint::Display(target))?,
-            capture,
-            target,
-            frame,
-            fit_output,
-        )
-        .await?;
-        Ok(request
-            .resident_images(&self.queue)
-            .await?
-            .map(ViewImages::new))
-    }
 }

@@ -105,7 +105,7 @@ fn root(gate: Arc<Gate>, payload: Arc<Vec<u8>>) -> Value {
     )
     .unwrap()
 }
-fn query(context: &Context, root: Value, region: CellRegion) -> Evaluation {
+fn query(context: &Context, root: Value, region: CellRegion) -> Demand {
     context
         .request(
             root.clone(),
@@ -120,7 +120,7 @@ fn query(context: &Context, root: Value, region: CellRegion) -> Evaluation {
 fn consume(
     context: Context,
     queue: antitone_gpu::submission::Queue,
-    evaluation: Evaluation,
+    evaluation: Demand,
     stop: Arc<AtomicBool>,
 ) -> thread::JoinHandle<Result<Option<Vec<[f32; 4]>>, Error>> {
     thread::spawn(move || {
@@ -315,7 +315,7 @@ fn backend_value(input: Value) -> Value {
 fn consume_backend(
     context: Context,
     queue: antitone_gpu::submission::Queue,
-    evaluation: Evaluation,
+    evaluation: Demand,
     stop: Arc<AtomicBool>,
     unit: WorkUnit,
 ) -> thread::JoinHandle<Result<Option<Vec<[f32; 4]>>, Error>> {
@@ -324,7 +324,7 @@ fn consume_backend(
 fn consume_backend_observed(
     context: Context,
     queue: antitone_gpu::submission::Queue,
-    evaluation: Evaluation,
+    evaluation: Demand,
     stop: Arc<AtomicBool>,
     unit: WorkUnit,
     progress: Arc<dyn Fn() + Send + Sync>,
@@ -352,7 +352,7 @@ fn consume_backend_observed(
         }
         let pixels =
             crate::evaluation::execute::read(context.device(), &queue, image.as_buffer().unwrap());
-        let region = evaluation.region().bounds;
+        let region = evaluation.bounds();
         Ok(Some(
             (region.y..region.bottom())
                 .flat_map(|y| (region.x..region.right()).map(move |x| [x, y]))

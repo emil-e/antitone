@@ -1,5 +1,7 @@
 use super::*;
 
+mod grouping;
+
 #[test]
 fn input_layouts_follow_uploads_and_deferred_calculations_across_blocks() {
     use crate::evaluation::{

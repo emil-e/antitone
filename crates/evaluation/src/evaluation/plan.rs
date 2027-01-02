@@ -3,6 +3,7 @@
 use super::CellRegion as Rect;
 use super::*;
 
+pub(super) mod coalescing;
 mod recording;
 mod required;
 mod sharing;
@@ -24,6 +25,36 @@ pub struct Tiling {
 }
 
 impl Tiling {
+    /// Amortize submissions without requiring unbounded readback or a wide
+    /// gather in original coordinates. Pitch estimates span, not exact reads;
+    /// each operation still declares and admits its actual dependencies.
+    pub(super) fn for_stream(
+        demand: &Demand,
+        limits: &wgpu::Limits,
+        max_rows: u32,
+    ) -> Result<Self, Error> {
+        let cells = (limits
+            .max_buffer_size
+            .min(limits.max_storage_buffer_binding_size)
+            / 16)
+            .min(512 * 512) as u32;
+        if cells == 0 || max_rows == 0 {
+            return Err(Error::EvaluationLimit("destination cannot hold one pixel"));
+        }
+        let bounds = demand.bounds();
+        let [x, y] = demand
+            .image()
+            .domain()
+            .grid
+            .pitch
+            .map(|pitch| (2560. / pitch.abs()).max(1.) as u32);
+        let width = bounds.width.min(x).min(512).min(cells);
+        let height = bounds.height.min(y).min(max_rows).min(cells / width);
+        Ok(Self {
+            tile: [width, height],
+        })
+    }
+
     pub(super) fn for_input(region: CellRegion) -> Self {
         // Input transfer chunks follow the demand, not the consumer's output tile.
         Self {
@@ -40,7 +71,7 @@ pub struct Tile {
     pub last_use: Vec<usize>,
 }
 
-/// Captured, lazy traversal. Only one tile's physical plan is retained during execution.
+/// Captured demand. Physical planning is lazy and bounded by the traversal's lookahead.
 #[derive(Clone)]
 pub struct Job {
     root: value::Value,
@@ -83,6 +114,11 @@ impl Job {
         self.materializations.as_ref()
     }
 
+    pub(super) fn with_tiling(mut self, tiling: Tiling) -> Self {
+        self.tiling = tiling;
+        self
+    }
+
     pub(super) fn tiling(&self) -> Tiling {
         self.tiling
     }
@@ -101,7 +137,6 @@ impl Job {
         self
     }
 
-    #[cfg(any(test, feature = "test-fixtures"))]
     pub(super) fn with_supplied(mut self, supplied: Arc<[SuppliedImage]>) -> Self {
         self.supplied = supplied;
         self
@@ -241,7 +276,6 @@ impl Plan {
     }
 
     /// Largest declared slot set, not a native allocation or complete live-memory peak.
-    #[cfg(any(test, feature = "test-fixtures"))]
     pub(crate) fn scheduled_bytes(&self) -> u64 {
         self.tiles
             .iter()

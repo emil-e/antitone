@@ -1,7 +1,5 @@
 use super::*;
-use crate::export::{
-    BlockOrder, CALLBACK_BLOCK, FileFormat, Overwrite, Plan, RenderTarget, Samples,
-};
+use crate::export::{CALLBACK_BLOCK, FileFormat, Overwrite, Plan, RenderTarget, Samples};
 use image::{ImageDecoder, codecs::jpeg::JpegDecoder};
 
 fn plan(target: OutputTarget, quality: JpegQuality) -> Plan {
@@ -18,11 +16,11 @@ fn reopens_with_the_selected_icc_and_distinct_bands_through_partial_edges() {
     for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
         let path = directory.path().join(format!("{target:?}.jpg"));
         let mut visits = Vec::new();
-        crate::export::write_tiles(
+        crate::export::write_callback(
             plan(target, JpegQuality::new(100).unwrap()),
             (&path, Overwrite::Refuse),
             size,
-            (BlockOrder::RowMajor, [128, 127]),
+            [128, 127],
             |origin, extent| {
                 visits.push((origin, extent));
                 let colour = match origin {
@@ -88,11 +86,11 @@ fn later_band_failure_preserves_typed_error_and_existing_file() {
     let quality = JpegQuality::default();
     std::fs::write(&path, b"existing destination").unwrap();
     let mut visits = 0;
-    let result = crate::export::write_tiles(
+    let result = crate::export::write_callback(
         plan(OutputTarget::Srgb, quality),
         (&path, Overwrite::Confirmed),
         size,
-        (BlockOrder::RowMajor, CALLBACK_BLOCK),
+        CALLBACK_BLOCK,
         |[x, y], extent| {
             visits += 1;
             if y != 0 {
@@ -137,14 +135,14 @@ fn quality_is_bounded_and_controls_the_written_quantization_tables() {
     let directory = tempfile::tempdir().unwrap();
     let first_quantizer = |quality| {
         let path = directory.path().join(format!("quality-{quality}.jpg"));
-        crate::export::write_tiles(
+        crate::export::write_callback(
             plan(OutputTarget::Srgb, JpegQuality::new(quality).unwrap()),
             (&path, Overwrite::Refuse),
             ImageSize {
                 width: 1,
                 height: 1,
             },
-            (BlockOrder::RowMajor, CALLBACK_BLOCK),
+            CALLBACK_BLOCK,
             |_, _| Ok(Samples::Rgb8(vec![[32, 64, 96]])),
             || Ok(()),
         )

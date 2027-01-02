@@ -2,7 +2,7 @@
 
 use crate::{
     Error,
-    evaluation::{self, CellRegion, Context, Domain, Grid, Read, Region, Tiling, Value, value},
+    evaluation::{self, CellRegion, Context, Demand, Domain, Grid, Read, Tiling, Value, value},
     geometry::{SourceRaster, cell_region},
     gpu::submission::Queue,
     photographic::camera::{SourceGeometry, coordinates},
@@ -35,13 +35,9 @@ pub(super) fn read(
         Some(light),
         Sites(geometry),
     );
-    // Bound the footprint of each gather in original cells, even for large reductions.
-    let tile = grid
-        .pitch
-        .map(|pitch| (crate::reconstruction::COALESCED_SPAN / pitch).max(1.) as u32);
-    let query = context.request(sites, Region { bounds, grid }, Tiling { tile })?;
+    let demand = Demand::full(sites)?;
     let mut samples = vec![[0.; 3]; (size[0] * size[1]) as usize].into_boxed_slice();
-    let completed = context.read(queue, &query, cancelled, |part, block| {
+    let completed = context.read(queue, &demand, cancelled, |part, block| {
         for (row, pixels) in block.chunks_exact(part.width as usize).enumerate() {
             let at = bounds.index([part.x, part.y + row as i32]);
             for (dst, &[r, g, b, _]) in samples[at..].iter_mut().zip(pixels) {

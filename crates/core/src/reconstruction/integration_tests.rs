@@ -8,8 +8,8 @@ mod slices;
 pub(crate) mod streaming;
 
 use crate::evaluation::{
-    CachePolicy, Context, Evaluation, Image, ImageBacking, ImageFormat, ImageLayout, Region,
-    Tiling, Value,
+    CachePolicy, Context, Demand, Image, ImageBacking, ImageFormat, ImageLayout, Region, Tiling,
+    Value,
 };
 use crate::evaluation_gpu::read_rgba32f as read_buffer;
 use crate::gpu::submission::Queue;
@@ -20,7 +20,7 @@ pub(super) fn test_context() -> (Context, Queue) {
     (context, queue)
 }
 
-fn request(context: &Context, value: Value, tile: [u32; 2]) -> Evaluation {
+fn request(context: &Context, value: Value, tile: [u32; 2]) -> Demand {
     let domain = value.domain();
     context
         .request(
@@ -42,7 +42,7 @@ pub(super) fn read_pixels(
     tile: [u32; 2],
 ) -> Vec<[f32; 4]> {
     let evaluation = request(context, root, tile);
-    let bounds = evaluation.region().bounds;
+    let bounds = evaluation.bounds();
     let mut result = vec![[f32::NAN; 4]; bounds.width as usize * bounds.height as usize];
     context
         .read(
@@ -68,7 +68,7 @@ pub(super) fn read_pixels(
 fn materialize(
     context: &Context,
     queue: &Queue,
-    evaluation: Evaluation,
+    evaluation: Demand,
     backing: ImageBacking,
 ) -> Image<ImageLayout> {
     pollster::block_on(

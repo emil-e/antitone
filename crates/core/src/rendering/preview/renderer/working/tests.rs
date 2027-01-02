@@ -616,17 +616,24 @@ fn downstream_grade_look_and_target_edits_use_ready_repaired_support() {
         (looked, OutputTarget::DisplayP3),
     ] {
         assert_eq!(recipe.repairs, original.repairs);
-        let capture = PhotographRequest::Recipe(Arc::new(recipe));
         let renderer = PreviewRenderer::new(context.clone(), queue.clone(), looks.clone());
-        let ready = pollster::block_on(renderer.regrade_view(
-            &raw,
-            &capture,
-            frame,
-            target,
-            frame.composition.size(),
-        ))
-        .unwrap()
-        .expect("downstream edits only need the resident repaired inputs");
+        let draw = async |capture: &PhotographRequest| {
+            renderer
+                .working_view(&raw, capture, frame, target, frame.composition.size())
+                .await?
+                .await
+        };
+        // A new look or target can require a new shader. Prime it with a
+        // different exposure so the first-poll draw needs fresh pixels.
+        let mut warmup = recipe.clone();
+        warmup.baseline.exposure += 0.125;
+        pollster::block_on(draw(&PhotographRequest::Recipe(Arc::new(warmup)))).unwrap();
+        let capture = PhotographRequest::Recipe(Arc::new(recipe));
+        let ready = draw(&capture)
+            .now_or_never()
+            .expect("warm downstream draw deferred")
+            .unwrap();
+        assert!(ready.underlay.is_some());
         let view = ready.detail;
         assert!(view.matches_photograph(&capture));
         assert_eq!(view.target(), target);

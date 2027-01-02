@@ -150,11 +150,13 @@ fn review_patches_show_the_grade_and_look_without_film_texture() {
     editor.set_dmin(Some(DVec3::splat(0.8)));
     let ready = editor.document.view().loaded().unwrap();
     let renderer = editor.display.renderer.as_ref().unwrap();
-    let render = |recipe: &ImageRecipe| {
-        // The film-base transition and the interior ramp have different local exposures.
-        let points = vec![[96, 160], [320, 320]];
+    let batch = |points, recipe: &ImageRecipe| {
         pollster::block_on(patches::render(points, &ready, recipe, renderer)).unwrap()
     };
+    // The film-base transition and the interior ramp have different local exposures.
+    let edge = [96, 160];
+    let ramp = [320, 320];
+    let render = |recipe: &ImageRecipe| batch(vec![edge, ramp], recipe);
 
     let mut recipe = editor.document.photograph().unwrap();
     let original = render(&recipe);
@@ -171,6 +173,15 @@ fn review_patches_show_the_grade_and_look_without_film_texture() {
     let graded = render(&recipe);
     assert!(graded != original, "review must show the project grade");
     assert!(graded[0] != graded[1], "the two patches must be distinct");
+
+    // A clipped metering region and repeated proposals must keep their own slots.
+    let area = recipe.neutral.source.area();
+    let corner = [area.x, area.y];
+    let clipped = batch(vec![corner], &recipe);
+    let mixed = batch(vec![ramp, corner, edge, corner], &recipe);
+    assert_eq!(mixed.len(), 4);
+    assert!(mixed[0] == graded[1] && mixed[2] == graded[0]);
+    assert!(mixed[1] == clipped[0] && mixed[3] == clipped[0]);
 
     // Heal across the edge of the picture using the smooth interior as donor.
     let mut repaired = recipe.clone();

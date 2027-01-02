@@ -1,6 +1,6 @@
 //! An uploaded camera raster and its most recently delivered, immutable card.
 
-use super::{DisplayTexture, GpuCaptureProxy, view::rendering::display_evaluation};
+use super::{DisplayTexture, GpuCaptureProxy, view::rendering::display_demand};
 use crate::Error;
 use crate::colour_treatments::LutChain;
 use crate::evaluation::{self, Completion, Value};
@@ -316,7 +316,7 @@ impl CameraCalculation {
         root: Value,
     ) -> Result<(Arc<DisplayTexture>, Completion), Error> {
         self.require_calculation(&root)?;
-        let request = display_evaluation(&self.evaluation, root)?.without_retention();
+        let request = display_demand(root)?;
         let image = self
             .evaluation
             .request_images(queue, vec![request])

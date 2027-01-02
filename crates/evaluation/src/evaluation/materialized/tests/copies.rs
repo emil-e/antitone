@@ -114,7 +114,7 @@ fn pieces(
         })
         .collect()
 }
-fn query(context: &Context, root: Value) -> Evaluation {
+fn query(context: &Context, root: Value) -> Demand {
     context
         .request(
             root,

@@ -23,7 +23,6 @@ pub struct Source<'a> {
     context: &'a evaluation::Context,
     queue: &'a crate::gpu::submission::Queue,
     image: evaluation::Value,
-    budget: evaluation::Tiling,
 }
 
 impl<'a> Source<'a> {
@@ -49,7 +48,6 @@ impl<'a> Source<'a> {
             context,
             queue: gpu,
             image,
-            budget: evaluation::Tiling { tile: [512, 128] },
         })
     }
 
@@ -84,18 +82,11 @@ impl<'a> Source<'a> {
             .next()
             .expect("validated repair mask is nonempty");
         let region = evaluation::CellRegion::new(point.map(|v| v as i32), [1, 1]);
-        let query = self.context.request(
-            healed.clone(),
-            evaluation::Region {
-                bounds: region,
-                grid: healed.domain().grid,
-            },
-            self.budget,
-        )?;
+        let demand = evaluation::Demand::region(healed, region)?;
         let mut succeeded = false;
         let result = self
             .context
-            .read(self.queue, &query, cancelled, |_, pixels| {
+            .read(self.queue, &demand, cancelled, |_, pixels| {
                 succeeded = pixels[0][3] >= 0.;
                 Ok(())
             })?;
@@ -146,29 +137,20 @@ impl Source<'_> {
         if cancelled() {
             return Ok(None);
         }
-        region.validate()?;
+        let bounds = crate::geometry::cell_region(region)?;
         let cells = usize::try_from(u64::from(region.width) * u64::from(region.height))
             .map_err(|_| Error::InvalidParameter("repair input region is too large"))?;
-        let evaluation = self.context.request(
-            self.image.clone(),
-            evaluation::Region {
-                bounds: crate::geometry::cell_region(region)?,
-                grid: self.image.domain().grid,
-            },
-            self.budget,
-        )?;
+        let demand = evaluation::Demand::region(self.image.clone(), bounds)?;
         let mut pixels = vec![[0.; 3]; cells];
 
         let result = self
             .context
-            .read(self.queue, &evaluation, cancelled, |block, values| {
-                let block = crate::geometry::source_region(block)?;
-                for (index, pixel) in values.iter().enumerate() {
-                    let x = block.x + index as u32 % block.width - region.x;
-                    let y = block.y + index as u32 / block.width - region.y;
-                    let destination =
-                        (u64::from(y) * u64::from(region.width) + u64::from(x)) as usize;
-                    pixels[destination] = [pixel[0], pixel[1], pixel[2]];
+            .read(self.queue, &demand, cancelled, |block, values| {
+                for (row, samples) in values.chunks_exact(block.width as usize).enumerate() {
+                    let start = bounds.index([block.x, block.y + row as i32]);
+                    for (dst, &[r, g, b, _]) in pixels[start..].iter_mut().zip(samples) {
+                        *dst = [r, g, b];
+                    }
                 }
                 Ok(())
             })?;

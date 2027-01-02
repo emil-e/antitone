@@ -322,6 +322,13 @@ impl Executor {
         }
     }
 
+    /// Drop group-local allocations and bindings without retiring the
+    /// enclosing run's leases, submission tracking or materialization scope.
+    pub(super) fn release_group(&mut self) {
+        *self = Self::with_scope(self.programs.clone(), self.scope.clone())
+            .with_working(self.working.clone());
+    }
+
     pub(super) fn with_working(mut self, working: RunWorkingSet) -> Self {
         self.working = working;
         self

@@ -84,7 +84,7 @@ impl Source for Float {
         Ok(values)
     }
 }
-fn request(context: &Context, image: Value, region: Rect) -> Evaluation {
+fn request(context: &Context, image: Value, region: Rect) -> Demand {
     context
         .request(
             image.clone(),

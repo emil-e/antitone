@@ -13,7 +13,7 @@ mod shared;
 mod tests;
 
 pub(in crate::evaluation) struct Preparation {
-    evaluation: Evaluation,
+    evaluation: Demand,
     work: PreparedWork,
 }
 
@@ -35,7 +35,7 @@ struct Producer {
 }
 
 impl Preparation {
-    fn new(evaluation: Evaluation, work: PreparedWork) -> Self {
+    fn new(evaluation: Demand, work: PreparedWork) -> Self {
         Self { evaluation, work }
     }
 
@@ -65,7 +65,11 @@ impl Preparation {
 
     fn record_compiled(self, context: &Context) -> Result<(BufferImage, Option<Producer>), Error> {
         match self.work {
-            PreparedWork::Cached(image) => Ok((image.try_into()?, None)),
+            PreparedWork::Cached(image) => {
+                context.products.used(&image.image);
+                context.products.publish(&image, self.evaluation.retain);
+                Ok((image.try_into()?, None))
+            }
             PreparedWork::Gpu(plan) => {
                 let root = self.evaluation.job.image();
                 let region = self.evaluation.job.region();
@@ -124,7 +128,7 @@ impl Preparation {
     }
 }
 
-fn output_buffer(context: &Context, region: CellRegion) -> Result<wgpu::Buffer, Error> {
+pub(super) fn output_buffer(context: &Context, region: CellRegion) -> Result<wgpu::Buffer, Error> {
     Ok(context.device.try_create_buffer(&wgpu::BufferDescriptor {
         label: Some("prepared image result"),
         size: u64::from(region.width) * u64::from(region.height) * 16,
@@ -136,36 +140,15 @@ fn output_buffer(context: &Context, region: CellRegion) -> Result<wgpu::Buffer, 
 }
 
 impl Context {
-    /// Resolve a batch in request order. Resident images with compiled programs
-    /// can be submitted on the first poll. Dropping the future withdraws demand.
+    /// Resolve a batch in request order. A fully drawable batch can submit on
+    /// the first poll. If that poll is pending, no worker, image production or
+    /// submission has started; dropping the future then abandons the whole batch.
     pub async fn request_images(
         &self,
         queue: &antitone_gpu::submission::Queue,
-        evaluations: Vec<Evaluation>,
+        evaluations: Vec<Demand>,
     ) -> Result<Vec<GpuImage>, Error> {
-        let batch = self.prepare_batch(evaluations, false).await?;
-        self.deliver_batch(queue, batch).await
-    }
-
-    /// Request a draw from resident inputs only. Compilation can still be pending;
-    /// a batch requiring any image production is a miss, not a partial submission.
-    pub async fn request_resident_images(
-        &self,
-        queue: &antitone_gpu::submission::Queue,
-        evaluations: Vec<Evaluation>,
-    ) -> Result<Option<Vec<GpuImage>>, Error> {
-        let batch = self.prepare_batch(evaluations, true).await?;
-        if !batch.iter().all(|(plan, _)| plan.can_record()) {
-            return Ok(None);
-        }
-        self.deliver_batch(queue, batch).await.map(Some)
-    }
-
-    async fn deliver_batch(
-        &self,
-        queue: &antitone_gpu::submission::Queue,
-        batch: Batch,
-    ) -> Result<Vec<GpuImage>, Error> {
+        let batch = self.prepare_batch(evaluations).await?;
         let (plans, attachments): (Vec<_>, Vec<_>) = batch.into_iter().unzip();
         let images = if plans.iter().all(Preparation::can_record) {
             plans
@@ -188,17 +171,8 @@ impl Context {
             .collect()
     }
 
-    async fn prepare_batch(
-        &self,
-        evaluations: Vec<Evaluation>,
-        resident_only: bool,
-    ) -> Result<Batch, Error> {
-        let probe = self.prepare_draw(
-            evaluations.iter().cloned(),
-            resident_only,
-            Compilation::Cached,
-            || false,
-        );
+    async fn prepare_batch(&self, evaluations: Vec<Demand>) -> Result<Batch, Error> {
+        let probe = self.prepare_draw(evaluations.iter().cloned(), Compilation::Cached, || false);
         let plans = match probe {
             Ok(plans) if plans.iter().all(|(plan, _)| plan.can_record()) => return Ok(plans),
             Ok(plans) => Some(plans),
@@ -223,9 +197,7 @@ impl Context {
         }
         let context = self.clone();
         worker::run(move |stop, _| {
-            context.prepare_draw(evaluations, resident_only, Compilation::Allow, || {
-                stop.is_cancelled()
-            })
+            context.prepare_draw(evaluations, Compilation::Allow, || stop.is_cancelled())
         })
         .await
         .map_err(|_| Error::Gpu("image planning worker panicked".into()))?
@@ -233,8 +205,7 @@ impl Context {
 
     fn prepare_draw(
         &self,
-        evaluations: impl IntoIterator<Item = Evaluation>,
-        resident_only: bool,
+        evaluations: impl IntoIterator<Item = Demand>,
         compilation: Compilation,
         cancelled: impl Fn() -> bool,
     ) -> Result<Batch, Error> {
@@ -256,8 +227,6 @@ impl Context {
                 }
                 if resident {
                     plan.resolve_programs(self, compilation)?;
-                } else if resident_only {
-                    return Ok((plan, None));
                 }
                 let attachment = self.attachment(&plan.evaluation, compilation)?;
                 Ok((plan, attachment))
@@ -268,7 +237,7 @@ impl Context {
     /// Resolve an image inline on an existing blocking worker; never queue child work.
     pub fn request_image_on_worker(
         &self,
-        evaluation: Evaluation,
+        evaluation: Demand,
         queue: &antitone_gpu::submission::Queue,
         cancelled: impl Fn() -> bool,
     ) -> Result<GpuImage, Error> {
@@ -290,7 +259,7 @@ impl Context {
         self.deliver(queue, image, attachment)
     }
 
-    fn prepared_layout(&self, evaluation: &Evaluation) -> Result<ImageLayout, Error> {
+    fn prepared_layout(&self, evaluation: &Demand) -> Result<ImageLayout, Error> {
         let layout = ImageLayout {
             domain: evaluation.job.image().domain(),
             region: evaluation.job.region(),
@@ -308,18 +277,24 @@ impl Context {
 
     pub(in crate::evaluation) fn prepare_image(
         &self,
-        evaluation: Evaluation,
+        evaluation: Demand,
     ) -> Result<Preparation, Error> {
         self.prepare_using(evaluation, Compilation::Allow)
     }
 
     fn prepare_using(
         &self,
-        evaluation: Evaluation,
+        evaluation: Demand,
         compilation: Compilation,
     ) -> Result<Preparation, Error> {
-        let evaluation = evaluation.with_materializations(self.materializations());
+        let mut evaluation = self.bind(evaluation);
         let root = evaluation.job.image();
+        // Keep exact rasters that can save another source acquisition. For a
+        // texture drawn from already supplied arguments, prefer the live
+        // output lease over an extra cached buffer for every display variant.
+        if evaluation.texture.is_some() && !root.reuse {
+            evaluation.retain &= root.ancestors().any(|value| value.source().is_some());
+        }
         let region = evaluation.job.region();
         let layout = self.prepared_layout(&evaluation)?;
         let limits = self.device.limits();
@@ -330,8 +305,6 @@ impl Context {
                 .find(|image| *image.descriptor == layout)
         });
         let work = if let Some(image) = cached {
-            self.products.used(&image.image);
-            self.products.publish(&image, evaluation.retain);
             PreparedWork::Cached(image)
         } else {
             match evaluation.job.plan_image(region, compilation) {

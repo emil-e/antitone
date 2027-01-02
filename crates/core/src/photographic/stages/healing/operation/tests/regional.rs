@@ -66,7 +66,7 @@ fn view(repairs: &[Repair]) -> Value {
     };
     reconstruct(compose(base, repairs).unwrap(), domain).unwrap()
 }
-fn query(context: &Context, root: Value) -> Evaluation {
+fn query(context: &Context, root: Value) -> Demand {
     let domain = root.domain();
     context
         .request(

@@ -120,7 +120,7 @@ fn fixture(fail_strips: bool) -> (Arc<Samples>, Value, Domain) {
     (source, root, domain)
 }
 
-fn evaluate(context: &Context, root: &Value, bounds: CellRegion, tile: [u32; 2]) -> Evaluation {
+fn evaluate(context: &Context, root: &Value, bounds: CellRegion, tile: [u32; 2]) -> Demand {
     context
         .request(
             root.clone(),

@@ -136,9 +136,9 @@ impl Operation for Signed {
 fn collect(
     context: &Context,
     queue: &crate::gpu::submission::Queue,
-    query: &Evaluation,
+    query: &Demand,
 ) -> Vec<[f32; 4]> {
-    let region = query.region().bounds;
+    let region = query.bounds();
     let mut pixels = vec![[0.; 4]; region.width as usize * region.height as usize];
     context
         .read(

@@ -133,6 +133,11 @@ fn scene_and_display_exports_share_the_captured_treatments_with_preview() {
     let mut export = Box::pin(display().calculation(&source, &recipe));
     assert!(linear.as_mut().now_or_never().is_none());
     assert!(export.as_mut().now_or_never().is_none());
+    assert_eq!(resources.looks().uploads(), 0);
+    // Drive both exports past the imported LUT to the pending Reproduction.
+    assert!(linear.as_mut().now_or_never().is_none());
+    assert!(export.as_mut().now_or_never().is_none());
+    assert_eq!(resources.looks().uploads(), 1);
     assert!(PreviewRenderer::treatment_issue(Some(&renderer), &recipe.treatments).is_none());
 
     project.rendering.reproduction = None;

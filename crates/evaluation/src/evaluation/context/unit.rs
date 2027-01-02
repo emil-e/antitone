@@ -194,7 +194,7 @@ impl Worker<'_> {
 
     pub(super) fn materialize_image(
         &self,
-        evaluation: &Evaluation,
+        evaluation: &Demand,
         layout: ImageLayout,
         counts: &mut WorkCounts,
     ) -> Result<Arc<ImageValue>, Error> {
@@ -553,21 +553,10 @@ impl Worker<'_> {
         Ok(values)
     }
 
-    pub(super) fn query(
-        &self,
-        node: value::Value,
-        region: CellRegion,
-    ) -> Result<Evaluation, Error> {
+    pub(super) fn query(&self, node: value::Value, region: CellRegion) -> Result<Demand, Error> {
         Ok(self
             .context
-            .request(
-                node.clone(),
-                Region {
-                    bounds: region,
-                    grid: node.domain().grid,
-                },
-                Tiling::for_input(region),
-            )?
+            .bind(Demand::partition(node, region, Tiling::for_input(region))?)
             .with_materializations(self.scope.clone()))
     }
 }
@@ -682,7 +671,7 @@ pub(super) fn rgba_bytes(region: CellRegion) -> Result<u64, Error> {
         .and_then(|cells| cells.checked_mul(16))
         .ok_or(Error::InvalidParameter("logical input byte size overflows"))
 }
-fn intersection(a: CellRegion, b: CellRegion) -> Option<CellRegion> {
+pub(super) fn intersection(a: CellRegion, b: CellRegion) -> Option<CellRegion> {
     let origin = [a.x.max(b.x), a.y.max(b.y)];
     let end = [a.right().min(b.right()), a.bottom().min(b.bottom())];
     (end[0] > origin[0] && end[1] > origin[1]).then(|| {

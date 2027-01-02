@@ -8,7 +8,7 @@ use crate::{
     image_recipe::ImageRecipe,
     photographic::graph::view_source::SourceRequest,
     rendering::preview::{
-        CameraCalculation, DisplayTexture, GpuCaptureProxy, view::rendering::display_evaluation,
+        CameraCalculation, DisplayTexture, GpuCaptureProxy, view::rendering::display_demand,
     },
 };
 use std::sync::Arc;
@@ -16,7 +16,7 @@ use std::sync::Arc;
 /// A complete graded thumbnail calculation and the source retained for later edits.
 pub struct ThumbnailCalculation {
     camera: Arc<GpuCaptureProxy>,
-    evaluation: crate::evaluation::Evaluation,
+    evaluation: crate::evaluation::Demand,
     target: OutputTarget,
 }
 
@@ -69,7 +69,7 @@ impl PreviewRenderer {
             .await?;
         Ok(ThumbnailCalculation {
             camera,
-            evaluation: display_evaluation(&self.evaluation, definition)?.without_retention(),
+            evaluation: display_demand(definition)?,
             target,
         })
     }

@@ -1,5 +1,5 @@
 //! Bridge bounded producer tiles to an ordered stream of complete file scanlines.
-use super::{ImageSize, Result, Samples};
+use super::{FloatPrecision, ImageSize, Layout, MAX_WORKSPACE, Result, Samples};
 use crate::{Error, export_timing::timed};
 
 pub(crate) struct Scanlines<'a> {
@@ -75,94 +75,84 @@ sample!(u16, Rgb16);
 sample!(half::f16, F16);
 sample!(f32, F32);
 
-#[derive(Clone, Copy)]
-pub(crate) enum BlockOrder {
-    RowMajor,
-    #[cfg(any(test, all(feature = "gpu", feature = "raw")))]
-    Spatial2x2,
+pub(crate) struct Block {
+    pub origin: [u32; 2],
+    pub extent: [u32; 2],
+    pub samples: Samples,
 }
 
-const MAX_BAND_BYTES: u64 = (1 << 30) / 3;
-
-impl BlockOrder {
-    /// Allow any of the output sample layouts without making render tiling depend on one.
-    #[cfg(any(test, all(feature = "gpu", feature = "raw")))]
-    pub(crate) fn max_tile_height(self, width: u32) -> u32 {
-        let widest_row = u64::from(width) * size_of::<[f32; 3]>() as u64;
-        (MAX_BAND_BYTES / (widest_row * u64::from(self.group_side()))) as u32
-    }
-
-    fn group_side(self) -> u32 {
-        match self {
-            Self::RowMajor => 1,
-            #[cfg(any(test, all(feature = "gpu", feature = "raw")))]
-            Self::Spatial2x2 => 2,
-        }
-    }
-}
-
-pub(crate) fn ordered_blocks(
-    size: ImageSize,
-    (order, block): (BlockOrder, [u32; 2]),
-) -> impl Iterator<Item = ([u32; 2], [u32; 2])> {
-    let group = block.map(|side| side * order.group_side());
-    (0..size.height)
-        .step_by(group[1] as usize)
-        .flat_map(move |gy| {
-            (0..size.width)
-                .step_by(group[0] as usize)
-                .flat_map(move |gx| {
-                    (gy..(gy + group[1]).min(size.height))
-                        .step_by(block[1] as usize)
-                        .flat_map(move |y| {
-                            (gx..(gx + group[0]).min(size.width))
-                                .step_by(block[0] as usize)
-                                .map(move |x| {
-                                    (
-                                        [x, y],
-                                        [
-                                            block[0].min(size.width - x),
-                                            block[1].min(size.height - y),
-                                        ],
-                                    )
-                                })
-                        })
-                })
-        })
-}
-
-pub(crate) fn tile_bands(
-    size: ImageSize,
-    layout: (BlockOrder, [u32; 2]),
-    mut block: impl FnMut([u32; 2], [u32; 2]) -> Result<Samples>,
-) -> impl FnMut() -> Result<Samples> {
-    let mut top = 0;
-    let band_height = layout.1[1] * layout.0.group_side();
-    move || {
-        let height = band_height.min(size.height - top);
-        let band = ImageSize {
-            width: size.width,
-            height,
+impl Layout {
+    pub(crate) fn max_rows(self, width: u32) -> Result<u32> {
+        let bytes = match self {
+            Self::Rgb8 => size_of::<[u8; 3]>(),
+            Self::Rgb16 | Self::Float(FloatPrecision::Half) => size_of::<[u16; 3]>(),
+            Self::Float(FloatPrecision::Full) => size_of::<[f32; 3]>(),
         };
-        let mut tiles = ordered_blocks(band, layout);
-        let mut read = |[x, y]: [u32; 2], extent| block([x, y + top], extent);
-        let (origin, extent) = tiles.next().expect("nonempty scanline demand");
-        let first = read(origin, extent)?;
-        let count = u64::from(band.width) * u64::from(band.height);
-        if count * first.bytes_per_pixel() > MAX_BAND_BYTES {
+        let row = u64::from(width) * bytes as u64;
+        let rows = (MAX_WORKSPACE / 3).checked_div(row).unwrap_or_default();
+        if rows == 0 {
             return Err(Error::Export(
-                "scanline band exceeds the export workspace budget".into(),
+                "image is too wide for a bounded scanline band".into(),
             ));
         }
-        let mut pixels = timed!(FrameAllocation, first.zeroed_like(count as usize));
-        timed!(FormatPack, pixels.place(band.width, origin, extent, &first))?;
-        drop(first);
-        for (origin, extent) in tiles {
-            let tile = read(origin, extent)?;
-            timed!(FormatPack, pixels.place(band.width, origin, extent, &tile))?;
+        Ok(rows as u32)
+    }
+
+    fn zeroed(self, count: usize) -> Samples {
+        match self {
+            Self::Rgb8 => Samples::Rgb8(vec![[0; 3]; count]),
+            Self::Rgb16 => Samples::Rgb16(vec![[0; 3]; count]),
+            Self::Float(FloatPrecision::Half) => Samples::F16(vec![[half::f16::ZERO; 3]; count]),
+            Self::Float(FloatPrecision::Full) => Samples::F32(vec![[0.; 3]; count]),
+        }
+    }
+}
+
+/// Blocks cover a full-width band before the next one starts. Their order
+/// within that band, including the first block's position, is immaterial.
+pub(super) fn assemble(
+    size: ImageSize,
+    layout: Layout,
+    band_height: u32,
+    mut next: impl FnMut() -> Result<Block>,
+) -> impl FnMut() -> Result<Samples> {
+    let mut top = 0;
+    move || {
+        let height = band_height.min(size.height - top);
+        let count = size.width as usize * height as usize;
+        let mut band = timed!(FrameAllocation, layout.zeroed(count));
+        let mut remaining = count;
+        while remaining != 0 {
+            let Block {
+                origin: [x, y],
+                extent,
+                samples,
+            } = next()?;
+            timed!(
+                FormatPack,
+                band.place(size.width, [x, y - top], extent, &samples)
+            )?;
+            remaining -= samples.len();
         }
         top += height;
-        Ok(pixels)
+        Ok(band)
+    }
+}
+
+#[test]
+fn band_capacity_matches_the_actual_sample_layout() {
+    for (layout, bytes) in [
+        (Layout::Rgb8, 3),
+        (Layout::Rgb16, 6),
+        (Layout::Float(FloatPrecision::Half), 6),
+        (Layout::Float(FloatPrecision::Full), 12),
+    ] {
+        let width = 60_000;
+        let rows = u64::from(layout.max_rows(width).unwrap());
+        let row = u64::from(width) * bytes;
+        assert!(rows * row * 3 <= 1 << 30);
+        assert!((rows + 1) * row * 3 > 1 << 30);
+        assert!(layout.max_rows(i32::MAX as u32).is_err());
     }
 }
 
@@ -173,23 +163,6 @@ impl Samples {
             Self::Rgb16(pixels) => pixels.len(),
             Self::F16(pixels) => pixels.len(),
             Self::F32(pixels) => pixels.len(),
-        }
-    }
-
-    fn bytes_per_pixel(&self) -> u64 {
-        match self {
-            Self::Rgb8(_) => 3,
-            Self::Rgb16(_) | Self::F16(_) => 6,
-            Self::F32(_) => 12,
-        }
-    }
-
-    fn zeroed_like(&self, len: usize) -> Self {
-        match self {
-            Self::Rgb8(_) => Self::Rgb8(vec![[0; 3]; len]),
-            Self::Rgb16(_) => Self::Rgb16(vec![[0; 3]; len]),
-            Self::F16(_) => Self::F16(vec![[half::f16::ZERO; 3]; len]),
-            Self::F32(_) => Self::F32(vec![[0.; 3]; len]),
         }
     }
 

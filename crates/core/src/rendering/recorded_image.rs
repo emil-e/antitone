@@ -47,23 +47,13 @@ impl Prepared {
             bounds: Some(evaluation::CellRegion::new([0, 0], raster.size())),
             grid: evaluation::Grid::from(raster),
         };
-        if root.domain().bounds != expected.bounds || !root.domain().same_grid(expected) {
+        if root.domain() != expected {
             return Err(Error::InvalidParameter(
                 "recorded composition differs from raster",
             ));
         }
-        let region = expected.finite()?;
-        let request = context.request(
-            root,
-            evaluation::Region {
-                bounds: region,
-                grid: expected.grid,
-            },
-            evaluation::Tiling {
-                tile: [region.width, region.height],
-            },
-        )?;
-        let execution = context.record(request, context.materializations(), Vec::new())?;
+        let demand = evaluation::Demand::full(root)?;
+        let execution = context.record(demand, context.materializations(), Vec::new())?;
         Ok(Self {
             execution: Some(execution),
         })
@@ -118,19 +108,14 @@ impl Texture {
         if layout.format != evaluation::ImageFormat::Rgba32Float {
             return Err(Error::InvalidParameter("invalid rendered source storage"));
         }
-        let region = layout.region;
-        let request = context.request(
-            endpoint.clone(),
-            evaluation::Region {
-                bounds: region,
-                grid: layout.domain.grid,
-            },
-            evaluation::Tiling {
-                tile: [region.width, region.height],
-            },
-        )?;
+        if !endpoint.domain().same_grid(layout.domain) {
+            return Err(Error::InvalidParameter(
+                "rendered endpoint differs from supplied image grid",
+            ));
+        }
+        let demand = evaluation::Demand::region(endpoint.clone(), layout.region)?;
         let recorded = context.record_to_texture(
-            request,
+            demand,
             context.materializations(),
             vec![source.clone()],
             destination,

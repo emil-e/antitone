@@ -708,17 +708,7 @@ fn common_original_repairs_cross_units_at_large_integer_origins_and_preserve_unt
         unit.mapping.space[0] = 1;
         let render = |root: e::Value| {
             let bounds = crate::geometry::cell_region(unit.bounds).unwrap();
-            let request = renderer
-                .evaluation
-                .request(
-                    root.clone(),
-                    e::Region {
-                        bounds,
-                        grid: root.domain().grid,
-                    },
-                    e::Tiling { tile: [128; 2] },
-                )
-                .unwrap();
+            let request = e::Demand::region(root, bounds).unwrap();
             let value = pollster::block_on(
                 renderer
                     .evaluation

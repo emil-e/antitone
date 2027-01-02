@@ -95,7 +95,7 @@ fn root(reads: Arc<AtomicUsize>) -> Value {
     apply_field(operators::source(Arc::new(Pixels { domain: d, reads })), 7)
 }
 
-fn request(context: &Context, image: Value, bounds: SourceRegion) -> Evaluation {
+fn request(context: &Context, image: Value, bounds: SourceRegion) -> Demand {
     context
         .request(
             image.clone(),

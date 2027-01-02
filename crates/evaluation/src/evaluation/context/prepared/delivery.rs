@@ -58,7 +58,7 @@ impl GpuImage {
 impl Context {
     pub(super) fn attachment(
         &self,
-        evaluation: &Evaluation,
+        evaluation: &Demand,
         compilation: Compilation,
     ) -> Result<Option<Plan>, Error> {
         let Some(write) = evaluation.texture else {

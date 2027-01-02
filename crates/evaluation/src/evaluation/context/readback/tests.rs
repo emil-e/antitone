@@ -53,7 +53,33 @@ fn transform(pixel: vec4f, position: vec2f) -> vec4f {
     )
 }
 
-fn request(context: &Context, image: Value) -> Evaluation {
+#[test]
+fn batched_regions_share_readback_only_for_the_same_capture() {
+    let (device, queue) = crate::evaluation::test_device();
+    let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
+    let reads = Arc::new(AtomicUsize::new(0));
+    let first = Demand::full(image(reads.clone())).unwrap();
+    let other = Demand::full(image(reads.clone())).unwrap();
+    let mut visits = [0; 3];
+    let work = context
+        .read_many(
+            &queue,
+            &[first.clone(), other, first],
+            || false,
+            |i, region, pixels| {
+                assert_eq!(region, CellRegion::new([11, 17], [7, 5]));
+                visits[i] += pixels.len();
+                Ok(())
+            },
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(visits, [35; 3]);
+    assert_eq!(reads.load(Ordering::Relaxed), 2);
+    assert_eq!(work.submissions, 2);
+}
+
+fn request(context: &Context, image: Value) -> Demand {
     context
         .request(
             image.clone(),
@@ -238,9 +264,11 @@ fn host_float_delivery_rejects_a_packed_result_before_copying() {
         .unwrap()
     };
     assert!(matches!(
-        worker.read_plans(
-            std::iter::once(Ok(plan(vec![0; 8]))),
-            WorkCounts::default(),
+        Readback::default().deliver(
+            worker,
+            &mut worker.executor(),
+            &plan(vec![0; 8]),
+            &mut false,
             |_, _| panic!("packed float delivery")
         ),
         Err(Error::InvalidParameter(
@@ -251,10 +279,12 @@ fn host_float_delivery_rejects_a_packed_result_before_copying() {
     let expected = [1f32, -0.5, 2., 0.25];
     let mut delivered = Vec::new();
     assert!(
-        worker
-            .read_plans(
-                std::iter::once(Ok(plan(bytemuck::cast_slice(&expected).to_vec()))),
-                WorkCounts::default(),
+        Readback::default()
+            .deliver(
+                worker,
+                &mut worker.executor(),
+                &plan(bytemuck::cast_slice(&expected).to_vec()),
+                &mut false,
                 |region, values| {
                     assert_eq!(region, domain.finite().unwrap());
                     delivered.extend_from_slice(values);

@@ -1,7 +1,5 @@
 //! File settings, metadata and bounded encoding. No photographic graph or GPU state.
-#[cfg(any(test, all(feature = "gpu", feature = "raw")))]
-use super::samples::Layout;
-use super::{ImageSize, RenderTarget, Result, Scanlines, samples::FloatPrecision};
+use super::{FloatPrecision, ImageSize, Layout, MAX_WORKSPACE, RenderTarget, Result, Scanlines};
 use crate::Error;
 use std::fs;
 
@@ -14,10 +12,8 @@ pub use tiff::tiff_encoded;
 #[cfg(all(test, target_os = "macos"))]
 pub(super) use {
     exr::{exr_blocks, exr_blocks_checked},
-    tiff::{tiff_encoded_checked, tiff_encoded_ordered},
+    tiff::tiff_encoded_checked,
 };
-
-const MAX_WORKSPACE: u64 = 1 << 30;
 
 fn workspace(size: ImageSize, rows: u32, bytes: u64, metadata: u64) -> Result<usize> {
     size.count()?;
@@ -55,7 +51,6 @@ impl FileFormat {
         }
     }
 
-    #[cfg(any(test, all(feature = "gpu", feature = "raw")))]
     pub(crate) fn layout(self) -> Layout {
         match self {
             Self::Tiff => Layout::Rgb16,
@@ -88,7 +83,7 @@ impl FileFormat {
 mod tests {
     use super::*;
     use crate::export::{
-        BlockOrder, CALLBACK_BLOCK, OutputTarget, Overwrite, Plan, Samples, tile_bands,
+        Block, OutputTarget, Overwrite, Plan, Samples, write_blocks, write_callback,
     };
 
     fn noise(x: u32, y: u32) -> [u16; 3] {
@@ -110,26 +105,23 @@ mod tests {
         };
         // Coordinate-keyed noise makes one completed band's payload larger than metadata and
         // buffering. A full-frame packer cannot emit that payload before the producer fails.
-        for order in [BlockOrder::RowMajor, BlockOrder::Spatial2x2] {
+        for height in [128, 256] {
             let mut file = tempfile::tempfile().unwrap();
             let observer = file.try_clone().unwrap();
-            let stop = match order {
-                BlockOrder::RowMajor => 128,
-                BlockOrder::Spatial2x2 => 256,
-            };
-            let mut bands = tile_bands(size, (order, CALLBACK_BLOCK), |origin, extent| {
-                if origin[1] >= stop {
+            let mut first = true;
+            let mut bands = || {
+                if !std::mem::take(&mut first) {
                     assert!(
                         observer.metadata().unwrap().len() > 32768,
                         "completed strips must reach the file before acquiring another band"
                     );
                     return Err(Error::Cancelled);
                 }
-                let samples = (origin[1]..origin[1] + extent[1])
-                    .flat_map(|y| (origin[0]..origin[0] + extent[0]).map(move |x| noise(x, y)))
+                let samples = (0..height)
+                    .flat_map(|y| (0..size.width).map(move |x| noise(x, y)))
                     .collect();
                 Ok(Samples::Rgb16(samples))
-            });
+            };
             let error = FileFormat::Tiff
                 .encode(
                     &mut file,
@@ -143,29 +135,25 @@ mod tests {
         for precision in [FloatPrecision::Half, FloatPrecision::Full] {
             let mut file = tempfile::tempfile().unwrap();
             let observer = file.try_clone().unwrap();
-            let mut bands = tile_bands(
-                size,
-                (BlockOrder::RowMajor, CALLBACK_BLOCK),
-                |origin, extent| {
-                    if origin[1] >= 128 {
-                        assert!(
-                            observer.metadata().unwrap().len() > 32768,
-                            "completed ZIP16 chunks must precede the next input band"
-                        );
-                        return Err(Error::Cancelled);
+            let mut first = true;
+            let mut bands = || {
+                if !std::mem::take(&mut first) {
+                    assert!(
+                        observer.metadata().unwrap().len() > 32768,
+                        "completed ZIP16 chunks must precede the next input band"
+                    );
+                    return Err(Error::Cancelled);
+                }
+                let floats = (0..128).flat_map(|y| {
+                    (0..size.width).map(move |x| noise(x, y).map(|v| f32::from(v) / 4096. - 4.))
+                });
+                Ok(match precision {
+                    FloatPrecision::Half => {
+                        Samples::F16(floats.map(|rgb| rgb.map(half::f16::from_f32)).collect())
                     }
-                    let floats = (origin[1]..origin[1] + extent[1]).flat_map(|y| {
-                        (origin[0]..origin[0] + extent[0])
-                            .map(move |x| noise(x, y).map(|v| f32::from(v) / 4096. - 4.))
-                    });
-                    Ok(match precision {
-                        FloatPrecision::Half => {
-                            Samples::F16(floats.map(|rgb| rgb.map(half::f16::from_f32)).collect())
-                        }
-                        FloatPrecision::Full => Samples::F32(floats.collect()),
-                    })
-                },
-            );
+                    FloatPrecision::Full => Samples::F32(floats.collect()),
+                })
+            };
             let error = FileFormat::Exr(precision)
                 .encode(
                     &mut file,
@@ -197,43 +185,68 @@ mod tests {
             (FileFormat::Exr(FloatPrecision::Full), scene),
         ] {
             let plan = Plan::new(target, format).unwrap();
-            let write = |name, layout| {
-                let path = directory.path().join(name);
-                crate::export::write_tiles(
-                    plan,
-                    (&path, Overwrite::Confirmed),
-                    size,
-                    layout,
-                    |[x, y], [w, h]| {
-                        let pixels =
-                            (y..y + h).flat_map(|row| (x..x + w).map(move |col| noise(col, row)));
-                        Ok(match format {
-                            FileFormat::Jpeg(_) => {
-                                Samples::Rgb8(pixels.map(|rgb| rgb.map(|v| v as u8)).collect())
-                            }
-                            FileFormat::Tiff => Samples::Rgb16(pixels.collect()),
-                            FileFormat::Exr(FloatPrecision::Half) => Samples::F16(
-                                pixels
-                                    .map(|rgb| {
-                                        rgb.map(|v| half::f16::from_f32(f32::from(v) / 4096. - 4.))
-                                    })
-                                    .collect(),
-                            ),
-                            FileFormat::Exr(FloatPrecision::Full) => Samples::F32(
-                                pixels
-                                    .map(|rgb| rgb.map(|v| f32::from(v) / 4096. - 4.))
-                                    .collect(),
-                            ),
-                        })
-                    },
-                    || Ok(()),
-                )
-                .unwrap();
-                fs::read(path).unwrap()
+            let samples = |[x, y]: [u32; 2], [w, h]: [u32; 2]| {
+                let pixels = (y..y + h).flat_map(|row| (x..x + w).map(move |col| noise(col, row)));
+                Ok(match format {
+                    FileFormat::Jpeg(_) => {
+                        Samples::Rgb8(pixels.map(|rgb| rgb.map(|v| v as u8)).collect())
+                    }
+                    FileFormat::Tiff => Samples::Rgb16(pixels.collect()),
+                    FileFormat::Exr(FloatPrecision::Half) => Samples::F16(
+                        pixels
+                            .map(|rgb| rgb.map(|v| half::f16::from_f32(f32::from(v) / 4096. - 4.)))
+                            .collect(),
+                    ),
+                    FileFormat::Exr(FloatPrecision::Full) => Samples::F32(
+                        pixels
+                            .map(|rgb| rgb.map(|v| f32::from(v) / 4096. - 4.))
+                            .collect(),
+                    ),
+                })
             };
-            let row_major = write("row-major", (BlockOrder::RowMajor, [32, 16]));
-            let spatial = write("spatial", (BlockOrder::Spatial2x2, [11, 5]));
-            assert_eq!(row_major, spatial, "{format:?}");
+            let direct = directory.path().join("direct");
+            write_callback(
+                plan,
+                (&direct, Overwrite::Confirmed),
+                size,
+                [32, 16],
+                samples,
+                || Ok(()),
+            )
+            .unwrap();
+            let shuffled = directory.path().join("shuffled");
+            // Start away from either axis, alternate rows, and finish with a clipped band.
+            let mut blocks = (0..size.height).step_by(10).flat_map(|y| {
+                let h = 10.min(size.height - y);
+                [
+                    ([29, y + 3], [44, h - 3]),
+                    ([0, y], [29, 3]),
+                    ([0, y + 3], [29, h - 3]),
+                    ([29, y], [44, 3]),
+                ]
+            });
+            write_blocks(
+                plan,
+                (&shuffled, Overwrite::Confirmed),
+                size,
+                10,
+                || {
+                    let (origin, extent) = blocks.next().unwrap();
+                    Ok(Block {
+                        origin,
+                        extent,
+                        samples: samples(origin, extent)?,
+                    })
+                },
+                || Ok(()),
+            )
+            .unwrap();
+            assert!(blocks.next().is_none());
+            assert_eq!(
+                fs::read(direct).unwrap(),
+                fs::read(shuffled).unwrap(),
+                "{format:?}"
+            );
         }
     }
 

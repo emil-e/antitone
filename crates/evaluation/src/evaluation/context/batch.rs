@@ -6,7 +6,7 @@ impl Context {
         &self,
         queue: &antitone_gpu::submission::Queue,
         scope: &Materializations,
-        evaluations: Vec<Evaluation>,
+        evaluations: Vec<Demand>,
     ) -> Result<Vec<ImageFuture<ImageLayout>>, Error> {
         if !scope.belongs_to(self) {
             return Err(Error::InvalidParameter(
