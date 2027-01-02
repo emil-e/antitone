@@ -1,6 +1,8 @@
 //! Processed thumbnails: image retention, preparation and worker execution.
 
 pub(crate) use crate::scan::CaptureProxy as Proxy;
+#[cfg(test)]
+use crate::source_recipe::Inputs;
 use crate::{
     acquisition::Acquisition,
     capture::{self as capture_loading},
@@ -9,9 +11,7 @@ use crate::{
     rendering::preview::{CameraCalculation, FinishedThumbnail, PreviewRenderer},
     source_recipe::SourceKey,
 };
-use std::{path::PathBuf, sync::Arc};
-#[cfg(test)]
-use {crate::source_recipe::Inputs, std::path::Path};
+use std::sync::Arc;
 pub(crate) mod lru;
 mod worker;
 use lru::Cache;
@@ -82,7 +82,6 @@ impl Processed {
     pub(crate) fn request(
         &mut self,
         key: ImageKey,
-        locator: PathBuf,
         render: bool,
         priority: capture_loading::Priority,
         acquisition: Option<Acquisition>,
@@ -104,7 +103,6 @@ impl Processed {
             cancelled,
             ticket: ticket.clone(),
             key: key.clone(),
-            locator,
             render,
             priority,
         };
@@ -289,31 +287,24 @@ impl ThumbnailSourceKey {
         self.facts.bind(info).unwrap();
     }
 
-    fn source_key(&self) -> Option<SourceKey> {
-        self.facts.known_key(self.facts.files().first().path()).ok()
+    fn source_key(&self) -> Option<&SourceKey> {
+        self.facts.known_key().ok()
     }
 
     #[cfg(test)]
-    pub(crate) fn store_key_at(&self, path: &Path) -> Option<crate::capture::CaptureKey> {
-        match self.facts.known_key(path).ok()?.inputs() {
+    pub(crate) fn store_key(&self) -> Option<crate::capture::CaptureKey> {
+        match self.source_key()?.inputs() {
             Inputs::Capture(key) => Some(key.clone()),
             Inputs::Rgb(_) => None,
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn store_key(&self) -> Option<crate::capture::CaptureKey> {
-        self.store_key_at(self.facts.files().first().path())
-    }
-
     pub(crate) fn same_raster(&self, other: &Self) -> bool {
         self == other
             && self
-                .facts
-                .info()
-                .ok()
-                .zip(other.facts.info().ok())
-                .is_some_and(|(a, b)| a.area == b.area)
+                .source_key()
+                .zip(other.source_key())
+                .is_some_and(|(a, b)| a.area() == b.area())
     }
 
     pub(crate) fn same_pixels(&self, other: &Self) -> bool {
@@ -419,10 +410,8 @@ impl ImageKey {
     pub(crate) fn estimated_product_bytes(&self) -> usize {
         let size = self
             .source
-            .facts
-            .info()
-            .ok()
-            .and_then(|info| Proxy::dimensions_for(info.area.into()).ok())
+            .source_key()
+            .and_then(|key| Proxy::dimensions_for(key.area().into()).ok())
             .unwrap_or([Proxy::MAX_EDGE; 2]);
         // The worker retains a float4 camera proxy and one float4 display texture.
         self.storage_bytes() + 2 * Product::raster_bytes(size)

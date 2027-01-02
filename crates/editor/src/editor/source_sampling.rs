@@ -145,13 +145,12 @@ impl SamplingInputs {
 
     #[cfg(test)]
     pub fn insert(&self, id: PhotoId, key: SourceKey, grid: Arc<SourceGrid>) {
-        let source = SourceRecipe::from_key(&key);
-        assert_eq!(grid.area(), source.area());
+        assert_eq!(grid.area(), key.area().into());
         self.access().record(
             id,
             SourceSamples {
+                scan_basis: key.scan_basis(),
                 key,
-                scan_basis: source.scan_basis(),
                 grid,
                 capture_orientation: None,
             },
@@ -224,12 +223,7 @@ impl Sampler {
                 cancelled.wait().await;
                 Ok(None)
             },
-            async {
-                photos
-                    .source_key(&document.capture_path(id)?, &facts)
-                    .await
-                    .map(Some)
-            },
+            async { photos.source_key(&facts).await.map(Some) },
         )
         .await?;
         let Some(key) = key else {

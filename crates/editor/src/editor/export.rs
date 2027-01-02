@@ -2,7 +2,7 @@
 use super::output::filename;
 pub(super) use super::output::{Collision, Outcome, Request, Summary};
 #[cfg(test)]
-use super::output::{Input, Photo, PhotoRequest, destination, numbered, require_safe};
+use super::output::{Photo, PhotoRequest, destination, numbered, require_safe};
 use super::*;
 use crate::{
     cancellation::Cancellation,

@@ -918,7 +918,7 @@ fn photo_wb_pick_uses_its_captured_baseline_before_upstream_contrast() {
             InputSettings::Digital {},
             FilmBaseline::default(),
             GradingSnapshot::new(vec![upstream, target]).unwrap(),
-            scan.info().transforms.as_shot.unwrap() * 2.75_f64.exp2(),
+            scan.transforms().as_shot.unwrap() * 2.75_f64.exp2(),
         )
         .unwrap();
         let mut mean = DVec3::ZERO;

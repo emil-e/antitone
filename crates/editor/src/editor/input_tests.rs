@@ -271,11 +271,7 @@ fn camera_thumbnail_proxy(
     pollster::block_on(async {
         let request = acquisition
             .photos
-            .proxy(
-                &document.capture_path(id).unwrap(),
-                facts,
-                capture_loading::Priority::Visible,
-            )
+            .proxy(facts, capture_loading::Priority::Visible)
             .await
             .unwrap();
         request
@@ -331,8 +327,11 @@ fn acquisition_shares_inspection_in_session_and_resolves_again_after_reopen() {
             .capture_balance(),
         Some([2., 1., 3.])
     );
-    assert_eq!(&second.known_info(id).unwrap(), scan.info());
-    let first_matrix = scan.info().transforms.as_shot.unwrap();
+    assert_eq!(
+        &second.known_info(id).unwrap(),
+        scan.key().capture_info().unwrap()
+    );
+    let first_matrix = scan.transforms().as_shot.unwrap();
     let proxy = camera_thumbnail_proxy(&scope.accepted(), id, &acquisition);
     assert!(proxy.dimensions().into_iter().all(|side| side > 0));
     assert_eq!(
@@ -385,7 +384,7 @@ fn acquisition_shares_inspection_in_session_and_resolves_again_after_reopen() {
             .capture_balance(),
         Some([4., 1., 2.])
     );
-    assert_ne!(acquired.info().transforms.as_shot.unwrap(), first_matrix);
+    assert_ne!(acquired.transforms().as_shot.unwrap(), first_matrix);
     assert_eq!(
         sample(&acquired),
         pixel,
@@ -422,6 +421,8 @@ fn switching_to_digital_shares_the_inflight_capture_and_acquires_the_missing_ref
             editor.browse_photo(editor.document.accepted().project.photos[0].id, cx)
         });
         let old = held.wait_in(app, Duration::from_secs(15));
+        let original = old.acquired.as_ref().unwrap();
+        held.allow_future();
         let old_view = app.read(|editor| editor.visit_lifetime());
         app.enter(|editor, cx| editor.request_input(InputSettings::Digital {}, cx));
         app.read(|editor| {
@@ -436,16 +437,16 @@ fn switching_to_digital_shares_the_inflight_capture_and_acquires_the_missing_ref
             );
         });
         let key = crate::source_recipe::SourceKey::from(old.key.clone());
-        assert!(
-            old.resume(),
-            "switching stages must not withdraw the physical request"
-        );
         app.run_until(Duration::from_secs(15), |editor| {
             !editor.document.view().loading()
         });
         app.read(|editor| {
             let ready = editor.document.view().loaded().expect("new interpretation");
-            assert!(held.take().is_none(), "no second decode");
+            assert!(old.is_retired());
+            assert!(
+                original.ptr_eq(&Arc::downgrade(ready.inputs().first())),
+                "no second decode"
+            );
             assert_eq!(ready.key(), &key);
             let id = editor.document.view().id().unwrap();
             let document = editor.document.accepted();
@@ -500,13 +501,13 @@ fn stage_changes_and_history_reuse_the_lease_without_optional_retention() {
                 editor.document.view().preview().developed_proxy().is_none(),
                 "a cold visit should not generate a provisional image"
             );
-            film
+            Arc::downgrade(film.inputs().first())
         });
         app.enter(|editor, cx| editor.request_input(InputSettings::Digital {}, cx));
         app.run_until(Duration::from_secs(15), settled);
         let reference = app.read(|editor| {
             let digital = editor.document.view().loaded().unwrap();
-            assert!(Arc::ptr_eq(&film, &digital));
+            assert!(film.ptr_eq(&Arc::downgrade(digital.inputs().first())));
             let reference = editor
                 .document
                 .accepted()
@@ -529,7 +530,7 @@ fn stage_changes_and_history_reuse_the_lease_without_optional_retention() {
             app.run_until(Duration::from_secs(15), settled);
             app.read(|editor| {
                 let ready = editor.document.view().loaded().unwrap();
-                assert!(Arc::ptr_eq(&film, &ready));
+                assert!(film.ptr_eq(&Arc::downgrade(ready.inputs().first())));
                 let recipe = editor.document.photograph().unwrap();
                 assert_eq!(
                     recipe.neutral.starting_exposure(),
@@ -607,10 +608,7 @@ fn missing_and_corrupt_photos_fail_locally_while_mixed_camera_photos_load_after_
         });
         app.read(|editor| {
             let ready = editor.document.view().loaded().unwrap();
-            assert_ne!(
-                ready.info().transforms.unity,
-                pixels.info().transforms.unity
-            );
+            assert_ne!(ready.transforms().unity, pixels.transforms().unity);
             assert!(editor.document.accepted().project.input.is_negative());
         });
         app.enter(|editor, cx| editor.browse_photo(ids[0], cx));
@@ -633,7 +631,7 @@ fn missing_and_corrupt_photos_fail_locally_while_mixed_camera_photos_load_after_
                     .unwrap()
                     .1
                     .matrix(),
-                ready.info().transforms.unity
+                ready.transforms().unity
             );
             assert_eq!(
                 editor.history_label(history::Direction::Undo),

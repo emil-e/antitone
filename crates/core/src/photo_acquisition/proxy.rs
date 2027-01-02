@@ -10,7 +10,7 @@ use crate::{
     image_recipe::ImageRecipe,
     source_recipe::{Inputs, SourceKey},
 };
-use std::{borrow::Cow, path::Path, sync::Arc};
+use std::{borrow::Cow, sync::Arc};
 
 /// Reduced source light. Physical captures retain their shared binary16 proxy;
 /// constructed sources retain signed float32 light without entering the capture cache.
@@ -53,7 +53,7 @@ impl ProxySamples {
     pub fn camera_to_ap1(&self) -> glam::DMat3 {
         match &self.0 {
             Raster::Capture(pixels) => pixels.camera_to_ap1(),
-            Raster::Constructed { key, .. } => key.info().transforms.unity,
+            Raster::Constructed { key, .. } => key.transforms().unity,
         }
     }
 
@@ -109,11 +109,10 @@ pub struct ProxyRequest<'a> {
 impl Photos {
     pub async fn proxy(
         &self,
-        locator: &Path,
         facts: Arc<PhotoFacts>,
         priority: Priority,
     ) -> Result<ProxyRequest<'_>, Error> {
-        let key = self.source_key(locator, &facts).await?;
+        let key = self.source_key(&facts).await?;
         Ok(ProxyRequest {
             photos: self,
             facts,
@@ -513,7 +512,7 @@ mod tests {
         let proxies = CaptureProxies::new(loader.provider(None), cache.clone(), None);
         let info = CaptureInfo::synthetic([0, 0, 1, 1], glam::DMat3::IDENTITY.to_cols_array_2d());
         let keys = ["red.dng", "green.dng", "blue.dng"]
-            .map(|path| CaptureKey::new(Path::new(path), &info));
+            .map(|path| CaptureKey::new(std::path::Path::new(path), &info));
         let pixels = [
             sample([1., 2., 3.]),
             sample([-1., 0., 0.]),

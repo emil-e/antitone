@@ -57,7 +57,10 @@ impl Editor {
     pub(super) fn output_services(&self) -> Option<Services> {
         Some(Services {
             display: self.display.renderer.clone()?,
-            captures: self.capture_backend.clone()?,
+            captures: self
+                .document
+                .cache
+                .provider_without_pixel_retention(self.capture_backend.clone()?),
             #[cfg(test)]
             before_write: self.document.export.before_write.clone(),
         })
@@ -161,32 +164,17 @@ impl Services {
         };
         let prepare = async {
             let registered = photo.project.photo(photo.id)?;
-            let backend = self.captures.clone();
-            let captures = match photo.capture_cache.upgrade() {
-                Some(cache) => cache.provider_without_pixel_retention(backend),
-                None => backend,
+            let photos = Photos {
+                captures: self.captures.clone(),
             };
-            let photos = Photos { captures };
-            let source = match photo.input {
-                Input::Ready(source) => source,
-                Input::Acquire(locator) => {
-                    photos
-                        .load_source(locator, photo.facts.clone(), registered.orientation)
-                        .await?
-                }
-            };
-            // A source from a Film visit may not have been metered for Digital yet.
-            if !photo.project.input.is_negative() {
-                photos
-                    .ensure_reference(
-                        &source,
-                        photo.facts.clone(),
-                        self.display.evaluation(),
-                        self.display.queue(),
-                    )
-                    .await?;
-            }
-            let recipe = document::registered_recipe(&photo.project, registered, &photo.facts)?;
+            let source = photos
+                .acquire(
+                    &photo.input,
+                    Some((self.display.evaluation(), self.display.queue())),
+                )
+                .await?;
+            let recipe =
+                document::registered_recipe(&photo.project, registered, photo.input.facts())?;
             Ok::<_, Error>((source, recipe))
         };
         let (input, recipe) = match futures_lite::future::or(
@@ -389,33 +377,27 @@ pub(super) enum Collision {
     Refuse,
 }
 
-pub(super) enum Input {
-    Ready(Arc<LoadedSource>),
-    Acquire(PathBuf),
-}
-
 pub(super) struct Photo {
-    pub input: Input,
-    capture_cache: std::sync::Weak<crate::capture::PixelCache>,
+    pub input: crate::photo_acquisition::Originals,
     #[cfg(test)]
     pub hold_authoring: Option<super::correction::testing::Hold>,
     pub path: PathBuf,
     // Keep accepted choices, but share discoveries made while a cold export waits.
     project: Arc<crate::project::Project>,
     pub id: PhotoId,
-    facts: Arc<crate::photo_acquisition::PhotoFacts>,
 }
 
 #[cfg(test)]
 impl Photo {
     pub(in crate::editor) fn test_recipe(&self) -> Result<ImageRecipe, Error> {
-        if self.facts.info().is_err() {
+        let facts = self.input.facts();
+        if facts.known_key().is_err() {
             let photos = Photos {
                 captures: crate::capture::CaptureLoader::new().provider(None),
             };
-            pollster::block_on(photos.source_key(self.facts.files().first().path(), &self.facts))?;
+            pollster::block_on(photos.source_key(facts))?;
         }
-        document::registered_recipe(&self.project, self.project.photo(self.id)?, &self.facts)
+        document::registered_recipe(&self.project, self.project.photo(self.id)?, facts)
     }
 
     pub(in crate::editor) fn set_test_dmin(&mut self, dmin: glam::DVec3) {
@@ -618,11 +600,10 @@ impl Editor {
         }
         let document = self.document.accepted();
         let mut protected = document
-            .project
-            .captures()
-            .map(|capture| {
-                std::path::absolute(capture.resolve(document.path.as_deref()))
-                    .map_err(|error| Error::Export(error.to_string()))
+            .input_paths()
+            .into_iter()
+            .map(|input| {
+                std::path::absolute(input).map_err(|error| Error::Export(error.to_string()))
             })
             .collect::<Result<Vec<_>, _>>()?;
         if let Some(path) = &document.path {
@@ -671,28 +652,12 @@ impl Editor {
     pub(super) fn capture_output_photo(&self, id: PhotoId, path: PathBuf) -> Result<Photo, Error> {
         let document = self.document.accepted();
         let project = &document.project;
-        let registered = project.photo(id)?;
-        let facts = document.photo_facts(registered);
-        let locator = document.capture_path(id)?;
-        let ready = self.document.view().loaded().filter(|ready| {
-            self.document.view().id() == Some(id)
-                && ready.key().path() == locator
-                && facts
-                    .known_key(&locator)
-                    .is_ok_and(|key| &key == ready.key())
-        });
-        let input = match ready {
-            Some(ready) => Input::Ready(ready),
-            None => Input::Acquire(locator),
-        };
         Ok(Photo {
-            input,
-            capture_cache: Arc::downgrade(&self.document.cache),
+            input: document.originals(id)?.deferred(&self.document.cache),
             #[cfg(test)]
             hold_authoring: None,
             project: project.snapshot(),
             id,
-            facts,
             path,
         })
     }

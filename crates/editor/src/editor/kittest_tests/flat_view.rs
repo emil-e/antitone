@@ -23,8 +23,7 @@ fn reference_viewing_white_follows_the_scanning_pixels_not_the_photo_input() {
             let state = state.borrow();
             let source = &state.reference.as_ref().unwrap().source;
             let transform = source
-                .info()
-                .transforms
+                .transforms()
                 .viewing()
                 .transform(crate::capture::SourceWhiteBalance::AsShot);
             assert_ne!(transform, glam::DMat3::IDENTITY);
@@ -49,7 +48,8 @@ fn a_uniform_cached_proxy_can_paint_but_cannot_supply_flat_scopes_or_measurement
     editor_harness(|mut harness, _| {
         let path = fixture("bare-light.dng");
         let source = LoadedCapture::open(&path).unwrap();
-        let key = crate::capture::CaptureKey::for_load(&path, source.file().clone(), source.info());
+        let key =
+            crate::capture::CaptureKey::from_file(source.file().clone(), source.info().clone());
         // The real reference has opposing red and green gradients.
         let uniform = crate::scan::CaptureProxy::from_cached(
             [1, 1],
@@ -197,7 +197,7 @@ fn standalone_reference_supplies_the_painted_canvas_and_scopes_at_both_layouts()
                 assert_eq!(input.frame(), view.frame());
                 assert_eq!(input.visible(), painted.size());
                 assert_eq!(input.target(), view.target());
-                let preview = reference.info().transforms.viewing();
+                let preview = reference.transforms().viewing();
                 let expected =
                     crate::photographic::parameters::ProcessingParameters::source_preview(
                         editor.document.view().viewing().exposure,

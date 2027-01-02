@@ -37,6 +37,13 @@ impl<T> Inputs<T> {
         Ok(())
     }
 
+    pub(super) fn single(&self) -> Option<&T> {
+        match self {
+            Self::Capture(value) => Some(value),
+            Self::Rgb(_) => None,
+        }
+    }
+
     pub fn first(&self) -> &T {
         match self {
             Self::Capture(value) => value,

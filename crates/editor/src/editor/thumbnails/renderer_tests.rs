@@ -363,7 +363,7 @@ fn authored_trace_and_selected_pixels_survive_disk_thumbnail_requests() {
         let read = || crate::editor::tests::trace_pixels(&device, &queue, trace.buffer());
         let before = read();
         assert!(before.iter().any(|pixel| *pixel != before[0]));
-        let job = tests::service_job(key.clone(), paths[2].clone(), true);
+        let job = tests::service_job(key.clone(), true);
         tests::complete_service_request(&mut seeded, &document, job);
         assert_eq!(seeded.ready_count(&document, OutputTarget::DisplayP3), 1);
         assert_eq!(read(), before);
@@ -397,7 +397,7 @@ fn authored_trace_and_selected_pixels_survive_disk_thumbnail_requests() {
             Some(disk::DiskCache::at(directory.path().into())),
             provider,
         );
-        let job = tests::service_job(key, paths[2].clone(), true);
+        let job = tests::service_job(key, true);
         tests::complete_service_request(&mut restarted, &document, job);
         assert_eq!(restarted.ready_count(&document, OutputTarget::DisplayP3), 1);
         let reused = image
@@ -440,7 +440,7 @@ fn authored_project_relative_locator_develops_a_cold_thumbnail() {
             Some(disk::DiskCache::at(directory.path().join("cache"))),
         );
         let key = tests::key(&document, id);
-        let job = tests::service_job(key, document.capture_path(id).unwrap(), true);
+        let job = tests::service_job(key, true);
         tests::complete_service_request(&mut thumbnails, &document, job);
         assert_eq!(
             thumbnails.ready_count(&document, OutputTarget::DisplayP3),

@@ -105,7 +105,7 @@ pub(super) fn pending_correction(
     editor: &mut Editor,
     pixels: &impl crate::source_recipe::SourcePixels,
 ) -> correction::Resources {
-    let area: crate::geometry::SourceRegion = pixels.source_key().info().area.into();
+    let area: crate::geometry::SourceRegion = pixels.source_key().area().into();
     let map = Arc::new(
         crate::flat_field::FlatField::from_nodes(
             [area.x, area.y, area.width, area.height],
@@ -242,7 +242,7 @@ fn source_inspection_uses_acquired_pixels_while_the_cached_proxy_is_still_select
     let area = ready.area();
     editor.use_test_thumbnails(None);
     editor.thumbnail_images_mut().seed(
-        ready.key().info(),
+        ready.key().capture_info().unwrap(),
         ready.key().file().clone(),
         Arc::new(crate::editor::tests::camera_proxy(&ready)),
     );

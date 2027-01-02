@@ -472,7 +472,7 @@ fn save_as_keeps_removed_source_identity_available_to_the_undo_snapshot() {
     assert_eq!(restored, identity);
     let loader = crate::capture::CaptureLoader::new();
     let acquired = crate::editor::prepare_photo(&document, removed, &loader, None);
-    assert_eq!(acquired.key().info().area, document.fixture_area(removed));
+    assert_eq!(acquired.key().area(), document.fixture_area(removed));
     loader.close();
 }
 

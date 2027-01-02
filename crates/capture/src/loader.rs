@@ -181,13 +181,7 @@ impl Shared {
         let capture = decode
             .run(share)
             .map_err(|error| Error::Acquisition(format!("{}: {error}", key.path().display())))?;
-        let loaded = LoadedCapture::new(key.file().clone(), capture)?;
-        if !key.matches(&loaded) {
-            return Err(Error::Acquisition(
-                "decoded RAW differs from its inspected header".into(),
-            ));
-        }
-        Ok(loaded)
+        LoadedCapture::from_inspection(key, capture)
     }
 }
 

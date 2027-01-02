@@ -244,9 +244,9 @@ fn lightroom_retirement_signals_a_return_waiting_on_cold_source_before_publicati
             !editor.interaction_blocked() && !editor.document.view().loading()
         });
         let backend = h.read(|editor| editor.capture_backend.clone().unwrap());
-        let target = paths[0].clone();
+        let target = capture_loading::FileKey::new(&paths[0]);
         let (provider, held) = ProviderFixture::holding(backend, move |key, priority| {
-            key.path() == target && priority == capture_loading::Priority::Foreground
+            key.file() == &target && priority == capture_loading::Priority::Foreground
         });
         h.update(|editor| {
             editor.document.cache.set_budget(0);

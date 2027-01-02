@@ -676,6 +676,24 @@ fn input_source_collision_guard_rejects_even_an_antitone_named_raw() {
 
 #[cfg(unix)]
 #[test]
+fn save_protects_the_registered_original_after_a_link_is_removed() {
+    let directory = tempfile::tempdir().unwrap();
+    let original = directory.path().join("source.antitone");
+    let link = directory.path().join("frame.dng");
+    std::fs::write(&original, b"source").unwrap();
+    std::os::unix::fs::symlink(&original, &link).unwrap();
+    let mut document = Document::default();
+    document
+        .register(Photo::from_capture(link.clone()))
+        .unwrap();
+    std::fs::remove_file(link).unwrap();
+    let error = document.save(&original, Save::Replace).err().unwrap();
+    assert!(error.to_string().contains("input RAW"));
+    assert_eq!(std::fs::read(original).unwrap(), b"source");
+}
+
+#[cfg(unix)]
+#[test]
 fn relative_save_as_uses_physical_directory_bases_without_requiring_sources_to_exist() {
     let directory = tempfile::tempdir().unwrap();
     let mut document = fixture(directory.path());

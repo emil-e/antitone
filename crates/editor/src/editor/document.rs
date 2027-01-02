@@ -176,16 +176,15 @@ impl Document {
     /// Geometry for test fixtures, including explicitly inspected cold RAWs.
     pub(super) fn fixture_area(&self, id: PhotoId) -> [u32; 4] {
         let facts = self.photo_facts(self.project.photo(id).unwrap());
-        if let Ok(info) = facts.info() {
-            return info.area;
+        if let Ok(key) = facts.known_key() {
+            return key.area();
         }
         let photos = crate::photo_acquisition::Photos {
             captures: crate::capture::CaptureLoader::new().provider(None),
         };
-        pollster::block_on(photos.source_key(facts.files().first().path(), &facts))
+        pollster::block_on(photos.source_key(&facts))
             .unwrap()
-            .info()
-            .area
+            .area()
     }
 
     pub(super) fn inspect_fixture(
@@ -194,11 +193,8 @@ impl Document {
         captures: Arc<dyn crate::capture::CaptureProvider>,
     ) {
         let facts = self.photo_facts(self.project.photo(id).unwrap());
-        pollster::block_on(
-            crate::photo_acquisition::Photos { captures }
-                .source_key(&self.capture_path(id).unwrap(), &facts),
-        )
-        .unwrap();
+        pollster::block_on(crate::photo_acquisition::Photos { captures }.source_key(&facts))
+            .unwrap();
     }
 
     pub fn register_fixture(&mut self, mut photo: Photo, area: [u32; 4]) -> Result<PhotoId> {
@@ -219,7 +215,7 @@ impl Document {
                     .is_ok_and(|resolved| resolved == path)
             })
             .map(|photo| self.photo_facts(photo).files().first().clone())
-            .unwrap_or_else(|| FileKey::from_locator(path))
+            .unwrap_or_else(|| FileKey::new(path))
     }
 
     pub(super) fn photo_facts(&self, photo: &Photo) -> Arc<PhotoFacts> {
@@ -230,8 +226,15 @@ impl Document {
         }
         let files = photo
             .source
-            .inputs(|capture| FileKey::from_locator(&capture.resolve(self.path.as_deref())));
+            .inputs(|capture| FileKey::new(&capture.resolve(self.path.as_deref())));
         Arc::new(PhotoFacts::from_files(files, photo.source.starting_ev()))
+    }
+
+    pub(super) fn originals(&self, id: PhotoId) -> Result<crate::photo_acquisition::Originals> {
+        let photo = self.project.photo(id)?;
+        Ok(self
+            .photo_facts(photo)
+            .originals(&self.project.input, photo.orientation))
     }
 
     pub(super) fn photo_orientation_for(
@@ -246,15 +249,7 @@ impl Document {
 
     #[cfg(test)]
     pub(super) fn known_info(&self, id: PhotoId) -> Result<CaptureInfo> {
-        self.photo_facts(self.project.photo(id)?).info().cloned()
-    }
-
-    pub(super) fn uncorrected_source(
-        &self,
-        id: PhotoId,
-    ) -> Result<crate::source_recipe::SourceRecipe> {
-        self.photo_facts(self.project.photo(id)?)
-            .uncorrected_source()
+        Ok(self.capture_key(id)?.info().clone())
     }
 
     #[cfg(test)]
@@ -267,7 +262,7 @@ impl Document {
 
     pub(super) fn source_key(&self, id: PhotoId) -> Result<SourceKey> {
         let facts = self.photo_facts(self.project.photo(id)?);
-        facts.known_key(&self.capture_path(id)?)
+        facts.known_key().cloned()
     }
 
     pub(super) fn register_photos(&mut self) {
@@ -329,11 +324,11 @@ impl Document {
             .iter()
             .filter_map(|photo| {
                 let facts = self.photo_facts(photo);
-                let area = facts.uncorrected_source().ok()?.area();
+                let area = facts.known_key().ok()?.area();
                 Some(crate::spatial_metadata::Input {
                     photo: photo.id,
                     source: facts.files().map(|file| file.path().to_path_buf()),
-                    area: [area.x, area.y, area.width, area.height],
+                    area,
                     correction: None,
                 })
             })
@@ -348,6 +343,23 @@ impl Document {
     pub fn capture_path(&self, id: PhotoId) -> Result<PathBuf> {
         let capture = self.project.photo(id)?.source.first_capture();
         Ok(capture.resolve(self.path.as_deref()))
+    }
+
+    /// A link can move after registration. Writes must protect both the path
+    /// saved in the project and the original still used by this document.
+    pub(super) fn input_paths(&self) -> Vec<PathBuf> {
+        let mut paths = Vec::new();
+        for photo in &self.project.photos {
+            let facts = self.photo_facts(photo);
+            for (capture, file) in photo.source.captures().zip(facts.files().leaves()) {
+                let path = capture.resolve(self.path.as_deref());
+                if path != file.path() {
+                    paths.push(file.path().to_owned());
+                }
+                paths.push(path);
+            }
+        }
+        paths
     }
 
     pub fn find_photo(&self, path: &Path) -> Option<PhotoId> {
@@ -457,10 +469,14 @@ impl Document {
         let mut candidate = self.clone();
         let old = self.path.as_deref();
         let new = Some(path.as_path());
+        if self
+            .input_paths()
+            .iter()
+            .any(|input| same_path(&path, input))
+        {
+            return Err(failure("project destination is an input RAW"));
+        }
         for capture in candidate.project.captures_mut() {
-            if same_path(&path, &capture.resolve(old)) {
-                return Err(failure("project destination is an input RAW"));
-            }
             rebase(&mut capture.path, old, new)?;
         }
 
@@ -573,10 +589,10 @@ fn rebase_relative(path: &Path, old_parent: &Path, new_parent: &Path) -> Result<
 
 #[cfg(test)]
 pub(super) fn open_photo(path: &Path) -> Result<(Photo, CaptureInfo)> {
-    use crate::capture::{CaptureLoader, CaptureProvider, InspectionRequest};
+    use crate::capture::{CaptureLoader, CaptureProvider};
 
     let path = absolute(path)?;
-    let request = InspectionRequest::new(path.clone(), FileKey::new(&path));
+    let request = FileKey::new(&path);
     let header = pollster::block_on(CaptureLoader::new().inspect(request))
         .map_err(|error| failure(format!("{}: {error}", path.display())))?;
     let mut photo = Photo::from_capture(path);

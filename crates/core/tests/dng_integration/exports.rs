@@ -42,7 +42,7 @@ fn cold_sdk_project_exports_reopen_as_scalar_corresponding_tiff_and_ap0_exr() {
     serde_json::to_value(&loaded).unwrap();
     let photo = loaded.photo(id).unwrap();
     let scan = LoadedCapture::open(&photo.source.first_capture().path).unwrap();
-    assert_eq!(CaptureInfo::from(&header), *scan.info());
+    assert_eq!(CaptureInfo::from(&header), scan.info());
     let (device, queue) = test_device();
     let renderer =
         pollster::block_on(crate::render_fixture::RenderFixture::new(&device, &queue)).unwrap();

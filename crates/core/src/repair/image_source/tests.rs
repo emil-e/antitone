@@ -92,7 +92,7 @@ fn repair_inputs_share_corrected_signed_hdr_and_negative_values_across_blocks_an
         .unwrap();
         let mut recipe = recipe(&scan, input.clone());
         recipe.neutral = crate::image_recipe::NeutralRecipe::new(
-            crate::source_recipe::SourceRecipe::from_capture(&scan, scan_field.clone()),
+            crate::source_recipe::SourceRecipe::from_pixels(&scan, scan_field.clone()),
             input.interpretation(),
             scan_reference,
         );

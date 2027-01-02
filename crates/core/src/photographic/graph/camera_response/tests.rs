@@ -142,13 +142,13 @@ fn ordered_rgb_uses_channel_sums_even_when_the_single_capture_light_changes() {
     let (_, queue, renderer) = render_context();
     let matrix = crate::capture::camera_basis::srgb_to_ap1();
     let info = crate::capture::CaptureInfo::synthetic([9, 13, 1, 1], matrix.to_cols_array_2d());
-    let capture = Inputs::Capture(info.into());
-    let triple = SourceRecipe::from_bindings(Inputs::Rgb(Box::new(std::array::from_fn(|_| {
+    let capture = Inputs::Capture(info);
+    let triple = SourceRecipe::supplied(Inputs::Rgb(Box::new(std::array::from_fn(|_| {
         capture.clone()
     }))))
     .unwrap();
     // The identical viewing transform must not identify a single capture as RGB sums.
-    let single = SourceRecipe::from_bindings(capture).unwrap();
+    let single = SourceRecipe::supplied(capture).unwrap();
     assert_eq!(single.transforms().unity, triple.transforms().unity);
 
     // Independent least-squares fit to the mean of the per-camera, per-band

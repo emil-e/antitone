@@ -195,8 +195,11 @@ fn input_stage_switch_and_history_apply_each_photographs_transform_to_one_captur
                 )
                 .unwrap();
                 assert_eq!(source.key(), &snapshot.source_key(id).unwrap());
-                assert_eq!(source.info(), source.inputs().first().info());
-                let transforms = &source.info().transforms;
+                assert_eq!(
+                    *source.key().capture_info().unwrap(),
+                    source.inputs().first().info()
+                );
+                let transforms = source.transforms();
                 let recipe = snapshot.image_recipe(id).unwrap();
                 let expected = if target.is_negative() {
                     transforms.unity

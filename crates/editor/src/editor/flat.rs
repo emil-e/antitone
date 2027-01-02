@@ -11,7 +11,7 @@ use super::{
 use crate::{
     Error,
     application::Task,
-    capture::{InspectionRequest, Priority},
+    capture::{FileKey, Priority},
     coverage::Coverage,
     flat_field::{FlatFieldSettings, reference as reference_field},
     geometry::Composition,
@@ -418,8 +418,7 @@ impl tool::Tool for FlatTool {
         let request = crate::photographic::parameters::ProcessingParameters::source_preview(
             viewing.exposure,
             source
-                .info()
-                .transforms
+                .transforms()
                 .viewing()
                 .transform(viewing.white_balance),
         )
@@ -586,12 +585,13 @@ async fn prepare_reference(
     let Some((acquisition, display)) = acquisition.zip(preview.renderer()) else {
         return Err("Reference services unavailable".to_owned());
     };
-    let request = InspectionRequest::capture(path.clone())
+    let file = path.clone();
+    let file = crate::background::run(move |_| FileKey::new(&file))
         .await
-        .map_err(|error| error.to_string())?;
+        .map_err(|_| "Reference path lookup failed".to_owned())?;
     let captures = &acquisition.photos.captures;
     let header = captures
-        .inspect(request)
+        .inspect(file)
         .await
         .map_err(|error| format!("{}: {error}", path.display()))?;
     let key = SourceKey::from(header.into_key());
@@ -617,7 +617,7 @@ async fn prepare_reference(
             &context,
             &queue,
             SourceRecipe::from_key(scan.key()).original(&scan, None)?,
-            scan.info().transforms.unity,
+            scan.transforms().unity,
             || stop.is_cancelled(),
         )
     })

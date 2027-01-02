@@ -7,7 +7,7 @@ use crate::{
     processing::{Calibration, FilmBaseline, FilmNoiseReduction, InputInterpretation, Negative},
     project::{Photo, PhotoId, Project},
     repair::Repair,
-    source_recipe::{CaptureBinding, SourceRecipe},
+    source_recipe::SourceRecipe,
 };
 
 /// The unrepaired positive. Donor search and grading share this prefix.
@@ -129,9 +129,9 @@ impl ImageRecipe {
 
 impl Project {
     /// Bind accepted edits to the original source frame and colour transforms.
-    pub fn image_recipe(&self, id: PhotoId, binding: CaptureBinding) -> Result<ImageRecipe, Error> {
+    pub fn image_recipe(&self, id: PhotoId, source: SourceRecipe) -> Result<ImageRecipe, Error> {
         let photo = self.photo(id)?;
-        self.image_recipe_with_reference(photo, binding, None, None)
+        self.image_recipe_from_source(photo, source, None, None)
     }
 
     #[cfg(feature = "raw")]
@@ -142,27 +142,12 @@ impl Project {
         reference: Option<crate::exposure_reference::ReferenceExposure>,
     ) -> Result<ImageRecipe, Error> {
         let photo = self.photo(id)?;
-        let binding = CaptureBinding::from_file(pixels.info().clone(), pixels.path());
+        let source = SourceRecipe::from_pixels(pixels, None);
         let orientation = pixels
             .capture_flip()
             .ok()
             .and_then(|flip| crate::raw::photo_orientation_from_libraw_flip(flip).ok());
-        self.image_recipe_with_reference(photo, binding, reference, orientation)
-    }
-
-    pub fn image_recipe_with_reference(
-        &self,
-        photo: &Photo,
-        binding: CaptureBinding,
-        reference: Option<crate::exposure_reference::ReferenceExposure>,
-        orientation: Option<Orientation>,
-    ) -> Result<ImageRecipe, Error> {
-        self.image_recipe_from_source(
-            photo,
-            SourceRecipe::capture(binding, None),
-            reference,
-            orientation,
-        )
+        self.image_recipe_from_source(photo, source, reference, orientation)
     }
 
     pub fn image_recipe_from_source(

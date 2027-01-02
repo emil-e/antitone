@@ -44,7 +44,7 @@ pub(super) fn repaired_pixels(
             &limits,
             Default::default(),
             GradingSnapshot::new(Vec::new()).unwrap(),
-            source.source_key().info().area.into(),
+            source.source_key().area().into(),
         )
         .unwrap(),
         std::slice::from_ref(repair),

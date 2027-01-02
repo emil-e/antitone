@@ -687,8 +687,11 @@ fn numeric_enter_and_escape_are_handled_before_picker_or_crop_shortcuts() {
 fn flat_fixture(editor: &mut Editor) {
     let ready = editor.document.view().loaded().unwrap();
     let reference = ready.fixture_with_key(
-        crate::capture::CaptureKey::new(std::path::Path::new("light.ARW"), ready.key().info())
-            .into(),
+        crate::capture::CaptureKey::new(
+            std::path::Path::new("light.ARW"),
+            ready.key().capture_info().unwrap(),
+        )
+        .into(),
     );
     crate::editor::tests::paused_reference_fixture(editor, reference, None);
 }

@@ -24,25 +24,4 @@ impl FileKey {
             path: path.canonicalize().unwrap_or_else(|_| path.to_path_buf()),
         }
     }
-
-    pub fn from_locator(path: &Path) -> Self {
-        Self {
-            path: path.to_owned(),
-        }
-    }
-}
-
-/// The path a caller asked to open and the identity already captured for reuse.
-#[cfg(feature = "native")]
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CaptureFile {
-    pub locator: PathBuf,
-    pub key: FileKey,
-}
-
-#[cfg(feature = "native")]
-impl CaptureFile {
-    pub fn new(locator: PathBuf, key: FileKey) -> Self {
-        Self { locator, key }
-    }
 }

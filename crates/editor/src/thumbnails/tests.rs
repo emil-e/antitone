@@ -42,7 +42,7 @@ fn recursive_thumbnail_identity_includes_nested_inputs_before_and_after_inspecti
         captures: loader.provider(None),
     };
     for key in [&original, &repeated, &changed, &capture] {
-        pollster::block_on(photos.source_key(raws[0].path(), &key.facts)).unwrap();
+        pollster::block_on(photos.source_key(&key.facts)).unwrap();
     }
     assert_eq!(original, repeated);
     assert!(original.same_pixels(&repeated));
@@ -114,7 +114,6 @@ fn authored_rgb_source_produces_resident_and_graded_thumbnails_without_a_painter
                 target: OutputTarget::Srgb,
                 version,
             },
-            locator: raws[0].path().into(),
             render: true,
             priority: capture_loading::Priority::Visible,
         };
@@ -180,8 +179,8 @@ fn authored_raw_produces_resident_and_graded_thumbnails_without_a_painter() {
     );
     let id = project.add_photo(source).unwrap();
     let source = project.photo(id).unwrap().clone();
-    let locator = FileKey::new(file.path());
-    let facts = Arc::new(PhotoFacts::new(locator, None));
+    let file_key = FileKey::new(file.path());
+    let facts = Arc::new(PhotoFacts::new(file_key, None));
     let reference = &facts.reference;
     let capture_key = ThumbnailSourceKey {
         id,
@@ -193,8 +192,7 @@ fn authored_raw_produces_resident_and_graded_thumbnails_without_a_painter() {
     let target = OutputTarget::Srgb;
 
     let lookup = PhotoFacts::new(facts.files().first().clone(), None);
-    let inspected =
-        pollster::block_on(acquisition.photos.source_key(file.path(), &lookup)).unwrap();
+    let inspected = pollster::block_on(acquisition.photos.source_key(&lookup)).unwrap();
     let Inputs::Capture(native_key) = inspected.inputs() else {
         panic!("expected a single-capture fixture");
     };
@@ -220,7 +218,6 @@ fn authored_raw_produces_resident_and_graded_thumbnails_without_a_painter() {
         let (render, ticket) = processed
             .request(
                 key,
-                file.path().to_owned(),
                 true,
                 capture_loading::Priority::Visible,
                 Some(acquisition.clone()),
@@ -319,9 +316,9 @@ fn authored_raw_produces_resident_and_graded_thumbnails_without_a_painter() {
         );
         let recipe = Arc::new(
             project
-                .image_recipe_with_reference(
+                .image_recipe_from_source(
                     &source,
-                    facts.binding().unwrap(),
+                    facts.uncorrected_source().unwrap(),
                     None,
                     facts.initial_orientation(),
                 )

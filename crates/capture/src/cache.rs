@@ -217,6 +217,24 @@ impl PixelCache {
         result
     }
 
+    /// Extend a consumer's lease without pinning idle LRU entries or changing recency.
+    pub fn leased(&self, key: &CaptureKey) -> Option<Arc<LoadedCapture>> {
+        let state = self.state.lock().unwrap();
+        state.entries.iter().find_map(|entry| {
+            let Borrowed::Native(capture) = &entry.resource else {
+                return None;
+            };
+            if !KeyRef::Capture(key).matches(&entry.key) {
+                return None;
+            }
+            // The cache itself may be the only remaining strong owner.
+            if entry.retained.is_some() && capture.strong_count() == 1 {
+                return None;
+            }
+            capture.upgrade()
+        })
+    }
+
     pub fn get(&self, key: &CaptureKey) -> Option<Arc<LoadedCapture>> {
         match self.get_resource(KeyRef::Capture(key), Kind::Native)? {
             Owned::Native(capture) => Some(capture),

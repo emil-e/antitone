@@ -1,17 +1,13 @@
 //! Bind immutable capture facts and prepare registration-specific photographic inputs.
-use crate::{
-    Error,
-    capture::InspectionRequest,
-    source_recipe::{Inputs, SourceKey},
-};
-use std::path::Path;
+use crate::{Error, source_recipe::SourceKey};
 
 mod facts;
-mod native;
+mod originals;
 pub(crate) mod proxy;
 mod starting_exposure;
 
 pub use facts::PhotoFacts;
+pub use originals::Originals;
 
 pub use proxy::{ProxyRequest, ProxySamples};
 
@@ -26,26 +22,17 @@ pub struct Photos {
 }
 
 impl Photos {
-    /// Resolve a missing binding once. Each caller keeps its own locator for loading.
-    pub async fn source_key(&self, locator: &Path, facts: &PhotoFacts) -> Result<SourceKey, Error> {
-        if facts.info().is_err() {
-            self.inspect(locator, facts).await?;
+    pub async fn source_key(&self, facts: &PhotoFacts) -> Result<SourceKey, Error> {
+        if let Ok(key) = facts.known_key() {
+            return Ok(key.clone());
         }
-        facts.known_key(locator)
-    }
-
-    pub async fn inspect(&self, locator: &Path, facts: &PhotoFacts) -> Result<(), Error> {
         let headers = facts
             .files()
             .acquire(|file| async move {
-                let path = match facts.files() {
-                    Inputs::Capture(_) => locator,
-                    Inputs::Rgb(_) => file.path(),
-                };
                 self.captures
-                    .inspect(InspectionRequest::new(path.to_owned(), file.clone()))
+                    .inspect(file.clone())
                     .await
-                    .map_err(|error| facts.files().at_input(path, error))
+                    .map_err(|error| facts.files().at_input(file.path(), error))
             })
             .await?;
         let orientation = headers
@@ -56,14 +43,19 @@ impl Photos {
             .copied()
             .and_then(|flip| crate::raw::photo_orientation_from_libraw_flip(flip).ok());
         let key = SourceKey::new(headers.map(|header| header.key().clone()))?;
-        facts.bind_inspection(key, orientation)
+        facts.bind_inspection(key.clone(), orientation)?;
+        Ok(key)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::capture::{CaptureLoader, FileKey};
+    use crate::{
+        capture::{CaptureLoader, FileKey},
+        source_recipe::Inputs,
+    };
+    use std::path::Path;
 
     #[test]
     fn rgb_inspection_publishes_all_headers_together_and_can_retry_a_missing_input() {
@@ -76,14 +68,50 @@ mod tests {
         let photos = Photos {
             captures: CaptureLoader::new().provider(None),
         };
-        let resolve = || pollster::block_on(photos.source_key(raw.path(), &facts));
+        let resolve = || pollster::block_on(photos.source_key(&facts));
         assert!(resolve().unwrap_err().to_string().contains("blue.dng"));
-        assert!(facts.info().is_err());
+        assert!(facts.known_key().is_err());
         assert!(facts.initial_orientation().is_none());
         std::fs::copy(raw.path(), &last).unwrap();
         let key = resolve().unwrap();
         assert!(facts.matches_key(&key));
         assert_eq!(key.inputs().leaves().last().unwrap().path(), last);
+    }
+
+    #[test]
+    fn deferred_rgb_preserves_capture_order_and_only_holds_complete_inputs() {
+        use crate::capture::{CaptureKey, LoadedCapture, PixelCache};
+        use std::sync::Arc;
+
+        let files = std::array::from_fn::<_, 3, _>(|_| crate::raw::fixture::bayer_dng());
+        let captures = files
+            .each_ref()
+            .map(|file| LoadedCapture::open(file.path()).unwrap());
+        let keys = captures
+            .each_ref()
+            .map(|capture| CaptureKey::new(capture.path(), &capture.info()));
+        let source =
+            SourceKey::new(Inputs::Rgb(Box::new(keys.clone().map(Inputs::Capture)))).unwrap();
+        let cache = PixelCache::new(0);
+        let publish = |i: usize| {
+            cache
+                .publish_capture(keys[i].clone(), captures[i].clone())
+                .unwrap();
+        };
+        publish(0);
+        publish(2);
+        assert!(source.leased(&cache).is_none());
+        assert_eq!(Arc::strong_count(&captures[0]), 1);
+        publish(1);
+        let leased = source.leased(&cache).unwrap();
+        drop(cache);
+        assert!(
+            leased
+                .inputs()
+                .leaves()
+                .zip(&captures)
+                .all(|(a, b)| Arc::ptr_eq(a, b))
+        );
     }
 
     #[test]
@@ -106,7 +134,7 @@ mod tests {
         let raw = crate::raw::fixture::bayer_dng();
         let provider = PendingGreen(LoadedCapture::open(raw.path()).unwrap());
         let keys = [raw.path(), Path::new("green"), Path::new("blue")]
-            .map(|path| Inputs::Capture(CaptureKey::new(path, provider.0.info())));
+            .map(|path| Inputs::Capture(CaptureKey::new(path, &provider.0.info())));
         let key = SourceKey::new(Inputs::Rgb(Box::new(keys))).unwrap();
         let mut load = Box::pin(key.load(&provider, Priority::Foreground));
         assert!(matches!(
@@ -119,32 +147,25 @@ mod tests {
     }
 
     #[test]
-    fn one_inspection_supplies_both_interpretations_and_keeps_each_locator() {
+    fn one_inspection_supplies_both_interpretations_without_reopening() {
         let raw = crate::raw::fixture::bayer_dng_with_as_shot([8000, 16000, 24000], [2, 1, 3]);
         let facts = PhotoFacts::new(FileKey::new(raw.path()), None);
         let photos = Photos {
             captures: CaptureLoader::new().provider(None),
         };
-        let first = Path::new("first.dng");
-        let second = Path::new("second.dng");
-        assert!(facts.known_key(first).is_err());
-        let cold = pollster::block_on(photos.source_key(first, &facts)).unwrap();
-        assert_eq!(cold.path(), first);
+        assert!(facts.known_key().is_err());
+        let cold = pollster::block_on(photos.source_key(&facts)).unwrap();
         assert_eq!(cold.file(), facts.files().first());
         assert!(facts.initial_orientation().is_some());
-        assert_ne!(
-            cold.info().transforms.as_shot,
-            Some(cold.info().transforms.unity)
-        );
+        assert_ne!(cold.transforms().as_shot, Some(cold.transforms().unity));
         drop(raw);
         assert!(!facts.files().first().path().exists());
-        let warm = pollster::block_on(photos.source_key(second, &facts)).unwrap();
-        assert_eq!(warm.path(), second);
+        let warm = pollster::block_on(photos.source_key(&facts)).unwrap();
         assert_eq!(cold, warm);
-        let mut shifted = cold.info().clone();
+        let mut shifted = cold.capture_info().unwrap().clone();
         shifted.area[0] += 1;
         assert!(facts.bind(shifted).is_err());
-        assert_eq!(facts.info().unwrap(), cold.info());
+        assert_eq!(facts.known_key().unwrap(), &cold);
         assert!(facts.reference.get().is_none());
     }
 }

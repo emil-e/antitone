@@ -72,7 +72,7 @@ fn completed_photos_release_their_originals_before_the_batch_finishes() {
     let editor = fixture();
     let directory = tempfile::tempdir().unwrap();
     let request = editor.capture_export(&draft(directory.path())).unwrap();
-    let Input::Ready(first) = &request.photos[0].input else {
+    let Some(first) = request.photos[0].input.lease() else {
         panic!("first photo must have a captured ready lease");
     };
     let first = Arc::downgrade(first.inputs().first().raw());
@@ -137,6 +137,28 @@ fn protected_destinations_are_never_replaced_or_followed_through_symlinks() {
     }
     assert_eq!(std::fs::read(raw).unwrap(), b"raw");
     assert_eq!(std::fs::read(project).unwrap(), b"project");
+}
+
+#[cfg(unix)]
+#[test]
+fn export_protects_the_registered_original_after_a_link_is_removed() {
+    let mut editor = fixture();
+    let directory = tempfile::tempdir().unwrap();
+    let original = directory.path().join("frame.exr");
+    let link = directory.path().join("frame.dng");
+    std::fs::write(&original, b"source").unwrap();
+    std::os::unix::fs::symlink(&original, &link).unwrap();
+    editor
+        .document
+        .fixture()
+        .register(crate::project::Photo::from_capture(link.clone()))
+        .unwrap();
+    std::fs::remove_file(link).unwrap();
+    let mut settings = draft(directory.path());
+    settings.collision = Collision::Replace;
+    assert!(
+        matches!(editor.capture_export(&settings), Err(Error::Export(message)) if message.contains("source file"))
+    );
 }
 
 #[test]

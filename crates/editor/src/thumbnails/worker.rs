@@ -5,13 +5,12 @@ use crate::{
     Error, acquisition::Acquisition, capture as capture_loading,
     rendering::preview::PreviewRenderer,
 };
-use std::{path::PathBuf, sync::Arc};
+use std::sync::Arc;
 
 pub(crate) struct Job {
     pub(crate) cancelled: crate::cancellation::Cancellation,
     pub(crate) ticket: super::Ticket,
     pub(crate) key: ImageKey,
-    pub(crate) locator: PathBuf,
     pub(crate) render: bool,
     pub(crate) priority: capture_loading::Priority,
 }
@@ -105,7 +104,7 @@ impl Worker {
         let source = &job.key.source;
         let request = acquisition
             .photos
-            .proxy(&job.locator, source.facts.clone(), job.priority)
+            .proxy(source.facts.clone(), job.priority)
             .await?;
         let (input, lookup) = if job.render && self.active(job) {
             let recipe = match &mut job.key.version {

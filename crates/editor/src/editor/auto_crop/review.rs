@@ -76,15 +76,15 @@ impl Entry {
             .spatial
             .source(id)
             .ok_or(Error::UnusableSample("no prepared picture regions"))?;
-        let info = key.info();
+        let area = key.area();
         let source = key.inputs().map(|key| key.file().path().to_path_buf());
-        if regions.input.area != info.area || source != regions.input.source {
+        if regions.input.area != area || source != regions.input.source {
             return Err(Error::UnusableSample(
                 "shared picture regions are out of date",
             ));
         }
 
-        let active = info.area.into();
+        let active = area.into();
         let proposal = framing::propose_spatial(regions)?;
         let crop = framing::inward_margin(proposal, active, margin)?;
         Ok(Self {
@@ -114,7 +114,7 @@ impl Entry {
 
     pub(super) fn crop(&self) -> Crop {
         self.draft
-            .unwrap_or_else(|| Crop::from_region(self.key.info().area.into()))
+            .unwrap_or_else(|| Crop::from_region(self.key.area().into()))
     }
 
     fn crop_current(&self, inputs: &Inputs) -> bool {
@@ -273,7 +273,7 @@ impl Draft {
                 )));
             }
             if let Some(crop) = entry.draft {
-                crop.region(entry.key.info().area.into()).map_err(reject)?;
+                crop.region(entry.key.area().into()).map_err(reject)?;
             }
             let photo = candidate.photo_mut(entry.photo).map_err(reject)?;
             photo.crop = entry.draft;
@@ -348,7 +348,7 @@ pub(super) fn reason(error: Error) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::capture::{CaptureKey, FileKey};
+    use crate::capture::CaptureKey;
 
     #[test]
     fn loaded_photo_matching_checks_nonfirst_inputs_and_their_order() {
@@ -471,11 +471,7 @@ mod tests {
         );
 
         let path = std::path::Path::new("foreign.ARW");
-        let key = CaptureKey::for_load(
-            path,
-            FileKey::from_locator(path),
-            &document.accepted().known_info(target).unwrap(),
-        );
+        let key = CaptureKey::new(path, &document.accepted().known_info(target).unwrap());
         let selected = SelectedPhoto {
             id: target,
             orientation: Default::default(),

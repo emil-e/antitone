@@ -305,7 +305,7 @@ impl tool::Tool for ReviewTool {
                         &inputs.document,
                         inputs.selected.as_ref(),
                         photo,
-                        entry.key.info().area.into(),
+                        entry.key.area().into(),
                     )
                     .and_then(|composition| composition.cropped(entry.crop()))
                 {
@@ -507,7 +507,7 @@ impl Draft {
                         "source changed; Cancel and start Auto-crop again",
                     ));
                 }
-                let active = entry.key.info().area.into();
+                let active = entry.key.area().into();
                 framing::inward_margin(entry.proposal, active, percent)
                     .map(|crop| accepted(crop, active))
             })

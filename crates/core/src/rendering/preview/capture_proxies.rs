@@ -252,7 +252,7 @@ impl GpuCaptureProxies {
             .boxed()
             .shared();
         }
-        let area = key.info().area;
+        let area = key.area();
         let identity = pixels.identity();
         let live = Arc::new(std::sync::OnceLock::new());
         let published = live.clone();
@@ -316,8 +316,6 @@ mod tests {
         let matrix = glam::DMat3::IDENTITY;
         let info = CaptureInfo::synthetic([0, 0, 8, 8], matrix.to_cols_array_2d());
         let key = CaptureKey::new(std::path::Path::new("source.dng"), &info);
-        let alias =
-            CaptureKey::for_load(std::path::Path::new("alias.dng"), key.file().clone(), &info);
         let pixels =
             Arc::new(CaptureProxy::from_cached([8, 8], vec![[1.; 4]; 64], matrix).unwrap());
         cache.publish_proxy(key.clone(), pixels.clone()).unwrap();
@@ -326,7 +324,7 @@ mod tests {
             .unwrap()
             .upload;
         assert!((&mut first).now_or_never().is_none());
-        let mut waiting = Box::pin(proxies.cached(&display, &alias));
+        let mut waiting = Box::pin(proxies.cached(&display, &key));
         assert!(
             waiting.as_mut().now_or_never().is_none(),
             "must not do a second synchronous upload"
@@ -353,7 +351,7 @@ mod tests {
         let different = CaptureKey::new(key.path(), &changed);
         assert!(cached(&display, &different).is_none());
         drop(one);
-        assert!(Arc::ptr_eq(&two, &cached(&display, &alias).unwrap()));
+        assert!(Arc::ptr_eq(&two, &cached(&display, &key).unwrap()));
         drop(two);
         assert!(cached(&display, &key).is_none());
         loader.close();

@@ -17,8 +17,8 @@ impl RecipeFixture for Project {
             glam::DMat3::IDENTITY.to_cols_array_2d(),
         );
         let photo = self.photo(id)?;
-        let bindings = photo.source.inputs(|_| basis.clone().into());
-        let source = antitone::source_recipe::SourceRecipe::from_bindings(bindings)?;
+        let bindings = photo.source.inputs(|_| basis.clone());
+        let source = antitone::source_recipe::SourceRecipe::supplied(bindings)?;
         self.image_recipe_from_source(photo, source, None, None)
     }
 }

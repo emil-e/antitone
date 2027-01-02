@@ -182,7 +182,7 @@ fn pickers_paint_the_normal_source_and_positive_in_straightened_frames() {
                 let pixels = crate::scan::CaptureProxy::from_cached(
                     [2, 2],
                     vec![[0.125, 0.125, 0.125, 0.]; 4],
-                    ready.key().info().transforms.unity,
+                    ready.key().transforms().unity,
                 )
                 .unwrap();
                 let proxy =

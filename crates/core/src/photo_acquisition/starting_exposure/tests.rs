@@ -36,7 +36,7 @@ fn a_native_lease_and_embedded_reference_suffice_without_any_thumbnail_or_retent
     let (device, queue) = crate::gpu::test_device();
     let context = Context::new(&device, Default::default());
     let source = LoadedCapture::open(file.path()).unwrap();
-    let key = CaptureKey::new(file.path(), source.info());
+    let key = CaptureKey::new(file.path(), &source.info());
     let facts = || Arc::new(PhotoFacts::new(key.file().clone(), None));
     let [w, h] = crate::photographic::camera::measurement::size(source.area());
     let preview = Arc::new(Preview::from_srgb(

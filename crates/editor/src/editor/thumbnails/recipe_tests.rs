@@ -70,9 +70,8 @@ fn complete(
     document: &Document,
     key: ImageKey,
 ) -> Result<Arc<Product>, String> {
-    let id = key.source.id;
     thumbnails.processed.protect_images(vec![key.clone()]);
-    let job = tests::service_job(key.clone(), document.capture_path(id).unwrap(), true);
+    let job = tests::service_job(key.clone(), true);
     tests::complete_service_request(thumbnails, document, job);
     thumbnails
         .processed
@@ -781,7 +780,7 @@ fn previous_thumbnail_pixels_require_the_same_photo_and_compatible_source_geomet
     );
 
     let mut current = graded.clone();
-    let mut info = graded.source.facts.info().unwrap().clone();
+    let mut info = graded.source.store_key().unwrap().info().clone();
     info.transforms.unity.x_axis.x += 0.1;
     current.source.set_test_info(info.clone());
     assert!(
@@ -805,7 +804,7 @@ fn previous_thumbnail_pixels_require_the_same_photo_and_compatible_source_geomet
     other
         .source
         .facts
-        .bind(graded.source.facts.info().unwrap().clone())
+        .bind(graded.source.store_key().unwrap().info().clone())
         .unwrap();
     assert!(!other.can_show_previous(&graded));
     other = graded.clone();

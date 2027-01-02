@@ -19,8 +19,8 @@ impl std::hash::Hash for CameraIdentity {
 }
 
 impl CameraIdentity {
-    pub fn file(&self) -> &std::path::Path {
-        self.file.path()
+    pub fn file(&self) -> &FileKey {
+        &self.file
     }
 
     pub fn matches_info(&self, info: &CaptureInfo) -> bool {
@@ -34,10 +34,11 @@ impl CameraIdentity {
 
 impl LoadedCapture {
     pub fn identity(&self) -> CameraIdentity {
+        let info = self.info();
         CameraIdentity {
             file: self.file().clone(),
-            area: self.info().area,
-            matrix: self.info().transforms.unity,
+            area: info.area,
+            matrix: info.transforms.unity,
         }
     }
 }
@@ -80,7 +81,7 @@ mod tests {
         let reloaded_identity = reloaded.identity();
         assert!(identity == reloaded_identity);
         assert_eq!(fingerprint(&identity), fingerprint(&reloaded_identity));
-        let mut shifted = scan.info().clone();
+        let mut shifted = scan.info();
         shifted.area[0] += 1;
         assert!(!identity.matches_info(&shifted));
         let other = LoadedCapture::open(other).unwrap();

@@ -56,7 +56,7 @@ impl Identity {
         }
     }
 
-    pub fn file(&self) -> Option<&std::path::Path> {
+    pub fn file(&self) -> Option<&crate::capture::FileKey> {
         match self {
             Self::Camera(camera) => Some(camera.file()),
             Self::Proxy(storage) => storage.file(),

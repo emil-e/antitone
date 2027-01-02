@@ -115,8 +115,8 @@ pub(super) struct SelectedPhoto {
 impl SelectedPhoto {
     pub(super) fn area(&self, document: &Document) -> Option<Rect> {
         let area = match &self.loaded {
-            Some(key) => crate::source_recipe::SourceRecipe::from_key(key).area(),
-            None => document.uncorrected_source(self.id).ok()?.area(),
+            Some(key) => key.area().into(),
+            None => document.source_key(self.id).ok()?.area().into(),
         };
         Composition::with_crop(
             area,
@@ -219,6 +219,47 @@ impl Viewer {
         self.replace_visit();
     }
 
+    fn start<'scope>(
+        &mut self,
+        executor: &Executor<'scope>,
+        arrived: impl FnOnce(&PhotoView, source::Completion<'_>) + 'scope,
+    ) -> Result<(), Error> {
+        let previous = self.replace_visit();
+        let view = self.view();
+        let Some(id) = view.id() else { return Ok(()) };
+        let document = self.shared.reader.accepted()?;
+        let continuing = previous.view().matches_source(&document, id);
+        let handle = view.handle();
+        let worker = executor.clone();
+        let acquisition = self.shared.acquisition.borrow().clone();
+        let provider = acquisition.as_ref().map(|p| p.photos.captures.clone());
+        let source = source::State::start(
+            &document,
+            id,
+            provider,
+            continuing,
+            handle.gpu(),
+            executor,
+            move |result| {
+                let Some(state) = handle.0.upgrade() else {
+                    return;
+                };
+                state
+                    .visit
+                    .borrow_mut()
+                    .native_arrived(result.as_ref().ok().copied(), &worker);
+                arrived(&PhotoView(state), result);
+            },
+        )?;
+        view.0.visit.borrow_mut().source = source;
+        if let Some(acquisition) = acquisition {
+            let renderer = view.0.visit.borrow().preview.renderer();
+            let camera = camera::Camera::start(&document, id, acquisition, renderer, executor);
+            view.0.visit.borrow_mut().camera = camera;
+        }
+        Ok(())
+    }
+
     pub(super) fn set_acquisition(&self, acquisition: Option<Acquisition>) {
         self.shared.acquisition.replace(acquisition);
     }
@@ -254,47 +295,6 @@ impl PhotoView {
             .unwrap_or_default()
     }
 
-    fn start<'scope>(
-        &self,
-        previous: &PhotoView,
-        executor: &Executor<'scope>,
-        arrived: impl FnOnce(&PhotoView, source::Completion<'_>) + 'scope,
-    ) -> Result<(), Error> {
-        let id = self.id().expect("acquisition requires an active photo");
-        let document = self.0.shared.reader.accepted()?;
-        let handle = self.handle();
-        let worker = executor.clone();
-        let acquisition = self.0.shared.acquisition.borrow().clone();
-        let provider = acquisition.as_ref().map(|p| p.photos.captures.clone());
-        let previous = previous.0.visit.borrow();
-        let prior = (previous.id() == Some(id)).then_some(&previous.source);
-        let source = source::State::start(
-            prior,
-            &document,
-            id,
-            provider,
-            handle.gpu(),
-            executor,
-            move |result| {
-                let Some(state) = handle.0.upgrade() else {
-                    return;
-                };
-                state
-                    .visit
-                    .borrow_mut()
-                    .native_arrived(result.as_ref().ok().copied(), &worker);
-                arrived(&PhotoView(state), result);
-            },
-        )?;
-        self.0.visit.borrow_mut().source = source;
-        if let Some(acquisition) = acquisition {
-            let renderer = self.0.visit.borrow().preview.renderer();
-            let camera = camera::Camera::start(&document, id, acquisition, renderer, executor);
-            self.0.visit.borrow_mut().camera = camera;
-        }
-        Ok(())
-    }
-
     pub(super) fn loaded(&self) -> Option<Arc<LoadedSource>> {
         self.0.visit.borrow().source.loaded().cloned()
     }
@@ -303,15 +303,8 @@ impl PhotoView {
         self.0.visit.borrow().source.pending()
     }
 
-    fn matches_source(&self) -> bool {
-        let visit = self.0.visit.borrow();
-        visit.id().is_some_and(|id| {
-            self.0
-                .shared
-                .reader
-                .accepted()
-                .is_ok_and(|doc| visit.source.matches(&doc, id))
-        })
+    fn matches_source(&self, document: &Document, id: PhotoId) -> bool {
+        self.0.visit.borrow().source.matches(document, id)
     }
 
     pub(super) fn photograph(&self) -> Result<ImageRecipe, Error> {
@@ -325,7 +318,7 @@ impl PhotoView {
     pub(super) fn composition(&self) -> Option<Composition> {
         let area = self.native_area().or_else(|| {
             let document = self.0.shared.reader.accepted().ok()?;
-            Some(document.uncorrected_source(self.id()?).ok()?.area())
+            Some(document.source_key(self.id()?).ok()?.area().into())
         })?;
         self.framing(area).ok()
     }
@@ -528,16 +521,14 @@ impl PhotoHandle {
         let input = state.shared.reader.effective()?.input.clone();
         let visit = state.visit.borrow();
         let preview = if let Some(photo) = visit.source.loaded() {
-            crate::source_recipe::SourceRecipe::from_key(photo.key())
-                .transforms()
-                .viewing()
+            photo.transforms().viewing()
         } else {
             let document = state.shared.reader.accepted()?;
             visit
                 .id()
                 .and_then(|id| document.project.photo(id).ok())
                 .or_else(|| document.project.photos.first())
-                .and_then(|photo| document.uncorrected_source(photo.id).ok())
+                .and_then(|photo| document.source_key(photo.id).ok())
                 .map(|source| source.transforms().viewing())
                 .unwrap_or_default()
         };

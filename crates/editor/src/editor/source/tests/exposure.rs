@@ -188,8 +188,7 @@ fn offscreen_known_reference_is_captured_without_rejecting_extreme_grades_or_rea
         &loader,
         Some(editor.document.cache.clone()),
     )
-    .info()
-    .transforms
+    .transforms()
     .as_shot
     .unwrap();
     loader.close();

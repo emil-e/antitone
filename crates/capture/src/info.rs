@@ -108,7 +108,7 @@ mod tests {
         let scan = LoadedCapture::open(&path).unwrap();
         assert_eq!(scan.camera_model(), "Authored RGB scanner");
         assert_eq!(scan.capture_flip().unwrap(), 6);
-        assert_eq!(scan.info(), &info);
+        assert_eq!(scan.info(), info);
         let level = scan.raw().calibration().levels[0];
         assert_eq!((level.black, level.white), (64., 4160.));
         let capture::Samples::CameraRgb(rgb) = scan.raw().samples() else {
@@ -141,7 +141,7 @@ mod tests {
         assert_ne!(header.geometry.raster, [82, 82]);
         assert_eq!(&info.area[2..], &[82, 82]);
         let decoded = LoadedCapture::open(file.path()).unwrap();
-        assert_eq!(decoded.info(), &info);
+        assert_eq!(decoded.info(), info);
         assert_eq!(decoded.raw().header().geometry, header.geometry);
     }
 }

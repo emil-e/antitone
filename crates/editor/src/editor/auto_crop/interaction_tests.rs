@@ -139,25 +139,17 @@ fn replacing_the_document_retires_a_preparing_batch_and_its_publication_rights()
 }
 
 #[test]
-fn captured_loaded_source_keys_accept_locator_aliases_but_reject_foreign_inputs() {
+fn loaded_source_keys_must_match_the_registered_file() {
     for foreign in [false, true] {
         let (mut editor, directory) = super::tests::fixture();
         let id = editor.document.view().id().unwrap();
-        let path = editor.document.accepted().capture_path(id).unwrap();
-        let alias = directory.path().join("alias");
-        std::fs::create_dir(&alias).unwrap();
-        let locator = alias.join("..").join(path.file_name().unwrap());
-        std::fs::remove_dir(&alias).unwrap();
-        {
+        if foreign {
             let mut ready = editor.document.view().loaded_mut().unwrap();
-            let file = if foreign {
-                thumbnails::FileKey::from_locator(&directory.path().join("foreign.ARW"))
-            } else {
-                ready.key().file().clone()
-            };
-            *ready = ready.fixture_with_key(
-                crate::capture::CaptureKey::for_load(&locator, file, ready.key().info()).into(),
+            let key = crate::capture::CaptureKey::new(
+                &directory.path().join("foreign.ARW"),
+                ready.key().capture_info().unwrap(),
             );
+            *ready = ready.fixture_with_key(key.into());
         }
         let before = editor.document.accepted().project.clone();
         editor.begin_auto_crop_review(vec![id]);
@@ -177,10 +169,7 @@ fn captured_loaded_source_keys_accept_locator_aliases_but_reject_foreign_inputs(
             assert_eq!(editor.document.accepted().project, before);
             assert_eq!(editor.history_label(history::Direction::Undo), None);
         } else {
-            assert!(
-                editor.auto_crop_valid(),
-                "captured source identity, not a redundant live locator lookup, qualifies the lease"
-            );
+            assert!(editor.auto_crop_valid());
             assert!(editor.auto_crop_preview(id).is_some());
             editor.finish_auto_crop(true);
             assert!(

@@ -137,8 +137,8 @@ fn acquisition_preserves_source_identity_and_authored_samples_outside_the_editor
     assert_eq!(document.cache.charges().retained, 0);
     assert_eq!(photo.key(), &document.accepted().source_key(id).unwrap());
     assert_eq!(
-        photo.key().path(),
-        document.accepted().capture_path(id).unwrap()
+        photo.key().file(),
+        &capture_loading::FileKey::new(&document.accepted().capture_path(id).unwrap())
     );
     let scan = photo.inputs().first().clone();
     let shared = pollster::block_on(capture_loading::CaptureProvider::load_capture(
@@ -175,6 +175,61 @@ fn acquisition_preserves_source_identity_and_authored_samples_outside_the_editor
             <= 2. / 65535.
     );
     scheduler.close();
+}
+
+#[cfg(unix)]
+#[test]
+fn acquisition_follows_registered_pixels_until_the_project_is_reopened() {
+    use crate::project::{Photo, Save, Source};
+    use std::os::unix::fs::symlink;
+
+    let [red, green, blue, replacement] =
+        [1000, 2000, 3000, 4000].map(|code| crate::raw_fixture::bayer_dng_with_rgb([code; 3]));
+    let directory = tempfile::tempdir().unwrap();
+    let alias = directory.path().join("chosen.dng");
+    symlink(green.path(), &alias).unwrap();
+
+    let mut document = Document::default();
+    let single = document
+        .register(Photo::from_capture(alias.clone()))
+        .unwrap();
+    let mut rgb = Photo::from_capture(red.path().into());
+    rgb.source = Source::Rgb {
+        inputs: Box::new(
+            [red.path(), &alias, blue.path()].map(|path| Source::capture(path.into())),
+        ),
+    };
+    let composite = document.register(rgb).unwrap();
+    std::fs::remove_file(&alias).unwrap();
+    symlink(replacement.path(), &alias).unwrap();
+
+    let project = directory.path().join("roll.antitone");
+    let saved = document.save(&project, Save::New).unwrap();
+    let read = |document: &Document, id| {
+        let photos = Photos {
+            captures: capture_loading::CaptureLoader::new().provider(None),
+        };
+        let request = document.originals(id).unwrap();
+        let pixels = pollster::block_on(photos.acquire(&request, None)).unwrap();
+        pixels
+            .inputs()
+            .leaves()
+            .map(|capture| {
+                let crate::raw::capture::Samples::Mosaic { sites, .. } = capture.raw().samples()
+                else {
+                    panic!("expected mosaic");
+                };
+                sites[0]
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(read(&saved, single), [2000]);
+    assert_eq!(read(&saved, composite), [1000, 2000, 3000]);
+
+    let reopened = Document::open(&project).unwrap();
+    assert_eq!(reopened.capture_path(single).unwrap(), alias);
+    assert_eq!(read(&reopened, single), [4000]);
+    assert_eq!(read(&reopened, composite), [1000, 4000, 3000]);
 }
 
 #[test]
@@ -219,6 +274,34 @@ fn dropping_the_operation_owner_retires_held_source_and_releases_document_retent
         assert_eq!(cache.upgrade().is_none(), retire_document);
         assert!(held.is_retired());
     }
+}
+
+#[test]
+fn original_requests_reuse_the_same_capture_without_a_viewer() {
+    let mut document = Document::default();
+    document.import(&[fixture("patches.dng")]).unwrap();
+    let id = document.project.photos[0].id;
+    let cache = Arc::new(capture_loading::PixelCache::new(0));
+    let loader = capture_loading::CaptureLoader::new();
+    let photos = Photos {
+        captures: loader.provider(Some(cache.clone())),
+    };
+    let request = document.originals(id).unwrap();
+    let acquire = || photos.acquire(&request, None);
+    let (a, b) = pollster::block_on(futures_lite::future::zip(acquire(), acquire()));
+    let (a, b) = (a.unwrap(), b.unwrap());
+    assert!(Arc::ptr_eq(a.inputs().first(), b.inputs().first()));
+    let weak = Arc::downgrade(a.inputs().first());
+    let deferred = document.originals(id).unwrap().deferred(&cache);
+    drop((a, b, cache));
+    let pixels = pollster::block_on(photos.acquire(&deferred, None)).unwrap();
+    drop(deferred);
+    assert!(Arc::ptr_eq(
+        pixels.inputs().first(),
+        &weak.upgrade().unwrap()
+    ));
+    drop(pixels);
+    assert!(weak.upgrade().is_none(), "registrations do not own pixels");
 }
 
 #[test]

@@ -29,14 +29,11 @@ fn lookup(
         .project
         .photo(id)
         .map(|source| (document.photo_facts(source), source.crop));
-    let locator = document.capture_path(id);
     async move {
         let (facts, crop) = source?;
-        let locator = locator?;
-        let key = acquisition.photos.source_key(&locator, &facts).await?;
-        let area = crate::source_recipe::SourceRecipe::from_key(&key).area();
+        let key = acquisition.photos.source_key(&facts).await?;
         if let Some(crop) = crop {
-            crop.region(area)?;
+            crop.region(key.area().into())?;
         }
         #[cfg(test)]
         if !acquisition.proxies.has_resident_samples(&key) {
@@ -94,10 +91,9 @@ impl Camera {
         let document = reader.accepted().ok()?;
         let source = document.project.photo(id?).ok()?;
         let facts = document.photo_facts(source);
-        // An upload is shared across documents; starting exposure is not.
-        (facts.matches_key(&hit.key)
-            && (document.project.input.is_negative() || facts.reference.get().is_some()))
-        .then_some(hit)
+        facts
+            .can_render_proxy(&hit.key, &document.project.input)
+            .then_some(hit)
     }
 
     pub(super) fn release_upload(&mut self) {
@@ -153,7 +149,7 @@ impl PhotoView {
             .map(|source| source.area())
             .or_else(|| {
                 let hit = visit.camera.current(&self.0.shared.reader, visit.id())?;
-                Some(crate::source_recipe::SourceRecipe::from_key(&hit.key).area())
+                Some(hit.key.area().into())
             })
     }
 

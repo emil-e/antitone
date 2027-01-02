@@ -235,7 +235,7 @@ fn export_confirmation_captures_search_results_only_if_already_accepted_and_free
                 calibration,
                 recipe.baseline,
                 recipe.grade.clone(),
-                crate::source_recipe::SourceRecipe::from_capture(&scan, None).scan_basis(),
+                crate::source_recipe::SourceRecipe::from_pixels(&scan, None).scan_basis(),
             )
             .unwrap();
             let camera =

@@ -34,7 +34,7 @@ fn independent_exposure_values_share_the_same_cached_native_and_proxy_pixels() {
     let (device, queue) = crate::gpu::test_device();
     let context = crate::evaluation::Context::new(&device, Default::default());
     let pixels = Arc::new(crate::photographic::camera::proxy(&context, &queue, &scan).unwrap());
-    let key = CaptureKey::new(file.path(), original.info());
+    let key = CaptureKey::new(file.path(), &original.info());
     let cache = Arc::new(PixelCache::new(64 << 20));
     cache
         .publish_capture(key.clone(), original.clone())
@@ -84,13 +84,13 @@ fn recorded_exposure_outlives_its_cache_without_retaining_optional_pixels() {
 #[cfg(feature = "gpu")]
 #[test]
 fn an_interpreted_pixel_lease_remains_discoverable_across_cache_scopes() {
-    use crate::capture::{CaptureLoader, FileKey, InspectionRequest, Priority};
+    use crate::capture::{CaptureLoader, FileKey, Priority};
     use futures_lite::future::block_on;
 
     let file = fixture::bayer_dng();
     let loader = CaptureLoader::new();
     let provider = loader.provider(Some(Arc::new(PixelCache::new(0))));
-    let request = InspectionRequest::new(file.path().to_owned(), FileKey::new(file.path()));
+    let request = FileKey::new(file.path());
     let key = block_on(provider.inspect(request)).unwrap().into_key();
     let facts = Arc::new(crate::photo_acquisition::PhotoFacts::new(
         key.file().clone(),
@@ -100,12 +100,8 @@ fn an_interpreted_pixel_lease_remains_discoverable_across_cache_scopes() {
     let context = crate::evaluation::Context::new(&device, Default::default());
     let photo = block_on(
         crate::photo_acquisition::Photos { captures: provider }.acquire(
-            file.path().into(),
-            facts.clone(),
-            &InputSettings::Digital {},
-            None,
-            &context,
-            &queue,
+            &facts.originals(&InputSettings::Digital {}, None),
+            Some((&context, &queue)),
         ),
     )
     .unwrap();

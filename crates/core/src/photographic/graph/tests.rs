@@ -572,7 +572,7 @@ fn camera_light_uses_original_coordinates_and_shared_correction_before_interpret
         [area.x, area.y, area.width, area.height],
         DMat3::IDENTITY.to_cols_array_2d(),
     );
-    let recipe = crate::source_recipe::SourceRecipe::capture(binding.into(), Some(field.clone()));
+    let recipe = crate::source_recipe::SourceRecipe::supplied_capture(binding, Some(field.clone()));
     let root = recipe
         .developed(
             source(Arc::new(CameraLight {

@@ -159,7 +159,7 @@ fn reopened_edits_bind_to_the_current_decoder_rectangle() {
                 .view()
                 .loaded()
                 .unwrap_or_else(|| panic!("{}", editor.status));
-            let active = ready.key().info().area;
+            let active = ready.key().area();
             assert_ne!(active, original_area);
             let composition = editor
                 .document
@@ -251,11 +251,12 @@ fn startup_and_menu_open_accept_before_raw_work_and_retire_it_on_new() {
             let saved = saved(directory.path());
             let loader = capture_loading::CaptureLoader::new();
             let mut workspace = editor(loader, Default::default());
-            let selected = saved.capture_path(saved.project.photos[0].id).unwrap();
+            let selected = saved.photo_facts(&saved.project.photos[0]);
             let (provider, held) = ProviderFixture::holding(
                 workspace.capture_backend.clone().unwrap(),
                 move |key, priority| {
-                    key.path() == selected && priority == capture_loading::Priority::Foreground
+                    key.file() == selected.files().first()
+                        && priority == capture_loading::Priority::Foreground
                 },
             );
             workspace.set_capture_backend(Some(provider), None);

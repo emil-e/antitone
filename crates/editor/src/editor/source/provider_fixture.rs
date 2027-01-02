@@ -5,7 +5,7 @@ use crate::{
 use futures_channel::oneshot;
 use std::{
     sync::{
-        Arc,
+        Arc, Weak,
         atomic::{AtomicBool, Ordering},
         mpsc,
     },
@@ -28,7 +28,9 @@ enum Milestone {
 
 type CaptureResult = Result<Arc<LoadedCapture>, Error>;
 type Delivery = Option<CaptureResult>;
-type OnLoad = dyn Fn(&CaptureKey, Priority) -> Option<oneshot::Receiver<Delivery>> + Send + Sync;
+type OnLoad = dyn Fn(&CaptureKey, Priority, Option<&Arc<LoadedCapture>>) -> Option<oneshot::Receiver<Delivery>>
+    + Send
+    + Sync;
 
 impl ProviderFixture {
     pub(crate) fn observing(
@@ -38,7 +40,7 @@ impl ProviderFixture {
         Arc::new(Self {
             backend,
             milestone: Milestone::Admission,
-            on_load: Box::new(move |key, priority| {
+            on_load: Box::new(move |key, priority, _| {
                 observe(key, priority);
                 None
             }),
@@ -71,7 +73,7 @@ impl ProviderFixture {
         let fixture = Self {
             backend,
             milestone,
-            on_load: Box::new(move |key, priority| {
+            on_load: Box::new(move |key, priority, acquired| {
                 if !holding.load(Ordering::Acquire) || !matches(key, priority) {
                     return None;
                 }
@@ -79,6 +81,7 @@ impl ProviderFixture {
                 entered
                     .send(HeldCapture {
                         key: key.clone(),
+                        acquired: acquired.map(Arc::downgrade),
                         priority,
                         reply,
                     })
@@ -99,7 +102,7 @@ impl CaptureProvider for ProviderFixture {
                     Some(self.backend.load_capture(key.clone(), priority).await?)
                 }
             };
-            if let Some(result) = (self.on_load)(&key, priority)
+            if let Some(result) = (self.on_load)(&key, priority, acquired.as_ref())
                 && let Some(delivered) = result
                     .await
                     .map_err(|_| Error::Unavailable("held source reply dropped"))?
@@ -163,6 +166,7 @@ impl HeldCaptures {
 
 pub(crate) struct HeldCapture {
     pub(crate) key: CaptureKey,
+    pub(crate) acquired: Option<Weak<LoadedCapture>>,
     pub(crate) priority: Priority,
     reply: oneshot::Sender<Delivery>,
 }

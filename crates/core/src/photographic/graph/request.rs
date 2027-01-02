@@ -250,7 +250,7 @@ impl PhotographRequest {
         let neutral = self.original_neutral(
             super::source::original_light(developed)?,
             field,
-            developed.source_key().info().transforms.unity,
+            developed.source_key().transforms().unity,
         )?;
         reconstruct_view_input(neutral, spec.working_frame())
     }

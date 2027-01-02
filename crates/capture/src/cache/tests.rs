@@ -15,7 +15,7 @@ fn input() -> (
 ) {
     let file = fixture::bayer_dng();
     let source = LoadedCapture::open(file.path()).unwrap();
-    let key = CaptureKey::new(file.path(), source.info());
+    let key = CaptureKey::new(file.path(), &source.info());
     (file, key, source)
 }
 
@@ -23,7 +23,7 @@ fn proxy(name: &str) -> (CaptureKey, Arc<CaptureProxy>) {
     let path = std::path::Path::new(name);
     let matrix = glam::DMat3::IDENTITY;
     let info = CaptureInfo::synthetic([0, 0, 1, 1], matrix.to_cols_array_2d());
-    let key = CaptureKey::for_load(path, FileKey::from_locator(path), &info);
+    let key = CaptureKey::new(path, &info);
     let pixels = CaptureProxy::from_cached([1, 1], vec![[1.; 4]], matrix).unwrap();
     (key, Arc::new(pixels))
 }
@@ -48,6 +48,22 @@ fn native_proxy_and_embedded_pixels_compete_in_one_lru() {
     assert!(cache.get(&key).is_some());
     assert!(cache.get_preview(key.file()).is_some());
     assert_eq!(cache.charges().retained, native_bytes + preview_bytes);
+}
+
+#[test]
+fn extending_live_leases_neither_reserves_idle_pixels_nor_promotes_them_in_the_lru() {
+    let (_file, key, source) = input();
+    let proxy = Arc::new(crate::pixels::fixture_proxy(source.clone()).unwrap());
+    let cache = PixelCache::new(source.retained_bytes() + proxy.retained_bytes());
+    let source = cache.publish_capture(key.clone(), source).unwrap();
+    cache.publish_proxy(key.clone(), proxy).unwrap();
+    let lease = cache.leased(&key).unwrap();
+    assert!(Arc::ptr_eq(&lease, &source));
+    drop((source, lease));
+    assert!(cache.leased(&key).is_none());
+    cache.set_budget(cache.charges().retained - 1);
+    assert!(cache.get(&key).is_none());
+    assert!(cache.get_proxy(&key).is_some());
 }
 
 #[test]

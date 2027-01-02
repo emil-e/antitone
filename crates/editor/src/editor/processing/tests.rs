@@ -247,7 +247,8 @@ fn measured_film_base_is_captured_by_editor_and_document_recipes() {
             .loaded()
             .unwrap()
             .key()
-            .info()
+            .capture_info()
+            .unwrap()
             .clone();
         let second = editor
             .document

@@ -33,7 +33,12 @@ fn compare_thumbnail_delivery(corrected: bool) -> Vec<[f32; 4]> {
     project.rendering.grain.amount = 0.;
     project.rendering.halation.enabled = true;
     let area = info.area;
-    let mut recipe = project.image_recipe(id, info.into()).unwrap();
+    let mut recipe = project
+        .image_recipe(
+            id,
+            crate::source_recipe::SourceRecipe::supplied_capture(info, None),
+        )
+        .unwrap();
     if corrected {
         let field = crate::flat_field::FlatField::from_nodes(
             area,

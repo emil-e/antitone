@@ -176,9 +176,12 @@ mod tests {
             assert!(!original.same_calculation(&changed));
         }
 
-        let map =
-            FlatField::from_nodes(source.info().area, [2, 2], vec![glam::DVec3::splat(1.2); 4])
-                .unwrap();
+        let map = FlatField::from_nodes(
+            source.key().area(),
+            [2, 2],
+            vec![glam::DVec3::splat(1.2); 4],
+        )
+        .unwrap();
         let mut corrected = original.clone();
         corrected.capture = corrected
             .capture

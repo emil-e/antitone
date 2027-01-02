@@ -168,7 +168,7 @@ fn linear_rgb_header_describes_the_admitted_continuous_camera_source() {
     );
 
     let scan = LoadedCapture::open(file.path()).unwrap();
-    assert_eq!(*scan.info(), CaptureInfo::from(&header));
+    assert_eq!(scan.info(), CaptureInfo::from(&header));
     let Samples::CameraRgb(rgb) = scan.raw().samples() else {
         panic!("expected linear RGB")
     };
@@ -281,25 +281,25 @@ fn sdk_project_roundtrip_reacquires_as_shot_transform_and_rejects_stale_bindings
     let capture = photo.source.first_capture();
     let reopened = LoadedCapture::open(&capture.path).unwrap();
     assert_eq!(reopened.info(), scan.info());
-    let key = CaptureKey::new(file.path(), reopened.info());
+    let key = CaptureKey::new(file.path(), &reopened.info());
     let store = PixelCache::new(u64::MAX);
     store.publish_capture(key.clone(), scan.clone()).unwrap();
     assert!(Arc::ptr_eq(&store.get(&key).unwrap(), &scan));
     let mut recipe = loaded
         .image_recipe_for_capture(id, &reopened, None)
         .unwrap();
-    recipe.neutral.source.require_capture(&reopened).unwrap();
-    let mut wrong = reopened.info().clone();
+    recipe.neutral.source.require_source(&reopened).unwrap();
+    let mut wrong = reopened.info();
     wrong.transforms.as_shot = Some(transforms.unity);
     let stale = CaptureKey::new(file.path(), &wrong);
     assert_ne!(stale, key);
     assert!(store.get(&stale).is_none());
     assert!(store.publish_capture(stale, scan.clone()).is_err());
-    recipe.neutral.source = antitone::source_recipe::SourceRecipe::capture(
-        wrong.into(),
+    recipe.neutral.source = antitone::source_recipe::SourceRecipe::supplied_capture(
+        wrong,
         recipe.neutral.source.correction().cloned(),
     );
-    assert!(recipe.neutral.source.require_capture(&reopened).is_err());
+    assert!(recipe.neutral.source.require_source(&reopened).is_err());
 }
 
 #[test]
@@ -397,7 +397,7 @@ fn camera_roundtrip(path: &Path) {
     let scan = LoadedCapture::open(path).unwrap();
     let header = scan.raw().header();
     assert!(matches!(header.colour, Colour::Profile(_)));
-    let info = scan.info().clone();
+    let info = scan.info();
     let area = scan.area();
     let point = [area.x + area.width / 2, area.y + area.height / 2];
     let sample = |source: &LoadedCapture| {
@@ -432,7 +432,7 @@ fn camera_roundtrip(path: &Path) {
     let photo = loaded.photo(id).unwrap();
     let capture = photo.source.first_capture();
     let reopened = LoadedCapture::open(&capture.path).unwrap();
-    assert_eq!(reopened.info(), &info);
+    assert_eq!(reopened.info(), info);
     assert_eq!(sample(&reopened), before);
     let key = CaptureKey::new(&capture.path, &info);
     let store = PixelCache::new(u64::MAX);

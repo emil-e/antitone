@@ -380,7 +380,7 @@ fn impossible_stroke_is_rejected_whole_without_changing_existing_repairs() {
                 height: 96,
             };
             let ready = e.document.view().loaded().unwrap();
-            let mut info = ready.info().clone();
+            let mut info = ready.key().capture_info().unwrap().clone();
             info.area = [active.x, active.y, active.width, active.height];
             let key = crate::capture::CaptureKey::new(ready.key().path(), &info);
             let cropped = ready.fixture_with_key(key.into());

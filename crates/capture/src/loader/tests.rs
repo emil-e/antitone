@@ -69,7 +69,7 @@ impl Blocked {
 
     fn entered(&self, path: &Path) -> usize {
         let (started, share) = self.starts.recv_timeout(WAIT).unwrap();
-        assert_eq!(started, path);
+        assert_eq!(started, path.canonicalize().unwrap());
         share
     }
 }

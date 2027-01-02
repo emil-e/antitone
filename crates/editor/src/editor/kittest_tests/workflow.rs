@@ -544,8 +544,8 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
                 .find_photo(&fixture("patches.dng"));
             assert_eq!(editor.document.view().id(), reference);
             assert_eq!(
-                editor.document.view().loaded().unwrap().key().path(),
-                fixture("patches.dng")
+                editor.document.view().loaded().unwrap().key().file(),
+                &crate::capture::FileKey::new(&fixture("patches.dng"))
             );
             reference
         });
@@ -668,10 +668,18 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
         harness.enter(|editor, cx| {
             let mut bad = editor.document.view().photograph().unwrap();
             // A capture for a different camera basis must never publish over live detail.
-            let mut incompatible = editor.document.view().loaded().unwrap().info().clone();
+            let mut incompatible = editor
+                .document
+                .view()
+                .loaded()
+                .unwrap()
+                .key()
+                .capture_info()
+                .unwrap()
+                .clone();
             incompatible.transforms.unity.x_axis.x *= 1.01;
-            bad.neutral.source = crate::source_recipe::SourceRecipe::capture(
-                incompatible.into(),
+            bad.neutral.source = crate::source_recipe::SourceRecipe::supplied_capture(
+                incompatible,
                 bad.neutral.source.correction().cloned(),
             );
             let bad = PhotographRequest::Recipe(Arc::new(bad));

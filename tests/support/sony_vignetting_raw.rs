@@ -202,7 +202,7 @@ fn headroom_measurements_compose_with_residual_flat_field() {
         (base).validate().unwrap(),
         recipe.neutral.input().calibration().unwrap()
     );
-    recipe.neutral.source.require_capture(&scan).unwrap();
+    recipe.neutral.source.require_source(&scan).unwrap();
     assert_eq!(recipe.neutral.source.correction(), Some(&field));
     let directory = tempfile::tempdir().unwrap();
     let saved = directory.path().join("shaded.antitone");

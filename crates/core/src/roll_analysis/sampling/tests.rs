@@ -12,8 +12,8 @@ fn analysis_grid_preserves_constructed_source_range_for_correction_admission() {
     let (device, queue) = crate::gpu::test_device();
     let context = Context::new(&device, Default::default());
     let scan = LoadedCapture::open(file.path()).unwrap();
-    let physical = SourceRecipe::from_capture(&scan, None);
-    let key = CaptureKey::new(scan.path(), scan.info());
+    let physical = SourceRecipe::from_pixels(&scan, None);
+    let key = CaptureKey::new(scan.path(), &scan.info());
     let key = SourceKey::new(Inputs::Rgb(Box::new(std::array::from_fn(|_| {
         Inputs::Capture(key.clone())
     }))))
@@ -193,7 +193,7 @@ fn photo_subset_readback_matches_the_ungraded_scalar_positive() {
     ));
     let capture = LoadedCapture::open(path).unwrap();
     let raw = crate::scan::CameraReference::new(&capture, renderer.evaluation(), &queue).unwrap();
-    let source = SourceRecipe::from_capture(&capture, None);
+    let source = SourceRecipe::from_pixels(&capture, None);
     let grid = SourceGrid::from_source(&source, &capture, renderer.evaluation(), &queue, || false)
         .unwrap()
         .unwrap();

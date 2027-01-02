@@ -66,7 +66,7 @@ fn disk_pixels_are_shared_but_digital_exposure_is_lazy_per_registration() {
             camera.clone(),
         );
         let render = |key| {
-            let job = super::tests::service_job(key, file.path().into(), true);
+            let job = super::tests::service_job(key, true);
             let outcome = super::tests::run_service_request(&thumbnails, job).unwrap();
             outcome.image.unwrap().unwrap();
             outcome.key
@@ -143,11 +143,7 @@ fn cold_positive_captures_resolved_starting_exposure_before_authoring_its_graph(
         loader.clone(),
     );
     let render = |ev: f64| {
-        let mut job = super::tests::service_job(
-            super::tests::key(&document, id),
-            file.path().to_owned(),
-            true,
-        );
+        let mut job = super::tests::service_job(super::tests::key(&document, id), true);
         assert!(
             job.key
                 .version
@@ -212,13 +208,8 @@ fn retained_negative_pixels_do_not_skip_the_first_digital_exposure_binding() {
         None,
         loader.clone(),
     );
-    let job = |document: &Document| {
-        super::tests::service_job(
-            super::tests::key(document, id),
-            file.path().to_owned(),
-            true,
-        )
-    };
+    let job =
+        |document: &Document| super::tests::service_job(super::tests::key(document, id), true);
     let negative = job(&document);
     let native_key = negative.key.source.store_key().unwrap();
     let outcome = super::tests::run_service_request(&thumbnails, negative).unwrap();
@@ -441,11 +432,7 @@ fn ready_thumbnail_processing_is_serial_and_visible_work_precedes_queued_eager_w
     }));
     let worker = worker.clone();
     let job = |id, priority| {
-        let mut job = super::tests::service_job(
-            super::tests::key(&document, id),
-            document.capture_path(id).unwrap(),
-            true,
-        );
+        let mut job = super::tests::service_job(super::tests::key(&document, id), true);
         job.priority = priority;
         job
     };

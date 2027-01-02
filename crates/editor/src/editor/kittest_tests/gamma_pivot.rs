@@ -280,9 +280,9 @@ fn gamma_and_save_need_no_pixels_from_the_loading_photo() {
         stage(&mut h, "Conversion");
 
         let backend = h.read(|editor| editor.capture_backend.clone().unwrap());
-        let path = second.clone();
+        let file = capture_loading::FileKey::new(&second);
         let (provider, held) = ProviderFixture::holding(backend, move |key, priority| {
-            key.path() == path && priority == capture_loading::Priority::Foreground
+            key.file() == &file && priority == capture_loading::Priority::Foreground
         });
         h.update(|editor| {
             editor.document.fixture().path = Some(destination.clone());
