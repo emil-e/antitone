@@ -171,10 +171,6 @@ fn mixed_camera_mappings_supply_each_photos_colour_vote_and_exposure_with_correc
     assert!((wb + 0.5 * mean_chroma).abs().max_element() < 2e-5);
     let key = (medians[0] + medians[1]) * 0.5;
     assert!((key * actual.baseline.exposure.exp2() - 0.18).abs() < 2e-5);
-    assert_eq!(
-        actual.photos,
-        vec![crate::grade::GradeSettings::default(); 2]
-    );
 }
 
 #[test]

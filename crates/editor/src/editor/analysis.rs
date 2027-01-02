@@ -61,7 +61,6 @@ mod standalone;
 pub(super) mod testing;
 #[cfg(test)]
 mod workflow_tests;
-mod workspace;
 
 pub(super) struct Outcome {
     pub(super) grade: Grade,
@@ -81,7 +80,7 @@ impl Outcome {
             return Ok(None);
         };
         let frames = proposal.frames.len();
-        let grade = Grade::from_proposal(&request.document, proposal)?;
+        let grade = Grade::from_proposal(&proposal);
         Ok(Some(Self {
             grade,
             frames,
@@ -95,7 +94,7 @@ impl Outcome {
 impl Outcome {
     pub(super) fn project(&self, before: &crate::project::Project) -> crate::project::Project {
         let mut project = before.clone();
-        self.grade.apply(&mut project).unwrap();
+        self.grade.apply(&mut project.input).unwrap();
         project
     }
 }
@@ -104,47 +103,24 @@ pub(super) struct Grade {
     pub(super) calibration: crate::processing::Calibration,
     gamma_balance: crate::color::Balance,
     baseline: crate::processing::FilmBaseline,
-    // The edit retains the fitted photo order, including across Save As.
-    layers: Vec<crate::project::AdjustmentLayers>,
 }
 
 impl Grade {
-    fn from_proposal(
-        document: &Document,
-        proposal: roll_analysis::Proposal,
-    ) -> Result<Self, Error> {
-        if proposal.photos.len() != document.project.photos.len() {
-            return Err(Error::UnusableSample("analysis photo count changed"));
-        }
-        let layers = document
-            .project
-            .photos
-            .iter()
-            .zip(proposal.photos)
-            .map(|(photo, grade)| {
-                let id = document.ids.layer(photo)?;
-                crate::project::AdjustmentLayers::with_global_id(id, grade)
-            })
-            .collect::<Result<_, Error>>()?;
-        Ok(Self {
+    fn from_proposal(proposal: &roll_analysis::Proposal) -> Self {
+        Self {
             calibration: proposal.negative.calibration,
             gamma_balance: proposal.negative.gamma_balance(),
             baseline: proposal.baseline,
-            layers,
-        })
+        }
     }
 
-    fn apply(&self, project: &mut crate::project::Project) -> Result<(), Error> {
-        if self.layers.len() != project.photos.len() {
-            return Err(Error::UnusableSample("analysis photo count changed"));
-        }
-
+    fn apply(&self, input: &mut crate::processing::InputSettings) -> Result<(), Error> {
         use crate::processing::{FilmInterpretation, InputSettings, Material};
         let InputSettings::Film {
             interpretation: FilmInterpretation::Negative { dmin, material, .. },
             baseline,
             ..
-        } = &mut project.input
+        } = input
         else {
             return Err(Error::InvalidParameter(
                 "roll analysis requires a film input",
@@ -157,9 +133,6 @@ impl Grade {
             *gamma_balance = self.gamma_balance;
             baseline.wb = self.baseline.wb;
         }
-        for (photo, layers) in project.photos.iter_mut().zip(&self.layers) {
-            photo.adjustment_layers = Some(layers.clone());
-        }
         Ok(())
     }
 }
@@ -170,17 +143,8 @@ pub(super) fn proposed_document(
     proposal: roll_analysis::Proposal,
 ) -> Result<Document, Error> {
     let mut candidate = document.clone();
-    Grade::from_proposal(document, proposal)?.apply(&mut candidate.project)?;
+    Grade::from_proposal(&proposal).apply(&mut candidate.project.input)?;
     Ok(candidate)
-}
-
-fn replaces_photos(document: &Document) -> bool {
-    document.project.photos.iter().any(|photo| {
-        photo
-            .adjustment_layers
-            .as_ref()
-            .is_some_and(|layers| !layers.is_default_global())
-    })
 }
 
 const SUPERSEDED: &str = "Analysis superseded by another edit";
@@ -211,7 +175,7 @@ fn accept(
         status.set(SUPERSEDED);
         return false;
     }
-    let result = edit.try_update(|project| outcome.grade.apply(project));
+    let result = edit.try_update(|project| outcome.grade.apply(&mut project.input));
     if let Err(error) = result.and_then(|()| writer.commit(edit)) {
         status.set(format!("Analysis rejected: {error}"));
         return false;
@@ -285,7 +249,6 @@ pub(super) struct Analyze {
     tools: tool::Tools,
     services: Services,
     installation: RefCell<tool::Installation>,
-    decision: RefCell<Option<Task<()>>>,
     #[cfg(test)]
     fixture: RefCell<std::rc::Weak<RefCell<AnalyzeTool>>>,
     #[cfg(test)]
@@ -311,7 +274,6 @@ impl Analyze {
             tools,
             services,
             installation: Default::default(),
-            decision: Default::default(),
             #[cfg(test)]
             fixture: Default::default(),
             #[cfg(test)]
@@ -323,18 +285,29 @@ impl Analyze {
         self.installation.borrow().is_active()
     }
 
-    fn available(&self) -> Option<Arc<Document>> {
-        let document = self.writer.reader().accepted().ok()?;
-        let id = self.viewer.current().id()?;
-        (self.tools.is_live()
-            && document.project.input.capabilities().roll_analysis
-            && document.project.contains_photo(id))
-        .then_some(document)
+    pub(super) fn dismiss(&self) {
+        self.installation.borrow().dismiss();
     }
 
-    fn launch(&self, mode: Mode, inputs: Inputs, cx: &Context<'_>) -> Option<()> {
+    fn available(&self) -> bool {
+        self.tools.is_live()
+            && self.viewer.current().id().is_some_and(|id| {
+                self.writer.reader().accepted().is_ok_and(|document| {
+                    document.project.input.capabilities().roll_analysis
+                        && document.project.contains_photo(id)
+                })
+            })
+    }
+
+    pub(super) fn request(&self, mode: Mode, cx: &Context<'_>) {
+        if cx.input_available() && self.available() {
+            self.launch(mode, cx);
+        }
+    }
+
+    fn launch(&self, mode: Mode, cx: &Context<'_>) -> Option<()> {
         let stop = Cancellation::default();
-        let operation = self.operation(inputs, cx, Phase::Regions(stop.clone()));
+        let operation = self.operation(self.services.capture(), cx, Phase::Regions(stop.clone()));
         let automatic = match mode {
             Mode::Automatic => Some(operation.edit(cx)?),
             Mode::Manual => None,
@@ -465,16 +438,7 @@ impl tool::Tool for AnalyzeTool {
                     && selected
                     && self.operation.viewer.current().id().is_some(),
             }),
-            warning: (reviewing
-                && self
-                    .operation
-                    .writer
-                    .reader()
-                    .accepted()
-                    .is_ok_and(|doc| replaces_photos(&doc)))
-            .then(|| {
-                "Analyze replaces your Photo edits and removes local layers and masks.".into()
-            }),
+            warning: None,
             guidance: (reviewing && !selected).then_some("Draw inside the film borders."),
             help: "Draw inside the picture, excluding borders. The same relative area is used on every scan.",
             navigation_help: None,

@@ -2,7 +2,6 @@
 use crate::{
     Error,
     color::{AP1_TO_XYZ, Balance, wb_matrix},
-    grade::GradeSettings,
     processing::{FilmBaseline, NegativeInput},
 };
 use glam::{DMat2, DVec3};
@@ -85,7 +84,6 @@ impl FittedInversion {
 pub struct Proposal {
     pub negative: NegativeInput,
     pub baseline: FilmBaseline,
-    pub photos: Vec<GradeSettings>,
     pub frames: Vec<FrameStatistics>,
 }
 

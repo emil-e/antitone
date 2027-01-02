@@ -138,7 +138,7 @@ fn cached_regions_do_not_let_analysis_run_under_a_later_input_reservation() {
 }
 
 #[test]
-fn automatic_preparation_cannot_expand_consent_to_a_new_photo_edit() {
+fn a_new_photo_edit_supersedes_automatic_preparation() {
     let scheduler = capture_loading::CaptureLoader::new();
     with_application(fixture(scheduler.clone()), |app| {
         let mut reply = app.update(testing::preparation);

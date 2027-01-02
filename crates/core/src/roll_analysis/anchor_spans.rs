@@ -125,10 +125,9 @@ pub(super) fn baseline(
     let key = quantile(&mut medians, 0.5);
     let limit = crate::processing::MAX_EXPOSURE;
     let exposure = (0.18_f64.log2() - key.log2()).clamp(-limit, limit);
-    Ok((!cancelled()).then(|| Proposal {
+    Ok((!cancelled()).then_some(Proposal {
         negative,
         baseline: FilmBaseline { wb, exposure },
-        photos: vec![GradeSettings::default(); positives.len()],
         frames,
     }))
 }
